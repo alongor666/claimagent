@@ -12,7 +12,8 @@
     "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run test"
+    "check": "npm run typecheck && npm run test",
+    "status": "node scripts/update-status.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",

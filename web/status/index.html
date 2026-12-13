@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ClaimAgent · 项目动态</title>
+    <style>
+      :root {
+        --bg: #0b1020;
+        --panel: #141b2d;
+        --panel-2: #1b2338;
+        --line: #26304a;
+        --text: #e6ebf5;
+        --muted: #8b97b0;
+        --accent: #4da3ff;
+        --ok: #3ddc97;
+        --warn: #ffb020;
+        --bad: #ff5c7a;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; }
+      body {
+        background:
+          radial-gradient(1200px 600px at 15% -10%, rgba(77, 163, 255, 0.18), transparent 60%),
+          radial-gradient(900px 500px at 110% 10%, rgba(61, 220, 151, 0.10), transparent 55%),
+          var(--bg);
+        color: var(--text);
+        font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        min-height: 100vh;
+      }
+      a { color: inherit; text-decoration: none; }
+      .top {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 12px 24px;
+        background: rgba(11, 16, 32, 0.82);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+      .live {
+        width: 9px; height: 9px; border-radius: 50%;
+        background: var(--ok);
+        box-shadow: 0 0 0 0 rgba(61, 220, 151, 0.6);
+        animation: pulse 2.2s infinite;
+      }
+      @keyframes pulse {
+        0% { box-shadow: 0 0 0 0 rgba(61, 220, 151, 0.5); }
+        70% { box-shadow: 0 0 0 8px rgba(61, 220, 151, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(61, 220, 151, 0); }
+      }
+      .muted { color: var(--muted); font-weight: 400; }
+      .top-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .btn {
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .btn:hover { border-color: var(--accent); color: var(--accent); }
+      main { max-width: 1120px; margin: 0 auto; padding: 26px 24px 60px; }
+      .hero {
+        display: grid;
+        grid-template-columns: 1.45fr 1fr;
+        gap: 18px;
+        background: linear-gradient(160deg, rgba(77, 163, 255, 0.12), rgba(20, 27, 45, 0.7));
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 24px;
+      }
+      .eyebrow {
+        color: var(--muted);
+        font-size: 12px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      h1 { margin: 6px 0 6px; font-size: 30px; line-height: 1.25; }
+      .hero p { margin: 0; }
+      .progress {
+        height: 10px;
+        background: #0e1526;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        margin: 18px 0 8px;
+        overflow: hidden;
+      }
+      .progress > div {
+        height: 100%;
+        width: 0;
+        background: linear-gradient(90deg, var(--accent), var(--ok));
+        border-radius: 999px;
+        transition: width 0.6s ease;
+      }
+      .progress-meta { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; }
+      .metrics {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        align-content: start;
+      }
+      .metric {
+        background: rgba(14, 21, 38, 0.7);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px;
+      }
+      .metric b { display: block; font-size: 24px; line-height: 1.2; }
+      .metric span { color: var(--muted); font-size: 12px; }
+      section { margin-top: 26px; }
+      h2 { font-size: 16px; margin: 0 0 14px; letter-spacing: 0.02em; }
+      .timeline { position: relative; display: grid; gap: 12px; }
+      .phase {
+        display: grid;
+        grid-template-columns: 44px 1fr;
+        gap: 14px;
+        align-items: start;
+      }
+      .rail { position: relative; display: flex; justify-content: center; }
+      .rail::before {
+        content: "";
+        position: absolute;
+        top: 26px; bottom: -26px;
+        width: 1px;
+        background: var(--line);
+      }
+      .phase:last-child .rail::before { display: none; }
+      .dot {
+        width: 26px; height: 26px;
+        border-radius: 50%;
+        border: 2px solid var(--line);
+        background: var(--panel);
+        display: grid; place-items: center;
+        font-size: 12px;
+        color: var(--muted);
+        position: relative;
+        z-index: 1;
+      }
+      .phase.done .dot { border-color: var(--ok); color: var(--ok); }
+      .phase.current .dot { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 4px rgba(77, 163, 255, 0.18); }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 16px;
+      }
+      .phase.current .card { border-color: rgba(77, 163, 255, 0.55); }
+      .phase-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+      .phase-title { font-weight: 700; font-size: 15px; }
+      .phase-date { color: var(--muted); font-size: 12px; }
+      .phase-summary { color: var(--muted); margin-top: 4px; font-size: 13px; }
+      .tag {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .tag.done { color: var(--ok); border-color: rgba(61, 220, 151, 0.45); }
+      .tag.current { color: var(--accent); border-color: rgba(77, 163, 255, 0.5); }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+      .chip { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; }
+      .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 18px; }
+      .feed { display: grid; gap: 12px; }
+      .item { border-left: 2px solid var(--line); padding: 2px 0 2px 12px; }
+      .item .meta { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12px; }
+      .item .title { font-weight: 600; margin: 3px 0 2px; }
+      .item .body { color: var(--muted); font-size: 13px; }
+      .next-list { margin: 0; padding-left: 18px; color: var(--muted); }
+      .next-list li { margin: 4px 0; }
+      .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+      .links a { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+      .links a:hover { border-color: var(--accent); color: var(--accent); }
+      footer { max-width: 1120px; margin: 0 auto; padding: 0 24px 40px; color: var(--muted); font-size: 12px; }
+      .err { color: var(--bad); }
+      @media (max-width: 860px) {
+        .hero, .grid { grid-template-columns: 1fr; }
+        .metrics { grid-template-columns: 1fr 1fr; }
+        h1 { font-size: 24px; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="live"></span>
+        <strong>ClaimAgent</strong>
+        <span class="muted">项目动态</span>
+      </div>
+      <div class="top-right">
+        <span id="updated" class="muted">加载中…</span>
+        <button class="btn" id="refresh">刷新</button>
+        <a class="btn" href="../">返回演示</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <div class="eyebrow">当前阶段</div>
+          <h1 id="phase-title">—</h1>
+          <p id="phase-summary" class="muted">—</p>
+          <div class="progress"><div id="bar"></div></div>
+          <div class="progress-meta">
+            <span id="progress-text">—</span>
+            <span id="next-text">—</span>
+          </div>
+        </div>
+        <div class="metrics">
+          <div class="metric"><b id="m-issues">—</b><span>开放 Issue</span></div>
+          <div class="metric"><b id="m-prs">—</b><span>开放 PR</span></div>
+          <div class="metric"><b id="m-demo">—</b><span>演示环境</span></div>
+          <div class="metric"><b id="m-ci">—</b><span>最近 CI</span></div>
+        </div>
+      </section>
+
+      <section>
+        <h2>里程碑 · 从第 0 步到完成</h2>
+        <div id="timeline" class="timeline"></div>
+      </section>
+
+      <section class="grid">
+        <div class="card">
+          <h2>最新公告</h2>
+          <div id="feed" class="feed"></div>
+        </div>
+        <div class="card">
+          <h2>下一步</h2>
+          <ul id="next-list" class="next-list"></ul>
+          <h2 style="margin-top: 20px">入口</h2>
+          <div id="links" class="links"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      页面每 30 秒自动刷新；数据源 <code>status.json</code>。演示数据均为合成数据。
+    </footer>
+
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+
+      function esc(value) {
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      const STATUS_CLASS = { done: "done", current: "current", pending: "pending" };
+      const STATUS_TEXT = { done: "完成", current: "进行中", pending: "待开始" };
+
+      function renderTimeline(phases, currentPhase) {
+        return phases
+          .map((phase) => {
+            const status = currentPhase === phase.id ? "current" : phase.status;
+            const cls = STATUS_CLASS[status] || "pending";
+            const chips = (phase.deliverables || [])
+              .map((item) => `<span class="chip">${esc(item)}</span>`)
+              .join("");
+            return `
+              <div class="phase ${cls}">
+                <div class="rail"><div class="dot">${phase.id}</div></div>
+                <div class="card">
+                  <div class="phase-head">
+                    <span class="phase-title">${esc(phase.title)}</span>
+                    <span class="tag ${cls}">${STATUS_TEXT[status] || "待开始"}</span>
+                  </div>
+                  <div class="phase-date">${esc(phase.date || "")}</div>
+                  <div class="phase-summary">${esc(phase.summary || "")}</div>
+                  <div class="chips">${chips}</div>
+                </div>
+              </div>`;
+          })
+          .join("");
+      }
+
+      function renderFeed(items) {
+        return items
+          .map(
+            (item) => `
+              <div class="item">
+                <div class="meta"><span>${esc(item.date)}</span><span class="tag">${esc(item.tag)}</span></div>
+                <div class="title">${esc(item.title)}</div>
+                <div class="body">${esc(item.body)}</div>
+              </div>`,
+          )
+          .join("");
+      }
+
+      function renderLinks(links) {
+        return Object.entries(links || {})
+          .map(([label, href]) => `<a href="${esc(href)}" target="_blank" rel="noreferrer">${esc(label)}</a>`)
+          .join("");
+      }
+
+      function render(data) {
+        const phases = data.phases || [];
+        const current = phases.find((p) => p.id === data.currentPhase) || phases.find((p) => p.status === "current");
+        $("phase-title").textContent = current ? `${current.id}. ${current.title}` : "—";
+        $("phase-summary").textContent = current?.summary || "";
+        $("bar").style.width = `${Math.max(0, Math.min(100, Number(data.progress) || 0))}%`;
+        $("progress-text").textContent = `进度 ${data.progress ?? 0}%`;
+        $("next-text").textContent = data.next?.[0] ? `下一步：${data.next[0]}` : "";
+
+        const metrics = data.metrics || {};
+        $("m-issues").textContent = metrics.openIssues ?? "—";
+        $("m-prs").textContent = metrics.openPRs ?? "—";
+        $("m-demo").textContent = metrics.demo === "online" ? "在线" : metrics.demo || "—";
+        $("m-ci").textContent = metrics.lastCi === "success" ? "通过" : metrics.lastCi || "—";
+
+        $("timeline").innerHTML = renderTimeline(phases, data.currentPhase);
+        $("feed").innerHTML = renderFeed(data.announcements || []);
+        $("next-list").innerHTML = (data.next || []).map((item) => `<li>${esc(item)}</li>`).join("");
+        $("links").innerHTML = renderLinks(data.links);
+
+        const stamp = data.updatedAt ? new Date(data.updatedAt) : new Date();
+        $("updated").textContent = `更新于 ${stamp.toLocaleString("zh-CN", { hour12: false })}`;
+      }
+
+      async function load() {
+        try {
+          const res = await fetch(`status.json?ts=${Date.now()}`, { cache: "no-store" });
+          if (!res.ok) throw new Error(String(res.status));
+          render(await res.json());
+        } catch (err) {
+          $("updated").textContent = "加载失败，30 秒后重试";
+          $("updated").classList.add("err");
+          console.error(err);
+        }
+      }
+
+      $("refresh").addEventListener("click", load);
+      load();
+      setInterval(load, 30000);
+    </script>
+  </body>
+</html>

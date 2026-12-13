@@ -1,0 +1,143 @@
+{
+  "project": "ClaimAgent",
+  "tagline": "车险理赔数字客服 Agent",
+  "updatedAt": "2026-12-13T12:23:17.138Z",
+  "currentPhase": 2,
+  "progress": 25,
+  "phases": [
+    {
+      "id": 0,
+      "title": "筹备与开营",
+      "date": "12/13–12/14",
+      "status": "done",
+      "summary": "立项、协作规则、演示环境就绪",
+      "deliverables": [
+        "立项方案",
+        "协作清单",
+        "演示环境",
+        "值守机制"
+      ]
+    },
+    {
+      "id": 1,
+      "title": "骨架与规则引擎",
+      "date": "12/13",
+      "status": "done",
+      "summary": "双引擎骨架、规则引擎、双屏 Demo、CI 与脱敏门禁",
+      "deliverables": [
+        "TypeScript 单体",
+        "D9 分流闸",
+        "R3/R4/R8/R9 护栏",
+        "19 个单测"
+      ]
+    },
+    {
+      "id": 2,
+      "title": "模块开发",
+      "date": "12/15–12/20",
+      "status": "current",
+      "summary": "按模块并行开发：前端、规则、AI、数据；任务卡驱动",
+      "deliverables": [
+        "任务卡 Issue",
+        "模块 PR",
+        "每日摘要",
+        "阻塞清单"
+      ]
+    },
+    {
+      "id": 3,
+      "title": "集成联调",
+      "date": "12/20–12/21",
+      "status": "pending",
+      "summary": "模块合流、端到端剧本联调、缺陷收敛",
+      "deliverables": [
+        "3 条端到端剧本",
+        "合流 PR",
+        "回归通过"
+      ]
+    },
+    {
+      "id": 4,
+      "title": "现场评审",
+      "date": "12/22–12/23",
+      "status": "pending",
+      "summary": "两组现场演示与答辩，产出验收结论",
+      "deliverables": [
+        "5 分钟演示",
+        "剧本回放",
+        "风险与回滚"
+      ]
+    },
+    {
+      "id": 5,
+      "title": "试点与移交",
+      "date": "评审后",
+      "status": "pending",
+      "summary": "试点环境上线、指标回填、移交清单",
+      "deliverables": [
+        "试点部署",
+        "指标看板",
+        "移交文档"
+      ]
+    },
+    {
+      "id": 6,
+      "title": "完成",
+      "date": "最终",
+      "status": "pending",
+      "summary": "全部里程碑关闭，项目归档",
+      "deliverables": [
+        "结项报告",
+        "复盘记录",
+        "归档"
+      ]
+    }
+  ],
+  "announcements": [
+    {
+      "date": "2026-12-14",
+      "tag": "计划",
+      "title": "开营：1 小时",
+      "body": "骨架演示、任务卡与流程、Agent 用法、任务认领。"
+    },
+    {
+      "date": "2026-12-13",
+      "tag": "工程",
+      "title": "规则引擎与双屏 Demo 上线",
+      "body": "D9 分流闸、R3/R4/R8/R9 护栏、3 条合成剧本；CI 全绿。"
+    },
+    {
+      "date": "2026-12-13",
+      "tag": "流程",
+      "title": "协作规则与审核门生效",
+      "body": "任务卡、分支 + PR、1 人评审、脱敏门禁；对外消息先审核。"
+    },
+    {
+      "date": "2026-12-13",
+      "tag": "值守",
+      "title": "常驻监听与自动摘要启用",
+      "body": "群消息只收 @；每 15 分钟摘要，每 30 分钟检查 CI/PR。"
+    },
+    {
+      "date": "2026-12-22",
+      "tag": "计划",
+      "title": "第一次现场评审",
+      "body": "每组 5 分钟 + 3 条端到端剧本；材料需可运行、可复现。"
+    }
+  ],
+  "metrics": {
+    "openIssues": 0,
+    "openPRs": 0,
+    "demo": "online",
+    "lastCi": "success",
+    "lastDeploy": "2026-12-13"
+  },
+  "next": [
+    "12/14 开营与任务卡认领",
+    "12/15–12/20 模块开发",
+    "12/22–12/23 现场评审"
+  ],
+  "links": {
+    "在线演示": "../"
+  }
+}
