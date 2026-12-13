@@ -8,6 +8,7 @@
     "node": ">=22.5"
   },
   "scripts": {
+    "pr:verify": "node scripts/verify-pr.mjs",
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
