@@ -2,6 +2,8 @@
 
 感谢你愿意参与 ClaimAgent。本项目面向车险理赔场景，涉及大量合规与隐私边界，因此在代码之外，**流程纪律同样重要**。
 
+开始之前请先读 [AGENTS.md](AGENTS.md) 与 [docs/governance/](docs/governance/README.md)；涉及阈值、权限、部署、公开边界变更时，走 [变更闸门](docs/governance/change-gate.md)。
+
 ---
 
 ## 1. 可以贡献什么

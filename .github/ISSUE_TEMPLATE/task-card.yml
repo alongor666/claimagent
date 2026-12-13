@@ -1,0 +1,74 @@
+name: 任务卡
+description: 创建一个可验收的开发任务（目标 / 范围 / 验收 / 约束 / 证据）
+title: "[TASK] "
+labels: ["task"]
+body:
+  - type: input
+    id: owner
+    attributes:
+      label: 业务负责人
+      description: 谁对结果负责、谁做验收
+      placeholder: 角色或 GitHub 账号
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 模块
+      options:
+        - frontend
+        - rules
+        - ai
+        - data
+        - governance
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标
+      description: 一句话说明要达成什么，以及为什么现在做
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围
+      description: 允许修改的目录/文件；明确禁止触碰的共享内核或他人模块
+      placeholder: |
+        允许：
+        - src/rules/
+        禁止：
+        - src/server.ts
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 可验证判据（命令 + 预期输出），至少覆盖正常、拒绝、边界
+      placeholder: |
+        - [ ] npm test 通过，新增 3 个用例
+        - [ ] 页面可点开，决策卡片显示规则 ID
+    validations:
+      required: true
+
+  - type: textarea
+    id: constraints
+    attributes:
+      label: 约束
+      description: 不得改动的阈值 / 接口 / 依赖；数据必须为合成数据
+    validations:
+      required: false
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据
+      description: 设计稿、规则依据、相关 Issue / PR 链接
+    validations:
+      required: false

@@ -1,0 +1,17 @@
+# 决策记录（ADR）
+
+本目录保存 ClaimAgent 的架构与治理决策，**append-only**：只新增，不修改历史正文。
+
+## 索引
+
+| 编号 | 标题 | 状态 |
+| :--- | :--- | :--- |
+| [0001](0001-adopt-governance-baseline.md) | 采纳治理基线：AGENTS.md + 规则集 + PR 模板 + 变更闸门 | accepted |
+
+## 规则
+
+1. 四位递增编号，不复用、不跳号。
+2. 五要素：背景、选项、决定、后果、回滚。
+3. 新决策覆盖旧决策时，旧文件只加 `superseded by #NNNN` 指针，不改正文。
+4. 触发条件见 [../governance/change-gate.md](../governance/change-gate.md)。
+5. 模板见 [../../templates/decision.md](../../templates/decision.md)。

@@ -273,6 +273,14 @@ docker build -t claimagent . && docker run --rm -p 8790:8790 claimagent
 
 ---
 
+## 治理
+
+- **编码代理入口**：[AGENTS.md](AGENTS.md)（优先级、合并链、验证、分层、变更闸门）。
+- **规则集**：[docs/governance/](docs/governance/README.md)（PR、测试、数据、部署、安全、减法、记忆）。
+- **决策记录**：[docs/decisions/](docs/decisions/README.md)（ADR，append-only）。
+- **变更闸门**：[docs/governance/change-gate.md](docs/governance/change-gate.md)（什么必须写 ADR）。
+- **自动门禁**：CI 强制 typecheck + 单测 + 治理 + 脱敏；Agent 不可合并、不可发布。
+
 ## 参与贡献
 
 1. **不要提交任何真实案件、客户信息、内部制度原文、机构名、文号或人名**。

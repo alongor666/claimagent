@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### Added
+- 治理基线：`AGENTS.md`、`docs/governance/`、`docs/decisions/`、PR 模板、任务卡 Issue 模板、`scripts/check-governance.py`。
 - 可运行纵切骨架：Express + TypeScript + `node:sqlite`，双屏演示界面。
 - 规则引擎：D9 分流闸、R3/R4/R8/R9 护栏、三级熔断。
 - 统筹 Agent 样例与合成案件种子数据。

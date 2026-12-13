@@ -32,3 +32,6 @@ jobs:
 
       - name: Sanitization gate
         run: python3 scripts/check-sanitization.py
+
+      - name: Governance gate
+        run: python3 scripts/check-governance.py

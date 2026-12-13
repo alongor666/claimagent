@@ -1,0 +1,97 @@
+# AGENTS.md
+
+> 给所有编码代理（人 + Agent）的仓库工作地图。先读本文件，再按任务进入 `docs/governance/`。
+> 本文件是治理正本；子目录规则（如 `docs/governance/rules.md`）只加严、不放松。
+
+## 1. 语言与优先级
+
+- 回复与文档使用中文；指标用中文全称，不堆英文缩写。
+- 指令优先级：系统指令 > 开发者指令 > 本文件 > `docs/governance/` > 其他文档。
+- 下层与上层冲突时以上层为准。
+- 发现治理条款与工程实践冲突：**举证 + 走 CHANGE GATE 提修法**，不得沉默绕过。
+
+## 2. 合并链与评审
+
+- **一切改动走分支 + PR**；禁止直推 `main`，禁止强推、禁止删除主干。
+- 合并前必需检查全绿：`CI`（typecheck + unit test + governance + sanitization）。
+- 至少 **1 名人类 approve**；AI 可以做预评审，但不能代替人类 approve。
+- **Agent 权限**：可建分支、提 PR、评论；**不可合并、不可发布、不可改保护规则**。
+- 未解决的严重正确性、安全或数据问题阻塞合并；作者不得单方降级或关闭。
+- 合并后检查实际合并提交；主干 CI 绿才算完成。
+
+## 3. 工作方式
+
+- 动手前先搜现有实现与文档，禁止凭空假设「不存在」。
+- **先删后加**：新增模块/脚本前先 grep 既有实现，并在 PR 写明为何不够用；一次性脚本随任务同一个 PR 删除。
+- 小步提交；范围过大先拆，避免把独立问题混成一个难以验证的改动。
+- 保留无关改动，不擅自回滚或清理他人的工作。
+- 包管理器统一 `npm`；Node ≥ 22.5（`node:sqlite`）。
+- 不提交：`private/`、`.env`、`data/*.db`、`dist/`、真实客户数据、内部名单与地址。
+- 演示与测试数据一律合成，并在文中标注「示例/合成」。
+
+## 4. 验证原则
+
+- 先执行验证，再声称完成；给出**可复现命令 + 真实输出**。
+- 声称「已完成」至少满足：`npm run check` 通过 + CI 绿 + 可预览。
+- 前端改动至少 `npm run typecheck` 并打开页面走一遍。
+- 禁止把「应该能过」「看着对」当证据；未运行项要说明原因。
+
+## 5. 常用命令
+
+```bash
+npm install          # 安装依赖（本地缓存冲突时加 --cache ./.npm-cache）
+npm run dev          # 启动开发服务 http://127.0.0.1:8790
+npm run typecheck    # 类型检查
+npm test             # 单元测试
+npm run check        # typecheck + test
+python3 scripts/check-sanitization.py   # 脱敏门禁
+python3 scripts/check-governance.py     # 治理门禁
+```
+
+## 6. 仓库地图
+
+| 路径 | 用途 | 修改约束 |
+| :--- | :--- | :--- |
+| `src/rules/` | 规则引擎与阈值 | frozen，改阈值须 ADR |
+| `src/agents/` | Agent 编排样例 | 需对应任务卡 |
+| `src/server.ts` | API 与静态服务 | 需测试 |
+| `web/` | 双屏演示界面 | 需页面自查 |
+| `tests/` | 单元与边界测试 | 不允许孤儿测试 |
+| `docs/governance/` | 治理规则 | frozen |
+| `docs/decisions/` | 决策记录（ADR） | append-only |
+| `templates/` | 任务卡 / Agent 卡 / 决策模板 | 可增改 |
+| `deploy/` | 部署片段 | 需回滚方案 |
+| `private/` | 内部原件 | user-only，永不入库 |
+
+## 7. 交付要求
+
+- PR 一律 ready（非 draft）；描述包含：改了什么、如何验证、数据与脱敏、剩余风险与回滚。
+- 多文件重构完成后，同步更新受影响的索引与文档。
+- 需要提交、推送、建 PR 时直接执行，不要只停留在建议层。
+- 任务卡必须写清：目标、范围（含禁止项）、验收判据、约束、证据。
+
+## 8. 治理分层
+
+| 档位 | 路径 | 规则 |
+| :--- | :--- | :--- |
+| **frozen** | `AGENTS.md`、`docs/governance/**`、`src/rules/engine.ts` 阈值、`scripts/check-sanitization.py` | 修改须 owner 显式授权，PR 标题或提交信息含 `[policy-override]` |
+| **append-only** | `docs/decisions/**` | 只新增，不改历史；编号递增，五要素齐全 |
+| **user-only** | `private/**`、本机共享记忆、本机配置 | 永不提交、永不外发 |
+
+## 9. 变更闸门（CHANGE GATE）
+
+以下改动必须先写 ADR（`docs/decisions/NNNN-*.md`），未登记不得实施：
+
+- 不可逆或难以回滚的改动（数据模型、公开 API、部署拓扑）。
+- 跨模块契约变更（`CaseEvent` / `Decision` / `OutboundMessage`）。
+- 规则阈值、权限模型、合并链、可见性的变更。
+- 公开仓内容边界的变化。
+
+ADR 五要素：**背景 / 选项 / 决定 / 后果 / 回滚**。细节见 `docs/governance/change-gate.md`。
+
+## 10. 共享记忆
+
+- 外部共享记忆只做导航与历史压缩；**项目事实以本仓代码与文档为准**。
+- 记忆与本仓冲突时，更新记忆或标记「待验证/已过期」。
+- 不写入密码、token、真实客户数据、完整对话、内部名单。
+- 本地桥接文件（`MEMORY.md`、`.trae/`、`.agents/`）不入库。
