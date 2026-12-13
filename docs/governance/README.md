@@ -41,6 +41,8 @@ flowchart LR
 4. AI 预评审结论留在 PR 评论；人类 approve 才算数。
 5. 合并后确认主干 CI 绿，再进入部署。
 
+细则见 [pr-workflow.md](pr-workflow.md)（分支命名、评审 SLA、合并、单人仓例外）。
+
 ---
 
 ## 3. 标签
