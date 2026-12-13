@@ -1,8 +1,9 @@
+import { loadThresholds } from "../config";
 import type { CaseFacts, Decision, LowCarbonResult, PhotoMeta } from "../types";
 
 /**
  * 行业参考默认值。生产使用前必须由业务与合规重新校准。
- * 所有阈值都应通过配置覆盖（见 config/claimagent.example.yaml）。
+ * 启动时按配置加载已实现的参数，未指定的参数沿用下列默认值。
  */
 export const THRESHOLDS = {
   selfServiceStartHour: 6,
@@ -19,6 +20,8 @@ export const THRESHOLDS = {
   acceptanceOnsiteAbove: 50000,
 } as const;
 
+const limits = loadThresholds(THRESHOLDS);
+
 /** 业务时区固定，避免在 UTC 的 CI / 服务器上把日间误判为夜间。 */
 export const BUSINESS_TIMEZONE = process.env.BUSINESS_TIMEZONE ?? "Asia/Shanghai";
 
@@ -33,7 +36,7 @@ export function hourInTimeZone(iso: string, timeZone = BUSINESS_TIMEZONE): numbe
 
 export function isNight(iso: string): boolean {
   const hour = hourInTimeZone(iso);
-  return hour < THRESHOLDS.selfServiceStartHour || hour >= THRESHOLDS.selfServiceEndHour;
+  return hour < limits.selfServiceStartHour || hour >= limits.selfServiceEndHour;
 }
 
 /**
@@ -42,8 +45,8 @@ export function isNight(iso: string): boolean {
  */
 export function route(facts: CaseFacts): Decision {
   const isMajor =
-    facts.estimatedAmount >= THRESHOLDS.majorCase ||
-    (facts.hasInjury && facts.estimatedAmount >= THRESHOLDS.injuryMajor) ||
+    facts.estimatedAmount >= limits.majorCase ||
+    (facts.hasInjury && facts.estimatedAmount >= limits.injuryMajor) ||
     facts.riskFlags.includes("major_case");
 
   if (isMajor) {
@@ -59,7 +62,7 @@ export function route(facts: CaseFacts): Decision {
     isNight(facts.reportedAt) ||
     facts.customerWantsOnsite ||
     facts.hasInjury ||
-    facts.estimatedAmount > THRESHOLDS.smallClaim ||
+    facts.estimatedAmount > limits.smallClaim ||
     facts.riskFlags.length > 0;
 
   if (forcedOnsite) {
@@ -114,7 +117,7 @@ export function checkAcceptance(
       reason: "验收人不得与定损人相同",
     };
   }
-  if (amount >= THRESHOLDS.acceptanceOnsiteAbove && !onsite) {
+  if (amount >= limits.acceptanceOnsiteAbove && !onsite) {
     return {
       effect: "require_human",
       ruleId: "R3_ONSITE_ACCEPTANCE",
@@ -133,7 +136,7 @@ export function checkPhoto(photo: PhotoMeta): Decision {
       reason: "相册导入的影像不可作为查勘证据，必须实时拍摄",
     };
   }
-  if (photo.gpsKm !== undefined && photo.gpsKm > THRESHOLDS.gpsDeviationKm) {
+  if (photo.gpsKm !== undefined && photo.gpsKm > limits.gpsDeviationKm) {
     return {
       effect: "escalate",
       ruleId: "R8_GPS_DEVIATION",
@@ -151,7 +154,7 @@ export function lowCarbonDecision(input: {
   repairLabor?: number;
 }): LowCarbonResult {
   const thresholdCm =
-    input.part === "bumper" ? THRESHOLDS.bumperCrackCm : input.part === "glass" ? 2 : 0.1;
+    input.part === "bumper" ? limits.bumperCrackCm : input.part === "glass" ? 2 : 0.1;
 
   if (input.damageCm <= thresholdCm) {
     const labor = input.repairLabor ?? Math.round(input.replaceQuote * 0.23);
@@ -172,8 +175,8 @@ export function lowCarbonDecision(input: {
 
 /** 三级熔断：3h / 18h / 24h。 */
 export function fuseLevel(hours: number): "none" | "L1" | "L2" | "L3" {
-  if (hours >= THRESHOLDS.l3Hours) return "L3";
-  if (hours >= THRESHOLDS.l2Hours) return "L2";
-  if (hours >= THRESHOLDS.l1Hours) return "L1";
+  if (hours >= limits.l3Hours) return "L3";
+  if (hours >= limits.l2Hours) return "L2";
+  if (hours >= limits.l1Hours) return "L1";
   return "none";
 }
