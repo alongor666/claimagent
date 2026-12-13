@@ -279,6 +279,7 @@ docker build -t claimagent . && docker run --rm -p 8790:8790 claimagent
 - **规则集**：[docs/governance/](docs/governance/README.md)（PR、测试、数据、部署、安全、减法、记忆）。
 - **决策记录**：[docs/decisions/](docs/decisions/README.md)（ADR，append-only）。
 - **变更闸门**：[docs/governance/change-gate.md](docs/governance/change-gate.md)（什么必须写 ADR）。
+- **内部平台与访问控制**：[docs/governance/internal-platform.md](docs/governance/internal-platform.md)（复用平台登录态，不自建认证）。
 - **自动门禁**：CI 强制 typecheck + 单测 + 治理 + 脱敏；Agent 不可合并、不可发布。
 
 ## 参与贡献
