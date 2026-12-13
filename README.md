@@ -211,6 +211,18 @@ claimagent/
 ├── README.md                      # 本文件
 ├── LICENSE                        # MIT
 ├── CONTRIBUTING.md                # 贡献与脱敏规范
+├── package.json / tsconfig.json   # Node + TypeScript
+├── Dockerfile / .dockerignore
+├── src/
+│   ├── server.ts                  # Express 入口 + API
+│   ├── store.ts                   # SQLite（node:sqlite）与种子数据
+│   ├── rules/engine.ts            # 规则引擎：分流 / 护栏 / 熔断
+│   └── agents/orchestrator.ts     # 统筹 Agent 样例
+├── web/                           # 双屏演示（原生 HTML/CSS/JS）
+├── data/seed.json                 # 合成演示案件
+├── tests/rules.test.ts            # 边界与拒绝路径
+├── templates/                     # 任务卡 / Agent 卡 / 决策记录
+├── deploy/nginx-claimagent.conf   # 子路径反代片段
 ├── config/
 │   └── claimagent.example.yaml    # 可配置阈值与规则开关示例
 ├── docs/
@@ -221,11 +233,13 @@ claimagent/
 │   ├── 05-roi.md                  # 财务硬账核算模型
 │   ├── 06-roadmap.md              # 三阶段路线与组织编队
 │   ├── 07-demo.md                 # 可交互 Demo 剧本与双屏设计
-│   └── 08-sanitization.md         # 开源脱敏策略与扫描门禁
+│   ├── 08-sanitization.md         # 开源脱敏策略与扫描门禁
+│   └── 09-collaboration-and-delivery.md  # 人 + Agent 的协作与交付模型
 ├── scripts/
 │   └── check-sanitization.py      # 提交前脱敏扫描门禁
 └── .github/workflows/
-    └── sanitization.yml           # CI 自动扫描
+    ├── ci.yml                     # 类型检查 / 单测 / 脱敏
+    └── sanitization.yml           # 脱敏专项扫描
 ```
 
 > 内部完整版材料（制度原文、录音、真实数据）隔离在本地 `private/` 目录，已被 `.gitignore` 排除，**永不进入版本库**。
@@ -239,15 +253,23 @@ claimagent/
 git clone https://github.com/<your-org>/claimagent.git
 cd claimagent
 
-# 2. 运行脱敏门禁（提交前必跑）
-python3 scripts/check-sanitization.py
-# 输出 PASSED: 0 sanitization findings 才允许推送
+# 2. 启动骨架（Node >= 22.5）
+npm install
+npm run dev          # http://127.0.0.1:8790
+npm run check        # 类型检查 + 单元测试
 
-# 3. 查看配置样例
-cat config/claimagent.example.yaml
+# 3. 提交前脱敏门禁（0 命中才允许推送）
+python3 scripts/check-sanitization.py
+
+# 4. 子路径部署（挂到 /demos/claimagent/）
+BASE_PATH=/demos/claimagent npm start
+# 或
+docker build -t claimagent . && docker run --rm -p 8790:8790 claimagent
 ```
 
-Demo 与规则引擎代码正在按 [docs/07-demo.md](docs/07-demo.md) 的剧本开发中，将在下一阶段进入本仓库。
+- 双屏界面：左侧 C 端专属群模拟，右侧规则引擎与护栏日志。
+- 三条合成剧本：日间小额、夜间重案、SLA 黑洞。
+- 所有数据均为合成数据，不含真实客户信息。
 
 ---
 

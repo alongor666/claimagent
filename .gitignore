@@ -40,3 +40,7 @@ build/
 __pycache__/
 *.pyc
 .venv/
+
+# Local SQLite data
+data/*.db
+.npm-cache/

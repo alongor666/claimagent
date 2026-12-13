@@ -5,6 +5,12 @@
 ## [Unreleased]
 
 ### Added
+- 可运行纵切骨架：Express + TypeScript + `node:sqlite`，双屏演示界面。
+- 规则引擎：D9 分流闸、R3/R4/R8/R9 护栏、三级熔断。
+- 统筹 Agent 样例与合成案件种子数据。
+- 任务卡 / Agent 卡 / 决策记录模板。
+- Dockerfile、nginx 子路径反代片段、CI（类型检查 + 单测 + 脱敏）。
+- 协作与交付模型文档 `docs/09-collaboration-and-delivery.md`。
 - 行业通用版架构文档（分层、双引擎、插件化）。
 - 12 条制度硬护栏与 14 类高风险场景取证脚本。
 - 双阈值、5 大 SLA 黑洞与三级熔断模型。

@@ -1,0 +1,65 @@
+[
+  {
+    "id": "C-DAY-001",
+    "label": "剧本 1 · 日间小额极速快处",
+    "facts": {
+      "id": "C-DAY-001",
+      "reportedAt": "2026-12-14T10:20:00+08:00",
+      "estimatedAmount": 3200,
+      "hasInjury": false,
+      "customerWantsOnsite": false,
+      "consentSelfService": true,
+      "riskFlags": [],
+      "photos": [{ "source": "camera", "gpsKm": 0.3 }],
+      "assessmentApproved": true,
+      "demoLowCarbon": {
+        "part": "bumper",
+        "damageCm": 6,
+        "replaceQuote": 2400,
+        "repairLabor": 550
+      }
+    },
+    "demo": {
+      "narrative": "客户自愿点短信卡片拍照，前杠开裂 6cm 触发低碳修复拦截。",
+      "finance": { "lowCarbon": 1850, "dispatchSaved": 300 }
+    }
+  },
+  {
+    "id": "C-NIGHT-002",
+    "label": "剧本 2 · 夜间重案熔断 + 影像防伪",
+    "facts": {
+      "id": "C-NIGHT-002",
+      "reportedAt": "2026-12-14T23:15:00+08:00",
+      "estimatedAmount": 28000,
+      "hasInjury": false,
+      "customerWantsOnsite": false,
+      "consentSelfService": true,
+      "riskFlags": ["short_policy", "delayed_report"],
+      "photos": [{ "source": "gallery", "gpsKm": 4.2 }],
+      "assessmentApproved": false
+    },
+    "demo": {
+      "narrative": "夜间 + 短期起保 + 延迟报案 + 相册导入，四类信号同时命中。",
+      "finance": { "fraudBlocked": 28000 }
+    }
+  },
+  {
+    "id": "C-SLA-003",
+    "label": "剧本 3 · SLA 黑洞 + 清付防逾期",
+    "facts": {
+      "id": "C-SLA-003",
+      "reportedAt": "2026-12-14T09:00:00+08:00",
+      "estimatedAmount": 12500,
+      "hasInjury": false,
+      "customerWantsOnsite": false,
+      "consentSelfService": false,
+      "riskFlags": [],
+      "photos": [],
+      "assessmentApproved": false
+    },
+    "demo": {
+      "narrative": "案件卡在进厂拆检等待期，时间轴推演 3h/18h/24h 三级熔断。",
+      "finance": { "overdueAvoided": 12500 }
+    }
+  }
+]

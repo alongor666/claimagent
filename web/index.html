@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ClaimAgent · 双屏演示骨架</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <strong>ClaimAgent</strong>
+        <span class="muted">可运行纵切 · 双屏演示</span>
+      </div>
+      <div class="metrics">
+        <span>案件 <b id="m-cases">-</b></span>
+        <span>减损 <b id="m-loss">-</b></span>
+        <span class="badge" id="health">连接中…</span>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="pane">
+        <div class="pane-head">
+          <h2>C 端前台</h2>
+          <span class="muted">企微 1V1 专属群</span>
+        </div>
+
+        <div class="scripts" id="scripts"></div>
+
+        <div class="chat" id="chat">
+          <div class="msg agent">选择上方剧本，或点击「运行分流」查看 Agent 决策。</div>
+        </div>
+
+        <div class="chat-input">
+          <input id="case-input" placeholder="输入报案描述（演示用）" />
+          <button id="run-route">运行分流</button>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-head">
+          <h2>后台驾驶舱</h2>
+          <span class="muted">规则引擎 · 护栏日志</span>
+        </div>
+
+        <div class="card" id="decision-card">
+          <div class="card-title">分流决策</div>
+          <div class="decision" id="decision">等待运行…</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">处置步骤</div>
+          <ol id="steps" class="steps"></ol>
+        </div>
+
+        <div class="card">
+          <div class="card-title">三级熔断 · 拖动时间轴</div>
+          <input type="range" id="fuse" min="0" max="30" value="0" />
+          <div class="fuse-row">
+            <span id="fuse-hours">0h</span>
+            <span class="badge" id="fuse-level">none</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">护栏回放</div>
+          <div class="buttons">
+            <button data-guard="assessment">核损锁 R4</button>
+            <button data-guard="gallery">相册导入 R8</button>
+            <button data-guard="same">同人验收 R3</button>
+          </div>
+          <pre id="guard-out" class="out">点击上方按钮触发护栏。</pre>
+        </div>
+      </section>
+    </main>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>
