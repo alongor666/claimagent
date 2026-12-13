@@ -1,7 +1,5 @@
 const $ = (id) => document.getElementById(id);
 
-const state = { cases: [], active: null };
-
 async function api(path, options) {
   const res = await fetch(path, options);
   if (!res.ok) throw new Error(`${path} -> ${res.status}`);
@@ -14,54 +12,6 @@ function fmtMoney(n) {
 
 function tagClass(effect) {
   return ["allow", "deny", "escalate", "require_human"].includes(effect) ? effect : "allow";
-}
-
-function renderScripts() {
-  const box = $("scripts");
-  if (!box) return;
-  box.innerHTML = "";
-  for (const c of state.cases) {
-    const btn = document.createElement("button");
-    btn.textContent = c.label;
-    btn.onclick = () => selectCase(c, btn);
-    box.appendChild(btn);
-  }
-}
-
-async function selectCase(c, btn) {
-  state.active = c;
-  document.querySelectorAll(".scripts button").forEach((b) => b.classList.remove("active"));
-  if (btn) btn.classList.add("active");
-
-  const result = await api("api/route", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(c.facts),
-  });
-
-  renderChat(c, result);
-  renderDecision(result.decision);
-  renderSteps(result.steps);
-}
-
-function renderChat(c, result) {
-  const chat = $("chat");
-  chat.innerHTML = "";
-  const facts = c.facts;
-
-  addMsg(chat, "user", `报案：${c.label}，估损 ${fmtMoney(facts.estimatedAmount)}，${facts.hasInjury ? "涉人伤" : "无人伤"}`);
-  addMsg(chat, "agent", result.decision.reason);
-
-  const trackText = {
-    self_service: "已为您安排自助快处，点开卡片拍照即可，预计 30 分钟内完成。",
-    onsite: "已为您安排查勘员到场，预计 30 分钟内联系您。",
-    major: "本案已进入重案流程，专属顾问会全程跟进。",
-    handover: "稍后由专属顾问与您确认服务方式。",
-  };
-  addMsg(chat, "agent", trackText[result.decision.track] || "已受理，正在处理。");
-  if (result.finance.preventedLoss > 0) {
-    addMsg(chat, "agent", `低碳修复校验：已拦截换件，减损 ${fmtMoney(result.finance.preventedLoss)}。`);
-  }
 }
 
 function addMsg(chat, role, text) {
@@ -272,9 +222,6 @@ function bindRouteInput() {
 
 async function main() {
   await checkHealth();
-  const data = await api("api/cases");
-  state.cases = data.cases || [];
-  renderScripts();
   await refreshMetrics();
   bindFuse();
   bindGuards();

@@ -21,7 +21,9 @@ npx esbuild src/server.ts --bundle \
 ```bash
 # 1) 上传产物与静态资源
 rsync -az dist/server.cjs <host>:/opt/claimagent/
-rsync -az --delete web/ <host>:/opt/claimagent/web/
+# 仅同步受管资源。先预演，确认无独立目录或删除项后再执行。
+rsync -aniv --exclude='/portal/' "web/" <host>:/opt/claimagent/web/
+rsync -az --exclude='/portal/' "web/" <host>:/opt/claimagent/web/
 rsync -az data/seed.json <host>:/opt/claimagent/data/
 
 # 2) 首次安装 systemd 服务（后续只需 restart）
@@ -31,6 +33,8 @@ systemctl daemon-reload && systemctl enable --now claimagent
 systemctl restart claimagent
 curl -s http://127.0.0.1:8790/<base>/api/health
 ```
+
+同步前备份受管静态文件并记录现有门户的可用性。独立门户不随公开仓发布，禁止清空目标目录或镜像删除。同步后分别复核双屏、项目动态和已启用的门户。旧版静态文件如需清理，单独列出清单取得确认。
 
 systemd 关键项：
 
@@ -48,7 +52,7 @@ Restart=always
 1. 备份现有 nginx 片段（带时间戳）。
 2. 追加 `deploy/nginx-claimagent.conf` 中的 location。
 3. `nginx -t` 通过后再 `systemctl reload nginx`。
-4. 公网验证：健康检查、首页、静态资源、关键 API 均 200。
+4. 按平台登录规则验证，未登录返回 302 或 401，登录后健康检查、首页、静态资源和关键 API 返回 200。
 
 ## 4. 主干规则集
 
@@ -68,6 +72,7 @@ gh api "repos/{owner}/{repo}/rules/branches/main"
 
 | 层级 | 回滚动作 |
 | :--- | :--- |
+| 静态资源 | 从备份恢复受管文件，保留独立目录，复查入口 |
 | 应用 | 重新上传上一版 `server.cjs` + `systemctl restart claimagent` |
 | 反向代理 | 恢复备份片段 + `systemctl reload nginx` |
 | 规则集 | 由 owner 从变更前备份恢复完整保护并复核两项必需检查，禁止删除保护 |

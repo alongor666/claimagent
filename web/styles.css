@@ -78,17 +78,6 @@ body {
 }
 .pane-head h2 { font-size: 15px; margin: 0; }
 
-.scripts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.scripts button {
-  background: var(--panel-2);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 6px 10px;
-  cursor: pointer;
-}
-.scripts button.active { border-color: var(--accent); color: var(--accent); }
-
 .chat {
   background: #0e1526;
   border: 1px solid var(--line);
