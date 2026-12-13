@@ -60,9 +60,9 @@ gh api "repos/{owner}/{repo}/branches/main/protection" \
 gh api "repos/{owner}/{repo}/rules/branches/main"
 ```
 
-- 核查传统保护和有效规则集。要求 PR、至少一人批准、旧批准失效、禁强推与删除。
+- 核查传统保护和有效规则集。要求 PR、批准人数为 0、保留旧批准失效设置、禁强推与删除。
 - GitHub Actions 的两项必需检查为 `Typecheck, test and sanitize` 和 `Scan for sensitive content`。不得清空必需检查。
-- 当前未强制管理员执行保护。此平台配置不授予免审权限。出现偏差时交 owner 核实，Agent 不得更改保护。
+- 当前未强制管理员执行保护。此配置不授予跳过检查的权限。出现偏差时交 owner 核实，Agent 不得擅自更改保护。
 
 ## 5. 回滚
 
