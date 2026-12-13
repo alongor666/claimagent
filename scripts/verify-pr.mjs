@@ -124,8 +124,7 @@ async function checkRuns(pr, sha, runs, paths, getJobs) {
   }));
 }
 
-export async function verify(number, read = gh) {
-  const { nameWithOwner: repo } = await read("repo", "view", "--json", "nameWithOwner");
+function pullRequestSource(repo, number, read) {
   const [owner, name] = repo.split("/");
   const api = path => read("api", `repos/${repo}/${path}`);
   const snapshot = async () => {
@@ -136,7 +135,28 @@ export async function verify(number, read = gh) {
         !["OPEN", "MERGED"].includes(pr.state)) throw new Error("invalid pull request");
     return pr;
   };
+  return { api, snapshot };
+}
 
+export async function verifyEvidence({ repo, number, head }, read = gh) {
+  const { api, snapshot } = pullRequestSource(repo, number, read);
+  const pr = await snapshot();
+  const reasons = [];
+  if (pr.state !== "OPEN" || pr.headRefOid !== head) {
+    reasons.push("当前 PR 已关闭或提交与工作流事件不一致，请重新核验");
+  } else {
+    const files = await api(`pulls/${number}/files?per_page=100`);
+    reasons.push(...reviewBlockers(repo, pr, await frozenChanges(api, pr, files)));
+    if (!isDeepStrictEqual(pr, await snapshot())) {
+      reasons.push("验收期间 PR 发生变化，请重新核验");
+    }
+  }
+  return { repo, number, sha: head, checks: [], reasons, ok: !reasons.length };
+}
+
+export async function verify(number, read = gh) {
+  const { nameWithOwner: repo } = await read("repo", "view", "--json", "nameWithOwner");
+  const { api, snapshot } = pullRequestSource(repo, number, read);
   const pr = await snapshot();
   const merged = pr.state === "MERGED";
   const sha = merged ? pr.mergeCommit.oid : pr.headRefOid;
@@ -161,15 +181,21 @@ export async function verify(number, read = gh) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [flag, value, ...extra] = process.argv.slice(2);
-  if (flag !== "--pr" || extra.length || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
-    console.error("用法：node scripts/verify-pr.mjs --pr <正整数>");
+  const [flag, value, head, repo, ...extra] = process.argv.slice(2);
+  const number = Number(value);
+  const ci = flag === "--evidence-only";
+  const validMode = ci
+    ? /^[a-f0-9]{40}$/.test(head) && /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(repo) && !extra.length
+    : flag === "--pr" && head === undefined;
+  if (!validMode || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(number)) {
+    console.error("用法：node scripts/verify-pr.mjs --pr <正整数> 或 --evidence-only <正整数> <PR 提交 SHA> <所有者/仓库>");
     process.exitCode = 2;
   } else {
     try {
-      const result = await verify(Number(value));
+      const result = ci ? await verifyEvidence({ repo, number, head }) : await verify(number);
       console.log(`${result.repo} #${result.number} ${result.sha}`);
-      console.log(result.merged ? "仅核验合并后主干检查，不追认此前审批" : "合并前只读核验，严重问题仍需人工确认");
+      if (ci) console.log("只读核验当前任务与评审证据，严重问题仍需人工确认");
+      else console.log(result.merged ? "仅核验合并后主干检查，不追认此前审批" : "合并前只读核验，严重问题仍需人工确认");
       for (const c of result.checks) console.log(`${c.ok ? "PASS" : "BLOCKED"} ${c.name} (${c.id ?? "未找到运行"})`);
       for (const reason of result.reasons) console.log("BLOCKED", reason);
       console.log(result.ok ? "PASS" : "BLOCKED");

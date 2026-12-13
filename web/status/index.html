@@ -217,8 +217,8 @@
         <div class="metrics">
           <div class="metric"><b id="m-issues">—</b><span>开放 Issue</span></div>
           <div class="metric"><b id="m-prs">—</b><span>开放 PR</span></div>
-          <div class="metric"><b id="m-demo">—</b><span>演示环境</span></div>
-          <div class="metric"><b id="m-ci">—</b><span>最近 CI</span></div>
+          <div class="metric"><b id="m-demo">—</b><span>演示环境记录</span></div>
+          <div class="metric"><b id="m-ci">—</b><span id="ci-ref">主干检查</span></div>
         </div>
       </section>
 
@@ -242,7 +242,7 @@
     </main>
 
     <footer>
-      页面每 30 秒自动刷新；数据源 <code>status.json</code>。演示数据均为合成数据。
+      每 30 秒重读 <code>status.json</code> 快照。仓库检查对应所示提交，演示环境记录由维护者更新。
     </footer>
 
     <script type="module">
@@ -316,15 +316,22 @@
         $("m-issues").textContent = metrics.openIssues ?? "—";
         $("m-prs").textContent = metrics.openPRs ?? "—";
         $("m-demo").textContent = metrics.demo === "online" ? "在线" : metrics.demo || "—";
-        $("m-ci").textContent = metrics.lastCi === "success" ? "通过" : metrics.lastCi || "—";
+        const sha = /^[a-f0-9]{40}$/.test(metrics.lastCiSha) ? metrics.lastCiSha : null;
+        const labels = { success: "通过", failure: "失败", pending: "进行中", cancelled: "已取消" };
+        $("m-ci").textContent = (sha && labels[metrics.lastCi]) || "未核实";
+        $("ci-ref").textContent = sha ? `主干检查 · ${sha.slice(0, 7)}` : "主干检查";
+        $("ci-ref").title = sha || "";
 
         $("timeline").innerHTML = renderTimeline(phases, data.currentPhase);
         $("feed").innerHTML = renderFeed(data.announcements || []);
         $("next-list").innerHTML = (data.next || []).map((item) => `<li>${esc(item)}</li>`).join("");
         $("links").innerHTML = renderLinks(data.links);
 
-        const stamp = data.updatedAt ? new Date(data.updatedAt) : new Date();
-        $("updated").textContent = `更新于 ${stamp.toLocaleString("zh-CN", { hour12: false })}`;
+        const stamp = Date.parse(data.updatedAt);
+        $("updated").classList.remove("err");
+        $("updated").textContent = Number.isFinite(stamp)
+          ? `快照时间 ${new Date(stamp).toLocaleString("zh-CN", { hour12: false })}`
+          : "快照时间未知";
       }
 
       async function load() {
@@ -333,6 +340,9 @@
           if (!res.ok) throw new Error(String(res.status));
           render(await res.json());
         } catch (err) {
+          for (const id of ["m-issues", "m-prs", "m-demo", "m-ci"]) $(id).textContent = "—";
+          $("ci-ref").textContent = "主干检查";
+          $("ci-ref").title = "";
           $("updated").textContent = "加载失败，30 秒后重试";
           $("updated").classList.add("err");
           console.error(err);

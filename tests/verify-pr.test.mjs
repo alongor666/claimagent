@@ -1,6 +1,11 @@
 // Synthetic GitHub responses only. No GitHub access or real user data.
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { verify } from "../scripts/verify-pr.mjs";
+import { verify, verifyEvidence } from "../scripts/verify-pr.mjs";
 
 const repo = "example/project";
 const head = "a".repeat(40);
@@ -149,5 +154,93 @@ describe("read-only PR verification", () => {
     expect(await verify(3, s.read)).toMatchObject({ sha: merge, ok: true, merged: true });
     s.runs[0].head_branch = "staging";
     expect((await verify(3, s.read)).ok).toBe(false);
+  });
+});
+
+describe("PR evidence check in CI", () => {
+  const expected = { repo, number: 3, head };
+
+  function evidenceRead(s) {
+    return (...args) => {
+      if (args[0] !== "api" || args[1].includes("/actions/")) throw new Error("unexpected CI read");
+      return s.read(...args);
+    };
+  }
+
+  it("uses live PR evidence and never waits for its own workflow", async () => {
+    const s = fixture();
+    s.pr.reviewDecision = null;
+    s.pr.latestOpinionatedReviews = group();
+    expect(await verifyEvidence(expected, evidenceRead(s))).toMatchObject({ sha: head, ok: true });
+  });
+
+  it.each([
+    ["task link", s => s.pr.closingIssuesReferences = group()],
+    ["review discussion", s => s.pr.reviewThreads = group({ isResolved: false })],
+    ["changes requested", s => s.pr.reviewDecision = "CHANGES_REQUESTED"],
+    ["draft", s => s.pr.isDraft = true],
+    ["frozen marker", s => {
+      s.files[0].filename = "AGENTS.md";
+      s.pr.author = user("example");
+    }],
+    ["frozen authorization", s => {
+      s.files[0].filename = "AGENTS.md";
+      s.pr.title += " [policy-override]";
+    }],
+    ["evidence changes during read", s => s.next = { ...s.pr, reviewThreads: group({ isResolved: false }) }],
+  ])("blocks missing or invalid %s", async (_, mutate) => {
+    const s = fixture();
+    mutate(s);
+    expect(await verifyEvidence(expected, evidenceRead(s))).toMatchObject({ ok: false });
+  });
+
+  it("blocks stale workflow events and PRs already merged", async () => {
+    expect(await verifyEvidence({ ...expected, head: merge }, evidenceRead(fixture())))
+      .toMatchObject({ ok: false });
+    expect(await verifyEvidence(expected, evidenceRead(fixture(true)))).toMatchObject({ ok: false });
+  });
+
+  it("fails closed when the file list is incomplete", async () => {
+    const s = fixture();
+    s.pr.changedFiles = 2;
+    await expect(verifyEvidence(expected, evidenceRead(s))).rejects.toThrow("incomplete evidence");
+  });
+});
+
+
+describe("PR evidence CLI", () => {
+  it.each([
+    ["passing evidence", head, false, 0, /PASS/],
+    ["stale head", merge, false, 1, /提交与工作流事件不一致/],
+    ["incomplete files", head, true, 2, /无法完整读取 GitHub 证据/],
+    ["invalid SHA", "invalid", false, 2, /用法/],
+  ])("reports %s with a meaningful exit status", (_, sha, incomplete, code, message) => {
+    const s = fixture();
+    const directory = mkdtempSync(join(tmpdir(), "claimagent-verify-pr-"));
+    try {
+      const api = {
+        graphql: { data: { repository: { pullRequest: s.pr } } },
+        [`repos/${repo}/pulls/3/files?per_page=100`]: incomplete ? [] : s.files,
+      };
+      writeFileSync(join(directory, "gh"), `#!/usr/bin/env node
+const [kind, path] = process.argv.slice(2);
+const result = JSON.parse(process.env.SYNTHETIC_GITHUB)[path];
+if (kind !== "api" || result === undefined) process.exit(1);
+process.stdout.write(JSON.stringify(result));
+`, { mode: 0o700 });
+      const script = fileURLToPath(new URL("../scripts/verify-pr.mjs", import.meta.url));
+      const env = {
+        ...process.env,
+        PATH: [directory, process.env.PATH].join(delimiter),
+        SYNTHETIC_GITHUB: JSON.stringify(api),
+      };
+      const result = spawnSync(process.execPath, [script, "--evidence-only", "3", sha, repo],
+        { env, encoding: "utf8", timeout: 5000 });
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(code);
+      expect(result.stdout + result.stderr).toMatch(message);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

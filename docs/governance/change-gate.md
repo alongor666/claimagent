@@ -51,7 +51,7 @@ docs/decisions/0007-night-self-service.md
 2. **评审**：技术负责人 + 业务负责人 + 合规（涉及红线时）各给意见。
 3. **拍板**：owner 或授权人确认，记入 `docs/decisions/`。
 4. **实施**：ADR 合并后再改代码/阈值；PR 引用 ADR 编号。
-5. **取代**：新 ADR 覆盖旧 ADR 时，旧文件只加 `superseded by #NNNN` 指针，不改正文。
+5. **取代**：在新决策及索引新增行中说明取代关系，旧文件保持原样。
 
 ---
 
@@ -59,7 +59,7 @@ docs/decisions/0007-night-self-service.md
 
 - 四位递增：`0001`、`0002`……不复用、不跳号。
 - 文件名：`NNNN-kebab-case-title.md`。
-- 只新增，不修改历史正文（append-only）；勘误用新 ADR 或文末「附注」。
+- 只新增，不修改历史正文（append-only）；勘误另建新 ADR，禁止在旧文件追加附注。
 - 模板：`templates/decision.md`。
 
 ---

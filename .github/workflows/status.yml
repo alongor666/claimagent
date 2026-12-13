@@ -1,0 +1,39 @@
+name: Main status snapshot
+
+on:
+  workflow_run:
+    workflows: [CI, Sanitization Gate]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: main-status-snapshot
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    if: github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Generate main snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: node scripts/update-status.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: main-status
+          path: web/status/status.json
+          if-no-files-found: error
+          retention-days: 7
