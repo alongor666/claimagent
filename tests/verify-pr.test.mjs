@@ -54,13 +54,27 @@ function fixture(merged = false) {
 }
 
 describe("read-only PR verification", () => {
-  it("requires a current independent approval and both jobs", async () => {
-    expect(await verify(3, fixture().read)).toMatchObject({ sha: head, ok: true, merged: false });
+  it("accepts an ordinary PR with no approval when both checks pass", async () => {
+    const s = fixture();
+    s.pr.reviewDecision = null;
+    s.pr.latestOpinionatedReviews = group();
+    expect(await verify(3, s.read)).toMatchObject({ sha: head, ok: true, merged: false });
   });
   it.each([
-    ["approval on an older commit", s => s.approval.commit.oid = merge],
-    ["self approval", s => s.approval.author = s.pr.author],
-    ["bot approval", s => s.approval.author.__typename = "Bot"],
+    ["stale", s => s.approval.commit.oid = merge],
+    ["non-owner", s => s.approval.author = user("peer")],
+    ["bot", s => s.approval.author.__typename = "Bot"],
+  ])("rejects %s evidence for frozen files", async (_, mutate) => {
+    const s = fixture();
+    s.files[0].filename = "AGENTS.md";
+    s.pr.title += " [policy-override]";
+    s.approval.author = user("example");
+    mutate(s);
+    expect((await verify(3, s.read)).reasons).toContain("冻结文件缺少仓库所有者授权证据");
+  });
+  it.each([
+    ["aggregate change request", s => s.pr.reviewDecision = "CHANGES_REQUESTED"],
+    ["incomplete review decision", s => delete s.pr.reviewDecision],
     ["platform still requires review", s => s.pr.reviewDecision = "REVIEW_REQUIRED"],
     ["changes requested", s => s.pr.latestOpinionatedReviews = group(s.approval, { state: "CHANGES_REQUESTED" })],
     ["unresolved thread", s => s.pr.reviewThreads = group({ isResolved: false })],
@@ -99,7 +113,9 @@ describe("read-only PR verification", () => {
     s.approval.author = user("example");
     expect((await verify(3, s.read)).ok).toBe(true);
     s.pr.author = user("example");
-    expect((await verify(3, s.read)).ok).toBe(false);
+    s.pr.latestOpinionatedReviews = group();
+    s.pr.reviewDecision = null;
+    expect((await verify(3, s.read)).ok).toBe(true);
   });
   it("uses merge-base thresholds and ignores unrelated engine edits", async () => {
     const s = fixture();

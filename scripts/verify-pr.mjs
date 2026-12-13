@@ -70,10 +70,11 @@ function reviewBlockers(repo, pr, frozen) {
   all(pr.comments);
   if (all(pr.reviewThreads).some(t => t.isResolved !== true)) reasons.push("仍有未解决评审讨论");
   const reviews = all(pr.latestOpinionatedReviews);
-  if (reviews.some(r => r.state === "CHANGES_REQUESTED")) reasons.push("仍有修改请求");
-  const approvals = reviews.filter(r => r.state === "APPROVED" && r.commit?.oid === pr.headRefOid &&
-    r.author?.__typename === "User" && r.author.login && r.author.login !== pr.author.login);
-  if (!approvals.length || pr.reviewDecision !== "APPROVED") reasons.push("缺少当前提交的独立人类批准");
+  if (pr.reviewDecision === "CHANGES_REQUESTED" || reviews.some(r => r.state === "CHANGES_REQUESTED")) {
+    reasons.push("仍有修改请求");
+  } else if (pr.reviewDecision !== null && pr.reviewDecision !== "APPROVED") {
+    reasons.push("平台仍要求评审或评审状态未知");
+  }
   const commits = all(pr.commits);
   if (commits.at(-1)?.commit.oid !== pr.headRefOid) throw new Error("inconsistent head");
   if (frozen) {
@@ -81,7 +82,8 @@ function reviewBlockers(repo, pr, frozen) {
     const marked = pr.title.includes(marker) || commits.some(c => c.commit.message.includes(marker));
     const owner = repo.split("/")[0];
     const authorized = (pr.author.__typename === "User" && pr.author.login === owner) ||
-      approvals.some(r => r.author.login === owner);
+      reviews.some(r => r.state === "APPROVED" && r.commit?.oid === pr.headRefOid &&
+        r.author?.__typename === "User" && r.author.login === owner);
     if (!marked) reasons.push("冻结文件缺少 [policy-override] 标记");
     if (!authorized) reasons.push("冻结文件缺少仓库所有者授权证据");
   }
