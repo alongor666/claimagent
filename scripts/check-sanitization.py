@@ -22,6 +22,7 @@ LOCAL_DENYLIST = ROOT / "private" / "sanitization-denylist.txt"
 GENERIC_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("Red-header document ID", re.compile(r"[〔【\[]20\d{2}[〕】\]]\d+号")),
     ("Share token / private URL", re.compile(r"share_token=|shr-[A-Za-z0-9]{12,}")),
+    ("WeCom webhook URL", re.compile(r"qyapi\.weixin\.qq\.com/cgi-bin/webhook/send\?key=[0-9a-fA-F-]{20,}")),
     ("API key / secret token", re.compile(r"(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,})")),
     ("Local macOS absolute user path", re.compile(r"/Users/[A-Za-z0-9._-]+/")),
     ("Mainland China mobile number", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
