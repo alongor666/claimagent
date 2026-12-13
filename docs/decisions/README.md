@@ -8,6 +8,8 @@
 | :--- | :--- | :--- |
 | [0001](0001-adopt-governance-baseline.md) | 采纳治理基线：AGENTS.md + 规则集 + PR 模板 + 变更闸门 | accepted |
 | [0002](0002-internal-access-gate.md) | 内部项目访问控制：复用平台登录闸 | accepted |
+| [0003](0003-pr-evidence.md) | 按现行治理基线核验 PR 证据 | proposed |
+| [0004](0004-optional-pr-review.md) | PR 独立评审按需发起，取代 0001、0003 中相应条款 | accepted |
 
 ## 规则
 
