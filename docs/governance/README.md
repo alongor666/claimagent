@@ -29,8 +29,9 @@ flowchart LR
     G -->|失败| A
     G -->|通过| R["AI 预评审"]
     R --> H["人类 approve"]
-    H --> M["合并"]
-    M --> D["部署 / 预览"]
+    H --> M["人工合并"]
+    M --> V["核对实际合并提交的主干检查"]
+    V --> D["部署 / 预览"]
 ```
 
 规则：
@@ -41,7 +42,7 @@ flowchart LR
 4. AI 预评审结论留在 PR 评论；人类 approve 才算数。
 5. 合并后确认主干 CI 绿，再进入部署。
 
-细则见 [pr-workflow.md](pr-workflow.md)（分支命名、评审 SLA、合并、单人仓例外）。
+细则见 [pr-workflow.md](pr-workflow.md)（分支命名、评审 SLA、合并、缺少评审人的处理）。
 
 ---
 
@@ -65,7 +66,7 @@ flowchart LR
 | `Sanitization Gate` | 敏感词 / 文号 / 密钥 / 本地路径 | 阻塞合并 |
 | 人工评审 | 至少 1 名人类 approve | 阻塞合并 |
 
-> 公开仓不启用 CODEOWNERS 文件（避免公开个人账号）；主干评审由 GitHub 规则集 `require 1 approval` 强制，owner 保留 admin bypass。配置命令见 [deploy-and-ruleset.md](deploy-and-ruleset.md)。
+> 公开仓不启用 CODEOWNERS 文件（避免公开个人账号）；主干评审由 GitHub 规则集 `require 1 approval` 强制，管理员的技术例外不构成免审授权。只读核查见 [deploy-and-ruleset.md](deploy-and-ruleset.md)。
 
 ---
 
