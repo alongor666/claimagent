@@ -18,6 +18,7 @@ function tagClass(effect) {
 
 function renderScripts() {
   const box = $("scripts");
+  if (!box) return;
   box.innerHTML = "";
   for (const c of state.cases) {
     const btn = document.createElement("button");
@@ -162,7 +163,7 @@ function bindGuards() {
 
 function bindRouteInput() {
   $("run-route").onclick = async () => {
-    const text = $("case-input").value.trim() || "日间小额刮擦，估损 3200 元";
+    const text = $("case-input").value.trim() || "车辆刮擦，估损 3200 元";
     const amount = Number((text.match(/(\d{3,6})/) || [])[1] || 3200);
     const facts = {
       id: "C-INPUT",
@@ -197,10 +198,6 @@ async function main() {
   bindFuse();
   bindGuards();
   bindRouteInput();
-  if (state.cases[0]) {
-    const first = document.querySelector(".scripts button");
-    await selectCase(state.cases[0], first);
-  }
 }
 
 main().catch((err) => {
