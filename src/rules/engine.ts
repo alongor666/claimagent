@@ -19,8 +19,20 @@ export const THRESHOLDS = {
   acceptanceOnsiteAbove: 50000,
 } as const;
 
+/** 业务时区固定，避免在 UTC 的 CI / 服务器上把日间误判为夜间。 */
+export const BUSINESS_TIMEZONE = process.env.BUSINESS_TIMEZONE ?? "Asia/Shanghai";
+
+export function hourInTimeZone(iso: string, timeZone = BUSINESS_TIMEZONE): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  return Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+}
+
 export function isNight(iso: string): boolean {
-  const hour = new Date(iso).getHours();
+  const hour = hourInTimeZone(iso);
   return hour < THRESHOLDS.selfServiceStartHour || hour >= THRESHOLDS.selfServiceEndHour;
 }
 

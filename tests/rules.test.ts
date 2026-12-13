@@ -100,8 +100,15 @@ describe("三级熔断", () => {
 });
 
 describe("时段判断", () => {
-  it("日间 / 夜间", () => {
+  it("日间 / 夜间（带偏移）", () => {
     expect(isNight("2026-12-14T10:20:00+08:00")).toBe(false);
     expect(isNight("2026-12-14T23:15:00+08:00")).toBe(true);
+  });
+
+  it("UTC 输入按业务时区判定，不受 CI 时区影响", () => {
+    // 02:20 UTC = 10:20 Asia/Shanghai
+    expect(isNight("2026-12-14T02:20:00Z")).toBe(false);
+    // 15:15 UTC = 23:15 Asia/Shanghai
+    expect(isNight("2026-12-14T15:15:00Z")).toBe(true);
   });
 });
