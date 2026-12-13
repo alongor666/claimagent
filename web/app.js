@@ -161,31 +161,112 @@ function bindGuards() {
   });
 }
 
+const customerRouteMessage = {
+  self_service: "您可以按提示继续线上自助拍照。",
+  onsite: "后续由查勘人员与您联系，请留意来电。",
+  major: "后续由理赔人员与您联系，确认现场情况。",
+  handover: "后续由工作人员与您确认办理方式。",
+};
+
+const estimateLabel = /(?:预估|预计|估计)?(?:估损(?:金额)?|损失金额|维修费(?:用)?)/;
+
+function parseEstimatedAmount(clauses) {
+  const estimated = clauses.flatMap((clause) => {
+    const label = clause.match(estimateLabel);
+    return label ? [clause.slice(label.index + label[0].length)] : [];
+  });
+  // 未标明估损时仅接受独立金额，不能把保费、免赔额等当作损失。
+  const candidates = estimated.length ? estimated : clauses.filter(clause => /^[\d,.\s]+万?\s*元$/.test(clause));
+  const found = [];
+
+  for (const clause of candidates) {
+    if (estimated.length && /不清楚|不确定|不明确|未确定|不知道|说不准|不详|未知|待定|待确认/.test(clause)) return null;
+    for (const match of clause.matchAll(/(?<![\d.+\-−])(?<!\d,)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(万)?\s*元/g)) {
+      const before = clause.slice(0, match.index);
+      const after = clause.slice(match.index + match[0].length);
+      if (/(?:\d\s*(?:万|元)?\s*[-~—–至到/或]|不[到足]|至少|最多|超过|高于|低于|少于|多于|[-−])\s*$/.test(before) ||
+          /^\s*(?:以上|以下|起步|[-~—–至到/或]\s*\d)/.test(after)) {
+        return null;
+      }
+      const [, amount, unit] = match;
+      const decimal = amount.replaceAll(",", "");
+      found.push(Number(unit ? decimal + "e4" : decimal));
+    }
+  }
+
+  return found.length === 1 && found[0] <= Number.MAX_SAFE_INTEGER ? found[0] : null;
+}
+
+function readRouteFacts(text) {
+  const normalized = text.normalize("NFKC");
+  const clauses = normalized.split(/(?<!\d),|,(?!\d)|[。;、\n]/).map((clause) => clause.trim());
+  const estimatedAmount = parseEstimatedAmount(clauses);
+  if (estimatedAmount === null) return null;
+
+  const refuseSelfService = /(?:不同意|不愿意?|不接受|不想|不要|拒绝|反对|取消).{0,12}自助|(?:转|找|要|联系|接入|切换|改[为走]|切到|需要|要求)人工|人工(?:客服|处理|服务)/;
+  const acceptSelfService = /^(?:(?:我(?:们)?|客户)\s*)?(?:明确\s*)?(?:同意|愿意|接受)\s*(?:使用|选择|走)?\s*(?:线上)?\s*自助(?:理赔|快处|处理)?\s*!?$/;
+  const injuryText = normalized.replace(/(?:无|没有|并无|不涉及)\s*(?:任何|人员?|人身)?\s*(?:人伤|受伤|伤亡|住院)/g, "");
+  const onsiteText = normalized.replace(/(?:不需要|不要求|不必|无需|不用|不要|无须)\s*(?:查勘员|工作人员|派人)?\s*(?:到场|去?现场(?:查勘)?)/g, "");
+  const riskFlags = [];
+  if (/水淹|火烧|盗抢/.test(normalized)) riskFlags.push("major_case");
+  if (/夜间|酒驾|逃逸|套牌/.test(normalized)) riskFlags.push("manual_flag");
+
+  return {
+    id: "C-INPUT",
+    reportedAt: new Date().toISOString(),
+    estimatedAmount,
+    hasInjury: /人伤|受伤|伤亡|住院/.test(injuryText),
+    customerWantsOnsite: /到场|现场查勘/.test(onsiteText),
+    consentSelfService: !refuseSelfService.test(normalized) && clauses.some((clause) => acceptSelfService.test(clause)),
+    riskFlags,
+    photos: [],
+  };
+}
+
 function bindRouteInput() {
-  $("run-route").onclick = async () => {
-    const text = $("case-input").value.trim() || "车辆刮擦，估损 3200 元";
-    const amount = Number((text.match(/(\d{3,6})/) || [])[1] || 3200);
-    const facts = {
-      id: "C-INPUT",
-      reportedAt: new Date().toISOString(),
-      estimatedAmount: amount,
-      hasInjury: /人伤|受伤|住院/.test(text),
-      customerWantsOnsite: /到场|现场查勘/.test(text),
-      consentSelfService: !/拒绝|不愿|不要自助/.test(text),
-      riskFlags: /夜间|酒驾|逃逸|套牌/.test(text) ? ["manual_flag"] : [],
-      photos: [],
-    };
-    const result = await api("api/route", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(facts),
-    });
-    renderDecision(result.decision);
-    renderSteps(result.steps);
-    const chat = $("chat");
-    chat.innerHTML = "";
-    addMsg(chat, "user", text);
-    addMsg(chat, "agent", result.decision.reason);
+  let latestRequest = 0;
+  const chat = $("chat");
+  const decision = $("decision");
+
+  function showStatus(text, message) {
+    chat.replaceChildren();
+    if (text) addMsg(chat, "user", text);
+    addMsg(chat, "agent", message);
+    decision.textContent = message;
+    renderSteps([]);
+  }
+
+  $("route-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const request = ++latestRequest;
+    const text = $("case-input").value.trim();
+    if (!text) {
+      showStatus("", "请输入报案描述");
+      return;
+    }
+    const facts = readRouteFacts(text);
+    if (!facts) {
+      showStatus(text, "请输入明确的估损金额，例如 3200 元。");
+      return;
+    }
+    showStatus(text, "正在分流…");
+
+    try {
+      const result = await api("api/route", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(facts),
+      });
+      if (request !== latestRequest) return;
+
+      chat.replaceChildren();
+      addMsg(chat, "user", text);
+      addMsg(chat, "agent", customerRouteMessage[result.decision.track] ?? "后续由工作人员与您联系。");
+      renderDecision(result.decision);
+      renderSteps(result.steps);
+    } catch {
+      if (request === latestRequest) showStatus(text, "分流请求失败，请重试。");
+    }
   };
 }
 

@@ -1,6 +1,7 @@
 import express from "express";
 import path from "node:path";
 import { orchestrate } from "./agents/orchestrator";
+import { InputError, parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "./api-input";
 import {
   checkAssessmentLock,
   checkAcceptance,
@@ -9,7 +10,6 @@ import {
   lowCarbonDecision,
 } from "./rules/engine";
 import { getCase, initStore, listCases } from "./store";
-import type { CaseFacts, PhotoMeta } from "./types";
 
 const PORT = Number(process.env.PORT ?? 8790);
 /** 部署在子路径时设置，例如 /demos/claimagent */
@@ -40,37 +40,21 @@ router.get("/api/cases/:id", (req, res) => {
 });
 
 router.post("/api/route", (req, res) => {
-  const facts = req.body as CaseFacts;
-  if (!facts || typeof facts.estimatedAmount !== "number") {
-    res.status(400).json({ error: "invalid facts payload" });
-    return;
-  }
-  res.json(orchestrate(facts));
+  res.json(orchestrate(parseCaseFacts(req.body)));
 });
 
 router.post("/api/guardrails/assessment", (req, res) => {
-  res.json(checkAssessmentLock(Boolean((req.body as { approved?: boolean }).approved)));
+  const { approved } = parseAssessment(req.body);
+  res.json(checkAssessmentLock(approved));
 });
 
 router.post("/api/guardrails/photo", (req, res) => {
-  res.json(checkPhoto(req.body as PhotoMeta));
+  res.json(checkPhoto(parsePhoto(req.body)));
 });
 
 router.post("/api/guardrails/acceptance", (req, res) => {
-  const body = req.body as {
-    lossAssessorId?: string;
-    acceptorId?: string;
-    amount?: number;
-    onsite?: boolean;
-  };
-  res.json(
-    checkAcceptance(
-      body.lossAssessorId ?? "",
-      body.acceptorId ?? "",
-      Number(body.amount ?? 0),
-      Boolean(body.onsite),
-    ),
-  );
+  const { lossAssessorId, acceptorId, amount, onsite } = parseAcceptance(req.body);
+  res.json(checkAcceptance(lossAssessorId.trim(), acceptorId.trim(), amount, onsite));
 });
 
 router.get("/api/fuse/:hours", (req, res) => {
@@ -96,6 +80,20 @@ router.get("/api/metrics", (_req, res) => {
 
 app.use(BASE || "/", router);
 app.use(BASE || "/", express.static(path.join(process.cwd(), "web")));
+
+const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res, next) => {
+  if (error instanceof InputError) {
+    res.status(400).json({ error: error.message });
+    return;
+  }
+  if (error instanceof SyntaxError && "type" in error && error.type === "entity.parse.failed") {
+    res.status(400).json({ error: "请求体必须是有效的 JSON 对象" });
+    return;
+  }
+  next(error);
+};
+
+app.use(handleInputError);
 
 app.listen(PORT, () => {
   console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);
