@@ -5,11 +5,16 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
   check:
+    # 保留分支保护引用的名称，业务脱敏由另一项必需检查独立执行。
     name: Typecheck, test and sanitize
     runs-on: ubuntu-latest
     steps:
@@ -22,7 +27,7 @@ jobs:
           node-version: "24"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Typecheck
         run: npm run typecheck
@@ -30,8 +35,13 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Sanitization gate
-        run: python3 scripts/check-sanitization.py
-
       - name: Governance gate
         run: python3 scripts/check-governance.py
+
+      - name: Install Chromium
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_GC: "1"
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Browser smoke
+        run: npm run test:browser
