@@ -29,14 +29,14 @@
           <span class="muted">企微 1V1 专属群</span>
         </div>
 
-        <div class="chat" id="chat">
-          <div class="msg agent">输入报案描述，点击「运行分流」查看 Agent 决策。</div>
+        <div class="chat" id="chat" role="log">
+          <div class="msg agent">请描述事故并写明估损金额，例如 3200 元。愿意线上自助时，请写「同意自助」。</div>
         </div>
 
-        <div class="chat-input">
-          <input id="case-input" placeholder="输入报案描述（演示用）" />
-          <button id="run-route">运行分流</button>
-        </div>
+        <form class="chat-input" id="route-form">
+          <input id="case-input" aria-label="报案描述" placeholder="输入报案描述（演示用）" />
+          <button id="run-route" type="submit">运行分流</button>
+        </form>
       </section>
 
       <section class="pane">
