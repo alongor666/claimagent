@@ -13,7 +13,9 @@ const previous = { metrics: { lastDeploy: "2026-01-01", lastCi: "success", lastC
 function refresh(runs, { next = sha, total = runs.length } = {}) {
   let reads = 0;
   return refreshStatus(previous, "example/project", ([cmd, endpoint]) => {
-    if (cmd !== "api") return [];
+    if (endpoint === "graphql") return { data: { repository: {
+      issues: { totalCount: 0 }, pullRequests: { totalCount: 0 },
+    } } };
     if (endpoint.endsWith("/branches/main")) return { commit: { sha: ++reads === 1 ? sha : next } };
     if (runs instanceof Error) throw runs;
     return { total_count: total, workflow_runs: runs };
@@ -56,4 +58,27 @@ describe("主干工作流状态", () => {
       warn.mockRestore();
     }
   });
+});
+
+it("任务与 PR 查询异常时不把历史数量标为本次快照", () => {
+  const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const stale = { metrics: { openIssues: 10, openPRs: 5, lastCi: "success" } };
+    const status = refreshStatus(stale, "example/project", () => { throw new Error("offline"); });
+    expect(status.metrics).toMatchObject({ openIssues: null, openPRs: null, lastCi: "unknown", lastCiSha: null });
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+it("任务和 PR 显示完整数量，不受列表前 100 条限制", () => {
+  const result = refreshStatus(previous, "example/project", ([cmd, endpoint]) => {
+    if (cmd !== "api") return [];
+    if (endpoint === "graphql") return { data: { repository: {
+      issues: { totalCount: 201 }, pullRequests: { totalCount: 131 },
+    } } };
+    if (endpoint.endsWith("/branches/main")) return { commit: { sha } };
+    return { total_count: 2, workflow_runs: [ci, scan] };
+  });
+  expect(result.metrics).toMatchObject({ openIssues: 201, openPRs: 131 });
 });

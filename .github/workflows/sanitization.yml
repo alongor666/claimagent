@@ -4,10 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 concurrency:
   group: sanitization-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}-${{ github.event_name }}
@@ -42,3 +44,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash scripts/scan-commits.sh "$BASE" "$HEAD_SHA"
+
+      - name: Check PR evidence
+        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/verify-pr.mjs --evidence-only "$PR_NUMBER" "$PR_HEAD" "$GITHUB_REPOSITORY"

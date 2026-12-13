@@ -51,12 +51,24 @@ function summarize(runs, sha) {
 export function refreshStatus(status, repo, query = gh) {
   // A refresh is not a deployment. Never carry a previous green result across a failed read.
   const metrics = { ...status.metrics, lastCi: "unknown", lastCiSha: null };
-  for (const [kind, key] of [["issue", "openIssues"], ["pr", "openPRs"]]) {
-    try {
-      metrics[key] = query([kind, "list", "--repo", repo, "--state", "open", "--limit", "100", "--json", "number"]).length;
-    } catch (err) {
-      console.error(`跳过 ${kind}：${err.message.split("\n")[0]}`);
-    }
+  const [owner, name] = repo.split("/");
+  try {
+    const result = query(["api", "graphql", "-f", "owner=" + owner, "-f", "name=" + name, "-f",
+      `query=query($owner:String!, $name:String!) {
+        repository(owner:$owner, name:$name) {
+          issues(states:OPEN) { totalCount }
+          pullRequests(states:OPEN) { totalCount }
+        }
+      }`]);
+    const { issues, pullRequests } = result.data.repository;
+    if (result.errors?.length || ![issues.totalCount, pullRequests.totalCount]
+        .every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error("记录不全");
+    metrics.openIssues = issues.totalCount;
+    metrics.openPRs = pullRequests.totalCount;
+  } catch {
+    console.error("任务与 PR 数量未核实");
+    metrics.openIssues = null;
+    metrics.openPRs = null;
   }
   const readMain = () => query(["api", `repos/${repo}/branches/main`]).commit.sha;
   try {
