@@ -52,35 +52,17 @@ Restart=always
 
 ## 4. 主干规则集
 
-公开仓不启用 CODEOWNERS 文件；用 GitHub 分支保护强制「PR + 1 人类 approve」：
+公开仓不启用 CODEOWNERS。仅做只读核查，避免用过时的配置示例覆盖在线保护。
 
 ```bash
-gh api --method PUT repos/<owner>/<repo>/branches/main/protection \
-  --input - <<'JSON'
-{
-  "required_status_checks": null,
-  "enforce_admins": false,
-  "required_pull_request_reviews": {
-    "required_approving_review_count": 1,
-    "dismiss_stale_reviews": true
-  },
-  "restrictions": null,
-  "allow_force_pushes": false,
-  "allow_deletions": false
-}
-JSON
+gh api "repos/{owner}/{repo}/branches/main/protection" \
+  --jq '{reviews: .required_pull_request_reviews, checks: .required_status_checks, admins: .enforce_admins.enabled, force: .allow_force_pushes.enabled, delete: .allow_deletions.enabled}'
+gh api "repos/{owner}/{repo}/rules/branches/main"
 ```
 
-- `enforce_admins: false`：owner 保留 bypass，避免被自己的规则锁死。
-- 必需检查由 CI 展示；如需强制，先把 job 名固定为稳定上下文再加 `required_status_checks`。
-- 协作者只能通过 PR 进入主干；Agent 无合并权。
-
-验证：
-
-```bash
-gh api repos/<owner>/<repo>/branches/main/protection \
-  --jq '{reviews: .required_pull_request_reviews.required_approving_review_count, admins: .enforce_admins.enabled}'
-```
+- 核查传统保护和有效规则集。要求 PR、批准人数为 0、保留旧批准失效设置、禁强推与删除。
+- GitHub Actions 的两项必需检查为 `Typecheck, test and sanitize` 和 `Scan for sensitive content`。不得清空必需检查。
+- 当前未强制管理员执行保护。此配置不授予跳过检查的权限。出现偏差时交 owner 核实，Agent 不得擅自更改保护。
 
 ## 5. 回滚
 
@@ -88,6 +70,6 @@ gh api repos/<owner>/<repo>/branches/main/protection \
 | :--- | :--- |
 | 应用 | 重新上传上一版 `server.cjs` + `systemctl restart claimagent` |
 | 反向代理 | 恢复备份片段 + `systemctl reload nginx` |
-| 规则集 | `gh api --method DELETE repos/<owner>/<repo>/branches/main/protection` |
+| 规则集 | 由 owner 从变更前备份恢复完整保护并复核两项必需检查，禁止删除保护 |
 
 回滚后必须重新跑健康检查与首页验证，不能只看服务 `active`。

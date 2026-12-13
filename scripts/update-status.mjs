@@ -3,7 +3,7 @@
  * Refresh the public status page data from GitHub.
  *
  * - open issues / open PRs
- * - latest CI conclusion
+ * - main commit and both required push workflows
  * - updatedAt
  *
  * Phases and announcements stay manual: edit web/status/status.json.
@@ -29,54 +29,59 @@ function inferRepo() {
   return out;
 }
 
-const REPO = inferRepo();
-const dryRun = process.argv.includes("--dry-run");
-
 function gh(args) {
   const out = execFileSync("gh", args, { encoding: "utf-8" });
   return JSON.parse(out);
 }
 
-function count(kind) {
-  try {
-    const rows = gh([kind, "list", "--repo", REPO, "--state", "open", "--limit", "100", "--json", "number"]);
-    return rows.length;
-  } catch (err) {
-    console.error(`跳过 ${kind}：${err.message.split("\n")[0]}`);
-    return null;
-  }
+function summarize(runs, sha) {
+  const results = ["ci.yml", "sanitization.yml"].map(file => {
+    const [latest] = runs.filter(run =>
+      run.path === `.github/workflows/${file}` && run.event === "push" &&
+      run.head_branch === "main" && run.head_sha === sha
+    ).sort((a, b) => b.run_number - a.run_number || b.run_attempt - a.run_attempt);
+    if (!latest) return "unknown";
+    if (latest.status !== "completed") return "pending";
+    return latest.conclusion || "unknown";
+  });
+  if (results.includes("failure")) return "failure";
+  return results.find(result => result !== "success") ?? "success";
 }
 
-function latestCi() {
-  try {
-    const rows = gh(["run", "list", "--repo", REPO, "--limit", "1", "--json", "status,conclusion"]);
-    const run = rows[0];
-    if (!run) return null;
-    return run.status === "completed" ? run.conclusion : run.status;
-  } catch (err) {
-    console.error(`跳过 CI：${err.message.split("\n")[0]}`);
-    return null;
+export function refreshStatus(status, repo, query = gh) {
+  // A refresh is not a deployment. Never carry a previous green result across a failed read.
+  const metrics = { ...status.metrics, lastCi: "unknown", lastCiSha: null };
+  for (const [kind, key] of [["issue", "openIssues"], ["pr", "openPRs"]]) {
+    try {
+      metrics[key] = query([kind, "list", "--repo", repo, "--state", "open", "--limit", "100", "--json", "number"]).length;
+    } catch (err) {
+      console.error(`跳过 ${kind}：${err.message.split("\n")[0]}`);
+    }
   }
+  const readMain = () => query(["api", `repos/${repo}/branches/main`]).commit.sha;
+  try {
+    const sha = readMain();
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("主干提交无效");
+    const { total_count, workflow_runs } = query(["api",
+      `repos/${repo}/actions/runs?branch=main&event=push&head_sha=${sha}&per_page=100`]);
+    if (workflow_runs.length !== total_count) throw new Error("工作流记录不完整");
+    if (readMain() !== sha) throw new Error("核验期间主干已更新");
+    metrics.lastCiSha = sha;
+    metrics.lastCi = summarize(workflow_runs, sha);
+  } catch (err) {
+    console.error(`主干 CI 未核实：${err.message.split("\n")[0]}`);
+  }
+  return { ...status, metrics, updatedAt: new Date().toISOString() };
 }
 
-const status = JSON.parse(fs.readFileSync(FILE, "utf-8"));
-status.metrics = status.metrics || {};
-
-const issues = count("issue");
-const prs = count("pr");
-const ci = latestCi();
-
-if (issues !== null) status.metrics.openIssues = issues;
-if (prs !== null) status.metrics.openPRs = prs;
-if (ci) status.metrics.lastCi = ci;
-status.metrics.lastDeploy = new Date().toISOString().slice(0, 10);
-status.updatedAt = new Date().toISOString();
-
-const text = JSON.stringify(status, null, 2) + "\n";
-if (dryRun) {
-  console.log(text);
-} else {
-  fs.writeFileSync(FILE, text, "utf-8");
-  console.log(`updated ${FILE}`);
-  console.log(`issues=${status.metrics.openIssues} prs=${status.metrics.openPRs} ci=${status.metrics.lastCi}`);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const status = refreshStatus(JSON.parse(fs.readFileSync(FILE, "utf-8")), inferRepo());
+  const text = JSON.stringify(status, null, 2) + "\n";
+  if (process.argv.includes("--dry-run")) {
+    process.stdout.write(text);
+  } else {
+    fs.writeFileSync(FILE, text, "utf-8");
+    console.log(`updated ${FILE}`);
+    console.log(`issues=${status.metrics.openIssues} prs=${status.metrics.openPRs} ci=${status.metrics.lastCi}`);
+  }
 }

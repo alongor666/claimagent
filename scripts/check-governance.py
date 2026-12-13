@@ -33,7 +33,7 @@ FORBIDDEN_PREFIXES = ("private/", "dist/")
 FORBIDDEN_EXACT = {".env"}
 FORBIDDEN_SUFFIXES = (".db",)
 
-ADR_SECTIONS = ["## 背景", "## 决定", "## 后果", "## 回滚"]
+ADR_SECTIONS = ["## 背景", "## 选项", "## 决定", "## 后果", "## 回滚"]
 
 # Built piecewise so this file itself does not contain a literal local path.
 ABSOLUTE_PATH = re.compile("/" + "Users" + r"/[A-Za-z0-9._-]+/")
@@ -43,13 +43,13 @@ ADR_NAME = re.compile(r"^\d{4}-[a-z0-9-]+\.md$")
 
 def tracked_files() -> list[str]:
     res = subprocess.run(
-        ["git", "ls-files"],
+        ["git", "ls-files", "-z"],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
     )
-    return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    return [name for name in res.stdout.split("\0") if name]
 
 
 def check_required(findings: list[str]) -> None:
@@ -68,15 +68,32 @@ def check_forbidden(files: list[str], findings: list[str]) -> None:
             findings.append(f"[FORBIDDEN ARTIFACT] {rel}")
 
 
-def check_adr(findings: list[str]) -> None:
-    adr_dir = ROOT / "docs" / "decisions"
-    if not adr_dir.exists():
-        return
-    for path in sorted(adr_dir.glob("*.md")):
+def check_adr(findings: list[str], root: Path = ROOT) -> None:
+    adr_dir = root / "docs" / "decisions"
+    records = sorted(p for p in adr_dir.glob("*.md") if p.name != "README.md")
+    if not records:
+        findings.append("[ADR] no decision records")
+    for number, path in enumerate(records, start=1):
         if not ADR_NAME.match(path.name):
+            findings.append(f"[ADR] invalid name: {path.name}")
             continue
-        text = path.read_text(encoding="utf-8")
-        missing = [s for s in ADR_SECTIONS if s not in text]
+        if int(path.name[:4]) != number:
+            findings.append(f"[ADR] expected {number:04d}, found {path.name}")
+        text = re.sub(r"<!--.*?-->", "", path.read_text(encoding="utf-8"), flags=re.S)
+        sections = set()
+        heading = fence = ""
+        for line in text.splitlines():
+            line = line.strip()
+            if fence:
+                if line.startswith(fence) and not line.strip(fence[0]):
+                    fence = ""
+            elif match := re.match(r"^`{3,}|^~{3,}", line):
+                fence = match.group()
+            elif line.startswith(("## ", "# ")):
+                heading = line
+            elif heading and line:
+                sections.add(heading)
+        missing = [s for s in ADR_SECTIONS if s not in sections]
         if missing:
             findings.append(f"[ADR] {path.name} missing sections: {', '.join(missing)}")
 

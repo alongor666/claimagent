@@ -1,7 +1,7 @@
 # 决策记录：<标题>
 
 ```yaml
-id: D-YYYY-NNN
+id: NNNN
 date:
 owner:
 status: proposed | accepted | superseded
@@ -26,7 +26,10 @@ status: proposed | accepted | superseded
 
 - 影响范围
 - 需要同步修改的文档 / 代码
-- 回滚方式
+
+## 回滚
+
+恢复步骤、代价与验证方法。
 
 ## 关联
 
