@@ -73,6 +73,7 @@ flowchart LR
 
 - [rules.md](rules.md)：PR、验证、测试、数据、部署、安全、减法、记忆。
 - [change-gate.md](change-gate.md)：什么必须写 ADR，五要素与流程。
+- [internal-platform.md](internal-platform.md)：内部平台复用、登录闸与共享基础设施。
 - [../decisions/](../decisions/)：决策记录（append-only）。
 
 ---
