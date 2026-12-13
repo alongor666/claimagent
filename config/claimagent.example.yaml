@@ -1,0 +1,172 @@
+# ClaimAgent 配置样例
+#
+# 说明：
+# 1. 本文件中的数值均为「行业参考默认值」，不代表任何机构的正式制度。
+# 2. 生产使用前，必须由合规、业务与精算部门按当地监管要求重新校准。
+# 3. 不要在本文件中写入任何真实机构名、人名、案件数据或密钥。
+# 4. 本地覆盖请使用 claimagent.local.yaml（已被 .gitignore 排除）。
+
+project:
+  name: ClaimAgent
+  environment: example        # example | staging | production
+  locale: zh-CN
+  timezone: Asia/Shanghai
+
+# ── 分流闸（动态路径） ─────────────────────────────────────────────
+routing:
+  self_service:
+    # 四重 AND：全部满足才允许进入自助/视频快处轨
+    window:
+      start: "06:00"
+      end: "22:00"
+    max_estimated_amount: 5000        # 元
+    require_no_risk_flag: true        # 不得命中 14 类风险红旗
+    require_customer_consent: true    # 客户自愿线上
+  onsite:
+    # 命中任一条件即强制现场查勘
+    nighttime_window: ["22:00", "06:00"]
+    amount_range: [5000, 10000]       # 元，此区间默认现场
+    minor_injury: true
+    customer_request_onsite: true
+  major_case:
+    vehicle_property_threshold: 10000 # 元
+    injury_threshold: 30000           # 元
+    require_lock_after_assign: true   # 首立达门槛后禁止改派回普通岗
+    require_approval_before_filing: true  # 先报后审再立案
+
+# ── 时效与三级熔断 ────────────────────────────────────────────────
+sla:
+  clock:
+    default: natural_hours          # natural_hours | business_hours | business_days
+    business_calendar: cn-default
+  fuse:
+    l1_remind_hours: 3              # 橙色提醒：直接责任人
+    l2_escalate_hours: 18           # 红色预警：抄送机构经理
+    l3_breach_hours: 24             # 黑色熔断：升级分公司
+    l3_buffer_ratio: 0.20           # 距红线剩余 20% 时提前熔断
+  blackholes:
+    repair_inspection_wait:
+      enabled: true
+      warning: "3h"
+      escalate: "18h"
+    low_carbon_repair:
+      enabled: true
+      warning: "3h"
+      escalate: "18h"
+    total_loss_salvage:
+      enabled: true
+      warning: "3h"
+      escalate: "18h"
+    minor_injury_mediation:
+      enabled: true
+      warning: "3h"
+      escalate: "18h"
+    assessment_dispute:
+      enabled: true
+      warning: "3h"
+      escalate: "18h"
+
+# ── 规则护栏 ──────────────────────────────────────────────────────
+guardrails:
+  r1_repair_shop_forbidden:
+    enabled: true
+    block_on_account_match: true
+    block_on_image_match: true
+  r2_third_party_property_survey:
+    enabled: true
+    min_quotes: 2                   # 引入第三方须 ≥2 家背靠背报价
+  r3_acceptance_separation:
+    enabled: true
+    onsite_required_above: 50000    # 元
+  r4_assessment_lock:
+    enabled: true
+    allow_preview_before_approval: false
+  r5_major_case_lock:
+    enabled: true
+  r6_video_fuse:
+    enabled: true
+    fuse_minutes: 20
+  r7_cancel_requires_photo:
+    enabled: true
+  r8_image_five_dimension:
+    enabled: true
+    block_gallery_import: true
+    gps_deviation_km: 1.0
+  r9_pricing_and_low_carbon:
+    enabled: true
+    max_management_fee: 5000        # 元
+    brand_part_cost_ratio: 0.80     # 品牌/适用件成本 ≤ 原厂件 80%
+    low_carbon:
+      bumper_crack_cm: 10
+      lamp_scratch_mm: 1
+      glass_crack_cm: 2
+  r10_salvage:
+    enabled: true
+    inquiry_threshold_ratio: 0.40   # 乘用车外观估损 ≥ 实际价值 40% 必询残
+    self_retain_multiplier: 1.2     # 自留抵扣 ≥ 最高报价 × 1.2
+    package_repair_ratio: 0.85      # 包干修复 ≤ 正常核价 × 85%
+  r11_subrogation:
+    enabled: true
+    response_business_days: 10      # 清付反馈时限
+    litigation_after_days: 90       # 超期强制移交合规诉讼
+  r12_outsourcing:
+    enabled: true
+    approval_tiers: [30000, 50000]  # 元，分档审批
+    block_claim_before_investigation_closed: true
+    dispute_observation_months: 6
+
+# ── 对客信息边界 ──────────────────────────────────────────────────
+outbound:
+  whitelist:
+    - progress
+    - owner_contact
+    - eta_range
+    - missing_documents
+    - approved_assessment
+    - payment_receipt
+  blacklist:
+    - unapproved_amount
+    - internal_discount
+    - risk_score
+    - investigation_plan
+    - internal_escalation
+  rate_limit:
+    max_proactive_per_day: 2        # 同一客户 24h 内主动触达上限（关键节点除外）
+
+# ── 人机分级 ──────────────────────────────────────────────────────
+hitl:
+  level1_auto:
+    - progress_card
+    - missing_document_reminder
+    - photo_guide
+    - safety_tip
+    - payment_confirmation
+  level2_draft:
+    - liability_explanation
+    - subrogation_guidance
+    - amount_dispute
+    - neutral_investigation_notice
+    - emotional_comfort
+  level3_handover:
+    - injury_hospitalized
+    - regulatory_complaint
+    - severe_conflict
+    - customer_requests_human
+
+# ── 模型网关 ──────────────────────────────────────────────────────
+model:
+  provider: deepseek                # 仅限国产模型
+  allow_foreign_models: false
+  timeout_seconds: 8
+  fallback: handover_to_human       # 超时/失败降级
+  pii_redaction: true
+  audit:
+    log_prompt_digest: true
+    log_token_cost: true
+
+# ── 财务口径 ──────────────────────────────────────────────────────
+roi:
+  currency: CNY
+  include_misblock_cost: true       # 误拦成本计入负项
+  deduplicate_accounts: true
+  scenario: conservative            # conservative | baseline | optimistic
