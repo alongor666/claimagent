@@ -283,7 +283,7 @@ docker build -t claimagent . && docker run --rm -p 8790:8790 claimagent
 - 三条合成剧本：日间小额、夜间重案、SLA 黑洞。
 - 所有数据均为合成数据，不含真实客户信息。
 
-> **Windows 旧 clone 迁移**：如果 `.mjs` 仍是 CRLF（旧 clone 拉取新提交后可能如此），最稳是删掉旧目录重新 clone；不想删就先 commit/stash，再执行 `git rm --cached -r . && git reset --hard`（会丢弃未提交改动，务必先保存）。
+> **Windows 旧 clone 迁移**：如果 `.mjs` 仍是 CRLF（旧 clone 拉取新提交后可能如此），最稳是删掉旧目录重新 clone；不想删就先 commit/stash，再执行 `git rm --cached -r . && git reset --hard`（会丢弃未提交改动，务必先保存）。自检：`git ls-files --eol "*.mjs"` 应无 `w/crlf`。
 
 ---
 

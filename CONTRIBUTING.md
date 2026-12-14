@@ -58,7 +58,7 @@ cp config/claimagent.example.yaml config/claimagent.local.yaml
 
 > `config/*.local.*` 与 `.env` 已被 `.gitignore` 排除，请勿提交。
 >
-> **Windows 旧 clone 迁移**：如果 `.mjs` 仍是 CRLF，最稳是删掉旧目录重新 clone；不想删就先 commit/stash，再执行 `git rm --cached -r . && git reset --hard`（会丢弃未提交改动）。
+> **Windows 旧 clone 迁移**：如果 `.mjs` 仍是 CRLF，最稳是删掉旧目录重新 clone；不想删就先 commit/stash，再执行 `git rm --cached -r . && git reset --hard`（会丢弃未提交改动，务必先保存）。自检：`git ls-files --eol "*.mjs"` 应无 `w/crlf`。
 
 ---
 

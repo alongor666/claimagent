@@ -1,4 +1,6 @@
 // Synthetic GitHub responses only. No GitHub access or real user data.
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runCli, verify, verifyEvidence } from "../scripts/verify-pr.mjs";
 
@@ -219,5 +221,18 @@ describe("PR evidence CLI", () => {
     };
     expect(await runCli(["--evidence-only", "3", sha, repo], s.read, io)).toBe(code);
     expect(output.join("\n")).toMatch(message);
+  });
+});
+
+describe("PR evidence CLI entry", () => {
+  it("returns usage exit 2 through the real process boundary", () => {
+    const script = fileURLToPath(new URL("../scripts/verify-pr.mjs", import.meta.url));
+    const result = spawnSync(process.execPath, [script, "--evidence-only", "invalid"], {
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/用法/);
   });
 });
