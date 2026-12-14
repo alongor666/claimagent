@@ -6,8 +6,10 @@ import { pathToFileURL } from "node:url";
 import { isFrozen, thresholds } from "./pr-policy.mjs";
 
 const run = promisify(execFile);
+const ghBin = process.env.GH_BIN || "gh";
+const ghShell = process.platform === "win32" && Boolean(process.env.GH_BIN);
 async function gh(...args) {
-  const { stdout } = await run("gh", args, { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 });
+  const { stdout } = await run(ghBin, args, { timeout: 30_000, maxBuffer: 8 * 1024 * 1024, shell: ghShell });
   return JSON.parse(stdout);
 }
 

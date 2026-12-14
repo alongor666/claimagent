@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
 // 合成决策在临时目录中执行正式检查，不改仓库历史。
+const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 const template = readFileSync("templates/decision.md", "utf8");
 function scan(records) {
-  return JSON.parse(execFileSync("python3", ["-c", `
+  return JSON.parse(execFileSync(python, ["-X", "utf8", "-c", `
 import json, runpy, sys, tempfile
 from pathlib import Path
 check = runpy.run_path("scripts/check-governance.py")["check_adr"]
@@ -17,7 +18,7 @@ with tempfile.TemporaryDirectory() as root:
     findings = []
     check(findings, Path(root))
     print(json.dumps(findings))
-`], { input: JSON.stringify(records), encoding: "utf8" }));
+`], { input: JSON.stringify(records), encoding: "utf8", env: { ...process.env, PYTHONIOENCODING: "utf-8" } }));
 }
 
 test("模板有效，五个要素逐项缺失必须失败，示例或空标题不算正文", () => {

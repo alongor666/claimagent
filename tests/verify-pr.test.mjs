@@ -222,16 +222,31 @@ describe("PR evidence CLI", () => {
         graphql: { data: { repository: { pullRequest: s.pr } } },
         [`repos/${repo}/pulls/3/files?per_page=100`]: incomplete ? [] : s.files,
       };
-      writeFileSync(join(directory, "gh"), `#!/usr/bin/env node
+      const isWindows = process.platform === "win32";
+      writeFileSync(join(directory, "gh.js"), `#!/usr/bin/env node
 const [kind, path] = process.argv.slice(2);
 const result = JSON.parse(process.env.SYNTHETIC_GITHUB)[path];
 if (kind !== "api" || result === undefined) process.exit(1);
 process.stdout.write(JSON.stringify(result));
 `, { mode: 0o700 });
+      let ghBin = join(directory, "gh");
+      if (isWindows) {
+        ghBin = join(directory, "gh.cmd");
+        writeFileSync(ghBin, `@echo off\r\n"${process.execPath}" "%~dp0gh.js" %*\r\n`);
+      } else {
+        writeFileSync(ghBin, `#!/usr/bin/env node
+const [kind, path] = process.argv.slice(2);
+const result = JSON.parse(process.env.SYNTHETIC_GITHUB)[path];
+if (kind !== "api" || result === undefined) process.exit(1);
+process.stdout.write(JSON.stringify(result));
+`, { mode: 0o700 });
+      }
       const script = fileURLToPath(new URL("../scripts/verify-pr.mjs", import.meta.url));
       const env = {
         ...process.env,
-        PATH: [directory, process.env.PATH].join(delimiter),
+        ...(isWindows
+          ? { GH_BIN: ghBin }
+          : { PATH: [directory, process.env.PATH].join(delimiter) }),
         SYNTHETIC_GITHUB: JSON.stringify(api),
       };
       const result = spawnSync(process.execPath, [script, "--evidence-only", "3", sha, repo],
