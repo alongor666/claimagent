@@ -59,6 +59,14 @@ function post(path: string, payload: unknown) {
   });
 }
 
+it("仅在超过 24 小时后返回三级熔断", async () => {
+  for (const [hours, level] of [[23.99, "L2"], [24, "L2"], [24.01, "L3"]] as const) {
+    const response = await fetch(origin + "/api/fuse/" + hours);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ hours, level });
+  }
+});
+
 describe("分流接口", () => {
   it.each([
     [facts, "D9_SELF_SERVICE"],

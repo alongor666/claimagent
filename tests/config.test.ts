@@ -58,7 +58,7 @@ guardrails:
   expect(rules.isNight("2026-12-14T11:00:00+08:00")).toBe(true);
   expect(rules.route({ ...facts, estimatedAmount: 30000 }).track).toBe("onsite");
   expect(rules.route({ ...facts, estimatedAmount: 30000, hasInjury: true }).track).toBe("major");
-  expect([1, 2, 4, 6].map(rules.fuseLevel)).toEqual(["none", "L1", "L2", "L3"]);
+  expect([1, 2, 4, 6, 6.01].map(rules.fuseLevel)).toEqual(["none", "L1", "L2", "L2", "L3"]);
   expect(rules.checkAcceptance("a", "b", 20000).effect).toBe("require_human");
   expect(rules.checkPhoto({ source: "camera", gpsKm: 2 }).effect).toBe("allow");
   expect(rules.lowCarbonDecision({ part: "bumper", damageCm: 6, replaceQuote: 500 }).action).toBe("replace");
