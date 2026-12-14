@@ -11,6 +11,7 @@
 | [0003](0003-pr-evidence.md) | 按现行治理基线核验 PR 证据 | proposed |
 | [0004](0004-optional-pr-review.md) | PR 独立评审按需发起，取代 0001、0003 中相应条款 | accepted |
 | [0005](0005-injury-estimate.md) | 人伤与车物估损如何区分，待业务裁定 | proposed |
+| [0006](0006-production-drift-pr-gates.md) | 创建 PR 与合并前校验网页、规则、代码和知识漂移 | accepted |
 
 ## 规则
 
