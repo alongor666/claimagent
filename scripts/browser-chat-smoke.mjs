@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { chromium } from "playwright";
+
+// 独立隔离服务与内存库，使用双浏览器上下文模拟「客户手机（个人微信）」与「理赔岗桌面（企业微信）」真实实时互通。
+const probe = createServer().listen(0, "127.0.0.1");
+await once(probe, "listening");
+const { port } = probe.address();
+probe.close();
+await once(probe, "close");
+
+const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
+  env: {
+    ...process.env,
+    PORT: String(port),
+    BASE_PATH: "",
+    CHAT_BASE_PATH: "/demos/chat",
+    DB_PATH: ":memory:",
+    BUSINESS_TIMEZONE: "Asia/Shanghai",
+    DEEPSEEK_API_KEY: "",
+  },
+  stdio: ["ignore", "pipe", "inherit"],
+  timeout: 60_000,
+});
+
+let browser;
+try {
+  const [line] = await Promise.race([
+    once(server.stdout, "data"),
+    once(server, "exit").then(([code]) => {
+      throw new Error(`服务提前退出（${code}）`);
+    }),
+  ]);
+  const origin = `http://127.0.0.1:${port}`;
+  const chatOrigin = `${origin}/demos/chat/`;
+  assert.ok(line.toString().includes(origin), "服务启动地址异常");
+
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+      ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
+      : {}),
+  });
+
+  // 1. 通过大厅创建专项群并进入同屏双端演练台
+  const stageCtx = await browser.newContext({ viewport: { width: 1440, height: 920 } });
+  const stagePage = await stageCtx.newPage();
+  const stageErrors = [];
+  stagePage.on("pageerror", (e) => stageErrors.push(e.message));
+  await stagePage.goto(chatOrigin);
+  await stagePage.locator('[data-launch-scenario="C-DAY-001"]').click();
+  await stagePage.waitForURL(/view=stage/);
+  await stagePage.locator(".stage-code").waitFor({ state: "visible" });
+  const codeBanner = await stagePage.locator(".stage-code").innerText();
+  const match = codeBanner.match(/客户口令：([A-Z0-9]{6})/);
+  assert.ok(match, `未找到 6 位客户口令：${codeBanner}`);
+  const customerJoinCode = match[1];
+  console.log(`同屏演练台加载成功，客户加入口令：${customerJoinCode}`);
+
+  // 2. 独立浏览器上下文 A：理赔岗（企业微信桌面端 1440×900）
+  const adjUrl = await stagePage.getByRole("link", { name: "新窗口开理赔岗企微端" }).getAttribute("href");
+  const adjCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const adjPage = await adjCtx.newPage();
+  const adjErrors = [];
+  adjPage.on("pageerror", (e) => adjErrors.push(e.message));
+  await adjPage.goto(adjUrl);
+  await adjPage.locator(".role-shell--adjuster").waitFor({ state: "visible" });
+
+  // 3. 独立浏览器上下文 B：客户（个人微信手机视口 393×844，凭扫码直达链接入群）
+  const cusCtx = await browser.newContext({ viewport: { width: 393, height: 844 } });
+  const cusPage = await cusCtx.newPage();
+  const cusErrors = [];
+  cusPage.on("pageerror", (e) => cusErrors.push(e.message));
+  await cusPage.goto(`${chatOrigin}?join=${customerJoinCode}`);
+  await cusPage.locator(".role-shell--customer").waitFor({ state: "visible" });
+  assert.ok(!cusPage.url().includes("join="), "口令应从地址栏清除");
+
+  // 4. 客户侧绝不能看到内部规则号或估损金额
+  const cusInitText = await cusPage.locator(".stream").innerText();
+  assert.match(cusInitText, /专属理赔服务群已建立/);
+  assert.doesNotMatch(cusInitText, /D9_|R5_|R8_|3,200|内部估损/);
+  console.log("客户微信端初始化通过，黑名单信息完全不可见");
+
+  // 5. 客户点击「自愿线上自助拍照」-> 实时同步到理赔岗企微端
+  await cusPage.locator('[data-card-action="consent_self_service"]').first().click();
+  await cusPage.locator(".claim-card-title", { hasText: "已为您开启极速线上自助通道" }).waitFor({ state: "visible" });
+  await adjPage.locator(".claim-card-title", { hasText: "客户意愿变更 → 重分流" }).waitFor({ state: "visible" });
+  console.log("客户切换自助意愿 → 理赔岗 WebSocket 实时收到重分流卡");
+
+  // 6. 客户提交「相册导入」合成查勘照 -> 触发 R8 后台红牌 + L2 中性草稿
+  await cusPage.getByLabel("上传查勘照片").click();
+  await cusPage.getByLabel("照片来源").selectOption("gallery");
+  await cusPage.getByRole("button", { name: "一键生成合成车损照并提交" }).click();
+  await adjPage.locator(".claim-card-title", { hasText: "影像防伪告警：R8_IMAGE_SOURCE" }).waitFor({ state: "visible" });
+  await adjPage.locator(".draft-item").first().waitFor({ state: "visible" });
+  console.log("客户提交相册旧图 → 理赔岗实时收到 R8 红牌告警与 L2 中性草稿");
+
+  // 7. 理赔岗点击「AI 更温和」-> 替换草稿 -> 确认发给客户 -> 客户手机实时收到
+  await adjPage.getByRole("button", { name: "AI 更温和" }).first().click();
+  await adjPage.getByRole("button", { name: "替换草稿" }).click();
+  await adjPage.getByRole("button", { name: "确认发给客户" }).first().click();
+  await cusPage.locator(".bubble-text", { hasText: "非常理解您的心情" }).waitFor({ state: "visible" });
+  console.log("理赔岗 AI 改写并确认 L2 草稿 → 客户微信端实时收到");
+
+  // 8. 理赔岗直接输入含「骗保」的违规文案 -> 被对客边界过滤器原位拦截
+  await adjPage.getByLabel("理赔岗输入消息").fill("系统判定您涉嫌骗保");
+  await adjPage.locator(".role-shell--adjuster .composer-send").click();
+  await adjPage.locator(".send-feedback", { hasText: "对客边界过滤器拦截" }).waitFor({ state: "visible" });
+  const cusTextAfterBlock = await cusPage.locator(".stream").innerText();
+  assert.doesNotMatch(cusTextAfterBlock, /骗保/);
+  console.log("理赔岗违规外发被对客过滤器拦截，客户侧零泄露");
+
+  // 9. 理赔岗通过 @Agent 提及呼出 @维修Agent 执行 R9 低碳核价，再核损通过下发正式电子定损单
+  await adjPage.getByLabel("理赔岗输入消息").fill("@");
+  await adjPage.locator(".agent-option", { hasText: "@维修Agent" }).click();
+  await adjPage.getByLabel("理赔岗输入消息").fill("核查前杠是否满足低碳修复");
+  await adjPage.locator(".role-shell--adjuster .composer-send").click();
+  await adjPage.locator(".claim-card-title", { hasText: "维修 Agent 核价结论" }).waitFor({ state: "visible" });
+
+  await adjPage.locator('[data-cockpit-action="r4-approve"]').click();
+  await cusPage.locator(".claim-card-title", { hasText: "正式电子定损单（已核损通过）" }).waitFor({ state: "visible" });
+  console.log("R9 低碳核价与 R4 核损放行推送正式电子定损单通过");
+
+  assert.deepEqual(stageErrors, [], `stageErrors: ${stageErrors.join("; ")}`);
+  assert.deepEqual(adjErrors, [], `adjErrors: ${adjErrors.join("; ")}`);
+  assert.deepEqual(cusErrors, [], `cusErrors: ${cusErrors.join("; ")}`);
+  console.log(`双端真实浏览器全流程验收通过（Chromium ${browser.version()}，393×844 微信端 + 1440×900 企微端）`);
+
+  await cusCtx.close();
+  await adjCtx.close();
+  await stageCtx.close();
+} finally {
+  server.kill();
+  await browser?.close();
+}

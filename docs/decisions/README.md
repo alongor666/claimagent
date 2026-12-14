@@ -11,6 +11,7 @@
 | [0003](0003-pr-evidence.md) | 按现行治理基线核验 PR 证据 | proposed |
 | [0004](0004-optional-pr-review.md) | PR 独立评审按需发起，取代 0001、0003 中相应条款 | accepted |
 | [0005](0005-injury-estimate.md) | 人伤与车物估损如何区分，待业务裁定 | proposed |
+| [0006](0006-claim-group-demo.md) | 三方理赔专项群全流程体验路由与轻量角色加入口令 | accepted |
 
 ## 规则
 

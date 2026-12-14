@@ -1,0 +1,226 @@
+import type { CaseFacts, Decision, PhotoMeta, Track } from "../types";
+
+export type GroupRole = "adjuster" | "customer";
+export type SenderRole = "adjuster" | "customer" | "agent" | "system";
+export type AgentKind = "care" | "orchestrator" | "survey" | "repair";
+export type MessageVisibility = "all" | "internal";
+export type MessageKind = "text" | "image" | "card";
+export type AgentMode = "active" | "human_takeover";
+export type AiEngineMode = "offline" | "online";
+export type StageKey = "reported" | "routed" | "survey" | "assessment" | "settled";
+export type DraftCategory =
+  | "responsibility"
+  | "low_carbon"
+  | "risk_neutral"
+  | "subrogation"
+  | "comfort"
+  | "custom";
+export type DraftStatus = "pending" | "sent" | "rejected";
+export type AuditCategory =
+  | "route"
+  | "guardrail"
+  | "outbound_filter"
+  | "fuse"
+  | "hitl"
+  | "finance";
+
+export interface ClaimCardAction {
+  id: string;
+  label: string;
+  action:
+    | "consent_self_service"
+    | "request_onsite"
+    | "open_photo_survey"
+    | "request_human"
+    | "approve_assessment"
+    | "resume_agent";
+  style?: "primary" | "secondary" | "danger";
+}
+
+export interface ClaimCard {
+  type:
+    | "consent_choice"
+    | "photo_guide"
+    | "progress"
+    | "formal_assessment"
+    | "payout"
+    | "handover_notice"
+    | "internal_alert";
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  tone?: "info" | "ok" | "warn" | "danger";
+  rows?: Array<{ label: string; value: string }>;
+  actions?: ClaimCardAction[];
+  note?: string;
+}
+
+export interface FinanceItem {
+  id: string;
+  label: string;
+  ruleId: string;
+  amount: number;
+  basis: string;
+  createdAt: number;
+}
+
+export interface GroupMessage {
+  id: string;
+  roomId: string;
+  clientTxnId: string | null;
+  senderRole: SenderRole;
+  senderName: string;
+  agentKind: AgentKind | null;
+  visibility: MessageVisibility;
+  kind: MessageKind;
+  body: string;
+  card: ClaimCard | null;
+  replyToId: string | null;
+  mediaIds: string[];
+  mediaMeta?: Array<{
+    id: string;
+    mimeType: string;
+    meta?: PhotoMeta & { decision?: Decision };
+  }>;
+  recalledAt: number | null;
+  createdAt: number;
+  readBy: Partial<Record<GroupRole, number>>;
+}
+
+export interface GroupDraft {
+  id: string;
+  roomId: string;
+  category: DraftCategory;
+  ruleId: string;
+  basis: string;
+  originalBody: string;
+  editedBody: string;
+  status: DraftStatus;
+  sentMessageId: string | null;
+  createdAt: number;
+  resolvedAt: number | null;
+}
+
+export interface GroupAuditLog {
+  id: string;
+  roomId: string;
+  category: AuditCategory;
+  ruleId: string;
+  effect: string;
+  summary: string;
+  detail: Record<string, unknown>;
+  savedAmount: number;
+  createdAt: number;
+}
+
+export interface TokenSummary {
+  tokenPreview: string;
+  joinCode: string;
+  role: GroupRole;
+  displayName: string;
+  expiresAt: number;
+  revokedAt: number | null;
+  createdAt: number;
+}
+
+export interface IssuedToken extends TokenSummary {
+  token: string;
+}
+
+export interface AuthSession {
+  roomId: string;
+  role: GroupRole;
+  displayName: string;
+  tokenHash: string;
+  expiresAt: number;
+}
+
+export interface GroupRoomRecord {
+  id: string;
+  caseId: string;
+  title: string;
+  scenarioKey: string;
+  track: Track;
+  stage: StageKey;
+  agentMode: AgentMode;
+  aiMode: AiEngineMode;
+  adjusterName: string;
+  customerName: string;
+  expectedEta: string;
+  customerWantsOnsite: boolean;
+  consentSelfService: boolean;
+  assessmentApproved: boolean;
+  formalAmount: number | null;
+  payoutSent: boolean;
+  lossAssessorId: string;
+  acceptorId: string;
+  acceptanceVerified: boolean;
+  fuseHours: number;
+  fuseLevel: "none" | "L1" | "L2" | "L3";
+  preventedLoss: number;
+  financeItems: FinanceItem[];
+  facts: CaseFacts;
+  decision: Decision;
+  steps: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CustomerRoomSnapshot {
+  role: "customer";
+  roomId: string;
+  caseId: string;
+  title: string;
+  stage: StageKey;
+  agentMode: AgentMode;
+  adjusterName: string;
+  customerName: string;
+  expectedEta: string;
+  customerWantsOnsite: boolean;
+  consentSelfService: boolean;
+  assessmentApproved: boolean;
+  formalAmount: number | null;
+  payoutSent: boolean;
+  serverNow: number;
+  messages: GroupMessage[];
+  /** 对客信息透明边界声明，展示被物理屏蔽的黑名单类别 */
+  privacyBoundaryNotice: string[];
+}
+
+export interface AdjusterRoomSnapshot {
+  role: "adjuster";
+  roomId: string;
+  caseId: string;
+  title: string;
+  scenarioKey: string;
+  track: Track;
+  stage: StageKey;
+  agentMode: AgentMode;
+  aiMode: AiEngineMode;
+  aiAvailable: boolean;
+  adjusterName: string;
+  customerName: string;
+  expectedEta: string;
+  customerWantsOnsite: boolean;
+  consentSelfService: boolean;
+  assessmentApproved: boolean;
+  formalAmount: number | null;
+  payoutSent: boolean;
+  lossAssessorId: string;
+  acceptorId: string;
+  acceptanceVerified: boolean;
+  fuseHours: number;
+  fuseLevel: "none" | "L1" | "L2" | "L3";
+  preventedLoss: number;
+  financeItems: FinanceItem[];
+  facts: CaseFacts;
+  decision: Decision;
+  steps: string[];
+  serverNow: number;
+  messages: GroupMessage[];
+  drafts: GroupDraft[];
+  auditLogs: GroupAuditLog[];
+  tokens: TokenSummary[];
+}
+
+export type RoomSnapshot = CustomerRoomSnapshot | AdjusterRoomSnapshot;

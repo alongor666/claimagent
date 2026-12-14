@@ -1,7 +1,11 @@
+import http from "node:http";
 import express from "express";
 import path from "node:path";
 import { orchestrate } from "./agents/orchestrator";
 import { InputError, parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "./api-input";
+import { attachGroupRealtime } from "./group/realtime";
+import { createGroupRouter } from "./group/router";
+import { initGroupStore } from "./group/store";
 import {
   checkAssessmentLock,
   checkAcceptance,
@@ -14,11 +18,36 @@ import { getCase, initStore, listCases } from "./store";
 const PORT = Number(process.env.PORT ?? 8790);
 /** 部署在子路径时设置，例如 /demos/claimagent */
 const BASE = (process.env.BASE_PATH ?? "").replace(/\/$/, "");
+/** 专项群体验路径，默认 /demos/chat */
+const CHAT_BASE = (process.env.CHAT_BASE_PATH ?? "/demos/chat").replace(/\/$/, "");
 
 initStore();
+initGroupStore();
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
+
+const server = http.createServer(app);
+const chatMounts = [...new Set([CHAT_BASE, `${BASE}/chat`].filter(Boolean))];
+const realtime = attachGroupRealtime(
+  server,
+  chatMounts.map((mount) => `${mount}/ws`),
+);
+const groupRouter = createGroupRouter(realtime);
+const chatStatic = express.static(path.join(process.cwd(), "web", "chat"));
+
+for (const mount of chatMounts) {
+  app.use((req, res, next) => {
+    if (req.path === mount) {
+      const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
+      res.redirect(302, `${mount}/${qs}`);
+      return;
+    }
+    next();
+  });
+  app.use(mount, groupRouter);
+  app.use(mount, chatStatic);
+}
 
 const router = express.Router();
 
@@ -95,6 +124,6 @@ const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res
 
 app.use(handleInputError);
 
-app.listen(PORT, () => {
+server.listen(PORT, () => {
   console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);
 });
