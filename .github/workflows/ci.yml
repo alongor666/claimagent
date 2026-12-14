@@ -45,3 +45,28 @@ jobs:
 
       - name: Browser smoke
         run: npm run test:browser
+
+  windows:
+    # 可见性检查：暴露 Windows 回归；不是 branch protection 的必需检查。
+    name: Windows check
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck and unit tests
+        run: npm run check

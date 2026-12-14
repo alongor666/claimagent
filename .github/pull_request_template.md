@@ -10,8 +10,8 @@ Closes #N
 
 ```bash
 npm run check
-python3 scripts/check-governance.py
-python3 scripts/check-sanitization.py
+python3 scripts/check-governance.py   # Windows 用 python
+python3 scripts/check-sanitization.py # Windows 用 python
 ```
 
 ## 数据与脱敏

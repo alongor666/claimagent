@@ -1,11 +1,8 @@
 // Synthetic GitHub responses only. No GitHub access or real user data.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { verify, verifyEvidence } from "../scripts/verify-pr.mjs";
+import { runCli, verify, verifyEvidence } from "../scripts/verify-pr.mjs";
 
 const repo = "example/project";
 const head = "a".repeat(40);
@@ -214,48 +211,28 @@ describe("PR evidence CLI", () => {
     ["stale head", merge, false, 1, /提交与工作流事件不一致/],
     ["incomplete files", head, true, 2, /无法完整读取 GitHub 证据/],
     ["invalid SHA", "invalid", false, 2, /用法/],
-  ])("reports %s with a meaningful exit status", (_, sha, incomplete, code, message) => {
+  ])("reports %s with a meaningful exit status", async (_, sha, incomplete, code, message) => {
     const s = fixture();
-    const directory = mkdtempSync(join(tmpdir(), "claimagent-verify-pr-"));
-    try {
-      const api = {
-        graphql: { data: { repository: { pullRequest: s.pr } } },
-        [`repos/${repo}/pulls/3/files?per_page=100`]: incomplete ? [] : s.files,
-      };
-      const isWindows = process.platform === "win32";
-      writeFileSync(join(directory, "gh.js"), `#!/usr/bin/env node
-const [kind, path] = process.argv.slice(2);
-const result = JSON.parse(process.env.SYNTHETIC_GITHUB)[path];
-if (kind !== "api" || result === undefined) process.exit(1);
-process.stdout.write(JSON.stringify(result));
-`, { mode: 0o700 });
-      let ghBin = join(directory, "gh");
-      if (isWindows) {
-        ghBin = join(directory, "gh.cmd");
-        writeFileSync(ghBin, `@echo off\r\n"${process.execPath}" "%~dp0gh.js" %*\r\n`);
-      } else {
-        writeFileSync(ghBin, `#!/usr/bin/env node
-const [kind, path] = process.argv.slice(2);
-const result = JSON.parse(process.env.SYNTHETIC_GITHUB)[path];
-if (kind !== "api" || result === undefined) process.exit(1);
-process.stdout.write(JSON.stringify(result));
-`, { mode: 0o700 });
-      }
-      const script = fileURLToPath(new URL("../scripts/verify-pr.mjs", import.meta.url));
-      const env = {
-        ...process.env,
-        ...(isWindows
-          ? { GH_BIN: ghBin }
-          : { PATH: [directory, process.env.PATH].join(delimiter) }),
-        SYNTHETIC_GITHUB: JSON.stringify(api),
-      };
-      const result = spawnSync(process.execPath, [script, "--evidence-only", "3", sha, repo],
-        { env, encoding: "utf8", timeout: 5000 });
-      expect(result.error).toBeUndefined();
-      expect(result.status).toBe(code);
-      expect(result.stdout + result.stderr).toMatch(message);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    if (incomplete) s.pr.changedFiles = 2;
+    const output = [];
+    const io = {
+      log: (...args) => output.push(args.join(" ")),
+      error: (...args) => output.push(args.join(" ")),
+    };
+    expect(await runCli(["--evidence-only", "3", sha, repo], s.read, io)).toBe(code);
+    expect(output.join("\n")).toMatch(message);
+  });
+});
+
+describe("PR evidence CLI entry", () => {
+  it("returns usage exit 2 through the real process boundary", () => {
+    const script = fileURLToPath(new URL("../scripts/verify-pr.mjs", import.meta.url));
+    const result = spawnSync(process.execPath, [script, "--evidence-only", "invalid"], {
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/用法/);
   });
 });

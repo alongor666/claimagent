@@ -58,7 +58,7 @@ claimagent/
 ### 3.1 运行
 
 ```bash
-python3 scripts/check-sanitization.py
+python3 scripts/check-sanitization.py  # Windows: python scripts/check-sanitization.py
 ```
 
 - 退出码 `0` = 通过，可以提交/推送。
@@ -95,7 +95,7 @@ python3 scripts/check-sanitization.py
 - [ ] 没有使用真实案件数据；示例数据已标注「合成」。
 - [ ] 没有提交截图、PDF、录音、Office 原件（二进制素材默认不入库）。
 - [ ] 没有提交本地路径、个人账号、协作工具链接。
-- [ ] `python3 scripts/check-sanitization.py` 输出 `PASSED`。
+- [ ] `python3 scripts/check-sanitization.py  # Windows: python scripts/check-sanitization.py` 输出 `PASSED`。
 - [ ] 新增的阈值/规则标注了「示例默认值，可配置」。
 
 ---

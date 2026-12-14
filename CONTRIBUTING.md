@@ -32,7 +32,7 @@
 3. 示例数据全部为合成数据，并在文中标注「合成」或「示例」。
 4. 没有提交二进制素材（图片、音频、PDF、压缩包），除非是经过审查的架构图源文件。
 5. 没有提交本地绝对路径、个人账号、协作工具深链。
-6. `python3 scripts/check-sanitization.py` 输出 `PASSED`。
+6. 脱敏扫描输出 `PASSED`：macOS/Linux 用 `python3 scripts/check-sanitization.py`，Windows 用 `python scripts/check-sanitization.py`。
 
 如果不确定某个内容是否可以公开，**默认不提交**，先开 Issue 讨论。
 
@@ -40,18 +40,25 @@
 
 ## 3. 开发环境
 
+前置：Node ≥ 22.5、Python ≥ 3.10。macOS/Linux 用 `python3`；Windows 用 `python`（`python3` 可能是 Microsoft Store 的空壳）。测试默认 Windows 用 `python`、其他平台用 `python3`，可用 `PYTHON` 指定解释器。
+
 ```bash
 git clone https://github.com/<your-org>/claimagent.git
 cd claimagent
 
 # 运行脱敏扫描
+# macOS/Linux:
 python3 scripts/check-sanitization.py
+# Windows:
+python scripts/check-sanitization.py
 
 # 复制配置样例（按需修改）
 cp config/claimagent.example.yaml config/claimagent.local.yaml
 ```
 
 > `config/*.local.*` 与 `.env` 已被 `.gitignore` 排除，请勿提交。
+>
+> **Windows 旧 clone 迁移**：如果 `.mjs` 仍是 CRLF，最稳是删掉旧目录重新 clone；不想删就先 commit/stash，再执行 `git rm --cached -r . && git reset --hard`（会丢弃未提交改动，务必先保存）。自检：`git ls-files --eol "*.mjs"` 应无 `w/crlf`。
 
 ---
 

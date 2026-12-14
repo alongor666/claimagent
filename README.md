@@ -255,6 +255,8 @@ claimagent/
 
 ## 快速开始
 
+> 前置：Node ≥ 22.5、Python ≥ 3.10。macOS/Linux 用 `python3`；Windows 用 `python`（`python3` 可能是 Microsoft Store 的空壳）。测试默认 Windows 用 `python`、其他平台用 `python3`，可用 `PYTHON` 环境变量指定解释器。
+
 ```bash
 # 1. 克隆
 git clone https://github.com/<your-org>/claimagent.git
@@ -266,7 +268,10 @@ npm run dev          # http://127.0.0.1:8790
 npm run check        # 类型检查 + 单元测试
 
 # 3. 提交前脱敏门禁（0 命中才允许推送）
+# macOS/Linux:
 python3 scripts/check-sanitization.py
+# Windows:
+python scripts/check-sanitization.py
 
 # 4. 子路径部署（挂到 /demos/claimagent/）
 BASE_PATH=/demos/claimagent npm start
@@ -277,6 +282,8 @@ docker build -t claimagent . && docker run --rm -p 8790:8790 claimagent
 - 双屏界面：左侧 C 端专属群模拟，右侧规则引擎与护栏日志。
 - 三条合成剧本：日间小额、夜间重案、SLA 黑洞。
 - 所有数据均为合成数据，不含真实客户信息。
+
+> **Windows 旧 clone 迁移**：如果 `.mjs` 仍是 CRLF（旧 clone 拉取新提交后可能如此），最稳是删掉旧目录重新 clone；不想删就先 commit/stash，再执行 `git rm --cached -r . && git reset --hard`（会丢弃未提交改动，务必先保存）。自检：`git ls-files --eol "*.mjs"` 应无 `w/crlf`。
 
 ---
 
@@ -293,7 +300,7 @@ docker build -t claimagent . && docker run --rm -p 8790:8790 claimagent
 
 1. **不要提交任何真实案件、客户信息、内部制度原文、机构名、文号或人名**。
 2. 贡献前请先读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/08-sanitization.md](docs/08-sanitization.md)。
-3. 提交前运行 `python3 scripts/check-sanitization.py`，CI 也会强制校验。
+3. 提交前运行脱敏扫描：macOS/Linux 用 `python3 scripts/check-sanitization.py`，Windows 用 `python scripts/check-sanitization.py`；CI 也会强制校验。
 4. 提交信息建议使用 Conventional Commits（`feat:` / `fix:` / `docs:` / `refactor:`）。
 
 ---
