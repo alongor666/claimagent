@@ -28,7 +28,7 @@ npm run pr:verify -- --pr 12
 ## 推送前与 CI
 
 ```bash
-python3 scripts/check-sanitization.py
+python3 scripts/check-sanitization.py  # Windows: python scripts/check-sanitization.py
 bash scripts/scan-commits.sh origin/main HEAD
 ```
 

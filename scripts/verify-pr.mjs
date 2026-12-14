@@ -6,10 +6,8 @@ import { pathToFileURL } from "node:url";
 import { isFrozen, thresholds } from "./pr-policy.mjs";
 
 const run = promisify(execFile);
-const ghBin = process.env.GH_BIN || "gh";
-const ghShell = process.platform === "win32" && Boolean(process.env.GH_BIN);
 async function gh(...args) {
-  const { stdout } = await run(ghBin, args, { timeout: 30_000, maxBuffer: 8 * 1024 * 1024, shell: ghShell });
+  const { stdout } = await run("gh", args, { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 });
   return JSON.parse(stdout);
 }
 
@@ -182,29 +180,32 @@ export async function verify(number, read = gh) {
   return { repo, number, sha, merged, checks, reasons, ok: !reasons.length && checks.every(c => c.ok) };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [flag, value, head, repo, ...extra] = process.argv.slice(2);
+export async function runCli(argv, read = gh, io = { log: console.log, error: console.error }) {
+  const [flag, value, head, repo, ...extra] = argv;
   const number = Number(value);
   const ci = flag === "--evidence-only";
   const validMode = ci
     ? /^[a-f0-9]{40}$/.test(head) && /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(repo) && !extra.length
     : flag === "--pr" && head === undefined;
   if (!validMode || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(number)) {
-    console.error("用法：node scripts/verify-pr.mjs --pr <正整数> 或 --evidence-only <正整数> <PR 提交 SHA> <所有者/仓库>");
-    process.exitCode = 2;
-  } else {
-    try {
-      const result = ci ? await verifyEvidence({ repo, number, head }) : await verify(number);
-      console.log(`${result.repo} #${result.number} ${result.sha}`);
-      if (ci) console.log("只读核验当前任务与评审证据，严重问题仍需人工确认");
-      else console.log(result.merged ? "仅核验合并后主干检查，不追认此前审批" : "合并前只读核验，严重问题仍需人工确认");
-      for (const c of result.checks) console.log(`${c.ok ? "PASS" : "BLOCKED"} ${c.name} (${c.id ?? "未找到运行"})`);
-      for (const reason of result.reasons) console.log("BLOCKED", reason);
-      console.log(result.ok ? "PASS" : "BLOCKED");
-      if (!result.ok) process.exitCode = 1;
-    } catch {
-      console.error("BLOCKED 无法完整读取 GitHub 证据，请检查仓库、PR 状态、登录权限及读数范围");
-      process.exitCode = 2;
-    }
+    io.error("用法：node scripts/verify-pr.mjs --pr <正整数> 或 --evidence-only <正整数> <PR 提交 SHA> <所有者/仓库>");
+    return 2;
   }
+  try {
+    const result = ci ? await verifyEvidence({ repo, number, head }, read) : await verify(number, read);
+    io.log(`${result.repo} #${result.number} ${result.sha}`);
+    if (ci) io.log("只读核验当前任务与评审证据，严重问题仍需人工确认");
+    else io.log(result.merged ? "仅核验合并后主干检查，不追认此前审批" : "合并前只读核验，严重问题仍需人工确认");
+    for (const c of result.checks) io.log(`${c.ok ? "PASS" : "BLOCKED"} ${c.name} (${c.id ?? "未找到运行"})`);
+    for (const reason of result.reasons) io.log("BLOCKED", reason);
+    io.log(result.ok ? "PASS" : "BLOCKED");
+    return result.ok ? 0 : 1;
+  } catch {
+    io.error("BLOCKED 无法完整读取 GitHub 证据，请检查仓库、PR 状态、登录权限及读数范围");
+    return 2;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = await runCli(process.argv.slice(2));
 }

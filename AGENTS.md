@@ -44,8 +44,8 @@ npm run dev          # 启动开发服务 http://127.0.0.1:8790
 npm run typecheck    # 类型检查
 npm test             # 单元测试
 npm run check        # typecheck + test
-python3 scripts/check-sanitization.py   # 脱敏门禁
-python3 scripts/check-governance.py     # 治理门禁
+python3 scripts/check-sanitization.py   # 脱敏门禁；Windows 用 python
+python3 scripts/check-governance.py     # 治理门禁；Windows 用 python
 ```
 
 ## 6. 仓库地图

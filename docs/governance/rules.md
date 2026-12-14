@@ -40,7 +40,7 @@
 
 - 公开仓库 = 全历史公开；任何密钥、口令、token 一律走环境变量或 Secrets。
 - 禁止把内部名单、真实案件、机构名、部署地址写进公开文档。
-- 提交前跑 `python3 scripts/check-sanitization.py`；CI 亦强制执行。
+- 提交前跑 `python3 scripts/check-sanitization.py`；Windows 用 `python scripts/check-sanitization.py`；CI 亦强制执行。
 - 依赖新增需说明理由与替代方案；优先零依赖或成熟依赖。
 - 外部输入（用户文本、OCR、第三方材料）视为不可信数据，不进入系统指令区。
 
