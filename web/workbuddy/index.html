@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>理赔需求采访 · WorkBuddy 使用指引</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.65 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #182d29;
+      background: #f5f7f3;
+    }
+    body { margin: 0; }
+    header { border-bottom: 1px solid #cad9d1; }
+    .wrap { width: min(100% - 2.5rem, 48rem); margin-inline: auto; }
+    nav { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .85rem; }
+    main { padding-block: clamp(2rem, 5vw, 4rem); }
+    h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.15; }
+    h2 { margin: 0 0 .65rem; font-size: 1.28rem; }
+    p, ol { margin: .5rem 0; }
+    ol { padding-left: 1.5rem; }
+    li + li { margin-top: .35rem; }
+    a { color: #165b49; text-underline-offset: .18em; }
+    section { padding: 1.1rem 0; border-top: 1px solid #cad9d1; }
+    section:first-of-type { margin-top: 1.6rem; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+    button { border: 0; background: #165b49; color: white; padding: .6rem .95rem; border-radius: .35rem; font: inherit; cursor: pointer; }
+    :focus-visible { outline: 3px solid #2a705a; outline-offset: 3px; }
+    pre { margin: .8rem 0 0; background: #e5eee8; border-radius: .4rem; padding: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+    code { font-size: .94em; overflow-wrap: anywhere; }
+    footer { color: #3b5149; padding-top: .6rem; }
+  </style>
+  <script src="./copy.js" defer></script>
+</head>
+<body>
+  <header>
+    <nav class="wrap" aria-label="项目导航">
+      <strong>Claimagent</strong>
+      <a href="../portal/">返回协作门户</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <h1>理赔需求采访</h1>
+    <p>在 WorkBuddy 里梳理车险理赔流程，形成供业务评审的需求文档和操作流程。</p>
+    <section aria-labelledby="install">
+      <h2 id="install">安装技能</h2>
+      <ol>
+        <li>保存收到的 <code>claims-steward-interviewer</code> 技能 ZIP。</li>
+        <li>打开 WorkBuddy 的「专家·技能·连接器」→「技能」→「添加技能」→「上传技能」，选择 ZIP。</li>
+        <li>在「已安装」中确认已启用，然后新建任务并粘贴下方指令。</li>
+      </ol>
+    </section>
+    <section aria-labelledby="run">
+      <h2 id="run">开始采访</h2>
+      <p>示例角色为一线查勘员。把角色和环节改成你本次要讨论的范围。</p>
+      <div class="actions">
+        <button type="button" id="copy-prompt" hidden>复制 WorkBuddy 指令</button>
+        <span id="copy-status" role="status"></span>
+      </div>
+      <pre id="workbuddy-prompt" tabindex="0">请调用已安装的 claims-steward-interviewer，采访我并草拟车险理赔服务管家的业务需求文档和操作流程。我是一线查勘员，本次只梳理现场拍照与提交前自检（合成场景）。
+
+请先复述目标与采访范围，给出路线，然后从最痛的现状问题问起。每轮最多 3 题，允许按数字多选、补充或暂跳。只用合成材料，或我明确授权且已脱敏的材料。请保留待确认的机构规则和阈值，不访问理赔系统、不联系客户、不执行业务操作。
+
+暂停时给我一张续办卡，写明已挖痛点、已定解法、已声明假设和待补环节。收尾前先给复述确认单，经我确认后只交付本次范围内的需求文档和操作流程。</pre>
+    </section>
+    <section aria-labelledby="review">
+      <h2 id="review">核对交付</h2>
+      <p>确认文档写清实际痛点、触发条件、各角色动作、何时交人工，以及哪些规则仍待确认。合成案例须标注示例；证件号、车牌、联系方式、银行卡和原始事故影像请勿上传。</p>
+    </section>
+    <footer><a href="https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market">WorkBuddy 官方技能导入说明</a></footer>
+  </main>
+</body>
+</html>
