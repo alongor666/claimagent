@@ -23,7 +23,13 @@ import type { GroupRealtimeHub } from "./realtime";
 import {
   appendMessage,
   authenticateToken,
+  getDraft,
+  findMessageByTransaction,
   getMedia,
+  inGroupTransaction,
+  isMediaVisible,
+  isMessageVisible,
+  ownsMedia,
   getRoom,
   getRoomSnapshot,
   issueRoleToken,
@@ -77,7 +83,12 @@ function noStore(_req: express.Request, res: express.Response, next: express.Nex
 
 export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   const router = express.Router();
-  router.use(express.json({ limit: "8mb" }));
+  const parseMedia = express.json({ limit: "7mb" });
+  const parseJson = express.json({ limit: "1mb" });
+  router.use((req, res, next) => {
+    const isUpload = req.method === "POST" && /^\/api\/rooms\/[^/]+\/media\/?$/i.test(req.path);
+    (isUpload ? parseMedia : parseJson)(req, res, next);
+  });
   router.use(noStore);
 
   router.get("/api/scenarios", (_req, res) => {
@@ -109,6 +120,10 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   });
 
   router.post("/api/rooms", (req, res) => {
+    if (!req.is("application/json")) {
+      res.status(415).json({ error: "建群请求需要 JSON 参数" });
+      return;
+    }
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
     const rawScenario = typeof body.scenarioKey === "string" ? body.scenarioKey : "C-DAY-001";
     const allowedScenarios = new Set(["C-DAY-001", "C-NIGHT-002", "C-SLA-003", "CUSTOM"]);
@@ -184,8 +199,8 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     });
   });
 
-  router.get("/api/qr", async (req, res) => {
-    const target = typeof req.query.text === "string" ? req.query.text.trim() : "";
+  router.post("/api/qr", async (req, res) => {
+    const target = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     if (!target || target.length > 512 || !/^https?:\/\/[^\s]+$/i.test(target)) {
       res.status(400).json({ error: "二维码内容必须是有效的 HTTP/HTTPS 链接" });
       return;
@@ -277,6 +292,21 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
       return;
     }
 
+    const existing = findMessageByTransaction(room.id, session.role, clientTxnId);
+    if (existing) {
+      res.status(201).json({ status: "sent", message: existing });
+      return;
+    }
+    const visibleTo = requestedVisibility === "all" && !mentionAgent ? "customer" : session.role;
+    if (replyToId && !isMessageVisible(room.id, replyToId, visibleTo)) {
+      res.status(404).json({ error: "引用消息不存在或不可见" });
+      return;
+    }
+    if (!mediaIds.every((id) => ownsMedia(room.id, id, session.role))) {
+      res.status(404).json({ error: "附件不存在或不属于当前角色" });
+      return;
+    }
+
     if (session.role === "adjuster") {
       if (requestedVisibility === "internal" || mentionAgent) {
         const { message, deduplicated } = appendMessage({
@@ -291,6 +321,7 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
           mediaIds,
         });
         if (!deduplicated && mentionAgent) {
+          realtime.notifyRoom(room.id);
           await handleAdjusterMention(room.id, mentionAgent, text);
         }
         realtime.notifyRoom(room.id);
@@ -333,6 +364,7 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
       mediaIds,
     });
     if (!deduplicated && text) {
+      realtime.notifyRoom(room.id);
       await handleCustomerTextMessage(room.id, text, message.id);
     }
     realtime.notifyRoom(room.id);
@@ -400,42 +432,48 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
       takenAt: typeof metaInput?.takenAt === "string" ? metaInput.takenAt : new Date().toISOString(),
     };
 
-    try {
-      const saved = saveMedia({
-        roomId: room.id,
-        uploaderRole: session.role,
-        buffer,
-        meta: photoMeta,
-      });
+    const survey = body.survey === true && session.role === "customer";
+    const txn = typeof body.clientTxnId === "string" ? body.clientTxnId.slice(0, 80) : null;
+    const caption = typeof body.caption === "string" ? body.caption.trim() : "";
+    if (survey && Buffer.byteLength(caption, "utf8") > MAX_TEXT_BYTES) {
+      res.status(400).json({ error: "图片说明超过长度限制" });
+      return;
+    }
 
-      const isSurvey = body.survey === true;
-      let surveyMessage = null;
-      let surveyDecision = null;
-      if (isSurvey && session.role === "customer") {
-        const caption = typeof body.caption === "string" ? body.caption.trim() : "";
-        const posted = appendMessage({
+    try {
+      const uploaded = inGroupTransaction(() => {
+        const existing = survey ? findMessageByTransaction(room.id, session.role, txn) : null;
+        if (existing) {
+          const media = existing.mediaMeta?.[0];
+          return media ? { id: media.id, mimeType: media.mimeType, message: existing } : null;
+        }
+
+        const saved = saveMedia({
           roomId: room.id,
-          clientTxnId: typeof body.clientTxnId === "string" ? body.clientTxnId : null,
+          uploaderRole: session.role,
+          buffer,
+          meta: survey ? photoMeta : undefined,
+        });
+        if (!survey) return { id: saved.id, mimeType: saved.mimeType };
+
+        const { message } = appendMessage({
+          roomId: room.id,
+          clientTxnId: txn,
           senderRole: "customer",
           senderName: room.customerName,
-          visibility: "all",
           kind: "image",
-          body: caption || "已上传现场查勘照片",
+          body: caption || "已上传合成查勘照片",
           mediaIds: [saved.id],
         });
-        surveyMessage = posted.message;
-        const checked = handleCustomerPhotoSurvey(room.id, photoMeta, saved.id);
-        surveyDecision = checked.decision;
-        realtime.notifyRoom(room.id);
-      }
-
-      res.status(201).json({
-        id: saved.id,
-        mimeType: saved.mimeType,
-        ...(surveyMessage ? { message: surveyMessage } : {}),
-        // 客户侧绝不返回内部风控决策编码（R8_...），仅理赔岗或后端审计可见
-        ...(session.role === "adjuster" && surveyDecision ? { decision: surveyDecision } : {}),
+        handleCustomerPhotoSurvey(room.id, photoMeta, saved.id);
+        return { id: saved.id, mimeType: saved.mimeType, message };
       });
+      if (!uploaded) {
+        res.status(409).json({ error: "该次上传已撤回或已用于其他消息" });
+        return;
+      }
+      if (uploaded.message) realtime.notifyRoom(room.id);
+      res.status(201).json(uploaded);
     } catch (err) {
       const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 400;
       res.status(status).json({ error: err instanceof Error ? err.message : "图片上传失败" });
@@ -445,7 +483,8 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   router.get("/api/rooms/:roomId/media/:mediaId", (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
-    const media = getMedia(session.roomId, req.params.mediaId);
+    const mediaId = req.params.mediaId;
+    const media = isMediaVisible(session.roomId, mediaId, session.role) && getMedia(session.roomId, mediaId);
     if (!media) {
       res.status(404).json({ error: "图片不存在" });
       return;
@@ -530,11 +569,9 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   router.post("/api/rooms/:roomId/tokens/revoke", (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
     if (!session) return;
-    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
-    const joinCode = typeof body.joinCode === "string" ? body.joinCode.trim() : undefined;
-    const role: GroupRole | undefined = body.role === "customer" ? "customer" : undefined;
-    const count = revokeRoleTokens(session.roomId, joinCode ? undefined : role ?? "customer", joinCode);
-    realtime.disconnectRole(session.roomId, "customer");
+    const role: GroupRole = req.body?.role === "adjuster" ? "adjuster" : "customer";
+    const count = revokeRoleTokens(session.roomId, role);
+    realtime.disconnectRole(session.roomId, role);
     realtime.notifyRoom(session.roomId);
     res.json({ ok: true, revoked: count });
   });
@@ -558,7 +595,8 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     if (!session) return;
     const updated = resolveDraft(session.roomId, req.params.draftId, { status: "rejected" });
     if (!updated) {
-      res.status(404).json({ error: "草稿不存在" });
+      const exists = getDraft(session.roomId, req.params.draftId);
+      res.status(exists ? 409 : 404).json({ error: exists ? "该草稿已处理" : "草稿不存在" });
       return;
     }
     realtime.notifyRoom(session.roomId);
@@ -591,6 +629,10 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
     if (!session) return;
     const out = triggerLowCarbonGuardrail(session.roomId);
+    if (!out.result) {
+      res.status(422).json({ error: "当前剧本没有低碳核价数据，请使用日间小额剧本演练。" });
+      return;
+    }
     realtime.notifyRoom(session.roomId);
     res.json({ result: out.result, preventedLoss: out.room.preventedLoss });
   });
@@ -653,7 +695,7 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
     const mode: AiEngineMode = body.mode === "online" ? "online" : "offline";
     if (mode === "online" && !isOnlineAiConfigured()) {
-      res.status(400).json({ error: "尚未配置 DEEPSEEK_API_KEY，当前仅可使用离线确定性模式" });
+      res.status(400).json({ error: "尚未配置平台模型网关，当前仅可使用离线确定性模式" });
       return;
     }
     updateRoom(session.roomId, { aiMode: mode });

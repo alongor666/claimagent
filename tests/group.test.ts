@@ -1,8 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { attachGroupRealtime } from "../src/group/realtime";
+import http from "node:http";
 import { filterOutbound } from "../src/group/outbound-filter";
 
 // 最小合法 1x1 PNG（用于真实二进制魔法字节校验测试）
@@ -61,6 +63,34 @@ describe("对客出站边界过滤器（filterOutbound）", () => {
     expect(res.allowed).toBe(false);
     expect(res.ruleId).toBe("OB_INTERNAL_CARD");
   });
+});
+
+it("已升级的实时会话在一次性票据过期之后仍接收变更", async () => {
+  const server = http.createServer().listen(0, "127.0.0.1");
+  const realtime = attachGroupRealtime(server, ["/ws"]);
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const ticket = realtime.issueTicket({
+    roomId: "synthetic-room",
+    role: "customer",
+    displayName: "演示客户",
+    tokenHash: "fixture",
+    expiresAt: Date.now() + 60_000,
+  });
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, ["claimagent-v1", ticket]);
+  try {
+    await once(ws, "open");
+    const received = once(ws, "message");
+    vi.setSystemTime(Date.now() + 31_000);
+    realtime.notifyRoom("synthetic-room");
+    const [raw] = await received;
+    expect(JSON.parse(raw.toString())).toMatchObject({ type: "room-changed", roomId: "synthetic-room" });
+  } finally {
+    vi.useRealTimers();
+    ws.terminate();
+    realtime.close();
+    server.close();
+  }
 });
 
 describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
@@ -159,7 +189,10 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
     const cusToken = joined.token;
 
     // 3. 离线 SVG 二维码接口可用
-    const qrRes = await req(`api/qr?text=${encodeURIComponent(`${base}/?join=${created.customer.joinCode}`)}`);
+    const qrRes = await req("api/qr", {
+      method: "POST",
+      json: { text: `${base}/#join=${created.customer.joinCode}` },
+    });
     expect(qrRes.status).toBe(200);
     expect(qrRes.headers.get("content-type")).toContain("image/svg+xml");
     expect(await qrRes.text()).toContain("<svg");
@@ -222,19 +255,43 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
     const m1DupBody = (await msg1Dup.json()) as { message: { id: string } };
     expect(m1DupBody.message.id).toBe(m1Body.message.id);
 
-    // 8. 客户上传「相册导入」查勘照 -> R8 后台拦截 + 自动起草 L2 中性草稿（客户不可见 R8 规则号）
-    const photoRes = await req(`api/rooms/${roomId}/media`, {
+    // 8. 客户上传合成照片并重试。附件、消息、影像判定各只写入一次。
+    const png = Buffer.from(TINY_PNG_BASE64.split(",")[1], "base64");
+    const upload = {
       method: "POST",
       token: cusToken,
       json: {
-        dataBase64: TINY_PNG_BASE64,
+        dataBase64: Buffer.concat([png, Buffer.alloc(1024 * 1024)]).toString("base64"),
         survey: true,
+        clientTxnId: "survey-fixture",
         meta: { source: "gallery", gpsKm: 4.2 },
       },
-    });
+    };
+    const photoRes = await req(`api/rooms/${roomId}/media`, upload);
     expect(photoRes.status).toBe(201);
-    const photoBody = (await photoRes.json()) as { id: string; decision?: unknown };
-    expect(photoBody.decision).toBeUndefined(); // 客户响应不暴露内部决策
+    const photoBody = (await photoRes.json()) as { id: string; decision?: unknown; message: { id: string } };
+    expect(photoBody.decision).toBeUndefined();
+    const retried = await req(`api/rooms/${roomId}/media`, upload);
+    expect(await retried.json()).toMatchObject({ id: photoBody.id, message: { id: photoBody.message.id } });
+
+    const uploadedInternal = await req(`api/rooms/${roomId}/media`, {
+      method: "POST",
+      token: adjToken,
+      json: { dataBase64: TINY_PNG_BASE64 },
+    });
+    const { id: internalId } = await uploadedInternal.json() as { id: string };
+    const internal = await req(`api/rooms/${roomId}/messages`, {
+      method: "POST",
+      token: adjToken,
+      json: { visibility: "internal", body: "合成内部查勘照片", mediaIds: [internalId] },
+    });
+    expect(internal.status).toBe(201);
+    expect((await req(`api/rooms/${roomId}/media/${internalId}`, { token: cusToken })).status).toBe(404);
+    expect((await req(`api/rooms/${roomId}/media/${photoBody.id}`, { token: adjToken })).status).toBe(200);
+    expect((await req(`api/rooms/${roomId}/messages/${photoBody.message.id}`, {
+      method: "DELETE", token: cusToken,
+    })).status).toBe(200);
+    expect((await req(`api/rooms/${roomId}/media/${photoBody.id}`, { token: adjToken })).status).toBe(404);
 
     const adjSnapAfterPhoto = (await (
       await req(`api/rooms/${roomId}/snapshot`, { token: adjToken })
@@ -242,7 +299,7 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
       drafts: Array<{ id: string; ruleId: string; editedBody: string; status: string }>;
       auditLogs: Array<{ ruleId: string }>;
     };
-    expect(adjSnapAfterPhoto.auditLogs.some((l) => l.ruleId === "R8_IMAGE_SOURCE")).toBe(true);
+    expect(adjSnapAfterPhoto.auditLogs.filter((l) => l.ruleId === "R8_IMAGE_SOURCE")).toHaveLength(1);
     const r8Draft = adjSnapAfterPhoto.drafts.find((d) => d.ruleId === "R8_IMAGE_SOURCE" && d.status === "pending");
     expect(r8Draft).toBeTruthy();
 
@@ -270,6 +327,10 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
       json: { body: rw.text },
     });
     expect(sendDraftRes.status).toBe(200);
+    expect((await req(`api/rooms/${roomId}/drafts/${r8Draft!.id}/reject`, {
+      method: "POST",
+      token: adjToken,
+    })).status).toBe(409);
 
     // 11. R9 低碳修复 + R4 核损锁（未通过拦截 -> 通过放行 -> 到账播报）+ R3 回避校验
     const r9Res = await req(`api/rooms/${roomId}/guardrails/low-carbon`, { method: "POST", token: adjToken });
@@ -299,13 +360,15 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
     });
     expect(((await r3Deny.json()) as { decision: { effect: string } }).decision.effect).toBe("deny");
 
-    // 12. SLA 3h -> 24h 熔断
-    const fuseRes = await req(`api/rooms/${roomId}/fuse`, {
-      method: "POST",
-      token: adjToken,
-      json: { hours: 24 },
-    });
-    expect(((await fuseRes.json()) as { level: string }).level).toBe("L3");
+    // 12. 三级跃迁严格超过阈值，保留小数。
+    for (const [hours, level] of [[23.9, "L2"], [24, "L2"], [24.1, "L3"]] as const) {
+      const fuseRes = await req(`api/rooms/${roomId}/fuse`, {
+        method: "POST",
+        token: adjToken,
+        json: { hours },
+      });
+      expect(await fuseRes.json()).toMatchObject({ level, hours });
+    }
 
     // 13. 客户说「转人工」触发 L3 人工接管
     await req(`api/rooms/${roomId}/messages`, {
@@ -316,9 +379,23 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
     const afterL3 = (await (await req(`api/rooms/${roomId}/snapshot`, { token: cusToken })).json()) as {
       agentMode: string;
       formalAmount: number | null;
+      messages: Array<{ card?: { type: string } }>;
     };
     expect(afterL3.agentMode).toBe("human_takeover");
     expect(afterL3.formalAmount).toBeGreaterThan(0);
+    expect(afterL3.messages.filter((m) => m.card?.type === "handover_notice")).toHaveLength(1);
+
+    for (const action of ["send_payout", "send_payout", "approve_and_send"]) {
+      expect((await req(`api/rooms/${roomId}/guardrails/assessment`, {
+        method: "POST", token: adjToken, json: { action },
+      })).status).toBe(200);
+    }
+    await req(`api/rooms/${roomId}/card-action`, {
+      method: "POST", token: cusToken, json: { action: "request_onsite" },
+    });
+    const settled = await (await req(`api/rooms/${roomId}/snapshot`, { token: cusToken })).json() as typeof afterL3;
+    expect(settled).toMatchObject({ stage: "settled", formalAmount: afterL3.formalAmount });
+    expect(settled.messages.filter((m) => m.card?.type === "payout")).toHaveLength(1);
 
     // 14. 理赔岗吊销客户口令后，客户立即 401 失权
     const revokeRes = await req(`api/rooms/${roomId}/tokens/revoke`, {

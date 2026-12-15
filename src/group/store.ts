@@ -448,25 +448,11 @@ export function listRoomTokens(roomId: string): TokenSummary[] {
   }));
 }
 
-export function revokeRoleTokens(roomId: string, role?: GroupRole, joinCode?: string): number {
-  const db = getDb();
-  const now = Date.now();
-  if (joinCode) {
-    const res = db
-      .prepare("UPDATE group_tokens SET revoked_at = ? WHERE room_id = ? AND join_code = ? AND revoked_at IS NULL")
-      .run(now, roomId, joinCode.toUpperCase()) as { changes?: number | bigint };
-    return Number(res.changes ?? 0);
-  }
-  if (role) {
-    const res = db
-      .prepare("UPDATE group_tokens SET revoked_at = ? WHERE room_id = ? AND role = ? AND revoked_at IS NULL")
-      .run(now, roomId, role) as { changes?: number | bigint };
-    return Number(res.changes ?? 0);
-  }
-  const res = db
-    .prepare("UPDATE group_tokens SET revoked_at = ? WHERE room_id = ? AND revoked_at IS NULL")
-    .run(now, roomId) as { changes?: number | bigint };
-  return Number(res.changes ?? 0);
+export function revokeRoleTokens(roomId: string, role: GroupRole): number {
+  const result = getDb()
+    .prepare("UPDATE group_tokens SET revoked_at = ? WHERE room_id = ? AND role = ? AND revoked_at IS NULL")
+    .run(Date.now(), roomId, role);
+  return Number((result as { changes: number | bigint }).changes);
 }
 
 export function authenticateToken(rawToken: string, now = Date.now()): AuthSession | null {
@@ -516,6 +502,48 @@ export function redeemJoinCode(
   return { roomId, role, displayName, issued };
 }
 
+export function inGroupTransaction<T>(work: () => T): T {
+  const db = getDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    db.exec("COMMIT");
+    return result;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+export function findMessageByTransaction(roomId: string, role: SenderRole, txn?: string | null): GroupMessage | null {
+  if (!txn?.trim()) return null;
+  const row = getDb().prepare(
+    "SELECT * FROM group_messages WHERE room_id = ? AND sender_role = ? AND client_txn_id = ?",
+  ).get(roomId, role, txn.trim()) as Record<string, unknown> | undefined;
+  return row ? hydrateMessages(roomId, [row], role !== "customer")[0] : null;
+}
+
+export function isMessageVisible(roomId: string, messageId: string, role: GroupRole): boolean {
+  return Boolean(getDb().prepare(
+    `SELECT 1 FROM group_messages WHERE room_id = ? AND id = ? AND recalled_at IS NULL
+     AND (? = 'adjuster' OR visibility = 'all')`,
+  ).get(roomId, messageId, role));
+}
+
+export function ownsMedia(roomId: string, mediaId: string, role: GroupRole): boolean {
+  return Boolean(getDb().prepare(
+    "SELECT 1 FROM group_media WHERE room_id = ? AND id = ? AND uploader_role = ?",
+  ).get(roomId, mediaId, role));
+}
+
+export function isMediaVisible(roomId: string, mediaId: string, role: GroupRole): boolean {
+  return Boolean(getDb().prepare(
+    `SELECT 1 FROM group_messages AS m, json_each(m.media_ids_json) AS media
+     WHERE m.room_id = ? AND m.recalled_at IS NULL AND media.value = ?
+     AND (? = 'adjuster' OR m.visibility = 'all') LIMIT 1`,
+  ).get(roomId, mediaId, role));
+}
+
 export function appendMessage(input: {
   roomId: string;
   clientTxnId?: string | null;
@@ -533,16 +561,8 @@ export function appendMessage(input: {
   const db = getDb();
   const txn = input.clientTxnId?.trim() || null;
 
-  if (txn) {
-    const existing = db
-      .prepare(
-        `SELECT * FROM group_messages WHERE room_id = ? AND sender_role = ? AND client_txn_id = ?`,
-      )
-      .get(input.roomId, input.senderRole, txn) as Record<string, unknown> | undefined;
-    if (existing) {
-      return { message: hydrateMessages(input.roomId, [existing])[0], deduplicated: true };
-    }
-  }
+  const existing = findMessageByTransaction(input.roomId, input.senderRole, txn);
+  if (existing) return { message: existing, deduplicated: true };
 
   const now = input.createdAt ?? Date.now();
   const id = "MSG-" + crypto.randomUUID();
@@ -572,7 +592,7 @@ export function appendMessage(input: {
   db.prepare("UPDATE group_rooms SET updated_at = ? WHERE id = ?").run(now, input.roomId);
 
   const created = db.prepare("SELECT * FROM group_messages WHERE id = ?").get(id) as Record<string, unknown>;
-  return { message: hydrateMessages(input.roomId, [created])[0], deduplicated: false };
+  return { message: hydrateMessages(input.roomId, [created], input.senderRole !== "customer")[0], deduplicated: false };
 }
 
 export function recallMessage(roomId: string, messageId: string, role: GroupRole): { ok: boolean; status: number; reason?: string } {
@@ -601,6 +621,7 @@ export function markMessagesRead(roomId: string, role: GroupRole, messageIds: st
   );
   let count = 0;
   for (const id of messageIds.slice(0, 100)) {
+    if (!isMessageVisible(roomId, id, role)) continue;
     const res = insert.run(id, roomId, role, now) as { changes?: number | bigint };
     count += Number(res.changes ?? 0);
   }
@@ -697,16 +718,16 @@ export function resolveDraft(
 ): GroupDraft | null {
   const now = Date.now();
   const existing = getDraft(roomId, draftId);
-  if (!existing) return null;
+  if (!existing || existing.status !== "pending") return null;
   const nextBody = patch.editedBody ?? existing.editedBody;
   const resolvedAt = patch.status === "pending" ? null : now;
-  getDb()
+  const result = getDb()
     .prepare(
       `UPDATE group_drafts SET edited_body = ?, status = ?, sent_message_id = ?, resolved_at = ?
-       WHERE id = ? AND room_id = ?`,
+       WHERE id = ? AND room_id = ? AND status = 'pending'`,
     )
     .run(nextBody, patch.status, patch.sentMessageId ?? existing.sentMessageId, resolvedAt, draftId, roomId);
-  return getDraft(roomId, draftId);
+  return (result as { changes: number | bigint }).changes ? getDraft(roomId, draftId) : null;
 }
 
 function rowToDraft(row: Record<string, unknown>): GroupDraft {

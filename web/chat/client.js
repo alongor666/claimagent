@@ -142,6 +142,7 @@ export function connectRealtime({ api, onChanged, onStatus }) {
         wsFailures = 0;
         stopFallbackPolling();
         onStatus?.("");
+        onChanged?.();
       });
       ws.addEventListener("message", (event) => {
         try {
@@ -155,6 +156,7 @@ export function connectRealtime({ api, onChanged, onStatus }) {
         if (socket === ws) socket = null;
         if (closed) return;
         if (ev.code === 4001 || ev.code === 4003) {
+          stopFallbackPolling();
           onStatus?.("当前角色口令已失效或被理赔岗吊销，请重新加入。");
           closed = true;
           return;
@@ -173,6 +175,7 @@ export function connectRealtime({ api, onChanged, onStatus }) {
     } catch (err) {
       if (closed) return;
       if (err.status === 401 || err.status === 403) {
+        stopFallbackPolling();
         onStatus?.(err.message || "会话已失效，请重新加入。");
         closed = true;
         return;

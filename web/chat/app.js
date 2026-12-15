@@ -1,5 +1,4 @@
 import {
-  apiUrl,
   baseDirectoryUrl,
   connectRealtime,
   copyText,
@@ -53,7 +52,7 @@ function loadSession(roomId, role) {
 
 function makeJoinLink(joinCode) {
   const u = baseDirectoryUrl();
-  u.searchParams.set("join", joinCode);
+  u.hash = new URLSearchParams({ join: joinCode }).toString();
   return u.toString();
 }
 
@@ -85,13 +84,17 @@ function openQrModal({ title, joinCode, roleLabel }) {
   const box = el("div", "qr-box");
   box.style.marginTop = "12px";
   const img = el("img");
-  img.src = apiUrl(`api/qr?text=${encodeURIComponent(link)}`);
+  void createApiClient()("api/qr", { method: "POST", json: { text: link }, blob: true }).then((blob) => {
+    const imageUrl = URL.createObjectURL(blob);
+    img.onload = img.onerror = () => URL.revokeObjectURL(imageUrl);
+    img.src = imageUrl;
+  }).catch(() => img.remove());
   img.alt = `${roleLabel}入群二维码`;
   const codeNode = el("div", "join-code-big", joinCode);
   const tip = el(
     "p",
     "cockpit-kv",
-    `请用另一台手机扫码或打开下方链接，直接以「${roleLabel}」身份进入本理赔专项群（仅限合成演示数据，4 小时有效，可随时吊销）。`,
+    `请在另一台设备登录平台后扫码，或在群聊大厅输入口令，以「${roleLabel}」身份加入。`,
   );
   tip.style.textAlign = "center";
 
@@ -133,7 +136,7 @@ async function mountLobby(initialError = "") {
     el(
       "p",
       "",
-      "在同一笔合成理赔案件群内，真实体验企业微信（理赔岗）、个人微信（客户）与理赔 Agent（L1 自动服务 / L2 草稿审改 / L3 人工接管 + 12 条硬护栏）实时互动。",
+      "在同一笔合成理赔案件群内，真实体验企业微信（理赔岗）、个人微信（客户）与理赔 Agent（L1 自动服务 / L2 草稿审改 / L3 人工接管）实时互动。",
     ),
   );
   const links = el("div", "lobby-links");
@@ -443,7 +446,7 @@ function mountCustomerView(roomId, session) {
   const surveyDrawer = el("div", "survey-drawer");
   surveyDrawer.hidden = true;
   const surveyRow1 = el("div", "survey-drawer-row");
-  surveyRow1.append(el("strong", "", "上传查勘照片（实时触发 R8 五维防伪）"));
+  surveyRow1.append(el("strong", "", "查勘照片演练（模拟来源与位置偏差）"));
   const closeDrawer = el("button", "btn btn--sm", "收起");
   closeDrawer.type = "button";
   closeDrawer.onclick = () => {
@@ -455,8 +458,8 @@ function mountCustomerView(roomId, session) {
   const sourceSelect = el("select");
   sourceSelect.setAttribute("aria-label", "照片来源");
   sourceSelect.append(
-    new Option("实时相机拍摄（合规）", "camera"),
-    new Option("从手机相册导入（测试 R8 拦截）", "gallery"),
+    new Option("模拟现场相机拍摄", "camera"),
+    new Option("模拟相册导入", "gallery"),
   );
   const gpsSelect = el("select");
   gpsSelect.setAttribute("aria-label", "GPS 位置偏差");
@@ -469,7 +472,7 @@ function mountCustomerView(roomId, session) {
   const surveyRow3 = el("div", "survey-drawer-row");
   const synthBtn = el("button", "btn btn--wx btn--sm", "一键生成合成车损照并提交");
   synthBtn.type = "button";
-  const fileLabel = el("label", "btn btn--sm", "选择本地照片上传");
+  const fileLabel = el("label", "btn btn--sm", "发送本地合成图片");
   const fileInput = el("input");
   fileInput.type = "file";
   fileInput.accept = "image/jpeg,image/png,image/webp,image/gif";
@@ -478,17 +481,16 @@ function mountCustomerView(roomId, session) {
   surveyRow3.append(synthBtn, fileLabel);
   surveyDrawer.append(surveyRow1, surveyRow2, surveyRow3);
 
-  async function submitSurveyPhoto(dataBase64) {
+  async function submitSurveyPhoto(dataBase64, source, gpsKm) {
     synthBtn.disabled = true;
     try {
-      const source = sourceSelect.value === "gallery" ? "gallery" : "camera";
-      const gpsKm = Number(gpsSelect.value);
       await api(`api/rooms/${encodeURIComponent(roomId)}/media`, {
         method: "POST",
         json: {
           dataBase64,
           survey: true,
-          caption: source === "gallery" ? "我从手机相册选了一张之前的车损照片发上来" : "已按提示在事故现场实时拍摄并上传车损照",
+          clientTxnId: crypto.randomUUID(),
+          caption: source === "gallery" ? "合成查勘照 · 模拟相册导入" : "合成查勘照 · 模拟现场拍摄",
           meta: { source, gpsKm, takenAt: new Date().toISOString() },
         },
       });
@@ -506,7 +508,7 @@ function mountCustomerView(roomId, session) {
     const source = sourceSelect.value === "gallery" ? "gallery" : "camera";
     const gpsKm = Number(gpsSelect.value);
     const dataUrl = await generateSyntheticClaimPhoto({ source, gpsKm });
-    await submitSurveyPhoto(dataUrl);
+    await submitSurveyPhoto(dataUrl, source, gpsKm);
   };
 
   fileInput.onchange = async () => {
@@ -515,7 +517,16 @@ function mountCustomerView(roomId, session) {
     if (!file) return;
     try {
       const dataUrl = await preparePhotoAsBase64(file);
-      await submitSurveyPhoto(dataUrl);
+      const { id } = await api(`api/rooms/${encodeURIComponent(roomId)}/media`, {
+        method: "POST",
+        json: { dataBase64: dataUrl },
+      });
+      await api(`api/rooms/${encodeURIComponent(roomId)}/messages`, {
+        method: "POST",
+        json: { mediaIds: [id], clientTxnId: crypto.randomUUID() },
+      });
+      surveyDrawer.hidden = true;
+      await refresh();
     } catch (err) {
       toast(err.message);
     }
@@ -1133,7 +1144,7 @@ function mountAdjusterView(roomId, session) {
 
     // 2. Guardrail Interactive Panel (R9 / R4 / R3)
     const guardCard = el("section", "cockpit-card");
-    guardCard.append(el("h3", "", "12 条制度硬护栏演练台"));
+    guardCard.append(el("h3", "", "理赔护栏演练台"));
 
     const gBtns = el("div", "cockpit-btn-grid");
     const r9Btn = el("button", "btn btn--sm", "R9 低碳修复核价");
@@ -1211,7 +1222,7 @@ function mountAdjusterView(roomId, session) {
 
     // 3. SLA 3h / 18h / 24h Fuse Slider
     const fuseCard = el("section", "cockpit-card");
-    const fuseHead = el("h3", "", "三级熔断时间轴（3h / 18h / 24h）");
+    const fuseHead = el("h3", "", "三级熔断时间轴");
     fuseHead.append(
       el(
         "span",
@@ -1234,9 +1245,9 @@ function mountAdjusterView(roomId, session) {
     };
     const quickFuse = el("div", "cockpit-btn-grid");
     for (const [h, lbl] of [
-      [3, "3h (L1)"],
-      [18, "18h (L2)"],
-      [24, "24h (L3)"],
+      [3, "3 小时"],
+      [18, "18 小时"],
+      [25, "25 小时"],
     ]) {
       const b = el("button", "btn btn--sm", lbl);
       b.type = "button";
@@ -1479,12 +1490,13 @@ function mountAdjusterView(roomId, session) {
  * ========================================================================== */
 async function bootstrap() {
   const params = new URLSearchParams(window.location.search);
-  const joinCode = params.get("join");
+  const joinCode = new URLSearchParams(window.location.hash.slice(1)).get("join") || params.get("join");
   const view = params.get("view");
   const role = params.get("role");
   const roomId = params.get("room");
 
   if (joinCode) {
+    window.history.replaceState({}, "", baseDirectoryUrl());
     const api = createApiClient();
     try {
       const res = await api("api/join", { method: "POST", json: { joinCode } });

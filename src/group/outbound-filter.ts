@@ -63,6 +63,7 @@ function collectCardText(card?: ClaimCard | null): string {
       parts.push(`${row.label}:${row.value}`);
     }
   }
+  if (card.actions) parts.push(...card.actions.map((action) => action.label));
   return parts.join("\n");
 }
 

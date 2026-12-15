@@ -95,7 +95,9 @@ describe("三级熔断", () => {
     expect(fuseLevel(2)).toBe("none");
     expect(fuseLevel(3)).toBe("L1");
     expect(fuseLevel(18)).toBe("L2");
-    expect(fuseLevel(24)).toBe("L3");
+    expect(fuseLevel(23.99)).toBe("L2");
+    expect(fuseLevel(24)).toBe("L2");
+    expect(fuseLevel(24.01)).toBe("L3");
   });
 });
 

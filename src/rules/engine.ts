@@ -173,9 +173,9 @@ export function lowCarbonDecision(input: {
   };
 }
 
-/** 三级熔断：3h / 18h / 24h。 */
+/** 前两级达到阈值即提醒，超过三级阈值才升级。 */
 export function fuseLevel(hours: number): "none" | "L1" | "L2" | "L3" {
-  if (hours >= limits.l3Hours) return "L3";
+  if (hours > limits.l3Hours) return "L3";
   if (hours >= limits.l2Hours) return "L2";
   if (hours >= limits.l1Hours) return "L1";
   return "none";

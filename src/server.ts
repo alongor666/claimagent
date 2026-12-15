@@ -25,7 +25,6 @@ initStore();
 initGroupStore();
 
 const app = express();
-app.use(express.json({ limit: "1mb" }));
 
 const server = http.createServer(app);
 const chatMounts = [...new Set([CHAT_BASE, `${BASE}/chat`].filter(Boolean))];
@@ -50,6 +49,7 @@ for (const mount of chatMounts) {
 }
 
 const router = express.Router();
+router.use(express.json({ limit: "1mb" }));
 
 router.get("/api/health", (_req, res) => {
   res.json({ ok: true, service: "claimagent", base: BASE || "/", now: new Date().toISOString() });
@@ -124,6 +124,6 @@ const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res
 
 app.use(handleInputError);
 
-server.listen(PORT, () => {
+server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => {
   console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);
 });

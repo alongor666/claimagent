@@ -15,15 +15,14 @@ const MAX_BUFFERED = 64 * 1024;
 interface TicketRecord {
   roomId: string;
   role: GroupRole;
-  tokenHash: string;
-  expiresAt: number;
+  ticketExpiresAt: number;
+  sessionExpiresAt: number;
 }
 
 interface ClientRecord {
   socket: WebSocket;
   roomId: string;
   role: GroupRole;
-  tokenHash: string;
   expiresAt: number;
   alive: boolean;
   expiryTimer?: NodeJS.Timeout;
@@ -73,7 +72,7 @@ export function attachGroupRealtime(server: http.Server, wsPaths: string[]): Gro
 
   function pruneTickets(now = Date.now()): void {
     for (const [token, ticket] of tickets) {
-      if (ticket.expiresAt <= now) tickets.delete(token);
+      if (ticket.ticketExpiresAt <= now) tickets.delete(token);
     }
   }
 
@@ -82,8 +81,7 @@ export function attachGroupRealtime(server: http.Server, wsPaths: string[]): Gro
       socket,
       roomId: ticket.roomId,
       role: ticket.role,
-      tokenHash: ticket.tokenHash,
-      expiresAt: ticket.expiresAt,
+      expiresAt: ticket.sessionExpiresAt,
       alive: true,
     };
     clients.add(client);
@@ -125,7 +123,7 @@ export function attachGroupRealtime(server: http.Server, wsPaths: string[]): Gro
 
     const now = Date.now();
     const ticket = tickets.get(ticketToken);
-    if (!ticket || ticket.expiresAt <= now) {
+    if (!ticket || ticket.ticketExpiresAt <= now) {
       tickets.delete(ticketToken);
       return httpError(socket, 401, "Unauthorized");
     }
@@ -169,8 +167,8 @@ export function attachGroupRealtime(server: http.Server, wsPaths: string[]): Gro
       tickets.set(token, {
         roomId: session.roomId,
         role: session.role,
-        tokenHash: session.tokenHash,
-        expiresAt,
+        ticketExpiresAt: expiresAt,
+        sessionExpiresAt: session.expiresAt,
       });
       return token;
     },

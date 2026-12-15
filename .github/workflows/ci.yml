@@ -46,6 +46,9 @@ jobs:
       - name: Browser smoke
         run: npm run test:browser
 
+      - name: Chat browser smoke
+        run: npm run test:browser:chat
+
   windows:
     # 可见性检查：暴露 Windows 回归；不是 branch protection 的必需检查。
     name: Windows check

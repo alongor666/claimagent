@@ -17,6 +17,8 @@ import {
   createDraft,
   createRoom,
   getDraft,
+  isMessageVisible,
+  inGroupTransaction,
   getRoom,
   issueRoleToken,
   resolveDraft,
@@ -51,7 +53,7 @@ const STAGE_LABEL: Record<StageKey, string> = {
 };
 
 export function isOnlineAiConfigured(): boolean {
-  return Boolean(process.env.DEEPSEEK_API_KEY?.trim());
+  return Boolean(process.env.DEEPSEEK_API_KEY?.trim() && process.env.DEEPSEEK_BASE_URL?.trim());
 }
 
 async function callDeepSeek(
@@ -59,9 +61,8 @@ async function callDeepSeek(
   userPrompt: string,
 ): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
   const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
-  if (!apiKey) return { ok: false, reason: "未配置国产大模型密钥（DEEPSEEK_API_KEY）" };
-
-  const baseUrl = (process.env.DEEPSEEK_BASE_URL?.trim() || "https://api.deepseek.com").replace(/\/$/, "");
+  const baseUrl = process.env.DEEPSEEK_BASE_URL?.trim().replace(/\/$/, "");
+  if (!apiKey || !baseUrl) return { ok: false, reason: "未配置平台模型网关" };
   const model = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-chat";
 
   try {
@@ -116,6 +117,9 @@ export function sendCustomerSafeMessage(
     mediaIds?: string[];
   },
 ): { ok: true; message: GroupMessage } | { ok: false; ruleId: string; reason: string; matched?: string } {
+  if (input.senderRole === "agent" && room.agentMode === "human_takeover") {
+    return { ok: false, ruleId: "HITL_L3_TAKEOVER", reason: "人工接管中，助理暂停自动对客回复" };
+  }
   const verdict = filterOutbound(
     { body: input.body, card: input.card },
     { assessmentApproved: room.assessmentApproved },
@@ -413,6 +417,11 @@ export function handleCustomerPreferenceChange(
   const room = getRoom(roomId);
   if (!room) throw new Error("room not found");
 
+  if (room.assessmentApproved || !["routed", "survey"].includes(room.stage)) return room;
+  if (room.consentSelfService === (preference === "self_service") &&
+      room.customerWantsOnsite === (preference === "onsite") &&
+      (preference === "onsite" || room.stage === "survey")) return room;
+
   const nextFacts: CaseFacts = {
     ...room.facts,
     consentSelfService: preference === "self_service",
@@ -514,6 +523,8 @@ export function triggerHumanTakeover(roomId: string, triggerReason: string): Gro
   const room = getRoom(roomId);
   if (!room) throw new Error("room not found");
 
+  if (room.agentMode === "human_takeover") return room;
+
   const updated = updateRoom(roomId, { agentMode: "human_takeover" });
   appendAuditLog({
     roomId,
@@ -525,7 +536,7 @@ export function triggerHumanTakeover(roomId: string, triggerReason: string): Gro
   });
 
   sendCustomerSafeMessage(updated, {
-    senderRole: "agent",
+    senderRole: "system",
     senderName: CARE_AGENT_NAME,
     agentKind: "care",
     card: {
@@ -610,16 +621,6 @@ export async function handleCustomerTextMessage(
 
   // 若已处于人工接管态，Agent 严格静默，不抢答，只给理赔岗留内部提示
   if (room.agentMode === "human_takeover") {
-    return;
-  }
-
-  // 客户在聊天里自然表达「要求到场」或「同意自助」
-  if (/(?:要求|安排|请).*到场|现场查勘|不要自助|不想自助|拒绝自助/.test(normalized)) {
-    handleCustomerPreferenceChange(roomId, "onsite");
-    return;
-  }
-  if (/同意自助|愿意自助|走自助|线上自助|自助拍照/.test(normalized)) {
-    handleCustomerPreferenceChange(roomId, "self_service");
     return;
   }
 
@@ -711,7 +712,12 @@ export async function handleCustomerTextMessage(
     }
   }
 
-  const sent = sendCustomerSafeMessage(room, {
+  const current = getRoom(roomId);
+  if (!current || current.agentMode !== "active" ||
+      !isMessageVisible(roomId, sourceMessageId, "customer")) return;
+  if (current.stage !== room.stage) return;
+
+  const sent = sendCustomerSafeMessage(current, {
     senderRole: "agent",
     senderName: CARE_AGENT_NAME,
     agentKind: "care",
@@ -745,7 +751,7 @@ export function handleCustomerPhotoSurvey(
     category: "guardrail",
     ruleId: photoDecision.ruleId,
     effect: photoDecision.effect,
-    summary: `影像五维防伪（R8）：${photoDecision.reason}`,
+    summary: `影像来源与位置偏差（R8）：${photoDecision.reason}`,
     detail: { mediaId, source: meta.source, gpsKm: meta.gpsKm ?? null },
   });
 
@@ -754,10 +760,16 @@ export function handleCustomerPhotoSurvey(
     photos: [...(room.facts.photos ?? []), meta],
   };
 
+  // 仅未核损的查勘阶段允许改变办理状态。其他阶段收图供理赔岗查看。
+  if (!["routed", "survey"].includes(room.stage) || room.assessmentApproved) {
+    return { room, decision: photoDecision };
+  }
+
   if (photoDecision.effect === "allow") {
+    if (room.track !== "self_service") return { room, decision: photoDecision };
     const updated = updateRoom(roomId, {
       facts: nextFacts,
-      stage: room.stage === "settled" ? "settled" : "assessment",
+      stage: "assessment",
       expectedEta: "影像已核验通过，预计 15 分钟内完成定损核价",
     });
 
@@ -768,7 +780,7 @@ export function handleCustomerPhotoSurvey(
       card: {
         type: "progress",
         title: "查勘影像已通过预检",
-        subtitle: "清晰度与现场一致性核验完成，已进入定损核价环节",
+        subtitle: "示例拍摄来源与位置偏差符合规则，已进入定损核价环节",
         badge: "L1 自动通知",
         tone: "ok",
         rows: [
@@ -805,7 +817,7 @@ export function handleCustomerPhotoSurvey(
   let updated = updateRoom(roomId, {
     facts: nextFacts,
     track: room.track === "self_service" ? "onsite" : room.track,
-    stage: "survey",
+    stage: room.track === "self_service" ? "survey" : room.stage,
   });
 
   if (room.facts.estimatedAmount >= 10000) {
@@ -863,12 +875,18 @@ export async function handleAdjusterMention(
   const cleanQuestion = question.trim();
 
   if (agentKind === "repair") {
-    const lcInput = room.facts.demoLowCarbon ?? {
-      part: "bumper" as const,
-      damageCm: 6,
-      replaceQuote: 2400,
-      repairLabor: 550,
-    };
+    const lcInput = room.facts.demoLowCarbon;
+    if (!lcInput) {
+      appendMessage({
+        roomId,
+        senderRole: "agent",
+        senderName: AGENT_NAMES.repair,
+        agentKind: "repair",
+        visibility: "internal",
+        body: "当前剧本没有低碳核价数据。可在日间小额剧本体验低碳修复判定。",
+      });
+      return;
+    }
     const lc = lowCarbonDecision(lcInput);
     let updated = room;
     if (lc.action === "repair" && (lc.savedAmount ?? 0) > 0) {
@@ -930,7 +948,7 @@ export async function handleAdjusterMention(
       card: {
         type: "internal_alert",
         title: "查勘 Agent 核查清单",
-        badge: "14 类风控 + 五维防伪",
+        badge: "影像来源与位置偏差",
         tone: "info",
         rows: [
           { label: "已收查勘图", value: `${photosCount} 张` },
@@ -1053,16 +1071,12 @@ export async function rewriteDraftText(
 
 export function triggerLowCarbonGuardrail(roomId: string): {
   room: GroupRoomRecord;
-  result: ReturnType<typeof lowCarbonDecision>;
+  result: ReturnType<typeof lowCarbonDecision> | null;
 } {
   const room = getRoom(roomId);
   if (!room) throw new Error("room not found");
-  const input = room.facts.demoLowCarbon ?? {
-    part: "bumper" as const,
-    damageCm: 6,
-    replaceQuote: 2400,
-    repairLabor: 550,
-  };
+  const input = room.facts.demoLowCarbon;
+  if (!input) return { room, result: null };
   const result = lowCarbonDecision(input);
   let updated = room;
   if (result.action === "repair" && (result.savedAmount ?? 0) > 0) {
@@ -1117,6 +1131,10 @@ export function triggerAssessmentAction(
   const room = getRoom(roomId);
   if (!room) throw new Error("room not found");
 
+  if (room.payoutSent || (room.assessmentApproved && action === "approve_and_send")) {
+    return { room, decision: checkAssessmentLock(room.assessmentApproved) };
+  }
+
   if (action === "try_send_formal") {
     const decision = checkAssessmentLock(room.assessmentApproved);
     appendAuditLog({
@@ -1170,7 +1188,7 @@ export function triggerAssessmentAction(
       detail: { formalAmount },
     });
     sendCustomerSafeMessage(updated, {
-      senderRole: "agent",
+      senderRole: "system",
       senderName: CARE_AGENT_NAME,
       agentKind: "care",
       card: {
@@ -1184,7 +1202,7 @@ export function triggerAssessmentAction(
           { label: "维修工艺", value: saved > 0 ? "原厂低碳修复 + 漆面复原（享同等质保）" : "按核损清单执行标准维修" },
           { label: "专属理赔顾问", value: updated.adjusterName },
         ],
-        note: "此单据已通过核损终审，可作为维修与赔付正式凭证。",
+        note: "合成演示单据，仅用于体验维修与赔付流程。",
       },
     });
     return { room: getRoom(roomId)!, decision };
@@ -1209,7 +1227,7 @@ export function triggerAssessmentAction(
     expectedEta: "赔款已划付到账，案件圆满结案",
   });
   sendCustomerSafeMessage(updated, {
-    senderRole: "agent",
+    senderRole: "system",
     senderName: CARE_AGENT_NAME,
     agentKind: "care",
     card: {
@@ -1285,7 +1303,7 @@ export function triggerFuseTimeline(
 ): { room: GroupRoomRecord; level: "none" | "L1" | "L2" | "L3" } {
   const room = getRoom(roomId);
   if (!room) throw new Error("room not found");
-  const clamped = Math.max(0, Math.min(48, Math.round(hours)));
+  const clamped = Math.max(0, Math.min(48, hours));
   const level = fuseLevel(clamped);
   const previousLevel = room.fuseLevel;
 
@@ -1373,8 +1391,8 @@ export function triggerFuseTimeline(
         kind: "card",
         card: {
           type: "internal_alert",
-          title: `L3 黑色熔断（停滞 ${clamped}h ≥ 24h）`,
-          badge: "24h 熔断",
+          title: `L3 黑色熔断（停滞 ${clamped}h）`,
+          badge: "超过三级阈值",
           tone: "danger",
           rows: [
             { label: "升级上报", value: "分公司车物 / 风控管理室 + 驾驶舱置顶" },
@@ -1393,41 +1411,44 @@ export function sendDraftToCustomer(
   draftId: string,
   editedBody: string,
 ): { ok: true; message: GroupMessage } | { ok: false; status: number; ruleId?: string; reason: string } {
-  const room = getRoom(roomId);
-  if (!room) return { ok: false, status: 404, reason: "专项群不存在" };
-  const draft = getDraft(roomId, draftId);
-  if (!draft) return { ok: false, status: 404, reason: "草稿不存在" };
-  if (draft.status !== "pending") return { ok: false, status: 409, reason: "该草稿已处理，请勿重复发送" };
+  return inGroupTransaction(() => {
+    const room = getRoom(roomId);
+    if (!room) return { ok: false, status: 404, reason: "专项群不存在" };
+    const draft = getDraft(roomId, draftId);
+    if (!draft) return { ok: false, status: 404, reason: "草稿不存在" };
+    if (draft.status !== "pending") return { ok: false, status: 409, reason: "该草稿已处理，请勿重复发送" };
 
-  const body = editedBody.trim();
-  if (!body) return { ok: false, status: 400, reason: "发送内容不能为空" };
+    const body = editedBody.trim();
+    if (!body) return { ok: false, status: 400, reason: "发送内容不能为空" };
 
-  const sent = sendCustomerSafeMessage(room, {
-    senderRole: "adjuster",
-    senderName: room.adjusterName,
-    body,
-  });
-  if (!sent.ok) {
-    return { ok: false, status: 422, ruleId: sent.ruleId, reason: sent.reason };
-  }
+    const sent = sendCustomerSafeMessage(room, {
+      senderRole: "adjuster",
+      senderName: room.adjusterName,
+      body,
+    });
+    if (!sent.ok) {
+      return { ok: false, status: 422, ruleId: sent.ruleId, reason: sent.reason };
+    }
 
-  resolveDraft(roomId, draftId, {
-    editedBody: body,
-    status: "sent",
-    sentMessageId: sent.message.id,
+    const resolved = resolveDraft(roomId, draftId, {
+      editedBody: body,
+      status: "sent",
+      sentMessageId: sent.message.id,
+    });
+    if (!resolved) throw new Error("草稿状态无法更新");
+    appendAuditLog({
+      roomId,
+      category: "hitl",
+      ruleId: draft.ruleId,
+      effect: "allow",
+      summary: `理赔岗确认发送 L2 草稿（${body === draft.originalBody ? "原文一键发出" : "经人工编辑微调后发出"}）`,
+      detail: {
+        draftId,
+        modified: body !== draft.originalBody,
+        before: draft.originalBody,
+        after: body,
+      },
+    });
+    return { ok: true, message: sent.message };
   });
-  appendAuditLog({
-    roomId,
-    category: "hitl",
-    ruleId: draft.ruleId,
-    effect: "allow",
-    summary: `理赔岗确认发送 L2 草稿（${body === draft.originalBody ? "原文一键发出" : "经人工编辑微调后发出"}）`,
-    detail: {
-      draftId,
-      modified: body !== draft.originalBody,
-      before: draft.originalBody,
-      after: body,
-    },
-  });
-  return { ok: true, message: sent.message };
 }

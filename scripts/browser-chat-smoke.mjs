@@ -57,7 +57,7 @@ try {
   const match = codeBanner.match(/客户口令：([A-Z0-9]{6})/);
   assert.ok(match, `未找到 6 位客户口令：${codeBanner}`);
   const customerJoinCode = match[1];
-  console.log(`同屏演练台加载成功，客户加入口令：${customerJoinCode}`);
+  console.log("同屏演练台加载成功，已签发客户口令");
 
   // 2. 独立浏览器上下文 A：理赔岗（企业微信桌面端 1440×900）
   const adjUrl = await stagePage.getByRole("link", { name: "新窗口开理赔岗企微端" }).getAttribute("href");
@@ -65,6 +65,11 @@ try {
   const adjPage = await adjCtx.newPage();
   const adjErrors = [];
   adjPage.on("pageerror", (e) => adjErrors.push(e.message));
+  const adjusterMessage = new Promise((resolve) => {
+    adjPage.on("websocket", (socket) => {
+      if (socket.url().endsWith("/ws")) socket.on("framereceived", resolve);
+    });
+  });
   await adjPage.goto(adjUrl);
   await adjPage.locator(".role-shell--adjuster").waitFor({ state: "visible" });
 
@@ -87,6 +92,7 @@ try {
   await cusPage.locator('[data-card-action="consent_self_service"]').first().click();
   await cusPage.locator(".claim-card-title", { hasText: "已为您开启极速线上自助通道" }).waitFor({ state: "visible" });
   await adjPage.locator(".claim-card-title", { hasText: "客户意愿变更 → 重分流" }).waitFor({ state: "visible" });
+  assert.match(String((await adjusterMessage).payload), /room-changed/);
   console.log("客户切换自助意愿 → 理赔岗 WebSocket 实时收到重分流卡");
 
   // 6. 客户提交「相册导入」合成查勘照 -> 触发 R8 后台红牌 + L2 中性草稿
@@ -122,6 +128,10 @@ try {
   await adjPage.locator('[data-cockpit-action="r4-approve"]').click();
   await cusPage.locator(".claim-card-title", { hasText: "正式电子定损单（已核损通过）" }).waitFor({ state: "visible" });
   console.log("R9 低碳核价与 R4 核损放行推送正式电子定损单通过");
+
+  await adjPage.locator('[data-cockpit-action="payout"]').click();
+  await cusPage.locator(".claim-card-title", { hasText: "赔款到账播报" }).waitFor({ state: "visible" });
+  console.log("赔款播报到达客户，案件结案");
 
   assert.deepEqual(stageErrors, [], `stageErrors: ${stageErrors.join("; ")}`);
   assert.deepEqual(adjErrors, [], `adjErrors: ${adjErrors.join("; ")}`);
