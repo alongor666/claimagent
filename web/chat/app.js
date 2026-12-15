@@ -51,13 +51,13 @@ function loadSession(roomId, role) {
 }
 
 function makeJoinLink(joinCode) {
-  const u = baseDirectoryUrl();
+  const u = new URL("classic.html", baseDirectoryUrl());
   u.hash = new URLSearchParams({ join: joinCode }).toString();
   return u.toString();
 }
 
 function makeRoleLink(roomId, role, embedded = false) {
-  const u = baseDirectoryUrl();
+  const u = new URL("classic.html", baseDirectoryUrl());
   u.searchParams.set("role", role);
   u.searchParams.set("room", roomId);
   if (embedded) u.searchParams.set("embedded", "1");
@@ -65,7 +65,7 @@ function makeRoleLink(roomId, role, embedded = false) {
 }
 
 function makeStageLink(roomId) {
-  const u = baseDirectoryUrl();
+  const u = new URL("classic.html", baseDirectoryUrl());
   u.searchParams.set("view", "stage");
   u.searchParams.set("room", roomId);
   return u.toString();
@@ -329,7 +329,7 @@ function mountStage(roomId) {
   openAdj.rel = "noopener";
 
   const lobbyLink = el("a", "stage-btn", "切换剧本 / 大厅");
-  lobbyLink.href = baseDirectoryUrl().toString();
+  lobbyLink.href = new URL("classic.html", baseDirectoryUrl()).toString();
 
   right.append(qrBtn, openCus, openAdj, lobbyLink);
   bar.append(left, right);
@@ -1495,7 +1495,7 @@ async function bootstrap() {
   const roomId = params.get("room");
 
   if (joinCode) {
-    window.history.replaceState({}, "", baseDirectoryUrl());
+    window.history.replaceState({}, "", new URL("classic.html", baseDirectoryUrl()));
     const api = createApiClient();
     try {
       const res = await api("api/join", { method: "POST", json: { joinCode } });

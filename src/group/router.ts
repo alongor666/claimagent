@@ -19,6 +19,7 @@ import {
   triggerHumanTakeover,
   triggerLowCarbonGuardrail,
 } from "./agent";
+import { applyJourneyAction, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
 import type { GroupRealtimeHub } from "./realtime";
 import {
   appendMessage,
@@ -90,6 +91,45 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     (isUpload ? parseMedia : parseJson)(req, res, next);
   });
   router.use(noStore);
+
+  router.get("/api/journeys", (_req, res) => {
+    res.json({ scenarios: Object.entries(journeyScenarios).map(([id, { title, summary }]) => ({ id, title, summary })) });
+  });
+
+  router.post("/api/journeys", (req, res) => {
+    res.status(201).json(startJourney(req.body ?? {}));
+  });
+
+  router.get("/api/journeys/:roomId", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    res.json(journeySnapshot(session.roomId, session.role));
+  });
+
+  router.post("/api/journeys/:roomId/actions", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    applyJourneyAction(session.roomId, session.role, req.body ?? {});
+    realtime.notifyRoom(session.roomId);
+    res.json(journeySnapshot(session.roomId, session.role));
+  });
+
+  router.post("/api/journeys/:roomId/talk", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    talkInJourney(session.roomId, session.role, req.body ?? {});
+    realtime.notifyRoom(session.roomId);
+    res.json(journeySnapshot(session.roomId, session.role));
+  });
+
+  router.use("/api/rooms/:roomId", (req, res, next) => {
+    const canReadImage = req.method === "GET" && /^\/media\/[^/]+\/?$/.test(req.path);
+    const canRevokeRole = req.method === "POST" && /^\/tokens\/(rotate|revoke)\/?$/.test(req.path);
+    if (!getJourney(req.params.roomId) || canReadImage || canRevokeRole) return next();
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    res.status(409).json({ error: "请在手机演练入口办理该案件" });
+  });
 
   router.get("/api/scenarios", (_req, res) => {
     const cases = listCases().map((c) => ({
@@ -191,6 +231,7 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     }
     res.json({
       roomId: redeemed.roomId,
+      journey: Boolean(getJourney(redeemed.roomId)),
       role: redeemed.role,
       displayName: redeemed.displayName,
       token: redeemed.issued.token,

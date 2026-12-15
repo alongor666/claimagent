@@ -30,3 +30,8 @@ npm run test:browser
 ## 持续集成
 
 两项必需检查保留原名。业务脱敏统一由 `Scan for sensitive content` 执行一次。原有 `Typecheck, test and sanitize` 检查在单元测试与治理检查通过后运行浏览器验证。仅同一个 PR 的新运行取消旧运行，主干每次推送分别检查。Linux 运行环境另需 Playwright 的浏览器系统依赖，由工作流的 `--with-deps` 安装。
+
+
+## 手机端理赔专项群
+
+`npm run test:browser:journey` 使用 iPhone 15 Pro Max 竖屏网页视口 430×739。每案由两个独立会话完成报案、入群、现场或自助查勘、定损、核损、赔付与回访。核验真实 WebSocket 消息、重复补件轮次、账单金额复算、异议答复、夜间接管静默、低分未解决继续回访、切案隔离和返回原案。运行 `CLAIM_JOURNEY_ENGINE=webkit npm run test:browser:journey` 可用本机 WebKit 重跑。演练口径和现场操作见 [全流程作业说明](11-claim-chat-sop.md)。

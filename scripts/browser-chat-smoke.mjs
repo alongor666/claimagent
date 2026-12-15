@@ -34,7 +34,7 @@ try {
     }),
   ]);
   const origin = `http://127.0.0.1:${port}`;
-  const chatOrigin = `${origin}/demos/chat/`;
+  const chatOrigin = `${origin}/demos/chat/classic.html`;
   assert.ok(line.toString().includes(origin), "服务启动地址异常");
 
   browser = await chromium.launch({

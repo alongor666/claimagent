@@ -119,6 +119,11 @@ const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res
     res.status(400).json({ error: "请求体必须是有效的 JSON 对象" });
     return;
   }
+  if (error instanceof Error && "status" in error && typeof error.status === "number" &&
+      [400, 403, 404, 409, 413, 415, 422, 503].includes(error.status)) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
   next(error);
 };
 

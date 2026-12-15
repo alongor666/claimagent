@@ -16,7 +16,8 @@
     "check": "npm run typecheck && npm run test",
     "status": "node scripts/update-status.mjs",
     "test:browser": "node scripts/browser-smoke.mjs",
-    "test:browser:chat": "node scripts/browser-chat-smoke.mjs"
+    "test:browser:chat": "node scripts/browser-chat-smoke.mjs",
+    "test:browser:journey": "node scripts/browser-journey.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",

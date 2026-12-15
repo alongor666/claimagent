@@ -115,6 +115,13 @@ export function initGroupStore(dbInput?: DatabaseSync): void {
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS group_journeys (
+      room_id TEXT PRIMARY KEY,
+      report_id TEXT NOT NULL UNIQUE,
+      state_json TEXT NOT NULL,
+      FOREIGN KEY (room_id) REFERENCES group_rooms(id)
+    );
+
     CREATE TABLE IF NOT EXISTS group_tokens (
       token_hash TEXT PRIMARY KEY,
       token_preview TEXT NOT NULL,

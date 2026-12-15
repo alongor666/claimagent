@@ -1,0 +1,264 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { pathToFileURL } from "node:url";
+import { chromium, devices, webkit } from "playwright";
+
+async function act(page, id, note) {
+  await page.locator(`[data-action="${id}"]`).click();
+  if (note) {
+    await page.getByRole("dialog").getByRole("textbox").fill(note);
+    await page.getByRole("dialog").getByRole("button", { name: "提交", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+  }
+  await page.locator(`[data-action="${id}"]`).waitFor({ state: "hidden" });
+}
+
+async function seen(page, text) {
+  await page.getByText(text, { exact: false }).first().waitFor({ state: "visible" });
+}
+
+async function readState(page, role, access) {
+  return page.evaluate(async ({ role, access }) => {
+    const room = new URL(location.href).searchParams.get("case");
+    const data = JSON.parse(sessionStorage.getItem(`journey:${room}:${role}`));
+    const target = access?.room || room;
+    const headers = { "X-Claim-Token": data.token };
+    if (access?.json) headers["Content-Type"] = "application/json";
+    const reply = await fetch(`api/${access?.legacy ? "rooms" : "journeys"}/${target}${access?.suffix || ""}`, {
+      headers, method: access?.json ? "POST" : "GET",
+      body: access?.json ? JSON.stringify(access.json) : undefined,
+    });
+    return { status: reply.status, data: await reply.json() };
+  }, { role, access });
+}
+
+async function testScenario(browser, origin, id, otherCase, storageState) {
+  const mobile = { ...devices["iPhone 15 Pro Max"] };
+  delete mobile.defaultBrowserType;
+  if (storageState) mobile.storageState = storageState;
+  const customerContext = await browser.newContext(mobile);
+  const workerContext = await browser.newContext(mobile);
+  const customer = await customerContext.newPage();
+  const worker = await workerContext.newPage();
+  const errors = [];
+  const wsFrames = [];
+  for (const page of [customer, worker]) page.on("pageerror", error => errors.push(error.message));
+  worker.on("websocket", socket => socket.on("framereceived", frame => wsFrames.push(String(frame.payload))));
+  try {
+    await customer.goto(origin + "/demos/chat/");
+    if (id === "quick" && process.env.CLAIM_JOURNEY_CAPTURE_DIR) {
+      await customer.locator("[data-scenario=quick]").waitFor();
+      await customer.screenshot({ path: process.env.CLAIM_JOURNEY_CAPTURE_DIR + "/lobby.png" });
+    }
+    await customer.locator(`[data-scenario="${id}"]`).click();
+    await customer.getByLabel("已确认安全", { exact: true }).check();
+    await customer.getByLabel("无人受伤", { exact: true }).check();
+    await customer.getByRole("button", { name: "提交报案", exact: true }).click();
+    await seen(customer, "企业微信入群邀请");
+    await customer.getByRole("button", { name: "群详情", exact: true }).click();
+    const share = await customer.getByRole("link", { name: "在另一窗口打开企业微信 · 理赔岗", exact: true }).getAttribute("href");
+    assert.match(share, /#join=[A-Z0-9]{6}$/);
+    await worker.goto(share);
+    await seen(worker, "等待客户接受邀请");
+    await customer.getByRole("button", { name: "关闭", exact: true }).click();
+    await act(customer, "joined");
+    await seen(customer, "事故方数尚未记录");
+    await seen(worker, "事故方数尚未记录");
+    assert.ok(wsFrames.some(frame => frame.includes("room-changed")), "入群后企微端收到真实 WebSocket 事件");
+    await customer.getByRole("textbox", { name: "群消息", exact: true }).fill("是单方事故，已确认车辆停好。");
+    await customer.getByRole("button", { name: "发送", exact: true }).click();
+    await seen(worker, "是单方事故，已确认车辆停好。");
+
+    if (id === "night") {
+      await act(worker, "humanClaim");
+      await act(worker, "humanReply", "我已接手，先确认合成救援和现场安排。");
+      await act(worker, "rescueClaim");
+      await act(worker, "rescueDone");
+      await seen(customer, "已确认合成救援安排");
+    } else {
+      await act(worker, "firstReply", "我已收到案情，接下来核对查勘材料。");
+    }
+
+    const customerState = await readState(customer, "customer");
+    assert.equal(customerState.status, 200);
+    const roomId = customerState.data.roomId;
+    assert.equal(customerState.data.bill, null);
+    assert.match(customerState.data.reportLine, /单方事故/);
+    if (otherCase) {
+      assert.notEqual(roomId, otherCase);
+      assert.equal((await readState(customer, "customer", { room: otherCase })).status, 403);
+    }
+    assert.equal((await readState(customer, "customer", {
+      suffix: "/actions", json: { action: "approved", requestId: crypto.randomUUID() },
+    })).status, 403);
+    assert.equal((await readState(worker, "adjuster", {
+      legacy: true, suffix: "/guardrails/assessment", json: { action: "approve_and_send" },
+    })).status, 409);
+    assert.equal((await readState(worker, "adjuster", {
+      suffix: "/actions", json: { action: "approved", requestId: crypto.randomUUID() },
+    })).status, 409);
+
+    if (id === "quick") await act(customer, "self");
+    else await act(worker, "onsite");
+    await act(customer, "photo");
+    await seen(worker, "上传了合成车损照");
+    if (id !== "night") await seen(customer, "示例预检发现这张车损照片反光");
+    await act(customer, "rephoto");
+    await worker.getByRole("button", { name: "查看合成照片" }).first().waitFor();
+    await act(worker, "photoConfirmed");
+    await act(worker, "plan");
+
+    if (id === "onsite") {
+      await customer.getByRole("textbox", { name: "群消息", exact: true }).fill("修理厂建议换件，为什么只安排修复？");
+      await customer.getByRole("button", { name: "发送", exact: true }).click();
+      await seen(customer, "依据是裂纹范围与合成修复工艺清单");
+      await act(customer, "review");
+      await act(worker, "reviewClaim");
+      await act(worker, "reviewDone", "核对现场照片后确认此示例可修复，复核结果已记录。");
+      await seen(customer, "核对现场照片后确认此示例可修复");
+    }
+    await act(worker, "assessment");
+    if (id === "onsite") {
+      for (const round of [1, 2]) {
+        await act(worker, "returned");
+        await act(customer, "clientClaim");
+        await act(worker, "staffClaim");
+        await act(customer, "clientSupply");
+        await act(worker, "staffSupply");
+        const client = (await readState(customer, "customer")).data;
+        assert.ok(!client.events.some(event => event.key === "staffClaim"));
+        assert.ok(!client.elapsed.some(item => item.label.includes("内部补件")));
+        const staff = (await readState(worker, "adjuster")).data;
+        assert.ok(staff.elapsed.some(item => item.label === `第 ${round} 轮 · 内部补件` && item.actualMs >= 0));
+        assert.ok(staff.events.some(event => event.key === "supplied" && event.round === round));
+      }
+    }
+    await act(worker, "approved");
+    await act(worker, "bill");
+    await customer.getByRole("button", { name: /合成赔款账单/ }).click();
+    await seen(customer, id === "quick" ? "¥1,800" : "最终应赔");
+    const dialog = customer.getByRole("dialog");
+    await dialog.locator("summary").first().click();
+    await seen(customer, "核定");
+    const bill = (await readState(customer, "customer")).data.bill;
+    assert.equal(bill.total, bill.items.reduce((sum, item) => sum + item.amount - item.deduction, 0));
+    if (id === "quick" && process.env.CLAIM_JOURNEY_CAPTURE_DIR) {
+      await customer.screenshot({ path: process.env.CLAIM_JOURNEY_CAPTURE_DIR + "/bill.png" });
+    }
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    if (id === "quick") await act(customer, "quickConfirm");
+    if (id === "onsite") {
+      await act(customer, "billReview", "请核对账单中的扣减依据。");
+      assert.ok(!(await readState(worker, "adjuster")).data.actions.some(action => action.id === "payout"));
+      await act(worker, "billReviewClaim");
+      await act(worker, "billReviewDone", "已核对合成清单，扣减依据与账单一致。");
+      await seen(customer, "账单异议 · 已答复");
+    }
+
+    await act(worker, "payout");
+    assert.match((await readState(customer, "customer")).data.bill.payment, /等待回执/);
+    await act(worker, "receipt");
+    await act(worker, "closed");
+    if (id === "night") {
+      await act(customer, "low", "我没看懂之前的安排，希望进一步核实。");
+      await act(worker, "followup", "已说明实际处理和联系方式，有需要可继续提出。");
+      await act(worker, "escalated");
+      await act(worker, "supervisor", "主管已核对，补充说明后续问题的处理路径。");
+      await act(customer, "supervisorPending");
+      assert.notEqual((await readState(customer, "customer")).data.feedback, "closed");
+      await act(worker, "supervisorAgain", "主管已跟进并明确问题处理结果。");
+      await act(customer, "supervisorFeedback");
+      await seen(customer, "回访已完成");
+    } else {
+      await act(customer, "good");
+    }
+
+    const final = (await readState(worker, "adjuster")).data;
+    assert.equal(final.stage, 7);
+    assert.equal(final.feedback, "closed");
+    for (const milestone of ["reported", "groupCreated", "joined", "welcome", "firstReply", "photoConfirmed", "plan",
+      "assessment", "approved", "bill", "payout", "receipt", "closed"]) {
+      assert.ok(final.events.some(event => event.key === milestone), milestone);
+    }
+    if (id === "night") {
+      assert.equal(final.events.filter(event => event.key === "human").length, 1);
+      assert.ok(final.messages.filter(message => message.senderRole === "agent" && message.visibility === "all").length === 1,
+        "人工接管之后暂停自动对客发言");
+      const escalateEvent = final.events.find(event => event.key === "escalated");
+      assert.ok(escalateEvent.simulatedAt > escalateEvent.at);
+    }
+    await customer.reload();
+    await seen(customer, "回访已完成");
+    await customer.getByRole("button", { name: "进度与时间 ›", exact: true }).click();
+    await seen(customer, "工作人员首次有效响应");
+    const dimensions = await customer.evaluate(() => [
+      document.documentElement.scrollWidth, document.documentElement.clientWidth,
+      document.querySelector(".phone").getBoundingClientRect().width,
+    ]);
+    assert.equal(dimensions[0], dimensions[1], "固定手机视口下没有页面横向溢出");
+    assert.equal(dimensions[2], 430);
+    await customer.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
+    if (id === "quick") {
+      await customer.getByRole("button", { name: "‹ 案件", exact: true }).click();
+      await customer.locator('[data-scenario="onsite"]').click();
+      await customer.getByLabel("已确认安全", { exact: true }).check();
+      await customer.getByLabel("无人受伤", { exact: true }).check();
+      await customer.getByRole("button", { name: "提交报案", exact: true }).click();
+      await seen(customer, "企业微信入群邀请");
+      const separate = (await readState(customer, "customer")).data;
+      assert.notEqual(separate.roomId, roomId);
+      assert.equal(separate.events.length, 2);
+      await customer.getByRole("button", { name: "‹ 案件", exact: true }).click();
+      await customer.getByText("继续已有案件", { exact: true }).click();
+      await customer.getByRole("button", { name: /^继续小额自助快赔/ }).click();
+      await seen(customer, "回访已完成");
+      assert.equal((await readState(customer, "customer")).data.roomId, roomId);
+    }
+    assert.deepEqual(errors, []);
+    console.log(`${id}: 双端实时、七环节、账单复算与留痕通过`);
+    return roomId;
+  } finally {
+    await customerContext.close();
+    await workerContext.close();
+  }
+}
+
+export async function verifyMobileJourneys(browser, origin, storageState) {
+  const a = await testScenario(browser, origin, "quick", undefined, storageState);
+  await testScenario(browser, origin, "onsite", a, storageState);
+  await testScenario(browser, origin, "night", a, storageState);
+}
+
+async function runLocal() {
+  const provider = process.env.CLAIM_JOURNEY_ENGINE === "webkit" ? webkit : chromium;
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address();
+  await new Promise((resolve, reject) => probe.close(err => err ? reject(err) : resolve()));
+  const origin = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
+    env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DB_PATH: ":memory:",
+      BASE_PATH: "/demos/claimagent", CHAT_BASE_PATH: "/demos/chat", DEEPSEEK_BASE_URL: "", DEEPSEEK_API_KEY: "" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+
+  let browser;
+  try {
+    const [line] = await Promise.race([once(server.stdout, "data"), once(server, "exit").then(([code]) => {
+      throw new Error(`服务提前退出（${code}）`);
+    })]);
+    assert.ok(line.toString().includes(origin));
+    browser = await provider.launch({ headless: true });
+    await verifyMobileJourneys(browser, origin);
+    console.log(`${provider.name()} ${browser.version()} · iPhone 15 Pro Max 竖屏 ${devices["iPhone 15 Pro Max"].viewport.width}×${devices["iPhone 15 Pro Max"].viewport.height}`);
+  } finally {
+    await browser?.close();
+    server.kill();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await runLocal();
+}
