@@ -78,8 +78,12 @@ try {
   const cusPage = await cusCtx.newPage();
   const cusErrors = [];
   cusPage.on("pageerror", (e) => cusErrors.push(e.message));
+  const snapshotRequest = cusPage.waitForRequest((req) => req.url().endsWith("/snapshot"));
   await cusPage.goto(`${chatOrigin}?join=${customerJoinCode}`);
   await cusPage.locator(".role-shell--customer").waitFor({ state: "visible" });
+  const snapshotHeaders = (await snapshotRequest).headers();
+  assert.ok(snapshotHeaders["x-claim-token"], "专项群角色凭据应使用专用请求头");
+  assert.ok(!snapshotHeaders.authorization, "专项群角色凭据不能抢占网关的登录会话");
   assert.ok(!cusPage.url().includes("join="), "口令应从地址栏清除");
 
   // 4. 客户侧绝不能看到内部规则号或估损金额

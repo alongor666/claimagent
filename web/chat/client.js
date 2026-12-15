@@ -83,7 +83,8 @@ export function createApiClient(getToken) {
   return async function api(relPath, { method = "GET", json, blob = false, signal } = {}) {
     const headers = new Headers();
     const token = getToken?.();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    // Keep the room role credential separate from the gateway’s platform session.
+    if (token) headers.set("X-Claim-Token", token);
     if (json !== undefined) headers.set("Content-Type", "application/json");
 
     const response = await fetch(apiUrl(relPath), {

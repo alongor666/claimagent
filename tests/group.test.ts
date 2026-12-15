@@ -145,7 +145,7 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
     { method = "GET", token, json }: { method?: string; token?: string; json?: unknown } = {},
   ) {
     const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token) headers["X-Claim-Token"] = token;
     if (json !== undefined) headers["Content-Type"] = "application/json";
     return fetch(`${base}/${path}`, {
       method,
