@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>理赔服务管家 · 方案填写</title>
+<style>
+  :root{
+    --red:#b30506; --red-soft:#fdf3f3; --ink:#1f2329; --ink2:#4e5969; --ink3:#86909c;
+    --line:#e5e6eb; --bg:#f4f5f7; --ok:#1f7a3d; --warn:#a15c00; --err:#c42b2b;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:16px;line-height:1.7;-webkit-font-smoothing:antialiased;
+    padding-bottom:calc(148px + env(safe-area-inset-bottom,0px));
+  }
+  .hero{background:#fff;border-bottom:3px solid var(--red);padding:18px 16px 14px}
+  .hero .kicker{color:var(--red);font-size:12px;letter-spacing:2px;font-weight:600}
+  .hero h1{margin:6px 0 6px;font-size:21px;line-height:1.35}
+  .hero p{margin:0;color:var(--ink3);font-size:13px}
+  .wrap{max-width:720px;margin:0 auto;padding:0 12px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:14px 14px 6px;margin:12px 0}
+  .card > h2{font-size:17px;margin:2px 0 8px;padding-left:10px;border-left:3px solid var(--red);line-height:1.4}
+  .card > .lead{margin:6px 0 10px;color:var(--ink2);font-size:14px}
+  details.ref{border:1px solid var(--line);border-radius:10px;background:#fcfcfd;margin:10px 0;overflow:hidden}
+  details.ref > summary{cursor:pointer;padding:9px 12px;font-size:13.5px;color:var(--ink2);font-weight:600;list-style:none;display:flex;align-items:center;gap:6px}
+  details.ref > summary::-webkit-details-marker{display:none}
+  details.ref > summary::before{content:"▸";color:var(--red);font-size:12px}
+  details.ref[open] > summary::before{content:"▾"}
+  .ref-body{padding:0 12px 12px}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0}
+  th{background:#fafafa;text-align:left;font-weight:600;border:1px solid var(--line);padding:6px 8px;color:var(--ink)}
+  td{border:1px solid var(--line);padding:6px 8px;color:var(--ink2);vertical-align:top}
+  .scroll-x{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .scroll-x table{min-width:520px}
+  .tag{display:inline-block;padding:0 7px;border-radius:9px;font-size:11.5px;background:#f2f3f5;color:var(--ink2);margin-right:4px}
+  .tag.a{background:var(--red-soft);color:var(--red)}
+  .note{border-left:3px solid var(--red);background:var(--red-soft);border-radius:6px;padding:9px 11px;margin:10px 0;font-size:13px;color:var(--ink2)}
+  .note b{color:var(--red)}
+  .chat{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fcfcfd}
+  .chat .row{display:flex;margin:6px 0}
+  .chat .who{flex:0 0 44px;font-size:12px;color:var(--ink3);padding-top:2px}
+  .chat .bubble{background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13.5px;color:var(--ink2);max-width:100%}
+  .chat .row.me .bubble{background:#f3f7ff;border-color:#dbe6ff}
+  .field{margin:12px 0 14px}
+  .field label{display:block;font-size:14.5px;font-weight:600;color:var(--ink);margin-bottom:3px}
+  .field .req{color:var(--red);margin-left:3px}
+  .field .hint{font-size:12.5px;color:var(--ink3);margin:0 0 6px}
+  .field textarea,.field select{
+    width:100%;border:1px solid #d0d3d9;border-radius:10px;padding:10px 11px;font-size:16px;line-height:1.6;
+    font-family:inherit;color:var(--ink);background:#fff;resize:vertical;min-height:76px
+  }
+  .field select{min-height:44px;padding:9px 11px}
+  .field textarea:focus,.field select:focus{outline:none;border-color:var(--red);box-shadow:0 0 0 3px rgba(179,5,6,.12)}
+  .field.invalid textarea,.field.invalid select{border-color:var(--err);background:#fffafa}
+  .field .err{display:none;color:var(--err);font-size:12.5px;margin-top:5px}
+  .field.invalid .err{display:block}
+  .field .count{font-size:11.5px;color:var(--ink3);text-align:right;margin-top:3px}
+  .field .count.over{color:var(--err)}
+  .bar{
+    position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));z-index:20;
+    box-shadow:0 -2px 12px rgba(0,0,0,.06)
+  }
+  .bar-inner{max-width:720px;margin:0 auto}
+  .status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);margin-bottom:8px;min-height:22px}
+  .dot{width:9px;height:9px;border-radius:50%;background:#c9cdd4;flex:0 0 auto}
+  .status.submitting .dot{background:var(--warn);animation:pulse 1s infinite}
+  .status.submitted .dot{background:var(--ok)}
+  .status.failed .dot,.status.uncertain .dot,.status.invalid .dot,.status.unauthorized .dot,.status.rate_limited .dot{background:var(--err)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+  .btns{display:flex;gap:8px;flex-wrap:wrap}
+  button{font-family:inherit;font-size:15px;border-radius:10px;padding:11px 14px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;flex:1 1 auto;min-height:44px}
+  button.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:600;flex:2 1 160px}
+  button:disabled{opacity:.55;cursor:not-allowed}
+  button.ghost{color:var(--ink2);font-size:13.5px;padding:9px 12px;min-height:40px}
+  .banner{display:none;border-radius:10px;padding:10px 12px;margin:12px 0;font-size:13.5px}
+  .banner.show{display:block}
+  .banner.warn{background:#fff7e8;border:1px solid #f2d9a8;color:#7a4b00}
+  .banner.err{background:#fff1f1;border:1px solid #f3c4c4;color:#a11b1b}
+  .banner.ok{background:#eefaf0;border:1px solid #bfe3c8;color:#1f7a3d}
+  .banner .act{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .banner .act button{flex:0 0 auto;font-size:13.5px;padding:8px 12px;min-height:38px}
+  .banner .act input{flex:1 1 130px;min-width:0;border:1px solid #d0d3d9;border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit}
+  .sess{font-size:12.5px;color:var(--ink3);margin-top:8px}
+  .sess b{color:var(--ink2)}
+  [hidden]{display:none!important}
+  #statusText, #noticeText{overflow-wrap:anywhere}
+  .bar a.ghost{display:inline-flex;align-items:center;padding:10px 14px;border-radius:10px;text-decoration:none}
+  footer{color:var(--ink3);font-size:12px;padding:16px 4px 8px;line-height:1.7}
+  .hide{display:none !important}
+  @media (min-width:640px){
+    body{font-size:15px}
+    .hero h1{font-size:25px}
+    .wrap{padding:0 20px}
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>理赔服务管家 · 方案填写</h1>
+    <p>填完点击「提交方案」，汇总表确认收到后，页面会显示提交回执。</p>
+    <div class="sess" id="sess">正在确认登录状态…</div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div class="banner warn" id="offlineBanner">当前处于离线状态，填写内容会继续保存在本机，网络恢复后可重试提交。</div>
+  <div class="banner" id="noticeBanner"><div id="noticeText"></div></div>
+
+  <!-- 填报人信息 -->
+  <section class="card" data-chapter="0">
+    <h2>填报人信息</h2>
+    <p class="lead">这两项会写进汇总表的第一、二列，方便回头核对是谁填的。</p>
+    <div class="fields"></div>
+  </section>
+
+  <!-- 一 -->
+  <section class="card" data-chapter="1">
+    <h2>一、这张表怎么填？</h2>
+    <p class="lead">请填写理赔服务管家的设计建议。各章都提供示例，便于对照填写。</p>
+    <div class="scroll-x">
+      <table>
+        <tr><th>问题</th><th>说明</th></tr>
+        <tr><td>这张表用来干嘛</td><td>把大家想清楚的事情写下来，后面不管做展示材料还是讲设计思路，都照着它来，避免各说各的</td></tr>
+        <tr><td>怎么填</td><td>看到空格就往里写；一句话也行；不确定就写「待定」或者留空</td></tr>
+        <tr><td>谁来填</td><td>大家坐在一起想，业务相熟的同事负责说清业务上的说法，牵头人把意见汇总起来</td></tr>
+        <tr><td>填到什么程度算好</td><td>别人看了能回答三个问题：它叫什么、它能干什么、客户怎么用它</td></tr>
+      </table>
+    </div>
+    <div class="note"><b>提交说明：</b>带 <span class="req" style="color:var(--red)">*</span> 的是必填项。多行内容不用自己处理，提交时会自动把换行换成中文分号，不会错列。</div>
+  </section>
+
+  <!-- 二 -->
+  <section class="card" data-chapter="2">
+    <h2>二、您想给它起个什么名字？</h2>
+    <p class="lead">先定名字，后面所有材料都跟着这个名字走。</p>
+    <details class="ref" open>
+      <summary>参考：候选名字</summary>
+      <div class="ref-body scroll-x">
+        <table>
+          <tr><th>候选名字</th><th>是什么意思</th><th>好处</th><th>要注意的地方</th><th>建议</th></tr>
+          <tr><td>安好赔</td><td>读起来亲切，容易记住</td><td>三个字好记、有温度</td><td>「好赔」可能被理解成「保证赔得好」，有合规风险</td><td>可以用，但要跟客户说清：这是帮忙把理赔办顺的服务，不是说一定赔多少</td></tr>
+          <tr><td>理赔小安</td><td>「小安」像个亲切的昵称</td><td>亲和、不容易被误会成承诺</td><td>记忆点稍弱</td><td>稳妥备选</td></tr>
+          <tr><td>安心赔</td><td>让客户安心</td><td>能安抚客户情绪</td><td>同样可能被当成赔付承诺</td><td>谨慎，需法务确认</td></tr>
+          <tr><td>公司理赔管家</td><td>直接说明是做什么的</td><td>一听就懂，便于解释用途</td><td>正式了一点，群里亲切感不足</td><td>正式场合备用</td></tr>
+        </table>
+      </div>
+    </details>
+    <div class="note"><b>合规提示：</b>名字里带「好赔」「安心赔」这类说法，容易被客户理解成赔付承诺，对外使用前需法务确认。</div>
+    <div class="fields"></div>
+  </section>
+
+  <!-- 三 -->
+  <section class="card" data-chapter="3">
+    <h2>三、它说话是什么风格？</h2>
+    <p class="lead">名字定下来，接着定「它说话的样子」。风格不先说好，每个人写出来的话就会五花八门。</p>
+    <details class="ref" open>
+      <summary>参考：五种风格（A—E）</summary>
+      <div class="ref-body scroll-x">
+        <table>
+          <tr><th>编号</th><th>具体表现</th><th>参考示例</th><th>为什么要这样</th></tr>
+          <tr><td>A 稳重亲切</td><td>怎么称呼、开场怎么说</td><td>「您好」「您」，不用「亲」；「您好，我是安好赔，理赔的事我来帮您理一理」</td><td>保险公司要稳重中带亲切，一句话说清身份</td></tr>
+          <tr><td>B 先安抚再办事</td><td>客户着急时</td><td>「先别着急，我这就帮您看看到哪一步了」</td><td>先稳住情绪，再查进度，不推诿</td></tr>
+          <tr><td>C 大白话短句</td><td>句子长短、用不用术语</td><td>一两句说完，不写大段；涉及条款先解释一句</td><td>群里聊天，客户也不是专业人</td></tr>
+          <tr><td>D 留个口子</td><td>怎么收尾</td><td>「还有不清楚的，随时在群里问我」</td><td>别把话聊死，客户还能接着问</td></tr>
+          <tr><td>E 守住底线</td><td>绝对不能做的事</td><td>不承诺赔多少、不说「系统繁忙」就没下文、没把握要明说「我不确定」</td><td>合规底线，也是信任底线</td></tr>
+        </table>
+      </div>
+    </details>
+    <div class="fields"></div>
+  </section>
+
+  <!-- 四 -->
+  <section class="card" data-chapter="4">
+    <h2>四、它有什么功能？能解决什么问题？</h2>
+    <p class="lead">这一节是核心。先把「它能帮客户做什么」一条条列出来——先只管功能，先别想场景。</p>
+    <details class="ref" open>
+      <summary>参考：五个功能</summary>
+      <div class="ref-body scroll-x">
+        <table>
+          <tr><th>序号</th><th>功能叫什么</th><th>它具体帮客户做什么</th><th>帮客户省了什么麻烦</th><th>客户感受</th></tr>
+          <tr><td>参考①</td><td>报案指引</td><td>告诉客户出险后第一步做什么、找谁、准备什么</td><td>不用到处打电话问「我该找谁」</td><td>不慌了</td></tr>
+          <tr><td>参考②</td><td>进度查询</td><td>客户问「我的案子到哪一步了」，它直接回答现在的状态</td><td>不用反复打客服电话催</td><td>心里有底</td></tr>
+          <tr><td>参考③</td><td>材料清单</td><td>告诉客户这类情况要交哪些材料、怎么交</td><td>少跑冤枉路，不用反复补材料</td><td>少折腾</td></tr>
+          <tr><td>参考④</td><td>条款解释</td><td>用大白话解释保单里看不懂的条款</td><td>不用啃看不懂的合同</td><td>看得明白</td></tr>
+          <tr><td>参考⑤</td><td>转人工</td><td>遇到它答不上来或客户不放心时，帮客户转给真人</td><td>不用跟机器人绕圈子</td><td>有人接手</td></tr>
+        </table>
+      </div>
+    </details>
+    <div class="fields"></div>
+  </section>
+
+  <!-- 五 -->
+  <section class="card" data-chapter="5">
+    <h2>五、客户怎么找到它、加上它？</h2>
+    <p class="lead">客户报案时都会留下电话号码——得先想办法把人加到群里，后面才谈得上服务。</p>
+    <details class="ref" open>
+      <summary>参考：初次找到它的几条路径</summary>
+      <div class="ref-body scroll-x">
+        <table>
+          <tr><th>路径</th><th>怎么操作</th><th>参考说法</th><th>体现风格</th></tr>
+          <tr><td>① 扫码添加</td><td>理赔服务人员推荐客户用微信扫码添加理赔服务管家</td><td>「这是您的专属理赔服务管家，扫一下加上，后面进度直接在群里问就行」</td><td>A、D</td></tr>
+          <tr><td>② 短信添加</td><td>公司给报案客户推短信，客户按提示自主添加</td><td>见下方短信参考模板</td><td>A、C</td></tr>
+          <tr><td>③ 公众号添加</td><td>客户关注「示例保险」公众号，输入「理赔服务管家」获取添加入口</td><td>见短信参考最后一句</td><td>A、C</td></tr>
+          <tr><td>④ 现场引导</td><td>查勘员到现场服务时，当面推荐客户添加</td><td>「后面有进展我会在群里同步，您加一下这个管家」</td><td>A、D</td></tr>
+        </table>
+        <table>
+          <tr><th>报案受理短信模板（示意，请按公司实际模板核对后使用）</th></tr>
+          <tr><td>【示例保险】尊敬的客户，您的报案已受理，案件号为 000000（示例，虚构号码）。查勘员将赴现场为您服务。请点击【报案信息核对链接（示例占位）】核对报案信息。微信关注「示例保险」公众号输入「理赔服务管家」添加您的专属理赔服务管家。</td></tr>
+        </table>
+        <div class="note">短信示例使用链接占位，填写正式方案时请注明经确认的公司入口。</div>
+        <table>
+          <tr><th>加上之后自动建群</th><th>参考做法</th></tr>
+          <tr><td>谁来建群</td><td>客户添加成功后，由理赔服务管家在企业微信里自动拉起服务群</td></tr>
+          <tr><td>群里都有谁</td><td>至少三位：客户、理赔服务管家、查勘员（后续可再加入理赔内勤等）</td></tr>
+          <tr><td>为什么这样设</td><td>客户有问题能直接问，查勘员同步现场情况，管家负责把流程串起来</td></tr>
+        </table>
+        <table>
+          <tr><th>建群后第一条消息（参考文案）</th></tr>
+          <tr><td>「您好，我是安好赔，您的专属理赔服务管家。这个群里有查勘员××（示例），后面理赔的事我们就在群里帮您办。您可以随时问我这几类事：①查进度 ②要交什么材料 ③看不懂的条款 ④找人工。直接发消息就行。」（体现风格：A、C、D）</td></tr>
+        </table>
+      </div>
+    </details>
+    <div class="fields"></div>
+  </section>
+
+  <!-- 六 -->
+  <section class="card" data-chapter="6">
+    <h2>六、客户会在哪些情况下找它？</h2>
+    <p class="lead">这一节写「场景」——客户在什么情况下会来用它。请对照第四节填好的功能。</p>
+    <details class="ref" open>
+      <summary>参考：四个场景</summary>
+      <div class="ref-body scroll-x">
+        <table>
+          <tr><th>序号</th><th>什么情况</th><th>客户当时想干嘛</th><th>大概会怎么问</th><th>用哪个功能</th></tr>
+          <tr><td>参考①</td><td>客户刚出险，不知道怎么办</td><td>想赶紧报案</td><td>「我车撞了，现在该找谁？」</td><td>功能①报案指引</td></tr>
+          <tr><td>参考②</td><td>客户已经报案，在等结果</td><td>想知道进度</td><td>「我的案子审核好了没？」</td><td>功能②进度查询</td></tr>
+          <tr><td>参考③</td><td>客户准备交材料</td><td>想知道要交什么</td><td>「要准备哪些材料？」</td><td>功能③材料清单</td></tr>
+          <tr><td>参考④</td><td>客户看不懂保单条款</td><td>想弄明白自己有没有保障</td><td>「这个情况到底算不算在保险里？」</td><td>功能④条款解释</td></tr>
+        </table>
+      </div>
+    </details>
+    <div class="fields"></div>
+  </section>
+
+  <!-- 七 -->
+  <section class="card" data-chapter="7">
+    <h2>七、这些场景具体是什么样子？</h2>
+    <p class="lead">挑上面 2—3 个最重要的场景，把客户和它的对话写成一段小例子——就像真的聊天记录那样。</p>
+    <details class="ref" open>
+      <summary>参考：查进度场景对话（功能②，风格 A、B、C、D）</summary>
+      <div class="ref-body">
+        <div class="chat">
+          <div class="row me"><div class="who">客户</div><div class="bubble">你好，我的车险理赔到哪一步了？</div></div>
+          <div class="row"><div class="who">它</div><div class="bubble">您好，我来帮您看一下。请问您的报案号是多少？</div></div>
+          <div class="row me"><div class="who">客户</div><div class="bubble">是 000000（示例，虚构号码）。</div></div>
+          <div class="row"><div class="who">它</div><div class="bubble">查到了，您的案子目前在资料审核环节，一般 1—2 个工作日会有结果。还有别的能帮您的吗？</div></div>
+        </div>
+      </div>
+    </details>
+    <div class="fields"></div>
+  </section>
+
+  <!-- 八 -->
+  <section class="card" data-chapter="8">
+    <h2>八、来不及建知识库，示例交互文案怎么准备？</h2>
+    <p class="lead">演示阶段的做法：把客户最可能问的几类问题提前写成固定话术，问到哪一类就用哪一段，口径还统一。</p>
+    <details class="ref" open>
+      <summary>参考：可直接用的示例文案</summary>
+      <div class="ref-body scroll-x">
+        <table>
+          <tr><th>客户可能怎么问</th><th>预设回复文案</th><th>对应功能</th><th>风格</th></tr>
+          <tr><td>「我刚出险，第一步怎么办？」</td><td>「先别着急，人安全最重要。①必要时先报警/报120；②拨打报案电话报案；③准备好事故照片和保单号。报案号出来后发我，我帮您盯着进度。」</td><td>报案指引</td><td>B、C</td></tr>
+          <tr><td>「我的案子到哪一步了？」</td><td>「我来帮您查，请把报案号发我一下……查到了，目前是××环节，一般××个工作日会有结果。」</td><td>进度查询</td><td>A、C、D</td></tr>
+          <tr><td>「要交哪些材料？」</td><td>「这类案子一般要这几样：①事故照片 ②身份证明 ③银行卡。齐了在群里发我，我帮您核对。」</td><td>材料清单</td><td>C、D</td></tr>
+          <tr><td>「这个情况到底赔不赔？」</td><td>「这要看具体条款和责任认定，我不敢替公司下结论。我先把相关条款发您参考，同时请理赔员来群里给您确认。」</td><td>转人工</td><td>B、E</td></tr>
+        </table>
+      </div>
+    </details>
+    <div class="fields"></div>
+  </section>
+
+  <footer>
+    本页为内部设计示意材料，参考内容均为合成示例。填写方案时请勿录入客户个人信息。<br>
+    「提交时间」由智能表格自动填充。
+    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="ghost" id="btnClear" type="button">清空本机草稿</button>
+    </div>
+  </footer>
+</div>
+
+<div class="bar">
+  <div class="bar-inner">
+    <div class="status" id="status" aria-live="polite"><span class="dot"></span><span id="statusText">正在加载</span></div>
+    <div class="btns">
+      <button class="primary" id="btnSubmit" type="button" disabled>提交方案</button>
+      <button class="ghost" id="btnNew" type="button" hidden>再填一份</button>
+      <a class="ghost" id="sheetLink" hidden target="_blank" rel="noopener noreferrer">打开汇总表</a>
+    </div>
+  </div>
+</div>
+
+<script src="form.js" defer></script>
+</body>
+</html>
