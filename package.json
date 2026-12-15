@@ -15,16 +15,21 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
     "status": "node scripts/update-status.mjs",
-    "test:browser": "node scripts/browser-smoke.mjs"
+    "test:browser": "node scripts/browser-smoke.mjs",
+    "test:browser:chat": "node scripts/browser-chat-smoke.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",
+    "qrcode": "^1.5.4",
     "tsx": "^4.19.2",
+    "ws": "^8.23.2",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.2",
+    "@types/qrcode": "^1.5.6",
+    "@types/ws": "^8.18.2",
     "playwright": "1.66.0",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"

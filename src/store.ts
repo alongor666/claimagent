@@ -64,6 +64,11 @@ export function initStore(): void {
   }
 }
 
+export function getDb(): DatabaseSync {
+  if (!db) throw new Error("store not initialized");
+  return db;
+}
+
 export function listCases(): CaseRecord[] {
   if (!db) throw new Error("store not initialized");
   const rows = db.prepare("SELECT * FROM cases ORDER BY id").all() as Array<{

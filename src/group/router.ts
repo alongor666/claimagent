@@ -1,0 +1,707 @@
+import express from "express";
+import QRCode from "qrcode";
+import { listCases } from "../store";
+import type { PhotoMeta } from "../types";
+import {
+  bootstrapDemoRoom,
+  handleAdjusterMention,
+  handleCustomerPhotoSurvey,
+  handleCustomerPreferenceChange,
+  handleCustomerTextMessage,
+  isOnlineAiConfigured,
+  resumeAgentMode,
+  rewriteDraftText,
+  sendCustomerSafeMessage,
+  sendDraftToCustomer,
+  triggerAcceptanceGuardrail,
+  triggerAssessmentAction,
+  triggerFuseTimeline,
+  triggerHumanTakeover,
+  triggerLowCarbonGuardrail,
+} from "./agent";
+import type { GroupRealtimeHub } from "./realtime";
+import {
+  appendMessage,
+  authenticateToken,
+  getDraft,
+  findMessageByTransaction,
+  getMedia,
+  inGroupTransaction,
+  isMediaVisible,
+  isMessageVisible,
+  ownsMedia,
+  getRoom,
+  getRoomSnapshot,
+  issueRoleToken,
+  listRooms,
+  markMessagesRead,
+  recallMessage,
+  redeemJoinCode,
+  resolveDraft,
+  revokeRoleTokens,
+  saveMedia,
+  updateRoom,
+} from "./store";
+import type { AgentKind, AiEngineMode, AuthSession, GroupRole } from "./types";
+
+const MAX_TEXT_BYTES = 16 * 1024;
+const ALLOWED_AGENTS = new Set<AgentKind>(["care", "orchestrator", "survey", "repair"]);
+
+function readBearer(req: express.Request): string {
+  const auth = req.header("authorization") ?? "";
+  if (auth.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
+  const alt = req.header("x-claim-token");
+  return alt?.trim() ?? "";
+}
+
+function requireSession(
+  req: express.Request,
+  res: express.Response,
+  options: { roomId?: string; role?: GroupRole } = {},
+): AuthSession | null {
+  const token = readBearer(req);
+  const session = authenticateToken(token);
+  if (!session) {
+    res.status(401).json({ error: "口令无效、已过期或已被吊销，请重新加入专项群" });
+    return null;
+  }
+  if (options.roomId && session.roomId !== options.roomId) {
+    res.status(403).json({ error: "当前口令无权访问该理赔专项群" });
+    return null;
+  }
+  if (options.role && session.role !== options.role) {
+    res.status(403).json({ error: "当前角色无权执行此操作" });
+    return null;
+  }
+  return session;
+}
+
+function noStore(_req: express.Request, res: express.Response, next: express.NextFunction): void {
+  res.setHeader("Cache-Control", "private, no-store");
+  next();
+}
+
+export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
+  const router = express.Router();
+  const parseMedia = express.json({ limit: "7mb" });
+  const parseJson = express.json({ limit: "1mb" });
+  router.use((req, res, next) => {
+    const isUpload = req.method === "POST" && /^\/api\/rooms\/[^/]+\/media\/?$/i.test(req.path);
+    (isUpload ? parseMedia : parseJson)(req, res, next);
+  });
+  router.use(noStore);
+
+  router.get("/api/scenarios", (_req, res) => {
+    const cases = listCases().map((c) => ({
+      id: c.id,
+      label: c.label,
+      narrative: typeof c.demo?.narrative === "string" ? c.demo.narrative : "",
+      track: c.decision.track,
+      estimatedAmount: c.facts.estimatedAmount,
+      riskFlags: c.facts.riskFlags,
+    }));
+    res.json({
+      scenarios: cases,
+      aiAvailable: isOnlineAiConfigured(),
+    });
+  });
+
+  router.get("/api/rooms", (_req, res) => {
+    const rooms = listRooms(15).map((r) => ({
+      id: r.id,
+      caseId: r.caseId,
+      title: r.title,
+      scenarioKey: r.scenarioKey,
+      stage: r.stage,
+      track: r.track,
+      updatedAt: r.updatedAt,
+    }));
+    res.json({ rooms });
+  });
+
+  router.post("/api/rooms", (req, res) => {
+    if (!req.is("application/json")) {
+      res.status(415).json({ error: "建群请求需要 JSON 参数" });
+      return;
+    }
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const rawScenario = typeof body.scenarioKey === "string" ? body.scenarioKey : "C-DAY-001";
+    const allowedScenarios = new Set(["C-DAY-001", "C-NIGHT-002", "C-SLA-003", "CUSTOM"]);
+    if (!allowedScenarios.has(rawScenario)) {
+      res.status(400).json({ error: "不支持的示例剧本标识" });
+      return;
+    }
+
+    const aiMode: AiEngineMode = body.aiMode === "online" ? "online" : "offline";
+    const customFacts =
+      body.customFacts && typeof body.customFacts === "object"
+        ? (body.customFacts as Record<string, unknown>)
+        : undefined;
+
+    const created = bootstrapDemoRoom({
+      scenarioKey: rawScenario as "C-DAY-001" | "C-NIGHT-002" | "C-SLA-003" | "CUSTOM",
+      title: typeof body.title === "string" ? body.title.slice(0, 80) : undefined,
+      aiMode,
+      customFacts: customFacts
+        ? {
+            estimatedAmount:
+              typeof customFacts.estimatedAmount === "number" &&
+              Number.isFinite(customFacts.estimatedAmount) &&
+              customFacts.estimatedAmount >= 0
+                ? customFacts.estimatedAmount
+                : 3200,
+            hasInjury: Boolean(customFacts.hasInjury),
+            customerWantsOnsite: Boolean(customFacts.customerWantsOnsite),
+            consentSelfService: customFacts.consentSelfService !== false,
+            riskFlags: Array.isArray(customFacts.riskFlags)
+              ? customFacts.riskFlags.filter((f): f is string => typeof f === "string").slice(0, 8)
+              : [],
+          }
+        : undefined,
+    });
+
+    res.status(201).json({
+      room: {
+        id: created.room.id,
+        caseId: created.room.caseId,
+        title: created.room.title,
+        track: created.room.track,
+        stage: created.room.stage,
+      },
+      adjuster: {
+        token: created.adjusterToken.token,
+        joinCode: created.adjusterToken.joinCode,
+        expiresAt: created.adjusterToken.expiresAt,
+      },
+      customer: {
+        token: created.customerToken.token,
+        joinCode: created.customerToken.joinCode,
+        expiresAt: created.customerToken.expiresAt,
+      },
+    });
+  });
+
+  router.post("/api/join", (req, res) => {
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const joinCode = typeof body.joinCode === "string" ? body.joinCode : "";
+    const redeemed = redeemJoinCode(joinCode);
+    if (!redeemed) {
+      res.status(401).json({ error: "加入口令不存在、已失效或已被理赔岗吊销" });
+      return;
+    }
+    res.json({
+      roomId: redeemed.roomId,
+      role: redeemed.role,
+      displayName: redeemed.displayName,
+      token: redeemed.issued.token,
+      joinCode: redeemed.issued.joinCode,
+      expiresAt: redeemed.issued.expiresAt,
+    });
+  });
+
+  router.post("/api/qr", async (req, res) => {
+    const target = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    if (!target || target.length > 512 || !/^https?:\/\/[^\s]+$/i.test(target)) {
+      res.status(400).json({ error: "二维码内容必须是有效的 HTTP/HTTPS 链接" });
+      return;
+    }
+    try {
+      const svg = await QRCode.toString(target, {
+        type: "svg",
+        margin: 1,
+        width: 220,
+        errorCorrectionLevel: "M",
+      });
+      res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+      res.send(svg);
+    } catch {
+      res.status(500).json({ error: "二维码生成失败" });
+    }
+  });
+
+  router.get("/api/session", (req, res) => {
+    const session = requireSession(req, res);
+    if (!session) return;
+    res.json({
+      roomId: session.roomId,
+      role: session.role,
+      displayName: session.displayName,
+      expiresAt: session.expiresAt,
+    });
+  });
+
+  router.post("/api/ws-ticket", (req, res) => {
+    const session = requireSession(req, res);
+    if (!session) return;
+    try {
+      const ticket = realtime.issueTicket(session);
+      res.json({ ticket });
+    } catch (err) {
+      const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
+      res.status(status).json({ error: err instanceof Error ? err.message : "实时票据签发失败" });
+    }
+  });
+
+  router.get("/api/rooms/:roomId/snapshot", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    const snapshot = getRoomSnapshot(session.roomId, session.role, {
+      aiAvailable: isOnlineAiConfigured(),
+    });
+    if (!snapshot) {
+      res.status(404).json({ error: "专项群不存在" });
+      return;
+    }
+    res.json(snapshot);
+  });
+
+  router.post("/api/rooms/:roomId/messages", async (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    const room = getRoom(session.roomId);
+    if (!room) {
+      res.status(404).json({ error: "专项群不存在" });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const text = typeof body.body === "string" ? body.body.trim() : "";
+    const clientTxnId = typeof body.clientTxnId === "string" ? body.clientTxnId.slice(0, 80) : null;
+    const replyToId = typeof body.replyToId === "string" && body.replyToId.trim() ? body.replyToId.trim() : null;
+    const mediaIds = Array.isArray(body.mediaIds)
+      ? body.mediaIds.filter((id): id is string => typeof id === "string" && id.startsWith("MED-")).slice(0, 9)
+      : [];
+    const requestedVisibility = body.visibility === "internal" ? "internal" : "all";
+    const mentionAgent =
+      typeof body.mentionAgent === "string" && ALLOWED_AGENTS.has(body.mentionAgent as AgentKind)
+        ? (body.mentionAgent as AgentKind)
+        : null;
+
+    if (!text && !mediaIds.length) {
+      res.status(400).json({ error: "消息正文与图片不能同时为空" });
+      return;
+    }
+    if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) {
+      res.status(400).json({ error: "消息正文超过长度限制" });
+      return;
+    }
+
+    // 客户绝不能发内部消息或调用后台多 Agent 路由
+    if (session.role === "customer" && (requestedVisibility === "internal" || mentionAgent)) {
+      res.status(403).json({ error: "客户角色无权发送内部消息或调用后台 Agent" });
+      return;
+    }
+
+    const existing = findMessageByTransaction(room.id, session.role, clientTxnId);
+    if (existing) {
+      res.status(201).json({ status: "sent", message: existing });
+      return;
+    }
+    const visibleTo = requestedVisibility === "all" && !mentionAgent ? "customer" : session.role;
+    if (replyToId && !isMessageVisible(room.id, replyToId, visibleTo)) {
+      res.status(404).json({ error: "引用消息不存在或不可见" });
+      return;
+    }
+    if (!mediaIds.every((id) => ownsMedia(room.id, id, session.role))) {
+      res.status(404).json({ error: "附件不存在或不属于当前角色" });
+      return;
+    }
+
+    if (session.role === "adjuster") {
+      if (requestedVisibility === "internal" || mentionAgent) {
+        const { message, deduplicated } = appendMessage({
+          roomId: room.id,
+          clientTxnId,
+          senderRole: "adjuster",
+          senderName: room.adjusterName,
+          visibility: "internal",
+          kind: mediaIds.length ? "image" : "text",
+          body: text,
+          replyToId,
+          mediaIds,
+        });
+        if (!deduplicated && mentionAgent) {
+          realtime.notifyRoom(room.id);
+          await handleAdjusterMention(room.id, mentionAgent, text);
+        }
+        realtime.notifyRoom(room.id);
+        res.status(201).json({ status: "sent", message });
+        return;
+      }
+
+      // 理赔岗对客发言：必须经过独立出站过滤器！
+      const safe = sendCustomerSafeMessage(room, {
+        senderRole: "adjuster",
+        senderName: room.adjusterName,
+        body: text,
+        replyToId,
+        clientTxnId,
+        mediaIds,
+      });
+      realtime.notifyRoom(room.id);
+      if (!safe.ok) {
+        res.status(422).json({
+          error: safe.reason,
+          ruleId: safe.ruleId,
+          matched: safe.matched,
+        });
+        return;
+      }
+      res.status(201).json({ status: "sent", message: safe.message });
+      return;
+    }
+
+    // 客户发言：始终对群内可见，并交由理赔 Agent 判断 L1/L2/L3 响应
+    const { message, deduplicated } = appendMessage({
+      roomId: room.id,
+      clientTxnId,
+      senderRole: "customer",
+      senderName: room.customerName,
+      visibility: "all",
+      kind: mediaIds.length ? "image" : "text",
+      body: text,
+      replyToId,
+      mediaIds,
+    });
+    if (!deduplicated && text) {
+      realtime.notifyRoom(room.id);
+      await handleCustomerTextMessage(room.id, text, message.id);
+    }
+    realtime.notifyRoom(room.id);
+    res.status(201).json({ status: "sent", message });
+  });
+
+  router.delete("/api/rooms/:roomId/messages/:messageId", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    const result = recallMessage(session.roomId, req.params.messageId, session.role);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.reason ?? "撤回失败" });
+      return;
+    }
+    realtime.notifyRoom(session.roomId);
+    res.json({ ok: true });
+  });
+
+  router.post("/api/rooms/:roomId/read", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const ids = Array.isArray(body.messageIds)
+      ? body.messageIds.filter((id): id is string => typeof id === "string" && id.startsWith("MSG-"))
+      : [];
+    const updated = markMessagesRead(session.roomId, session.role, ids);
+    if (updated > 0) realtime.notifyRoom(session.roomId);
+    res.json({ ok: true, updated });
+  });
+
+  router.post("/api/rooms/:roomId/media", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    const room = getRoom(session.roomId);
+    if (!room) {
+      res.status(404).json({ error: "专项群不存在" });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const rawBase64 = typeof body.dataBase64 === "string" ? body.dataBase64.trim() : "";
+    const stripped = rawBase64.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "");
+    if (!stripped) {
+      res.status(400).json({ error: "缺少图片数据" });
+      return;
+    }
+
+    let buffer: Buffer;
+    try {
+      buffer = Buffer.from(stripped, "base64");
+    } catch {
+      res.status(400).json({ error: "图片编码格式无效" });
+      return;
+    }
+
+    const metaInput = body.meta && typeof body.meta === "object" ? (body.meta as Record<string, unknown>) : null;
+    const source: "camera" | "gallery" = metaInput?.source === "gallery" ? "gallery" : "camera";
+    const gpsKm =
+      typeof metaInput?.gpsKm === "number" && Number.isFinite(metaInput.gpsKm) && metaInput.gpsKm >= 0
+        ? metaInput.gpsKm
+        : 0.2;
+    const photoMeta: PhotoMeta = {
+      source,
+      gpsKm,
+      takenAt: typeof metaInput?.takenAt === "string" ? metaInput.takenAt : new Date().toISOString(),
+    };
+
+    const survey = body.survey === true && session.role === "customer";
+    const txn = typeof body.clientTxnId === "string" ? body.clientTxnId.slice(0, 80) : null;
+    const caption = typeof body.caption === "string" ? body.caption.trim() : "";
+    if (survey && Buffer.byteLength(caption, "utf8") > MAX_TEXT_BYTES) {
+      res.status(400).json({ error: "图片说明超过长度限制" });
+      return;
+    }
+
+    try {
+      const uploaded = inGroupTransaction(() => {
+        const existing = survey ? findMessageByTransaction(room.id, session.role, txn) : null;
+        if (existing) {
+          const media = existing.mediaMeta?.[0];
+          return media ? { id: media.id, mimeType: media.mimeType, message: existing } : null;
+        }
+
+        const saved = saveMedia({
+          roomId: room.id,
+          uploaderRole: session.role,
+          buffer,
+          meta: survey ? photoMeta : undefined,
+        });
+        if (!survey) return { id: saved.id, mimeType: saved.mimeType };
+
+        const { message } = appendMessage({
+          roomId: room.id,
+          clientTxnId: txn,
+          senderRole: "customer",
+          senderName: room.customerName,
+          kind: "image",
+          body: caption || "已上传合成查勘照片",
+          mediaIds: [saved.id],
+        });
+        handleCustomerPhotoSurvey(room.id, photoMeta, saved.id);
+        return { id: saved.id, mimeType: saved.mimeType, message };
+      });
+      if (!uploaded) {
+        res.status(409).json({ error: "该次上传已撤回或已用于其他消息" });
+        return;
+      }
+      if (uploaded.message) realtime.notifyRoom(room.id);
+      res.status(201).json(uploaded);
+    } catch (err) {
+      const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 400;
+      res.status(status).json({ error: err instanceof Error ? err.message : "图片上传失败" });
+    }
+  });
+
+  router.get("/api/rooms/:roomId/media/:mediaId", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    const mediaId = req.params.mediaId;
+    const media = isMediaVisible(session.roomId, mediaId, session.role) && getMedia(session.roomId, mediaId);
+    if (!media) {
+      res.status(404).json({ error: "图片不存在" });
+      return;
+    }
+    res.setHeader("Content-Type", media.mimeType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(media.data);
+  });
+
+  router.post("/api/rooms/:roomId/card-action", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const action = typeof body.action === "string" ? body.action : "";
+
+    if (action === "consent_self_service" || action === "request_onsite") {
+      if (session.role !== "customer") {
+        res.status(403).json({ error: "仅客户可主动变更服务方式意愿" });
+        return;
+      }
+      handleCustomerPreferenceChange(
+        session.roomId,
+        action === "consent_self_service" ? "self_service" : "onsite",
+      );
+      realtime.notifyRoom(session.roomId);
+      res.json({ ok: true });
+      return;
+    }
+
+    if (action === "request_human") {
+      triggerHumanTakeover(
+        session.roomId,
+        session.role === "customer" ? "客户点击卡片按钮「立即转专属顾问」" : "理赔岗主动接管群聊",
+      );
+      realtime.notifyRoom(session.roomId);
+      res.json({ ok: true });
+      return;
+    }
+
+    if (action === "resume_agent") {
+      if (session.role !== "adjuster") {
+        res.status(403).json({ error: "仅理赔岗可恢复助理协同状态" });
+        return;
+      }
+      resumeAgentMode(session.roomId);
+      realtime.notifyRoom(session.roomId);
+      res.json({ ok: true });
+      return;
+    }
+
+    res.status(400).json({ error: "不支持的卡片动作" });
+  });
+
+  // ===== 以下均为理赔岗专属接口（客户访问严格返回 403） =====
+
+  router.post("/api/rooms/:roomId/tokens/rotate", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const room = getRoom(session.roomId);
+    if (!room) {
+      res.status(404).json({ error: "专项群不存在" });
+      return;
+    }
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const targetRole: GroupRole = body.role === "adjuster" ? "adjuster" : "customer";
+    revokeRoleTokens(room.id, targetRole);
+    realtime.disconnectRole(room.id, targetRole);
+    const issued = issueRoleToken(
+      room.id,
+      targetRole,
+      targetRole === "customer" ? room.customerName : room.adjusterName,
+    );
+    realtime.notifyRoom(room.id);
+    res.json({
+      role: issued.role,
+      token: issued.token,
+      joinCode: issued.joinCode,
+      expiresAt: issued.expiresAt,
+    });
+  });
+
+  router.post("/api/rooms/:roomId/tokens/revoke", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const role: GroupRole = req.body?.role === "adjuster" ? "adjuster" : "customer";
+    const count = revokeRoleTokens(session.roomId, role);
+    realtime.disconnectRole(session.roomId, role);
+    realtime.notifyRoom(session.roomId);
+    res.json({ ok: true, revoked: count });
+  });
+
+  router.post("/api/rooms/:roomId/drafts/:draftId/send", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const text = typeof body.body === "string" ? body.body : "";
+    const result = sendDraftToCustomer(session.roomId, req.params.draftId, text);
+    realtime.notifyRoom(session.roomId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.reason, ruleId: result.ruleId });
+      return;
+    }
+    res.json({ ok: true, message: result.message });
+  });
+
+  router.post("/api/rooms/:roomId/drafts/:draftId/reject", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const updated = resolveDraft(session.roomId, req.params.draftId, { status: "rejected" });
+    if (!updated) {
+      const exists = getDraft(session.roomId, req.params.draftId);
+      res.status(exists ? 409 : 404).json({ error: exists ? "该草稿已处理" : "草稿不存在" });
+      return;
+    }
+    realtime.notifyRoom(session.roomId);
+    res.json({ ok: true, draft: updated });
+  });
+
+  router.post("/api/rooms/:roomId/rewrite", async (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const room = getRoom(session.roomId);
+    if (!room) {
+      res.status(404).json({ error: "专项群不存在" });
+      return;
+    }
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    const style =
+      body.style === "warmer" || body.style === "shorter" || body.style === "polish"
+        ? body.style
+        : "polish";
+    if (!text) {
+      res.status(400).json({ error: "待改写文本不能为空" });
+      return;
+    }
+    const rewritten = await rewriteDraftText(room, text, style);
+    res.json(rewritten);
+  });
+
+  router.post("/api/rooms/:roomId/guardrails/low-carbon", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const out = triggerLowCarbonGuardrail(session.roomId);
+    if (!out.result) {
+      res.status(422).json({ error: "当前剧本没有低碳核价数据，请使用日间小额剧本演练。" });
+      return;
+    }
+    realtime.notifyRoom(session.roomId);
+    res.json({ result: out.result, preventedLoss: out.room.preventedLoss });
+  });
+
+  router.post("/api/rooms/:roomId/guardrails/assessment", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const action =
+      body.action === "approve_and_send" || body.action === "send_payout"
+        ? body.action
+        : "try_send_formal";
+    const out = triggerAssessmentAction(session.roomId, action);
+    realtime.notifyRoom(session.roomId);
+    res.json({ decision: out.decision, assessmentApproved: out.room.assessmentApproved });
+  });
+
+  router.post("/api/rooms/:roomId/guardrails/acceptance", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const lossAssessorId = typeof body.lossAssessorId === "string" && body.lossAssessorId.trim()
+      ? body.lossAssessorId.trim()
+      : "ASSESSOR-01";
+    const acceptorId = typeof body.acceptorId === "string" && body.acceptorId.trim()
+      ? body.acceptorId.trim()
+      : "ACCEPTOR-02";
+    const onsite = Boolean(body.onsite);
+    const out = triggerAcceptanceGuardrail(session.roomId, lossAssessorId, acceptorId, onsite);
+    realtime.notifyRoom(session.roomId);
+    res.json({ decision: out.decision });
+  });
+
+  router.post("/api/rooms/:roomId/fuse", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const hours = typeof body.hours === "number" && Number.isFinite(body.hours) ? body.hours : 0;
+    const out = triggerFuseTimeline(session.roomId, hours);
+    realtime.notifyRoom(session.roomId);
+    res.json({ hours: out.room.fuseHours, level: out.level });
+  });
+
+  router.post("/api/rooms/:roomId/agent-mode", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    if (body.mode === "human_takeover") {
+      triggerHumanTakeover(session.roomId, "理赔岗主动切换为人工接管模式");
+    } else {
+      resumeAgentMode(session.roomId);
+    }
+    realtime.notifyRoom(session.roomId);
+    res.json({ ok: true });
+  });
+
+  router.post("/api/rooms/:roomId/ai-mode", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const mode: AiEngineMode = body.mode === "online" ? "online" : "offline";
+    if (mode === "online" && !isOnlineAiConfigured()) {
+      res.status(400).json({ error: "尚未配置平台模型网关，当前仅可使用离线确定性模式" });
+      return;
+    }
+    updateRoom(session.roomId, { aiMode: mode });
+    realtime.notifyRoom(session.roomId);
+    res.json({ ok: true, aiMode: mode });
+  });
+
+  return router;
+}
