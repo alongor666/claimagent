@@ -13,6 +13,7 @@
 | [0005](0005-injury-estimate.md) | 人伤与车物估损如何区分，待业务裁定 | proposed |
 | [0006](0006-production-drift-pr-gates.md) | 创建 PR 与合并前校验网页、规则、代码和知识漂移 | accepted |
 | [0007](0007-claim-group-demo.md) | 三方理赔专项群全流程体验路由与轻量角色加入口令 | accepted |
+| [0008](0008-mobile-claim-journey.md) | 手机端理赔演练与时效留痕 | accepted |
 
 ## 规则
 
