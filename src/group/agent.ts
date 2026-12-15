@@ -35,6 +35,7 @@ import type {
   StageKey,
 } from "./types";
 
+const PHOTO_REVIEW_FLAG = "r8_pending_review";
 const DEEPSEEK_TIMEOUT_MS = 8_000;
 const CARE_AGENT_NAME = "理赔服务助理";
 const AGENT_NAMES: Record<AgentKind, string> = {
@@ -814,13 +815,17 @@ export function handleCustomerPhotoSurvey(
   }
 
   // R8 拦截或升级（相册导入 / GPS 偏离）：绝不指控客户骗保，写内部红牌 + 起草 L2 中性复核话术
+  const alreadyInReview = room.facts.riskFlags.includes(PHOTO_REVIEW_FLAG);
   let updated = updateRoom(roomId, {
-    facts: nextFacts,
+    facts: {
+      ...nextFacts,
+      riskFlags: alreadyInReview ? nextFacts.riskFlags : [...nextFacts.riskFlags, PHOTO_REVIEW_FLAG],
+    },
     track: room.track === "self_service" ? "onsite" : room.track,
     stage: room.track === "self_service" ? "survey" : room.stage,
   });
 
-  if (room.facts.estimatedAmount >= 10000) {
+  if (!alreadyInReview && room.facts.estimatedAmount >= 10000) {
     updated = addFinanceSaving(updated, {
       label: "影像防伪异常拦截（潜在渗漏/反欺诈减损）",
       ruleId: photoDecision.ruleId,
@@ -1320,7 +1325,7 @@ export function triggerFuseTimeline(
     });
 
     if (level === "L1") {
-      sendCustomerSafeMessage(updated, {
+      const notice = sendCustomerSafeMessage(updated, {
         senderRole: "agent",
         senderName: CARE_AGENT_NAME,
         agentKind: "care",
@@ -1350,7 +1355,7 @@ export function triggerFuseTimeline(
           tone: "warn",
           rows: [
             { label: "触达对象", value: `直接责任人：${updated.adjusterName}` },
-            { label: "对客动作", value: "已自动向客户微信群发送温和进度安抚卡" },
+            { label: "对客动作", value: notice.ok ? "已向客户发送进度安抚卡" : "由理赔岗跟进客户" },
           ],
         },
       });

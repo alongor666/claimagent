@@ -481,19 +481,24 @@ function mountCustomerView(roomId, session) {
   surveyRow3.append(synthBtn, fileLabel);
   surveyDrawer.append(surveyRow1, surveyRow2, surveyRow3);
 
-  async function submitSurveyPhoto(dataBase64, source, gpsKm) {
+  let pendingSurvey = null;
+  synthBtn.onclick = async () => {
     synthBtn.disabled = true;
     try {
-      await api(`api/rooms/${encodeURIComponent(roomId)}/media`, {
-        method: "POST",
-        json: {
-          dataBase64,
+      const source = sourceSelect.value === "gallery" ? "gallery" : "camera";
+      const gpsKm = Number(gpsSelect.value);
+      if (pendingSurvey?.meta.source !== source || pendingSurvey?.meta.gpsKm !== gpsKm) {
+        pendingSurvey = {
+          dataBase64: await generateSyntheticClaimPhoto({ source, gpsKm }),
           survey: true,
           clientTxnId: crypto.randomUUID(),
           caption: source === "gallery" ? "合成查勘照 · 模拟相册导入" : "合成查勘照 · 模拟现场拍摄",
           meta: { source, gpsKm, takenAt: new Date().toISOString() },
-        },
-      });
+        };
+      }
+
+      await api(`api/rooms/${encodeURIComponent(roomId)}/media`, { method: "POST", json: pendingSurvey });
+      pendingSurvey = null;
       surveyDrawer.hidden = true;
       toast("查勘照片已发送");
       await refresh();
@@ -502,13 +507,6 @@ function mountCustomerView(roomId, session) {
     } finally {
       synthBtn.disabled = false;
     }
-  }
-
-  synthBtn.onclick = async () => {
-    const source = sourceSelect.value === "gallery" ? "gallery" : "camera";
-    const gpsKm = Number(gpsSelect.value);
-    const dataUrl = await generateSyntheticClaimPhoto({ source, gpsKm });
-    await submitSurveyPhoto(dataUrl, source, gpsKm);
   };
 
   fileInput.onchange = async () => {
@@ -1216,7 +1214,8 @@ function mountAdjusterView(roomId, session) {
       await refresh();
     };
 
-    gBtns.append(r9Btn, r4TryBtn, r4ApproveBtn, payoutBtn, r3SameBtn, r3DiffBtn);
+    if (snap.facts.demoLowCarbon) gBtns.append(r9Btn);
+    gBtns.append(r4TryBtn, r4ApproveBtn, payoutBtn, r3SameBtn, r3DiffBtn);
     guardCard.append(gBtns);
     frag.append(guardCard);
 

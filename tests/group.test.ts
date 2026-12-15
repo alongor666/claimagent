@@ -34,12 +34,14 @@ describe("对客出站边界过滤器（filterOutbound）", () => {
   });
 
   it("核损通过前拦截预估金额与正式定损单卡，核损通过后放行", () => {
-    const blockedText = filterOutbound(
-      { body: "当前预估估损金额 28000 元" },
+    for (const body of ["当前预估估损金额 28000 元", "预估金额约为 3,200 元", "预计赔付金额 ¥2500"]) {
+      const blockedText = filterOutbound({ body }, { assessmentApproved: false });
+      expect(blockedText).toMatchObject({ allowed: false, ruleId: "OB_UNAPPROVED_AMOUNT" });
+    }
+    expect(filterOutbound(
+      { body: "预计 10 分钟后联系您，赔款金额以核损结果为准。" },
       { assessmentApproved: false },
-    );
-    expect(blockedText.allowed).toBe(false);
-    expect(blockedText.ruleId).toBe("OB_UNAPPROVED_AMOUNT");
+    ).allowed).toBe(true);
 
     const blockedCard = filterOutbound(
       { card: { type: "formal_assessment", title: "正式电子定损单" } },
@@ -302,6 +304,12 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
     expect(adjSnapAfterPhoto.auditLogs.filter((l) => l.ruleId === "R8_IMAGE_SOURCE")).toHaveLength(1);
     const r8Draft = adjSnapAfterPhoto.drafts.find((d) => d.ruleId === "R8_IMAGE_SOURCE" && d.status === "pending");
     expect(r8Draft).toBeTruthy();
+
+    for (const action of ["request_onsite", "consent_self_service"]) {
+      await req(`api/rooms/${roomId}/card-action`, { method: "POST", token: cusToken, json: { action } });
+    }
+    const afterChoice = await (await req(`api/rooms/${roomId}/snapshot`, { token: adjToken })).json();
+    expect(afterChoice).toMatchObject({ track: "onsite" });
 
     // 9. 理赔岗尝试发送含「骗保」字样的对客消息 -> 被出站过滤器 422 拦截
     const blockedRes = await req(`api/rooms/${roomId}/messages`, {
