@@ -495,8 +495,8 @@ async function group(roomId, role) {
       if (status) status.textContent = "";
       try {
         let payload = retries.get(item.id);
-        if (!payload || payload.note !== note) {
-          payload = { requestId: crypto.randomUUID(), action: item.id, note };
+        if (!payload || payload.note !== note || payload.round !== item.round) {
+          payload = { requestId: crypto.randomUUID(), action: item.id, note, round: item.round };
           if (["photo", "rephoto", "clientSupply"].includes(item.id)) {
             payload.photo = await generateSyntheticClaimPhoto({
               label: item.id === "photo" ? "合成近照 · 模拟反光" : "合成清晰近照",
@@ -511,6 +511,7 @@ async function group(roomId, role) {
       } catch (error) {
         if (status) status.textContent = error.message;
         else announce(error.message);
+        if (error.status === 409) void reload();
       } finally {
         submit.disabled = false;
       }

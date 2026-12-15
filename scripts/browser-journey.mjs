@@ -123,6 +123,12 @@ async function testScenario(browser, origin, id, otherCase, storageState) {
     if (id === "onsite") {
       for (const round of [1, 2]) {
         await act(worker, "returned");
+        if (round === 2) {
+          const stale = await readState(customer, "customer", {
+            suffix: "/actions", json: { action: "clientClaim", requestId: crypto.randomUUID(), round: 1 },
+          });
+          assert.equal(stale.status, 409);
+        }
         await act(customer, "clientClaim");
         await act(worker, "staffClaim");
         await act(customer, "clientSupply");

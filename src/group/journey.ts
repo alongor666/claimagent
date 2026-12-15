@@ -382,6 +382,9 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
     if (!run || !room) return reject(404, "演练案件不存在");
     if (run.events.some(event => event.requestId === requestId && event.key === action && event.role === role)) return;
     if (!allowed(run, role).includes(action)) return reject(409, "当前阶段无法办理，请刷新群内进度");
+    if ((ROUND_EVENTS.has(action) || action === "approved") && input.round !== run.round) {
+      return reject(409, "补件轮次已更新，请查看当前任务");
+    }
     const note = typeof input.note === "string" ? input.note.trim() : "";
     if (controls[action].length === 3 && (!note || note.length > 500)) return reject(400, "请填写本次处理记录，最多 500 字");
 
@@ -574,7 +577,7 @@ export function journeySnapshot(roomId: string, role: GroupRole) {
     ],
     actions: allowed(run, role).map(id => {
       const [, label, note] = controls[id] as [GroupRole, string, string?];
-      return { id, label, note };
+      return { id, label, note, round: ROUND_EVENTS.has(id) || id === "approved" ? run.round : undefined };
     }),
     bill: has(run, "bill") ? { ...makeBill(run.scenario), payment: has(run, "receipt") ? "已到账（合成）" :
       has(run, "payout") ? "已发起付款，等待回执" : "待发起付款" } : null,
