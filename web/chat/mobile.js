@@ -5,6 +5,7 @@ import {
 import { caseInfo, stages } from "./case-info.js";
 import { isReference, renderEvidence } from "./evidence.js";
 import { materials } from "./support.js";
+import { workOrders } from "./work-orders.js";
 
 const phone = document.querySelector("#mobile");
 const sheet = document.querySelector("#sheet");
@@ -142,7 +143,7 @@ async function lobby() {
       practice.disabled = false;
     }
   }, "secondary");
-  hero.append(practice, el("small", "", "合成单方车损 · 现场安全、无人伤。发起人可切换演练角色，从群详情邀请另一人扮演理赔岗。仅使用合成信息。"));
+  hero.append(practice, el("small", "", "合成单方车损 · 现场安全、无人伤。发起人可切换演练角色，从接待详情打开同案理赔岗入口。仅使用合成信息。"));
   body.append(hero);
   const recent = JSON.parse(store.getItem("journey:rooms") || "[]")
     .filter(item => load(item.roomId, item.role));
@@ -155,6 +156,14 @@ async function lobby() {
     }
     history.append(links);
     body.append(history);
+  }
+  const assigned = recent.filter(item => load(item.roomId, "adjuster"));
+  if (assigned.length) {
+    const list = el("details", "history-panel glass");
+    list.append(el("summary", "", "理赔岗工单 · 我的演练案件"));
+    for (const item of assigned) list.append(button(item.caseId + " · " + item.title,
+      () => group(item.roomId, "adjuster", "orders"), "secondary"));
+    body.append(list);
   }
   const cards = el("section", "case-list");
   cards.setAttribute("aria-label", "选择理赔案件");
@@ -399,7 +408,7 @@ function workbench(state, retry) {
   return panel;
 }
 
-async function group(roomId, role) {
+async function group(roomId, role, initialView) {
   const current = stop();
   const session = load(roomId, role);
   if (!session) return lobby();
@@ -438,10 +447,14 @@ async function group(roomId, role) {
   let sequence = 0;
   let rendered = 0;
   let talkRequest;
+  const quickRequests = new Map();
+  const workFilter = { value: "all" };
+  const workCheckRequests = new Map();
   let sending = false;
   const back = button("‹ 案件", lobby, "text");
-  const more = button("群详情", () => showGroupInfo(), "text");
-  const heading = top(back, "专属理赔群", more);
+  const more = button("接待详情", () => showGroupInfo(), "text");
+  const heading = top(back, "理赔联系", more);
+  const headingLabel = heading.querySelector(".bar-title").firstChild;
   heading.querySelector(".bar-title").append(el("small", "", roleName[role]));
   const suggestions = el("div", "action-grid suggestions");
   stream.append(messages, suggestions);
@@ -455,16 +468,104 @@ async function group(roomId, role) {
   resize.observe(stream);
   activeResize = resize;
 
-  function draft(text) {
+  async function sendQuick(text) {
+    if (sending) return;
     sheet.close();
-    if (input.value.trim()) announce("已保留原草稿，请先处理");
-    else input.value = text;
-    input.focus();
+    const id = quickRequests.get(text) ?? crypto.randomUUID();
+    quickRequests.set(text, id);
+    sending = send.disabled = true;
+    try {
+      await mutate("talk", { text, requestId: id });
+      quickRequests.delete(text);
+      showLatest();
+    } catch (error) {
+      if (error.status >= 400 && error.status < 500) quickRequests.delete(text);
+      announce(error.message);
+    } finally {
+      sending = send.disabled = false;
+    }
+  }
+
+  async function showContact() {
+    const url = (role === "customer" ? invitation(session.joinCode) : restoreUrl(roomId, "customer")).toString();
+    const content = el("div", "sheet-content");
+    const perks = el("ul", "contact-benefits");
+    for (const label of ["一键查理赔", "一键验真保单", "一键续保", "一键领取随保单赠送的服务", "专属理赔服务群", "专属 AI 客服"]) {
+      perks.append(el("li", "", label));
+    }
+    const image = el("img", "contact-qr");
+    image.alt = "添加专属理赔顾问的演练二维码";
+    const link = actionLink("打开添加顾问链接", url, "secondary");
+    if (role === "adjuster") {
+      link.target = "_blank";
+      link.rel = "noopener";
+    }
+    content.append(el("p", "", "企业微信名片 · 专属理赔顾问"),
+      el("p", "muted", role === "customer"
+        ? "扫描演练二维码或点击链接打开联系页。确认已添加后，等待顾问发出群邀请。"
+        : "将链接发给本案演练客户，客户在原报案浏览器打开。已报案的客户也可直接返回联系页。"),
+      perks, el("p", "muted", "添加后从企业微信入口可使用已开通的服务。赠送项目以保单权益为准。此处演练添加流程。"),
+      link);
+    if (role === "adjuster") content.append(button("复制客户添加链接", async () => {
+      announce(await copyText(url) ? "客户添加链接已复制" : "复制失败，请使用二维码");
+    }, "secondary"));
+    openSheet("添加专属理赔顾问", content);
+    try {
+      const blob = await plainApi("api/qr", { method: "POST", json: { text: url }, blob: true });
+      if (current !== generation || !sheet.contains(content)) return;
+      const imageUrl = URL.createObjectURL(blob);
+      image.addEventListener("load", () => URL.revokeObjectURL(imageUrl), { once: true });
+      image.addEventListener("error", () => URL.revokeObjectURL(imageUrl), { once: true });
+      image.src = imageUrl;
+      content.append(image);
+    } catch {
+      if (sheet.contains(content)) content.append(el("p", "muted", "二维码暂不可用，可打开上方链接。"));
+    }
+  }
+  function showOrders() {
+    openSheet("案件工单", serviceView("orders"), "orders");
+  }
+
+  async function checkOrders(hours, trigger) {
+    if ([...workCheckRequests.values()].some(request => request.sending)) return;
+    const request = workCheckRequests.get(hours) ?? { id: crypto.randomUUID() };
+    request.sending = trigger.disabled = true;
+    workCheckRequests.set(hours, request);
+    try {
+      await mutate("actions", { action: "checkWorkOrders", hours, requestId: request.id });
+      workCheckRequests.delete(hours);
+    } catch (error) {
+      announce(error.message);
+      if (error.status >= 400 && error.status < 500) workCheckRequests.delete(hours);
+    } finally {
+      request.sending = trigger.disabled = false;
+    }
+  }
+
+  function noteOrder(row) {
+    const form = el("form", "sheet-content");
+    const input = el("textarea", "composer-input");
+    input.required = true;
+    input.maxLength = 500;
+    input.setAttribute("aria-label", "处置进展");
+    const submit = el("button", "btn btn--primary", "保存处置记录");
+    const id = crypto.randomUUID();
+    form.append(el("p", "", row.title), input, submit);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      submit.disabled = true;
+      try {
+        await mutate("actions", { action: "noteWorkOrder", key: row.key, note: input.value, requestId: id });
+        if (current === generation) showOrders();
+      } catch (error) { announce(error.message); submit.disabled = false; }
+    };
+    openSheet("记录处置进展", form);
   }
 
   function serviceView(view) {
+    if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter);
     if (view === "references") return renderEvidence(state, role);
-    if (view === "materials") return materials(state, takeAction, draft);
+    if (view === "materials") return materials(state, takeAction, sendQuick);
     if (view === "workbench") {
       const snapshot = role === "adjuster" ? state : boardState;
       const board = workbench(snapshot, boardFailed ? refreshWorkbench : null);
@@ -495,7 +596,7 @@ async function group(roomId, role) {
     if (view === "bill") return billDetails(state, takeAction);
     const info = caseInfo(state, role);
     if (state.bill) info.append(button("查看赔款明细", showBill, "secondary"));
-    if (role === "customer") info.append(button("填入问题 · 我的案件到哪一步了？", () => draft("我的案件到哪一步了？"), "secondary"));
+    if (role === "customer") info.append(button("发送 · 我的案件到哪一步了？", () => sendQuick("我的案件到哪一步了？"), "secondary"));
     return info;
   }
 
@@ -571,6 +672,13 @@ async function group(roomId, role) {
     if (!state) return;
     const content = el("div", "sheet-content");
     content.append(el("p", "", state.caseId + " · " + state.title), el("p", "muted", state.reportLine));
+    const added = state.contactStatus === "confirmed";
+    content.append(el("p", "", added ? "企业微信 · 客户已确认添加" :
+      state.contactStatus === "offered" ? "企业微信 · 已提供名片，待客户确认" : "企业微信 · 待核对是否已添加"));
+    if (!added && role === "adjuster") {
+      const card = button("查看企微名片和添加话术", () => showContact(), "secondary");
+      content.append(card);
+    }
     const other = role === "customer" ? "adjuster" : "customer";
     const saved = load(roomId, other);
     if (state.joined && adjusterApi) {
@@ -589,7 +697,13 @@ async function group(roomId, role) {
         announce(await copyText(url.toString()) ? "入口已复制" : "复制失败");
       }), el("p", "muted", "入群口令 " + saved.joinCode));
     }
-    openSheet("群详情", content);
+    if (role === "adjuster" && state.intake === "invited") {
+      const link = actionLink("打开客户群邀请", restoreUrl(roomId, "customer"), "secondary");
+      link.target = "_blank";
+      link.rel = "noopener";
+      content.append(link);
+    }
+    openSheet(state.joined ? "群详情" : "接待详情", content);
   }
 
   function addImage(parent, meta) {
@@ -661,6 +775,8 @@ async function group(roomId, role) {
       history.unshift({ roomId, role, title: state.title, caseId: state.caseId });
       store.setItem("journey:rooms", JSON.stringify(history.slice(0, 6)));
     }
+    headingLabel.nodeValue = state.joined ? "专属理赔群" : "理赔联系";
+    more.textContent = state.joined ? "群详情" : "接待详情";
     form.hidden = !state.joined;
     stage.replaceChildren();
     const step = el("span", "stage-label", stages[state.stage - 1]);
@@ -671,6 +787,10 @@ async function group(roomId, role) {
     step.append(progress);
     stage.append(step, button("进度与时间 ›", () => showProgress(state), "text"));
 
+    if (role === "adjuster") {
+      const attention = state.workOrders?.filter(item => item.level !== "none").length ?? 0;
+      stage.insertBefore(button(attention ? "案件工单 · " + attention + " 项督办" : "案件工单", showOrders, "text"), stage.lastChild);
+    }
     if (role === "adjuster" && state.joined) {
       const references = button("知识参考与规则", () => openSheet("知识参考与规则", serviceView("references"), "references"), "text");
       stage.insertBefore(references, stage.lastChild);
@@ -690,14 +810,29 @@ async function group(roomId, role) {
     if (role === "customer" && state.joined && !state.handover && state.messages.length === 1) {
       const choices = state.reportLine.includes("事故方数待补充")
         ? ["单方事故", "多方事故"] : ["我的案件到哪一步了？", "照片要怎么拍？"];
-      for (const text of choices) suggestions.append(button(text, () => draft(text), "secondary"));
+      for (const text of choices) suggestions.append(button(text, () => sendQuick(text), "secondary"));
     }
     tasks.replaceChildren();
     if (!state.joined) {
       const ticket = el("div", "invitation glass");
-      ticket.append(el("span", "tag", "报案已受理"), el("h2", "", "企业微信入群邀请"),
+      const title = { contact: "添加专属理赔顾问", contacted: "等待工作人员发出邀请", invited: "企业微信入群邀请" };
+      ticket.append(el("span", "tag", "报案已受理"), el("h2", "", title[state.intake] ?? title.invited),
         el("p", "", state.title), el("small", "", state.caseId));
-      if (role === "adjuster") ticket.append(el("p", "muted", "等待客户接受邀请"));
+      if (state.contactStatus === "offered") ticket.append(el("p", "muted", "理赔顾问已提供企业微信名片。"));
+      if (state.intake === "contact" && role === "customer") {
+        ticket.append(button("查看企微名片和二维码", () => showContact(), "secondary"));
+      }
+      if (state.intake === "contact" && role === "adjuster") {
+        ticket.append(el("p", "muted", "等待客户通过企微名片联系。紧急安全和救援事项可先处理。"));
+        ticket.append(button("查看企微名片和添加话术", () => showContact(), "secondary"));
+      }
+      if (state.intake === "contacted" && role === "adjuster") {
+        ticket.append(el("p", "muted", "客户已确认添加。由理赔顾问建立专属群并邀请客户和数字客服。"));
+      }
+      if (!state.joined && state.intake === "invited") {
+        ticket.append(el("p", "muted", "邀请人：专属理赔顾问 · 群成员：客户、专属理赔顾问和理赔数字客服。"));
+        if (role === "adjuster") ticket.append(el("p", "muted", "等待客户接受邀请"));
+      }
       tasks.append(ticket);
     }
     if (state.handover) {
@@ -865,6 +1000,7 @@ async function group(roomId, role) {
 
   await reload();
   if (current !== generation) return;
+  if (state && role === "adjuster" && initialView === "orders") showOrders();
   workbenchTimer = setInterval(() => {
     for (const elapsed of document.querySelectorAll("[data-timing-start]")) {
       elapsed.textContent = duration(Date.now() - Number(elapsed.dataset.timingStart));

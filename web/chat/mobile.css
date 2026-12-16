@@ -319,3 +319,15 @@ dialog::backdrop { background: #15334f55; backdrop-filter: blur(4px); }
 .suggestions .btn { background: #ffffffcf; border-color: #badbd3; border-radius: 20px; }
 .announcement { pointer-events: none; bottom: calc(125px + var(--safe-bottom)); }
 .sheet-head { position: sticky; top: -15px; background: #f6fbf9; margin: -15px -15px 8px; padding: 10px 15px 5px; z-index: 1; }
+
+.contact-qr { display: block; width: min(220px, 100%); margin: 8px auto; background: white; }
+.work-orders select { font: inherit; padding: 8px; border-radius: 8px; color: inherit; background: white; }
+.work-order-list { display: grid; gap: 8px; }
+.work-order { background: white; border: 1px solid #dce8ee; border-radius: 12px; padding: 12px; display: grid; gap: 6px; }
+.work-order-heading { display: flex; align-items: baseline; gap: 6px; justify-content: space-between; flex-wrap: wrap; }
+.work-order h4, .work-order p { margin: 0; }
+.work-level { border-radius: 8px; background: #edf4f8; padding: 3px 6px; font-size: 12px; }
+.work-level--L1 { background: #ffebc9; color: #784500; }
+.work-level--L2 { background: #fbe3e3; color: #89292e; }
+.work-level--L3 { background: #142838; color: white; }
+.contact-benefits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding-inline-start: 20px; }

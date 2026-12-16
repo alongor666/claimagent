@@ -1,3 +1,4 @@
+import { evaluateWorkOrders, noticeTargets, type WorkNotice } from "./work-orders";
 import { orchestrate } from "../agents/orchestrator";
 import { getCase, getDb } from "../store";
 import { sendCustomerSafeMessage, triggerHumanTakeover } from "./agent";
@@ -35,6 +36,7 @@ type Event = {
   simulatedAt: number;
   public: boolean;
   requestId?: string;
+  workOffset?: number;
   round?: number;
 };
 
@@ -45,10 +47,17 @@ interface Journey {
   events: Event[];
   clockOffset: number;
   round: number;
+  stagedContact?: boolean;
+  workClock?: number;
+  workNotices?: WorkNotice[];
+  workChecks?: string[];
+  workNotes?: { key: string; note: string; at: number; requestId: string }[];
 }
 
 const events = {
   reported: "报案受理",
+  contactOffered: "理赔顾问已提供企微名片",
+  contacted: "客户已联系专属顾问",
   groupCreated: "专属群已建立",
   joined: "客户首次入群",
   welcome: "AI 首次接待",
@@ -103,7 +112,10 @@ const events = {
 type EventKey = keyof typeof events;
 
 const controls = {
-  joined: ["customer", "打开入群邀请"],
+  contactOffered: ["adjuster", "记录已向客户提供企微名片"],
+  contacted: ["customer", "确认已添加理赔顾问"],
+  groupCreated: ["adjuster", "建群并邀请客户和数字客服"],
+  joined: ["customer", "接受群邀请并入群"],
   firstReply: ["adjuster", "发送首次人工回应", "本次要做什么，或下一步由谁处理"],
   safety: ["adjuster", "确认现场已安全"],
   rescueClaim: ["adjuster", "接收救援任务"],
@@ -152,7 +164,7 @@ type Action = keyof typeof controls;
 const ROUND_EVENTS = new Set<EventKey>([
   "returned", "reviewReturned", "clientClaim", "staffClaim", "clientSupply", "staffSupply", "supplied",
 ]);
-const INTERNAL_EVENTS: EventKey[] = ["reviewClaim", "staffClaim", "staffSupply"];
+const INTERNAL_EVENTS: EventKey[] = ["contacted", "reviewClaim", "staffClaim", "staffSupply"];
 const DEFAULT_OFFSET = 2 * 60 * 60 * 1000;
 
 function reject(status: number, message: string): never {
@@ -167,7 +179,7 @@ function record(run: Journey, key: EventKey, role: Actor, requestId?: string) {
   const at = Date.now();
   const round = ROUND_EVENTS.has(key) ? run.round : undefined;
   run.events.push({ key, label: round ? `第 ${round} 轮 · ${events[key]}` : events[key], role, at,
-    simulatedAt: at + run.clockOffset, public: !INTERNAL_EVENTS.includes(key), requestId, round });
+    simulatedAt: at + run.clockOffset, workOffset: run.workClock, public: !INTERNAL_EVENTS.includes(key), requestId, round });
 }
 
 function mustRescue(run: Journey): boolean {
@@ -176,8 +188,23 @@ function mustRescue(run: Journey): boolean {
 
 function allowed(run: Journey, role: GroupRole): Action[] {
   const done = (key: EventKey) => has(run, key);
-  if (!done("joined")) return role === "customer" ? ["joined"] : [];
+  if (!done("joined")) {
+    if (role === "customer") {
+      if (done("groupCreated")) return ["joined"];
+      return done("contacted") ? [] : ["contacted"];
+    }
+    const intake: Action[] = [];
+    if ((!run.report.safe || run.report.injury) && !done("safety")) intake.push("safety");
+    if (mustRescue(run) && !done("rescueDone")) intake.push(done("rescueClaim") ? "rescueDone" : "rescueClaim");
+    if (!done("contacted") && !done("contactOffered")) intake.push("contactOffered");
+    if (done("contacted") && !done("groupCreated")) intake.push("groupCreated");
+    return intake;
+  }
   const options: Action[] = [];
+  if (!done("contacted")) {
+    options.push("contacted");
+    if (!done("contactOffered")) options.push("contactOffered");
+  }
   if (!done("human")) options.push("human");
   if (done("human") && !done("humanClaim")) options.push("humanClaim");
   if (done("humanClaim") && !done("humanReply")) options.push("humanReply");
@@ -290,11 +317,10 @@ export function startJourney(input: Record<string, unknown>) {
     const selfServiceEligible = !facts.customerWantsOnsite &&
       orchestrate({ ...facts, consentSelfService: true }).decision.track === "self_service";
     const run: Journey = { scenario, report: { safe, injury, drivable, rescue, collision },
-      selfServiceEligible, events: [], clockOffset: 0, round: 1 };
+      selfServiceEligible, events: [], clockOffset: 0, round: 1, stagedContact: true };
     record(run, "reported", "system");
     const room = createRoom({ caseId: facts.id, scenarioKey: scenario, title: fixture.title, track: result.decision.track ?? "handover",
       stage: "reported", facts, decision: result.decision, steps: result.steps, adjusterName: "专属理赔顾问", customerName: "客户" });
-    record(run, "groupCreated", "system");
     getDb().prepare("INSERT INTO group_journeys (room_id, report_id, state_json) VALUES (?, ?, ?)")
       .run(room.id, reportId, JSON.stringify(run));
     return { roomId: room.id, customer: issueRoleToken(room.id, "customer", room.customerName),
@@ -414,6 +440,7 @@ const publicMessages: Partial<Record<Action, string>> = {
 };
 
 export function applyJourneyAction(roomId: string, role: GroupRole, input: Record<string, unknown>) {
+  if (input.action === "checkWorkOrders" || input.action === "noteWorkOrder") return applyWorkOrderAction(roomId, role, input);
   const action = input.action as Action;
   const requestId = input.requestId;
   if (typeof action !== "string" || !Object.hasOwn(controls, action) || typeof requestId !== "string" ||
@@ -432,6 +459,7 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
     const note = typeof input.note === "string" ? input.note.trim() : "";
     if (controls[action].length === 3 && (!note || note.length > 500)) return reject(400, "请填写本次处理记录，最多 500 字");
 
+    dispatchWorkOrders(run);
     if (action === "escalated") run.clockOffset += DEFAULT_OFFSET;
     if (action === "returned" && has(run, "returned")) {
       record(run, "reviewReturned", role);
@@ -526,6 +554,77 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
     }
 
     if (has(run, "clientSupply") && has(run, "staffSupply") && !has(run, "supplied")) record(run, "supplied", "system");
+    dispatchWorkOrders(run);
+    save(roomId, run);
+  });
+}
+
+function projectWorkOrders(run: Journey) {
+  // 督办演练推进独立时钟，原有节点业务时间不因演练被篡改。
+  const clockOffset = run.workClock ?? 0;
+  const times = run.events.map(event => ({ ...event, simulatedAt: event.simulatedAt + (event.workOffset ?? 0) }));
+  return evaluateWorkOrders(times, { safety: !run.report.safe || run.report.injury, rescue: mustRescue(run) },
+    Date.now() + run.clockOffset + clockOffset, run.stagedContact === true);
+}
+
+function dispatchWorkOrders(run: Journey) {
+  const notices = run.workNotices ??= [];
+  const count = notices.length;
+  const at = Date.now();
+  for (const item of projectWorkOrders(run)) {
+    if (item.level === "none") continue;
+    const levels = ["L1", "L2", "L3"] as const;
+    const targets = levels.slice(0, levels.indexOf(item.level) + 1);
+    for (const level of targets) {
+      if (!notices.some(n => n.key === item.key && n.level === level)) {
+        notices.push({ key: item.key, level, at, simulatedAt: at + run.clockOffset + (run.workClock ?? 0) });
+      }
+    }
+  }
+  return notices.length > count;
+}
+
+/** 演练数字客服巡检仍有有效岗位会话的工单，超时演练结束后停止自动督办。 */
+export function scanWorkOrders(notify: (roomId: string) => void) {
+  const active = getDb().prepare(`
+    SELECT DISTINCT room_id FROM group_tokens
+    WHERE role = 'adjuster' AND revoked_at IS NULL AND expires_at > ?
+  `).all(Date.now()) as { room_id: string }[];
+  for (const { room_id } of active) {
+    const changed = inGroupTransaction(() => {
+      const run = getJourney(room_id);
+      if (!run || !run.stagedContact || !dispatchWorkOrders(run)) return false;
+      save(room_id, run);
+      return true;
+    });
+    if (changed) notify(room_id);
+  }
+}
+
+function applyWorkOrderAction(roomId: string, role: GroupRole, input: Record<string, unknown>) {
+  if (role !== "adjuster") return reject(403, "只有同案理赔岗可操作工单");
+  const id = input.requestId;
+  if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id)) return reject(400, "工单操作无效");
+  return inGroupTransaction(() => {
+    const run = getJourney(roomId);
+    if (!run) return reject(404, "演练案件不存在");
+    const checks = run.workChecks ??= [];
+    const notes = run.workNotes ??= [];
+    if (checks.includes(id) || notes.some(note => note.requestId === id)) return;
+    if (input.action === "noteWorkOrder") {
+      const note = typeof input.note === "string" ? input.note.trim() : "";
+      const item = projectWorkOrders(run).find(node => node.key === input.key && node.status === "active");
+      if (!item) return reject(409, "工单已变化，请刷新后再处理");
+      if (!note || note.length > 500) return reject(400, "请输入 1 至 500 字的处置记录");
+      notes.push({ key: item.key, at: Date.now(), note, requestId: id });
+    } else {
+      const hours = input.hours ?? 0;
+      if (hours !== 0 && hours !== 1) return reject(400, "可按当前时间检查或推进一小时演练时间");
+      if (hours && (run.workClock ?? 0) >= 72 * 3600000) return reject(409, "演练时钟已达到 72 小时");
+      run.workClock = (run.workClock ?? 0) + hours * 3600000;
+      checks.push(id);
+    }
+    dispatchWorkOrders(run);
     save(roomId, run);
   });
 }
@@ -598,7 +697,9 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
     if (role === "adjuster" && has(run, "human") && !has(run, "humanClaim")) {
       return reject(409, "请先接手群聊，再回复客户");
     }
+    dispatchWorkOrders(run);
     post(room, role, body, txn);
+    save(roomId, run);
     // 普通聊天不计入有效回应。顾问通过 humanReply 明确记录处理安排。
     if (role !== "customer") return;
 
@@ -697,6 +798,8 @@ export function journeySnapshot(roomId: string, role: GroupRole) {
   const room = getRoomSnapshot(roomId, role);
   if (!run || !room) return reject(404, "演练案件不存在");
   const visible = run.events.filter(event => role === "adjuster" || event.public);
+  const intake = has(run, "joined") ? "joined" : has(run, "groupCreated") ? "invited"
+    : has(run, "contacted") ? "contacted" : "contact";
   const progress = (["closed", "approved", "assessment", "photoConfirmed", "firstReply"] as const)
     .findIndex(key => has(run, key));
   return {
@@ -704,7 +807,14 @@ export function journeySnapshot(roomId: string, role: GroupRole) {
     title: journeyScenarios[run.scenario].title,
     scenario: run.scenario,
     stage: progress < 0 ? has(run, "joined") ? 2 : 1 : 7 - progress,
-    joined: has(run, "joined"),
+    joined: has(run, "joined"), intake,
+    contactStatus: has(run, "contacted") ? "confirmed" : has(run, "contactOffered") ? "offered" : "unverified",
+    ...(role === "adjuster" ? {
+      workOrders: projectWorkOrders(run),
+      workHours: (run.workClock ?? 0) / 3600000,
+      workNotices: (run.workNotices ?? []).map(notice => ({ ...notice, recipient: noticeTargets[notice.level] })),
+      workNotes: (run.workNotes ?? []).map(({ key, note, at }) => ({ key, note, at })),
+    } : {}),
     handover: room.agentMode === "human_takeover",
     assigned: has(run, "humanClaim") ? "专属理赔顾问" : null,
     feedback: has(run, "supervisorFeedback") || has(run, "feedback") || has(run, "good") ? "closed"

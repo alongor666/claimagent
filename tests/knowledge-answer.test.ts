@@ -77,6 +77,8 @@ describe("实时演练的异步问答（合成）", () => {
   function join(report: Record<string, unknown> = {}) {
     const { roomId } = journey.startJourney({ scenario: "onsite", requestId: crypto.randomUUID(),
       safe: true, injury: false, drivable: true, rescue: false, ...report });
+    journey.applyJourneyAction(roomId, "customer", { action: "contacted", requestId: crypto.randomUUID() });
+    journey.applyJourneyAction(roomId, "adjuster", { action: "groupCreated", requestId: crypto.randomUUID() });
     const action = { action: "joined", requestId: crypto.randomUUID() };
     journey.applyJourneyAction(roomId, "customer", action);
     journey.applyJourneyAction(roomId, "customer", action);
@@ -163,6 +165,8 @@ describe("实时演练的异步问答（合成）", () => {
     vi.stubEnv("CLAIM_KNOWLEDGE_AUTO_TOPICS", "示例拍照");
     const { roomId } = journey.startJourney({ scenario: "onsite", requestId: crypto.randomUUID(),
       safe: true, injury: false, drivable: true, rescue: false });
+    journey.applyJourneyAction(roomId, "customer", { action: "contacted", requestId: crypto.randomUUID() });
+    journey.applyJourneyAction(roomId, "adjuster", { action: "groupCreated", requestId: crypto.randomUUID() });
     journey.applyJourneyAction(roomId, "customer", { action: "joined", requestId: crypto.randomUUID() });
     const { message } = store.appendMessage({ roomId, senderRole: "agent", senderName: "合成", visibility: "internal" });
     return prepareAnswer(roomId, message.id, text, evidence)!;

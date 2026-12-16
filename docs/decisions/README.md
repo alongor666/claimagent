@@ -17,6 +17,7 @@
 | [0009](0009-journey-grounded-answers.md) | 实时演练的知识问答与人工交接 | proposed |
 | [0010](0010-platform-login-evidence.md) | 演示页面按平台会话验证 | accepted |
 | [0011](0011-node-timing-adoption.md) | 时限节点接入与条款校准，待业务签核 | proposed |
+| [0012](0012-journey-work-orders.md) | 企业微信联系与生命周期工单督办 | proposed |
 
 ## 规则
 
