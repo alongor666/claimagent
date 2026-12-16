@@ -255,6 +255,7 @@ dialog::backdrop { background: #15334f55; backdrop-filter: blur(4px); }
 .bill-row { padding: 10px; border-radius: 12px; background: #fff; }
 .bill-row summary { font-weight: 700; }
 .bill-meta { padding: 8px 0 0 12px; }
+.bill-structured { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .entry-form textarea { min-height: 100px; }
 .announcement { display: none; position: fixed; z-index: 9; left: 50%; bottom: calc(60px + var(--safe-bottom)); transform: translateX(-50%); width: max-content; max-width: 88vw; padding: 8px 12px; border-radius: 12px; color: #fff; background: #153d52; font-size: 13px; }
 .announcement.visible { display: block; }
@@ -279,6 +280,18 @@ dialog::backdrop { background: #15334f55; backdrop-filter: blur(4px); }
 .shortcuts .btn:disabled { opacity: 1; color: var(--muted); cursor: default; }
 .materials-summary { padding: 16px; border-radius: 16px; color: #174f47; background: #def2ea; }
 .materials .materials-summary h3 { font-size: 19px; margin: 5px 0; }
+.material-checks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.material-check { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 8px; background: #fff; border-radius: 8px; }
+.material-status { border-radius: 999px; padding: 3px 8px; font-size: 12px; }
+.material-status--missing { color: #842f34; background: #fbe9e9; }
+.material-status--pending { color: #714e12; background: #f8efd9; }
+.material-status--complete { color: #165747; background: #e0f3e9; }
+.workbench { display: grid; gap: 10px; font-size: 14px; }
+.workbench-card { display: grid; gap: 8px; padding: 14px; border: 1px solid #dce8ee; border-radius: 14px; background: #fff; }
+.workbench-card h4 { margin: 0; }
+.workbench-status { font-weight: 650; color: #325b77; }
+.workbench-times { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 0; font-size: 12px; }
+.workbench-times dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .overview { display: none; }
 @media (max-width: 410px) {
   .phone--adjuster .mini-progress { display: none; }

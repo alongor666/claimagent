@@ -7,7 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
   <title>ClaimAgent · 20 分钟项目路演</title>
   <link rel="stylesheet" href="roadshow.css">
-  <script defer src="roadshow.js"></script>
+  <link rel="stylesheet" href="rule-lab.css">
+  <script type="module" defer src="roadshow.js"></script>
 </head>
 <body>
 <header>
@@ -40,7 +41,18 @@
   <section id="02">
     <p class="cue">02　01:00–02:00　研发与验证</p>
     <h2>把一线问题变成可复验的案例</h2>
-    <p>例如客户要求人工，资料还有缺项，系统能否先交接、少问一遍？</p>
+    <p>客户问“照片有反光，要把全部照片再传一遍吗？”</p>
+    <figure>
+      <figcaption>一张反光照片如何处理 · 合成示例</figcaption>
+      <div class="knowledge-chain" aria-label="双源知识处理流程">
+        <div><b>① 公司手册</b><p>核对适用版本中的影像要求，确认哪些部位必须拍清。</p></div>
+        <div><b>② 一线调研</b><p>客户担心重拍全套照片。此反馈只用于改进提示。</p></div>
+        <div><b>③ 业务审核</b><p>查勘岗核对原图，判断哪一张影响查勘。</p></div>
+        <div><b>④ 合成用例</b><p>提交一张反光近照，验证只提示补这一张，提交后仍待核对。</p></div>
+        <div><b>⑤ 按角色展示</b><p>理赔岗核对两类来源。客户看到“请避开反光，补一张受损部位近照”。</p></div>
+      </div>
+      <p>流程示意，不代表本页已实时命中资料或完成业务审核。实际检索无匹配、资料未就绪及人工核实状态应分别说明。</p>
+    </figure>
     <figure>
       <figcaption>从业务规则到演练验收</figcaption>
       <div class="grid">
@@ -149,16 +161,7 @@
   <section id="09">
     <p class="cue">09　12:20–13:40　确定性规则</p>
     <h2>估损相差一元，去向就可能不同</h2>
-    <figure>
-      <figcaption>默认规则示例 · 仅改变估损金额</figcaption>
-      <div class="grid">
-        <div><b>5,000 元</b>自助查勘</div>
-        <div><b>5,001 元</b>现场查勘</div>
-        <div><b>9,999 元</b>现场查勘</div>
-        <div><b class="warn">10,000 元</b>重案优先<br>强制现场、先报后审</div>
-      </div>
-      <p>共同条件为日间、无人伤、无风险标记、未要求到场且明确同意自助。</p>
-    </figure>
+    <div id="ruleLabMount" class="rule-lab-mount" aria-label="可交互规则实验"></div>
     <p>分流由规则决定，核损结论由岗位确认。正式阈值须经业务与合规校准。</p>
     <a hidden href="series.local.html#09">合成短片 · 一元之差如何分流 ↗</a>
   </section>
@@ -198,6 +201,22 @@
         <div><b>三期　分批推广</b>核心理赔、票税与财务对接。<p>核赔与支付分离。异常暂停扩围，人伤另行评审。</p></div>
       </div>
       <p>跨机构智能体互联（A2A）仅作远期方向，首期不接入。</p>
+    </figure>
+    <figure class="point-order" aria-labelledby="pointOrderTitle">
+      <figcaption id="pointOrderTitle">评委点单 · 预录合成片段（只观看，不改案件）</figcaption>
+      <p>短片在新标签打开，关闭后回到本页。未安装的片段不显示播放链接。</p>
+      <div class="point-order__clips">
+        <div><b>补拍一张近照</b><small>第 04 段 · 合成影像与补拍</small><a hidden target="_blank" rel="noopener" href="series.local.html#04">观看第 04 段 ↗</a></div>
+        <div><b>投诉与人工接手</b><small>第 05 段 · 客户、助理与理赔岗</small><a hidden target="_blank" rel="noopener" href="series.local.html#05">观看第 05 段 ↗</a></div>
+        <div><b>账单扣减与复核</b><small>第 06 段 · 合成账单及复核</small><a hidden target="_blank" rel="noopener" href="series.local.html#06">观看第 06 段 ↗</a></div>
+      </div>
+      <p class="point-order__availability">如本机没有安装对应合成媒体，预录片段入口不会显示；可改用下方实时对练入口。</p>
+    </figure>
+    <figure class="point-order point-order--live" aria-labelledby="liveOrderTitle">
+      <figcaption id="liveOrderTitle">评委点单 · 实时人工交互</figcaption>
+      <p>客户端与理赔岗端必须打开同一合成案件，现场手动操作并核对双方所见。</p>
+      <a class="point-order__live-link" href="live.html" target="_blank" rel="noopener">打开实时对练入口 ↗</a>
+      <p>此链接只打开现有场景选择页，不预选、不创建案件。仅在评委选择合成场景并明确发起后，才进入实时演练。</p>
     </figure>
     <p>请评审确定首期范围、值守岗位、对账责任和停止条件。</p>
     <a hidden href="full.local.html#12">合成短片 · 试点问答 ↗</a>

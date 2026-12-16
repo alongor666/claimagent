@@ -1,0 +1,78 @@
+.rule-lab {
+  font-size: .84em;
+  margin-block: 1em;
+}
+
+.rule-lab .rule-lab__trial {
+  margin: .55rem 0 .75rem;
+  padding: .85rem 1rem;
+}
+
+.rule-lab .rule-lab__title {
+  color: var(--mint);
+  font-size: 1.15em;
+  margin: 0 0 .25rem;
+}
+
+.rule-lab .rule-lab__description,
+.rule-lab .rule-lab__cases,
+.rule-lab .rule-lab__scope {
+  font-size: .94em;
+  margin-top: .2rem;
+}
+
+.rule-lab .rule-lab__cases {
+  color: #eef7fe;
+}
+
+.rule-lab .rule-lab__run {
+  margin-top: .55rem;
+  color: #092638;
+  background: var(--mint);
+  font-weight: 650;
+}
+
+.rule-lab .rule-lab__status {
+  display: inline-block;
+  margin: .4rem 0 0 .6rem;
+}
+
+.rule-lab .rule-lab__results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .55rem;
+  list-style: none;
+  margin: .7rem 0 0;
+  padding: 0;
+}
+
+.rule-lab .rule-lab__results:empty {
+  margin: 0;
+}
+
+.rule-lab .rule-lab__result {
+  background: #16324a;
+  border: 1px solid #405f73;
+  border-radius: 10px;
+  padding: .55rem .7rem;
+}
+
+.rule-lab .rule-lab__outcome {
+  display: block;
+}
+
+.rule-lab .rule-lab__result[data-effect="deny"] .rule-lab__outcome {
+  color: #ffcd80;
+}
+
+.rule-lab .rule-lab__reason,
+.rule-lab .rule-lab__code {
+  font-size: .8em;
+  margin-top: .25rem;
+  overflow-wrap: anywhere;
+}
+
+.rule-lab .rule-lab__code {
+  display: block;
+  color: #bcdcf0;
+}

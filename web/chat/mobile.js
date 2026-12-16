@@ -14,6 +14,7 @@ const roleName = { customer: "微信 · 客户", adjuster: "企业微信 · 理�
 const tileIcon = { quick: "↗", onsite: "◈", night: "☾" };
 const store = sessionStorage;
 let channel;
+let workbenchTimer;
 let activeResize;
 let generation = 0;
 let pendingRefresh = false;
@@ -69,6 +70,7 @@ function restoreUrl(roomId, role) {
 }
 
 function stop() {
+  clearInterval(workbenchTimer);
   activeResize?.disconnect();
   channel?.close();
   channel = null;
@@ -267,7 +269,7 @@ const dateTime = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "nume
 
 function duration(ms) {
   if (ms === null) return "待完成";
-  const second = Math.floor(ms / 1000);
+  const second = Math.max(0, Math.floor(ms / 1000));
   if (second < 60) return `${second} 秒`;
   return `${Math.floor(second / 60)} 分 ${second % 60} 秒`;
 }
@@ -308,10 +310,18 @@ function showProgress(state) {
   openSheet("办理进度", content);
 }
 
-function showBill(bill) {
+function billDetails(state, review) {
+  const { bill } = state;
   const content = el("div", "sheet-content");
+  const billed = bill.items.reduce((total, item) => total + item.amount, 0);
+  const deductions = bill.items.reduce((total, item) => total + item.deduction, 0);
   const total = el("div", "bill-total");
-  total.append(el("span", "", "最终应赔 · 合成账单"), el("strong", "", fmtMoney(bill.total)), el("small", "", bill.payment));
+  total.append(el("span", "", "最终应赔 · 合成账单"), el("strong", "", fmtMoney(bill.total)),
+    el("p", "", `核定 ${fmtMoney(billed)} − 扣减 ${fmtMoney(deductions)} = 应赔 ${fmtMoney(bill.total)}`),
+    el("p", "", "付款状态 · " + bill.payment));
+  if (state.events.some(event => event.key === "quickConfirm")) {
+    total.append(el("small", "", "客户已确认快赔"));
+  }
   content.append(total);
   for (const item of bill.items) {
     const row = el("details", "bill-row");
@@ -322,7 +332,71 @@ function showBill(bill) {
     row.append(title, meta);
     content.append(row);
   }
-  openSheet("赔款明细", content);
+  const structured = el("details", "bill-row");
+  structured.append(el("summary", "", "查看结构化明细"),
+    el("pre", "bill-structured", JSON.stringify({
+      currency: "CNY", assessed: billed, deductions, payable: bill.total,
+      items: bill.items.map((item) => ({ ...item, payable: item.amount - item.deduction })),
+    }, null, 2)));
+  content.append(structured);
+  if (state.billReview) content.append(el("p", "notice", "账单异议 · " + state.billReview));
+  const dispute = state.actions.find(action => action.id === "billReview");
+  if (state.role === "customer" && dispute) {
+    const ask = button(dispute.label, () => review(dispute, ask), "secondary");
+    content.append(ask);
+  }
+  return content;
+}
+
+function workbench(state, retry) {
+  const panel = el("section", "workbench");
+  panel.setAttribute("aria-label", "理赔岗异常督办");
+  panel.append(el("h3", "", "异常督办"), el("p", "muted", "理赔岗 · 本案"));
+  if (!state || state.role !== "adjuster") {
+    panel.append(el("p", "notice", retry ? "暂时无法读取岗位进展" : "正在读取岗位进展"));
+    if (retry) panel.append(button("重试岗位预警", retry, "secondary"));
+    return panel;
+  }
+  const event = key => state.events.find(item => item.key === key);
+  const requested = event("human");
+  const claimed = event("humanClaim");
+  const replied = event("humanReply");
+  if (requested) {
+    const card = el("article", "workbench-card");
+    card.append(el("h4", "", "人工协助"),
+      el("p", "workbench-status", replied ? "已有效回复" : claimed ? "已认领，待有效回复" : "等待认领"),
+      el("p", "", state.caseId + " · " + stages[state.stage - 1]), el("p", "muted", state.reportLine));
+    const execution = state.messages.find(item => item.visibility === "internal" &&
+      item.card?.title === "群内规则执行" && item.card.rows?.some(row => row.label === "规则" && row.value === "人工协助"));
+    const cause = execution?.card.rows.find(row => row.label === "触发原因");
+    if (cause) card.append(el("p", "muted", cause.value));
+    const times = el("dl", "workbench-times");
+    for (const [label, item] of [["请求人工", requested], ["岗位认领", claimed], ["有效回复", replied]]) {
+      const value = item ? el("time", "", dateTime.format(item.at)) : el("span", "muted", "待发生");
+      if (item) value.dateTime = new Date(item.at).toISOString();
+      const detail = el("dd");
+      detail.append(value);
+      times.append(el("dt", "", label), detail);
+    }
+    for (const [label, start, end] of [
+      ["请求至认领", requested, claimed], ["认领至有效回复", claimed, replied],
+    ]) {
+      if (!start) continue;
+      const elapsed = el("dd", "", duration((end?.at ?? Date.now()) - start.at));
+      if (!end) elapsed.dataset.timingStart = start.at;
+      times.append(el("dt", "", label), elapsed);
+    }
+    card.append(times);
+    panel.append(card);
+  }
+  if (event("low")) {
+    const followup = el("article", "workbench-card");
+    const labels = { open: "回访问题待跟进", escalated: "已交主管", supervisor: "等待客户确认", closed: "回访已完成" };
+    followup.append(el("h4", "", "结案后回访"), el("p", "", labels[state.feedback]));
+    panel.append(followup);
+  }
+  if (!requested && !event("low")) panel.append(el("p", "notice", "暂无异常待办"));
+  return panel;
 }
 
 async function group(roomId, role) {
@@ -333,6 +407,14 @@ async function group(roomId, role) {
   phone.className = `phone phone--${role}`;
   const api = createApiClient(() => session.token);
   const endpoint = `api/journeys/${encodeURIComponent(roomId)}`;
+  const adjusterSession = load(roomId, "adjuster");
+  const adjusterApi = adjusterSession?.token ? createApiClient(() => adjusterSession.token) : null;
+  const workbenchKey = `journey:workbench:${roomId}`;
+  let boardOpen = role === "adjuster" || Boolean(adjusterSession?.token && store.getItem(workbenchKey));
+  let boardState;
+  let boardFailed = false;
+  let boardVersion = 0;
+  const desktop = matchMedia("(min-width: 920px)");
   const stage = el("div", "stage-bar glass");
   const stream = el("div", "scroll stream");
   const messages = el("div", "messages");
@@ -383,16 +465,85 @@ async function group(roomId, role) {
   function serviceView(view) {
     if (view === "references") return renderEvidence(state, role);
     if (view === "materials") return materials(state, takeAction, draft);
+    if (view === "workbench") {
+      const snapshot = role === "adjuster" ? state : boardState;
+      const board = workbench(snapshot, boardFailed ? refreshWorkbench : null);
+      if (role === "customer") {
+        board.append(button("收起岗位预警", () => {
+          boardOpen = false;
+          boardState = null;
+          boardVersion++;
+          store.removeItem(workbenchKey);
+          if (sheet.open) sheet.close();
+          overview.setAttribute("aria-label", "案件信息");
+          renderServices();
+        }, "secondary"));
+      }
+      if (snapshot) {
+        const next = snapshot.actions.find(action => action.id === "humanClaim" || action.id === "humanReply");
+        if (next && role === "adjuster") {
+          const process = button(next.id === "humanClaim" ? "认领当前请求" : "填写并发送有效回复",
+            () => takeAction(next, process), "primary");
+          board.append(process);
+        } else if (next && adjusterApi) {
+          board.append(button("切到理赔岗办理", () => group(roomId, "adjuster"), "secondary"));
+        }
+        board.append(button("查看案件概况", () => openSheet("案件概况", serviceView("case"), "case"), "secondary"));
+      }
+      return board;
+    }
+    if (view === "bill") return billDetails(state, takeAction);
     const info = caseInfo(state, role);
-    if (state.bill) info.append(button("查看赔款明细", () => showBill(state.bill), "secondary"));
+    if (state.bill) info.append(button("查看赔款明细", showBill, "secondary"));
     if (role === "customer") info.append(button("填入问题 · 我的案件到哪一步了？", () => draft("我的案件到哪一步了？"), "secondary"));
     return info;
+  }
+
+  function showBill() {
+    openSheet("赔款明细", serviceView("bill"), "bill");
+  }
+
+  function showWorkbench() {
+    if (!adjusterApi) return;
+    boardOpen = true;
+    if (role === "customer" && desktop.matches) store.setItem(workbenchKey, "1");
+    if (!desktop.matches) openSheet("岗位预警", serviceView("workbench"), "workbench");
+    renderWorkbench();
+    void refreshWorkbench();
+  }
+
+  function renderWorkbench() {
+    if (!boardOpen || !state.joined) return;
+    const view = serviceView("workbench");
+    overview.setAttribute("aria-label", "理赔岗异常督办");
+    overview.replaceChildren(view);
+    if (sheet.open && sheet.dataset.view === "workbench") {
+      sheet.lastElementChild.replaceWith(serviceView("workbench"));
+    }
+  }
+
+  async function refreshWorkbench() {
+    if (!boardOpen || !state.joined) return;
+    if (role === "adjuster") return renderWorkbench();
+    if (!adjusterApi) return;
+    const version = ++boardVersion;
+    try {
+      const snapshot = await adjusterApi(endpoint);
+      if (current !== generation || version !== boardVersion) return;
+      boardState = snapshot.role === "adjuster" && snapshot.roomId === roomId ? snapshot : null;
+    } catch {
+      if (current !== generation || version !== boardVersion) return;
+      boardState = null;
+    }
+    boardFailed = !boardState;
+    renderWorkbench();
   }
 
   function renderServices() {
     shortcuts.hidden = role !== "customer" || !state.joined;
     overview.hidden = !state.joined;
-    if (state.joined) overview.replaceChildren(caseInfo(state, role));
+    if (boardOpen) void refreshWorkbench();
+    else if (state.joined) overview.replaceChildren(caseInfo(state, role));
     if (!shortcuts.hidden) {
       const help = state.actions.find(action => action.id === "human");
       const label = state.assigned ? "已接手" : state.handover ? "等待接手" : "转人工";
@@ -404,7 +555,16 @@ async function group(roomId, role) {
         button("补传资料", () => openSheet("补传资料", serviceView("materials"), "materials")), ask);
     }
     const view = sheet.dataset.view;
-    if (sheet.open && view) sheet.lastElementChild.replaceWith(serviceView(view));
+    if (sheet.open && view && view !== "workbench") {
+      if (view === "bill") {
+        const expanded = [...sheet.querySelectorAll(".bill-row")].map(row => row.open);
+        const next = serviceView(view);
+        [...next.querySelectorAll(".bill-row")].forEach((row, index) => { row.open = expanded[index]; });
+        sheet.lastElementChild.replaceWith(next);
+      } else {
+        sheet.lastElementChild.replaceWith(serviceView(view));
+      }
+    }
   }
 
   function showGroupInfo() {
@@ -413,6 +573,12 @@ async function group(roomId, role) {
     content.append(el("p", "", state.caseId + " · " + state.title), el("p", "muted", state.reportLine));
     const other = role === "customer" ? "adjuster" : "customer";
     const saved = load(roomId, other);
+    if (state.joined && adjusterApi) {
+      content.append(button("查看岗位预警", () => { sheet.close(); showWorkbench(); }, "secondary"));
+    }
+    if (role === "adjuster" && state.joined) {
+      content.append(button("查看材料质检", () => openSheet("材料质检", serviceView("materials"), "materials"), "secondary"));
+    }
     if (saved?.joinCode) {
       const url = invitation(saved.joinCode);
       content.append(button("切到" + roleName[other], () => group(roomId, other), "primary"));
@@ -546,7 +712,7 @@ async function group(roomId, role) {
       tasks.append(el("p", "notice", feedback[state.feedback]));
     }
     if (state.bill) {
-      const card = button("", () => showBill(state.bill), "bill");
+      const card = button("", showBill, "bill");
       card.append(el("span", "", "合成赔款账单"), el("strong", "", fmtMoney(state.bill.total)),
         el("small", "", state.bill.payment + " · 查看明细 ›"));
       tasks.append(card);
@@ -625,7 +791,8 @@ async function group(roomId, role) {
         if (item.note && sheet.contains(submit)) sheet.close();
         if (fromMaterials && sheet.dataset.view === "materials") {
           sheet.close();
-          announce(item.id === "clientClaim" ? "已接收清单，可以补传现场照片" : "合成照片已提交，请查看群内进展");
+          announce(role === "adjuster" ? "材料处理已记录，请查看群内进展"
+            : item.id === "clientClaim" ? "已接收清单，可以补传现场照片" : "合成照片已提交，请查看群内进展");
         }
         showLatest();
       } catch (error) {
@@ -698,6 +865,11 @@ async function group(roomId, role) {
 
   await reload();
   if (current !== generation) return;
+  workbenchTimer = setInterval(() => {
+    for (const elapsed of document.querySelectorAll("[data-timing-start]")) {
+      elapsed.textContent = duration(Date.now() - Number(elapsed.dataset.timingStart));
+    }
+  }, 1000);
   channel = connectRealtime({
     api,
     onChanged: () => {
@@ -735,5 +907,8 @@ async function start() {
   else await lobby();
 }
 
-window.addEventListener("pagehide", () => channel?.close());
+window.addEventListener("pagehide", () => {
+  channel?.close();
+  clearInterval(workbenchTimer);
+});
 void start();
