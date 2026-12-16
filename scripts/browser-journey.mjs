@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { pathToFileURL } from "node:url";
 import { chromium, devices, webkit } from "playwright";
@@ -325,6 +326,60 @@ export async function verifyMobileJourneys(browser, origin, storageState) {
   await testScenario(browser, origin, "onsite", undefined, storageState, verifyComplaint);
 }
 
+async function verifySeries(browser, origin) {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    try {
+      await page.goto(origin + "/demos/chat/");
+      await page.getByRole("link", { name: /四幕十二段/ }).click();
+      const video = page.locator("video");
+      const buttons = page.locator("nav button");
+      const mode = page.getByRole("radio", { name: "连播" });
+      const playing = id => page.waitForFunction(id => {
+        const media = document.querySelector("video");
+        return !media.paused && media.readyState >= 2 && media.currentSrc.endsWith(id + ".local.mp4")
+          && media.playbackRate === 1 && document.querySelector('[aria-current="true"]').dataset.id === id;
+      }, id);
+      const finish = () => video.evaluate(v => { v.currentTime = v.duration - .15; });
+      assert.equal(await buttons.count(), 12);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+      await page.getByRole("radio", { name: "单段" }).check();
+      await buttons.nth(4).click();
+      await playing("05");
+      await finish();
+      await seen(page, "本段已结束");
+      assert.equal(await video.evaluate(v => v.ended), true);
+      await page.locator("#start").click();
+      assert.ok(await mode.isChecked());
+      for (let i = 1; i <= 12; i++) {
+        await playing(String(i).padStart(2, "0"));
+        await finish();
+      }
+      await seen(page, "已播至最后一段");
+      assert.equal(await page.locator("#next").isDisabled(), true);
+      await page.locator("#prev").click();
+      await playing("11");
+      await page.goto(origin + "/demos/claimagent/chat/series.local.html#04");
+      assert.equal(await page.locator("[aria-current=true]").getAttribute("data-id"), "04");
+      await page.route("**/07.local.mp4", route => route.fulfill({ status: 404 }));
+      await buttons.nth(6).click();
+      await seen(page, "视频加载失败");
+      await page.unroute("**/07.local.mp4");
+      await page.locator("#retry").click();
+      await playing("07");
+      await page.locator("#next").click();
+      await playing("08");
+      assert.deepEqual(errors, []);
+      console.log(width, "十二段切换、单段停止、末段停止、定位与重试通过");
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 async function runLocal() {
   const provider = process.env.CLAIM_JOURNEY_ENGINE === "webkit" ? webkit : chromium;
   const probe = createServer().listen(0, "127.0.0.1");
@@ -345,6 +400,7 @@ async function runLocal() {
     })]);
     assert.ok(line.toString().includes(origin));
     browser = await provider.launch({ headless: true });
+    if (existsSync("web/chat/series.local.html")) await verifySeries(browser, origin);
     await verifyMobileJourneys(browser, origin);
     console.log(`${provider.name()} ${browser.version()} · iPhone 15 Pro Max 竖屏 ${devices["iPhone 15 Pro Max"].viewport.width}×${devices["iPhone 15 Pro Max"].viewport.height}`);
   } finally {
