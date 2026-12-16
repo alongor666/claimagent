@@ -20,6 +20,7 @@
 | [0012](0012-journey-work-orders.md) | 企业微信联系与生命周期工单督办 | proposed |
 | [0013](0013-v3-experience.md) | 双角色十群体验与演练时限 | accepted |
 | [0014](0014-live-rehearsal-manager.md) | 合成演练实时管理看板 | accepted |
+| [0015](0015-agent-pr-merge.md) | Agent 按门禁合并 PR，取代 0004 与 0006 的逐单授权条款 | accepted |
 
 ## 规则
 
