@@ -3,7 +3,11 @@ import { orchestrate } from "../agents/orchestrator";
 import { getCase, getDb } from "../store";
 import { sendCustomerSafeMessage, triggerHumanTakeover } from "./agent";
 import { lookup } from "./knowledge";
-import { photoQuestion, prepareAnswer } from "./knowledge-answer";
+import { readRatings, saveRatings } from "./v3-quality";
+import { concreteUpdate, dueTime, remindOverdue, type ServicePromise } from "./v3-service-promises";
+import { v3Packs } from "./v3-packs";
+import { claimsReceipt, dueEscalations, hasArrangement, isBackend, simulatedStep, type Simulation, type Escalation } from "./v3-service";
+import { answerStats, photoQuestion, prepareAnswer, reviewHint } from "./knowledge-answer";
 import {
   appendMessage,
   createRoom,
@@ -30,6 +34,7 @@ type Report = { safe: boolean; injury: boolean; drivable: boolean; rescue: boole
 type Actor = GroupRole | "agent" | "system";
 type Event = {
   key: string;
+  simulatedBy?: Simulation;
   label: string;
   role: Actor;
   at: number;
@@ -41,6 +46,10 @@ type Event = {
 };
 
 interface Journey {
+  packId?: string;
+  standIn?: GroupRole | null;
+  escalations?: Escalation[];
+  promises?: ServicePromise[];
   scenario: Scenario;
   report: Report;
   selfServiceEligible: boolean;
@@ -91,6 +100,7 @@ const events = {
   billReviewClaim: "理算岗接收账单异议",
   billReviewDone: "理算岗正式答复账单异议",
   quickConfirm: "客户确认快赔",
+  paymentApproved: "核赔岗确认模拟支付授权",
   payout: "发起模拟付款",
   receipt: "收到合成到账回执",
   closed: "案件已结案",
@@ -142,6 +152,7 @@ const controls = {
   billReviewClaim: ["adjuster", "接收账单异议"],
   billReviewDone: ["adjuster", "发送账单异议答复", "填写核对结果和依据"],
   quickConfirm: ["customer", "确认小额快赔"],
+  paymentApproved: ["adjuster", "确认模拟核赔通过"],
   payout: ["adjuster", "发起模拟付款"],
   receipt: ["adjuster", "录入合成到账回执"],
   closed: ["adjuster", "确认结案并发起回访"],
@@ -215,7 +226,7 @@ function allowed(run: Journey, role: GroupRole): Action[] {
     else if (!done("rescueDone")) options.push("rescueDone");
   }
 
-  if (done("bill")) {
+  if (done("bill") && !(run.packId && done("paymentApproved"))) {
     if (!done("billReview")) options.push("billReview");
     else if (!done("billReviewClaim")) options.push("billReviewClaim");
     else if (!done("billReviewDone") && (!done("human") || done("humanReply"))) options.push("billReviewDone");
@@ -229,7 +240,7 @@ function allowed(run: Journey, role: GroupRole): Action[] {
       if (run.selfServiceEligible && !done("requestOnsite")) options.push("self", "requestOnsite");
       else options.push("onsite");
     } else if (!done("photo")) options.push("photo");
-    else if (!done("rephoto")) options.push("rephoto");
+    else if (needsRephoto(run) && !done("rephoto")) options.push("rephoto");
     else if (!done("photoConfirmed")) options.push("photoConfirmed");
     else if (!done("plan")) options.push("plan");
     else if (!done("assessment")) {
@@ -247,7 +258,7 @@ function allowed(run: Journey, role: GroupRole): Action[] {
     } else if (!done("bill")) options.push("bill");
     else if (done("self") && !done("quickConfirm")) options.push("quickConfirm");
     else if (!done("payout")) {
-      if (!done("billReview") || done("billReviewDone")) options.push("payout");
+      if (!done("billReview") || done("billReviewDone")) options.push(run.packId && !done("paymentApproved") ? "paymentApproved" : "payout");
     }
     else if (!done("receipt")) options.push("receipt");
     else if (!done("closed")) options.push("closed");
@@ -279,6 +290,17 @@ function save(roomId: string, run: Journey) {
   getDb().prepare("UPDATE group_journeys SET state_json = ? WHERE room_id = ?").run(JSON.stringify(run), roomId);
 }
 
+export function setStandIn(roomId: string, role: GroupRole | null) {
+  const run = getJourney(roomId);
+  if (!run?.packId) return reject(404, "未找到指定的多群演练");
+  run.standIn = role;
+  save(roomId, run);
+}
+
+function needsRephoto(run: Journey) {
+  return run.packId ? v3Packs[run.packId].rephoto : true;
+}
+
 function issueAgain(room: GroupRoomRecord, role: GroupRole): IssuedToken {
   const current = listRoomTokens(room.id).find(token => token.role === role && !token.revokedAt && token.expiresAt > Date.now());
   const redeemed = current && redeemJoinCode(current.joinCode);
@@ -287,7 +309,12 @@ function issueAgain(room: GroupRoomRecord, role: GroupRole): IssuedToken {
 }
 
 export function startJourney(input: Record<string, unknown>) {
-  const key = input.scenario;
+  const packId = input.packId;
+  if (packId !== undefined && (typeof packId !== "string" || !Object.hasOwn(v3Packs, packId))) {
+    return reject(400, "请选择有效的合成资料包");
+  }
+  const pack = packId ? v3Packs[packId] : undefined;
+  const key = pack?.scenario ?? input.scenario;
   if (typeof key !== "string" || !Object.hasOwn(journeyScenarios, key)) return reject(400, "请选择演练案件");
   const scenario = key as Scenario;
   const reportId = input.requestId;
@@ -316,10 +343,10 @@ export function startJourney(input: Record<string, unknown>) {
     const result = orchestrate(facts);
     const selfServiceEligible = !facts.customerWantsOnsite &&
       orchestrate({ ...facts, consentSelfService: true }).decision.track === "self_service";
-    const run: Journey = { scenario, report: { safe, injury, drivable, rescue, collision },
+    const run: Journey = { packId, scenario, report: { safe, injury, drivable, rescue, collision },
       selfServiceEligible, events: [], clockOffset: 0, round: 1, stagedContact: true };
     record(run, "reported", "system");
-    const room = createRoom({ caseId: facts.id, scenarioKey: scenario, title: fixture.title, track: result.decision.track ?? "handover",
+    const room = createRoom({ caseId: facts.id, scenarioKey: scenario, title: pack?.title ?? fixture.title, track: result.decision.track ?? "handover",
       stage: "reported", facts, decision: result.decision, steps: result.steps, adjusterName: "专属理赔顾问", customerName: "客户" });
     getDb().prepare("INSERT INTO group_journeys (room_id, report_id, state_json) VALUES (?, ?, ?)")
       .run(room.id, reportId, JSON.stringify(run));
@@ -360,6 +387,10 @@ function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: stri
   if (role === "customer") {
     appendMessage({ roomId: room.id, senderRole: role, senderName: room.customerName, body, clientTxnId: requestId, mediaIds });
     return;
+  }
+  if (role === "adjuster" && claimsReceipt(body)) {
+    const run = getJourney(room.id);
+    if (run?.packId && !has(run, "receipt")) reject(422, "尚未收到到账回执，请先核实后再告知客户已到账。");
   }
   const sent = sendCustomerSafeMessage(room, { senderRole: role,
     senderName: role === "agent" ? "AI 理赔管家" : role === "adjuster" ? room.adjusterName : "理赔进度",
@@ -405,7 +436,12 @@ function makeBill(scenario: Scenario) {
   return { items, total: items.reduce((sum, item) => sum + item.amount - item.deduction, 0) };
 }
 
-function addPhoto(room: GroupRoomRecord, data: unknown, label: string) {
+function addPhoto(room: GroupRoomRecord, data: unknown, label: string, source?: Simulation) {
+  // 代演只记合成资料提交事件，不伪造用户媒体或外部上传回执。
+  if (source === "客户代演") {
+    post(room, "customer", label + "（合成资料示意）");
+    return;
+  }
   if (typeof data !== "string" || data.length > 850_000 || !data.startsWith("data:image/")) {
     return reject(400, "请在演练页面生成并发送合成照片");
   }
@@ -427,6 +463,7 @@ const publicMessages: Partial<Record<Action, string>> = {
   approved: "核损已通过，正在准备正式理算结果。",
   bill: "本次合成赔款账单已发布，可在账单中核对项目和依据。",
   quickConfirm: "我已核对合成账单，确认办理快赔。",
+  paymentApproved: "本案已完成模拟核赔，等待支付岗处理。",
   payout: "已发起模拟付款，到账回执仍在等待中。",
   receipt: "已收到本次演练的合成到账回执。",
   closed: "本次演练案件已结案，可填写服务回访。",
@@ -440,6 +477,48 @@ const publicMessages: Partial<Record<Action, string>> = {
 };
 
 export function applyJourneyAction(roomId: string, role: GroupRole, input: Record<string, unknown>) {
+  if (input.action === "promise" || input.action === "fulfillPromise") return applyPromise(roomId, role, input);
+  return performAction(roomId, role, input);
+}
+
+// 主动反馈独立于流程节点，不能代替首回、推进后台或重置交接计时。
+function applyPromise(roomId: string, role: GroupRole, input: Record<string, unknown>) {
+  if (role !== "adjuster") return reject(403, "仅顾问可办理主动反馈");
+  const requestId = input.requestId;
+  if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) return reject(400, "反馈请求无效");
+  return inGroupTransaction(() => {
+    const run = getJourney(roomId);
+    const room = getRoom(roomId);
+    if (!room || !run?.packId) return reject(403, "仅适用于多群演练");
+    if (findMessageByTransaction(roomId, role, requestId)) return;
+    if (!has(run, "joined") || !has(run, "firstReply") || (has(run, "human") && !has(run, "humanReply"))) {
+      return reject(409, "请先完成入群和首次有效回复");
+    }
+    const promises = run.promises ??= [];
+    const pending = promises.find(item => item.sentAt === undefined);
+    const now = Date.now();
+    if (input.action === "promise") {
+      if (has(run, "closed")) return reject(409, "结案后不能新增反馈约定");
+      if (pending) return reject(409, "请先向客户兑现上次约定");
+      const seconds = input.seconds;
+      if (seconds !== 60 && seconds !== 120 && seconds !== 300) return reject(400, "请选择演练反馈时间");
+      const dueAt = now + seconds * 1000;
+      post(room, role, `我会在北京时间 ${dueTime(dueAt)} 前主动向您反馈进展，您不用反复询问。`, requestId);
+      promises.push({ dueAt });
+    } else {
+      if (!pending || pending.dueAt !== input.dueAt) return reject(409, "反馈约定已变化，请刷新");
+      const message = typeof input.message === "string" ? input.message.trim() : "";
+      if (message.length > 500 || !concreteUpdate(message)) return reject(400, "请写明具体跟进事项和当前进度，最多 500 字");
+      post(room, role, "跟进反馈：" + message, requestId);
+      pending.sentAt = now;
+      remindOverdue(roomId, promises, now);
+    }
+    save(roomId, run);
+  });
+}
+
+// 代演身份由服务端挑选，任何客户端字段均不可指定。
+function performAction(roomId: string, role: GroupRole, input: Record<string, unknown>, source?: Simulation) {
   if (input.action === "checkWorkOrders" || input.action === "noteWorkOrder") return applyWorkOrderAction(roomId, role, input);
   const action = input.action as Action;
   const requestId = input.requestId;
@@ -451,6 +530,7 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
     const run = getJourney(roomId);
     const room = getRoom(roomId);
     if (!run || !room) return reject(404, "演练案件不存在");
+    if (run.packId && isBackend(action) && source !== "后台模拟") return reject(403, "由模拟后台岗位办理");
     if (run.events.some(event => event.requestId === requestId && event.key === action && event.role === role)) return;
     if (!allowed(run, role).includes(action)) return reject(409, "当前阶段无法办理，请刷新群内进度");
     if ((ROUND_EVENTS.has(action) || action === "approved") && input.round !== run.round) {
@@ -459,6 +539,15 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
     const note = typeof input.note === "string" ? input.note.trim() : "";
     if (controls[action].length === 3 && (!note || note.length > 500)) return reject(400, "请填写本次处理记录，最多 500 字");
 
+    if (run.packId && (action === "humanReply" || action === "firstReply") && !hasArrangement(note)) {
+      return reject(400, "请写明具体事项和处理安排，例如“我来核对查勘安排”。");
+    }
+    if (run.packId && (action === "good" || action === "low") && input.ratings !== undefined) {
+      saveRatings(roomId, input.ratings, action);
+    }
+
+    const initial = run.events.length;
+    const mark = source ? `【${source}】` : "";
     dispatchWorkOrders(run);
     if (action === "escalated") run.clockOffset += DEFAULT_OFFSET;
     if (action === "returned" && has(run, "returned")) {
@@ -467,7 +556,7 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
     }
     record(run, action, role, requestId);
     const body = publicMessages[action];
-    if (body) post(room, role === "customer" ? role : "system", body);
+    if (body) post(room, role === "customer" ? role : "system", mark + body);
 
     switch (action) {
       case "joined": {
@@ -491,7 +580,7 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
       case "supervisor":
       case "humanReply":
       case "low":
-        post(room, role, note);
+        post(room, source === "后台模拟" ? "system" : role, mark + note);
         if (action === "humanReply" && !has(run, "firstReply")) record(run, "firstReply", role);
         break;
       case "self": {
@@ -513,7 +602,12 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
         updateRoom(roomId, { stage: "assessment" });
         break;
       case "photo":
-        addPhoto(room, input.photo, "上传了合成车损照（演练反光）");
+        if (!needsRephoto(run)) {
+          addPhoto(room, input.photo, mark + "上传了合成车损照（清晰）", source);
+          post(room, "system", "已收到合成照片，等待查勘员核对，暂不需要补拍。");
+          break;
+        }
+        addPhoto(room, input.photo, mark + "上传了合成车损照（演练反光）", source);
         if (room.agentMode === "active") {
           if (post(room, "agent", "示例预检发现这张车损照片反光，受损近照看不清。只需补一张清晰近照，已提交的材料会保留。")) {
             record(run, "photoCheck", "agent");
@@ -524,10 +618,10 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
         }
         break;
       case "clientSupply":
-        addPhoto(room, input.photo, "已提交合成现场补充照片");
+        addPhoto(room, input.photo, mark + "已提交合成现场补充照片", source);
         break;
       case "rephoto":
-        addPhoto(room, input.photo, "已补一张合成清晰近照");
+        addPhoto(room, input.photo, mark + "已补一张合成清晰近照", source);
         if (room.agentMode === "active") post(room, "agent", "已收到这张补拍近照，交查勘员核对。");
         break;
       case "human":
@@ -554,6 +648,13 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
     }
 
     if (has(run, "clientSupply") && has(run, "staffSupply") && !has(run, "supplied")) record(run, "supplied", "system");
+    if (source) {
+      for (const event of run.events.slice(initial)) {
+        if (event.role === "agent") continue;
+        event.simulatedBy = source;
+        event.label = mark + event.label;
+      }
+    }
     dispatchWorkOrders(run);
     save(roomId, run);
   });
@@ -563,7 +664,7 @@ function projectWorkOrders(run: Journey) {
   // 督办演练推进独立时钟，原有节点业务时间不因演练被篡改。
   const clockOffset = run.workClock ?? 0;
   const times = run.events.map(event => ({ ...event, simulatedAt: event.simulatedAt + (event.workOffset ?? 0) }));
-  return evaluateWorkOrders(times, { safety: !run.report.safe || run.report.injury, rescue: mustRescue(run) },
+  return evaluateWorkOrders(times, { safety: !run.report.safe || run.report.injury, rescue: mustRescue(run), rephoto: needsRephoto(run), paymentApproval: !!run.packId },
     Date.now() + run.clockOffset + clockOffset, run.stagedContact === true);
 }
 
@@ -593,11 +694,47 @@ export function scanWorkOrders(notify: (roomId: string) => void) {
   for (const { room_id } of active) {
     const changed = inGroupTransaction(() => {
       const run = getJourney(room_id);
-      if (!run || !run.stagedContact || !dispatchWorkOrders(run)) return false;
+      if (!run || run.packId || !run.stagedContact || !dispatchWorkOrders(run)) return false;
       save(room_id, run);
       return true;
     });
     if (changed) notify(room_id);
+  }
+}
+
+// 当前批次独立于登录状态。秒级交接只用实际时间，重启后按完成事件补发漏掉的提醒。
+export function scanV3Services(notify: (roomId: string) => void, batch: string) {
+  const rooms = getDb().prepare("SELECT room_id FROM group_v3_rooms WHERE batch=? AND active=1").all(batch);
+  for (const row of rooms) {
+    const roomId = String(row.room_id);
+    try {
+      const changed = inGroupTransaction(() => {
+        const run = getJourney(roomId);
+        if (!run?.packId) return false;
+        const now = Date.now();
+        const due = dueEscalations(run.events, run.escalations ?? [], now);
+        for (const notice of due) {
+          (run.escalations ??= []).push(notice);
+          appendMessage({ roomId, senderRole: "system", senderName: "交接提醒", kind: "card", visibility: "internal",
+            card: { type: "internal_alert", title: `演练交接 · ${notice.seconds} 秒`,
+              subtitle: `已在本案提醒${notice.target}（模拟），请确认是否需要协助。`, badge: "仅顾问可见" } });
+        }
+        const reminded = remindOverdue(roomId, run.promises ?? [], now);
+        const updated = dispatchWorkOrders(run) || due.length > 0 || reminded;
+        if (updated) save(roomId, run);
+        const customer = run.standIn === "customer" ? allowed(run, "customer") : [];
+        const staff = allowed(run, "adjuster").filter(action => run.standIn === "adjuster" || isBackend(action));
+        const step = simulatedStep(run.packId, customer, staff, now - run.events.at(-1)!.at);
+        if (!step) return updated;
+        performAction(roomId, step.role, {
+          action: step.action, requestId: crypto.randomUUID(), note: step.note, round: run.round,
+        }, step.source);
+        return true;
+      });
+      if (changed) notify(roomId);
+    } catch {
+      console.error("演练群巡检失败，本轮继续处理其他群");
+    }
   }
 }
 
@@ -630,6 +767,7 @@ function applyWorkOrderAction(roomId: string, role: GroupRole, input: Record<str
 }
 
 const caseProgressQuestion = /^(?:请问|请帮我|帮我)?(?:(?:查|查看|查询)(?:一下)?(?:我的|这个|这单的)?(?:案件(?:进度)?|理赔进度)|(?:我的案件|本案|这单|案件|理赔)(?:现在|目前)?(?:到哪一步了?|进度(?:怎么样|如何)?|怎么样了))(?:吗|呢)?$/;
+const serviceQuestion = /^(?:请问)?(?:我的案件|本案|这单|案件|理赔|赔款)?(?:现在|目前)?(?:(?:还)?(?:要|需要)?(?:再)?(?:等)?多久(?:能到账|到账|能办完|有进展)?(?:谁在跟进)?|谁(?:来|在)?(?:跟进|办理|核实责任)|何时到账|什么时候到账|下一步要做什么)(?:呢|吗)?$/;
 const materialsQuestion = /^(?:请问|请帮我|帮我)?(?:补传资料|补充材料|(?:我还|还)(?:需要|要)补(?:什么|哪些)(?:材料|资料)?|(?:我|本案)?(?:需要|要)补(?:什么|哪些)(?:材料|资料)?|(?:怎么|如何)(?:补传|补交|补充)(?:材料|资料)|(?:查|查看|查询)(?:本案|我的)?补件(?:状态|进度)?)(?:吗|呢)?$/;
 
 function materialsReply(run: Journey): string {
@@ -639,6 +777,7 @@ function materialsReply(run: Journey): string {
     return "本轮核损需要您补一张现场照片。您可以在群内任务中查看补件清单并上传。";
   }
   if (has(run, "photo") && !has(run, "photoConfirmed")) {
+    if (!needsRephoto(run)) return "已收到照片，等待查勘员核对，暂不需要补拍。";
     return has(run, "rephoto") ? "已收到您补拍的近照，等待查勘员核对。"
       : "还需要补一张清晰的受损部位近照，请按群内任务补拍。";
   }
@@ -652,6 +791,7 @@ const progressReplies: [EventKey, string][] = [
   ["closed", "本次理赔演练已结案。"],
   ["receipt", "群里已收到本次演练的模拟到账回执，等待确认结案。"],
   ["payout", "本次演练已发起模拟付款，正在等待到账回执。"],
+  ["paymentApproved", "已完成模拟核赔，等待支付岗处理。"],
   ["bill", "理算结果已确认，您可以在群里打开账单核对。"],
   ["approved", "核损已通过，接下来准备理算结果。"],
   ["assessment", "材料已提交核损，群里会更新核对结果。"],
@@ -681,6 +821,7 @@ function caseProgressReply(run: Journey): string {
       ? "工作人员已接收救援任务，救援安排待确认。"
       : "报案已受理，救援安排待理赔顾问核对。";
   }
+  if (has(run, "photo") && !has(run, "photoConfirmed") && !needsRephoto(run)) return materialsReply(run);
   return progressReplies.find(([event]) => has(run, event))?.[1]
     ?? "您的报案已受理，当前等待理赔顾问在群里回复并说明下一步。";
 }
@@ -730,6 +871,17 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
       post(room, "agent", `已补录${declared[1]}事故，工作人员可在同一案情摘要查看。`);
       return;
     }
+    if (run.packId && serviceQuestion.test(text)) {
+      const next = text.includes("核实责任")
+        ? "责任需由工作人员核实，不能仅凭事故描述确定。"
+        : caseProgressReply(run);
+      const timing = !has(run, "closed") && !has(run, "receipt") && /多久|何时|什么时候/.test(text)
+        ? "具体时间尚待核实，请以群里的进度更新为准。" : "";
+      if (post(room, "agent", "本案由群内的专属理赔顾问跟进。" + next + timing)) {
+        recordRule(roomId, "服务进度", "客户询问跟进人或完成时间。", "依据本案记录说明下一步，未核实的时限不作承诺。");
+      }
+      return;
+    }
     if (caseProgressQuestion.test(text)) {
       if (post(room, "agent", caseProgressReply(run))) {
         recordRule(roomId, "本案进度查询", "客户询问当前案件进度。", "已按本案已记录的节点回复当前进展。");
@@ -743,7 +895,7 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
       return;
     }
     const job = prepareAnswer(roomId, reference.id, text, evidence);
-    if (job) return job;
+    if (job) return { ...job, showReviewHint: Boolean(run.packId) };
     if (photoQuestion.test(text)) {
       const guidance = has(run, "photo") && !has(run, "photoConfirmed")
         ? materialsReply(run)
@@ -758,6 +910,12 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
         ? "定损员已核实示例前杠可修复，依据是裂纹范围与合成修复工艺清单。仍有异议可以点「申请修换复核」。"
         : "定损员还在核对修换依据，有正式结论后会在群里说明。";
       post(room, "agent", explanation);
+      return;
+    }
+    if (run.packId && !/^(谢谢(您)?|好的?|知道了|明白了|嗯+|收到)$/.test(text)) {
+      if (post(room, "agent", reviewHint)) {
+        recordRule(roomId, "待顾问核实", "当前问题未获得可自动发送的依据。", "已提示客户可以补充情况或请求人工，请顾问核实。");
+      }
     }
   });
 }
@@ -793,9 +951,9 @@ function measure(label: string, start?: Event, end?: Event) {
     simulatedMs: end ? end.simulatedAt - start.simulatedAt : null }] : [];
 }
 
-export function journeySnapshot(roomId: string, role: GroupRole) {
+export function journeySnapshot(roomId: string, role: GroupRole, summary = false) {
   const run = getJourney(roomId);
-  const room = getRoomSnapshot(roomId, role);
+  const room = summary ? getRoom(roomId) : getRoomSnapshot(roomId, role);
   if (!run || !room) return reject(404, "演练案件不存在");
   const visible = run.events.filter(event => role === "adjuster" || event.public);
   const intake = has(run, "joined") ? "joined" : has(run, "groupCreated") ? "invited"
@@ -804,12 +962,19 @@ export function journeySnapshot(roomId: string, role: GroupRole) {
     .findIndex(key => has(run, key));
   return {
     roomId, caseId: room.caseId, role,
-    title: journeyScenarios[run.scenario].title,
+    title: run.packId ? v3Packs[run.packId].title : journeyScenarios[run.scenario].title,
+    ...(run.packId ? { packId: run.packId, standIn: run.standIn ?? null, ratings: summary ? null : readRatings(roomId), needsRephoto: needsRephoto(run) } : {}),
+    ...(run.packId && role === "customer" && run.escalations?.length && !has(run, "humanReply")
+      ? { assistanceRequested: true } : {}),
+    ...(run.packId ? { promises: (run.promises ?? []).map(({ dueAt, sentAt, remindedAt }) => ({
+      dueAt, sentAt, ...(role === "adjuster" ? { remindedAt } : {}),
+    })) } : {}),
     scenario: run.scenario,
     stage: progress < 0 ? has(run, "joined") ? 2 : 1 : 7 - progress,
     joined: has(run, "joined"), intake,
     contactStatus: has(run, "contacted") ? "confirmed" : has(run, "contactOffered") ? "offered" : "unverified",
     ...(role === "adjuster" ? {
+      ...(run.packId ? { escalations: run.escalations ?? [], ...(!summary && { answerStats: answerStats(roomId) }) } : {}),
       workOrders: projectWorkOrders(run),
       workHours: (run.workClock ?? 0) / 3600000,
       workNotices: (run.workNotices ?? []).map(notice => ({ ...notice, recipient: noticeTargets[notice.level] })),
@@ -820,11 +985,12 @@ export function journeySnapshot(roomId: string, role: GroupRole) {
     feedback: has(run, "supervisorFeedback") || has(run, "feedback") || has(run, "good") ? "closed"
       : has(run, "supervisor") ? "supervisor" : has(run, "escalated") ? "escalated" : has(run, "low") ? "open" : null,
     reportLine: describeReport(run.report),
-    events: visible.map(({ key, label, role, at, simulatedAt, round }) => ({ key, label, role, at, simulatedAt, round })),
+    events: visible.map(({ key, label, role, at, simulatedAt, round, simulatedBy }) => ({ key, label, role, at, simulatedAt, round, simulatedBy })),
     billReview: has(run, "billReviewDone") ? "已答复" : has(run, "billReviewClaim") ? "工作人员处理中" :
       has(run, "billReview") ? "已提交异议" : null,
     simulated: run.clockOffset > 0,
     elapsed: [
+      ...(run.packId ? measure("转人工到首次有效回复", visible.find(e => e.key === "human"), visible.find(e => e.key === "humanReply")) : []),
       ...durations.flatMap(([label, start, end]) =>
         measure(label, visible.find(event => event.key === start), visible.find(event => event.key === end))),
       ...Array.from({ length: run.round }, (_, index) => index + 1).flatMap(round => {
@@ -836,12 +1002,24 @@ export function journeySnapshot(roomId: string, role: GroupRole) {
             end === "reviewResult" ? result : batch.find(event => event.key === end)));
       }),
     ],
-    actions: allowed(run, role).map(id => {
+    actions: allowed(run, role).filter(id => !run.packId || !isBackend(id)).map(id => {
       const [, label, note] = controls[id] as [GroupRole, string, string?];
-      return { id, label, note, round: ROUND_EVENTS.has(id) || id === "approved" ? run.round : undefined };
+      return { id, label: id === "photo" && !needsRephoto(run) ? "发送合成清晰照片" : label, note, round: ROUND_EVENTS.has(id) || id === "approved" ? run.round : undefined };
     }),
     bill: has(run, "bill") ? { ...makeBill(run.scenario), payment: has(run, "receipt") ? "已到账（合成）" :
       has(run, "payout") ? "已发起付款，等待回执" : "待发起付款" } : null,
-    messages: has(run, "joined") ? room.messages : [],
+    messages: has(run, "joined") && "messages" in room ? room.messages : [],
+  };
+}
+
+// 已授权顾问的跨群统计只读必要事件和回执，不加载聊天记录、知识依据或图片。
+export function journeyQualitySnapshot(roomId: string) {
+  const { packId, title, events, standIn, feedback, promises, escalations } = journeySnapshot(roomId, "adjuster", true);
+  if (!packId) return reject(404, "未找到指定的多群演练");
+  return {
+    roomId, packId, title, standIn, feedback, promises,
+    events: events.map(({ key, at, simulatedBy }) => ({ key, at, simulatedBy })),
+    escalations: escalations ?? [],
+    ratings: readRatings(roomId), answerStats: answerStats(roomId),
   };
 }

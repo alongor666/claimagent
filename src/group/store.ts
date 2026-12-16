@@ -122,6 +122,29 @@ export function initGroupStore(dbInput?: DatabaseSync): void {
       FOREIGN KEY (room_id) REFERENCES group_rooms(id)
     );
 
+    CREATE TABLE IF NOT EXISTS group_v3_rooms (
+      room_id TEXT PRIMARY KEY REFERENCES group_journeys(room_id),
+      batch TEXT NOT NULL,
+      pack_id TEXT NOT NULL,
+      customer TEXT NOT NULL,
+      adjuster TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      UNIQUE (batch, pack_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS group_v3_ratings (
+      room_id TEXT PRIMARY KEY REFERENCES group_rooms(id),
+      scores TEXT NOT NULL,
+      recorded_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS group_v3_seen (
+      room_id TEXT NOT NULL REFERENCES group_v3_rooms(room_id),
+      actor TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      PRIMARY KEY (room_id, actor)
+    );
+
     CREATE TABLE IF NOT EXISTS group_tokens (
       token_hash TEXT PRIMARY KEY,
       token_preview TEXT NOT NULL,
@@ -318,7 +341,7 @@ export function getRoom(roomId: string): GroupRoomRecord | null {
 export function listRooms(limit = 20): GroupRoomRecord[] {
   const db = getDb();
   const rows = db
-    .prepare("SELECT * FROM group_rooms ORDER BY updated_at DESC LIMIT ?")
+    .prepare("SELECT * FROM group_rooms WHERE id NOT IN (SELECT room_id FROM group_v3_rooms) ORDER BY updated_at DESC LIMIT ?")
     .all(limit) as Array<Record<string, unknown>>;
   return rows.map(rowToRoom);
 }
@@ -494,7 +517,7 @@ export function redeemJoinCode(
   const row = getDb()
     .prepare(
       `SELECT room_id, role, display_name, expires_at, revoked_at
-       FROM group_tokens WHERE join_code = ?`,
+       FROM group_tokens WHERE join_code = ? AND room_id NOT IN (SELECT room_id FROM group_v3_rooms)`,
     )
     .get(code) as Record<string, unknown> | undefined;
 
@@ -509,9 +532,13 @@ export function redeemJoinCode(
   return { roomId, role, displayName, issued };
 }
 
+// 配置演练席位时，创建案件和绑定成员一起提交，任一子操作失败则回滚整批。
+let inTransaction = false;
 export function inGroupTransaction<T>(work: () => T): T {
+  if (inTransaction) return work();
   const db = getDb();
   db.exec("BEGIN IMMEDIATE");
+  inTransaction = true;
   try {
     const result = work();
     db.exec("COMMIT");
@@ -519,6 +546,8 @@ export function inGroupTransaction<T>(work: () => T): T {
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;
+  } finally {
+    inTransaction = false;
   }
 }
 
@@ -532,7 +561,9 @@ export function findMessageByTransaction(roomId: string, role: SenderRole, txn?:
 
 export function isLatestMessage(roomId: string, messageId: string): boolean {
   const row = getDb().prepare(
-    "SELECT id FROM group_messages WHERE room_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+    // 岗位内部计时提醒没有改变客户提问或对客上下文，不能使在途知识回复过期。
+    `SELECT id FROM group_messages WHERE room_id = ? AND NOT (sender_role='system' AND visibility='internal')
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(roomId) as { id: string } | undefined;
   return row?.id === messageId;
 }

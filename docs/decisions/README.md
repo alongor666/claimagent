@@ -18,6 +18,7 @@
 | [0010](0010-platform-login-evidence.md) | 演示页面按平台会话验证 | accepted |
 | [0011](0011-node-timing-adoption.md) | 时限节点接入与条款校准，待业务签核 | proposed |
 | [0012](0012-journey-work-orders.md) | 企业微信联系与生命周期工单督办 | proposed |
+| [0013](0013-v3-experience.md) | 双角色十群体验与演练时限 | accepted |
 
 ## 规则
 

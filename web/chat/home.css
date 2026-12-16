@@ -45,3 +45,10 @@ footer { margin-top:24px; }
   p { margin:4px 0 12px; font-size:14px; }
   b { padding-top:10px; font-size:14px; }
 }
+.v3-entry { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:22px; padding:23px 26px; border:1px solid #79ebcd66; border-radius:22px; background:linear-gradient(108deg,#124440,#123349); }
+.v3-entry div { flex:1 1 270px; }
+.v3-entry h2 { margin:0; }
+.v3-entry a { padding:10px 20px; border-radius:12px; background:#153145; font-weight:600; }
+.v3-entry a:first-of-type { color:#072d2b; background:var(--sea); }
+.v3-entry small { color:#a2efdb; }
+@media(max-width:600px) { .v3-entry {padding:16px;gap:10px} .v3-entry a {padding:10px 12px;font-size:14px} }

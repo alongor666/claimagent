@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readFileSync } from "node:fs";
-import http from "node:http";
+import { resolveIdentity, validPlatformSession, type PlatformSession } from "./group/v3-access-identity";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import express from "express";
@@ -11,7 +11,7 @@ interface PlanConfig {
   webhookUrl: string;
   fieldIds: Record<string, string>;
   nameOptions: string[];
-  session: { socketPath: string; path: string; cookie: string };
+  session: PlatformSession;
 }
 
 type Submission = { user_hash: string; fingerprint: string; record_id: string | null };
@@ -39,50 +39,10 @@ function loadConfig(filename: string): PlanConfig {
       new Set(ids).size !== fields.length ||
       !Array.isArray(config.nameOptions) || config.nameOptions.some((value) => typeof value !== "string" || !value || value.length > 20) ||
       new Set(config.nameOptions).size !== config.nameOptions.length || !config.nameOptions.includes("自拟名字") ||
-      !path.isAbsolute(config.session?.socketPath ?? "") || !/^\/[A-Za-z0-9/_-]+$/.test(config.session?.path ?? "") ||
-      !/^[A-Za-z0-9_-]+$/.test(config.session?.cookie ?? "")) {
+      !validPlatformSession(config.session)) {
     throw new Error("方案收集配置无效");
   }
   return config;
-}
-
-function resolveIdentity(config: PlanConfig["session"], cookies?: string): Promise<string | null> {
-  const session = cookies?.split(";").map((value) => value.trim())
-    .find((value) => value.startsWith(config.cookie + "="));
-  if (!session || session.length === config.cookie.length + 1) return Promise.resolve(null);
-
-  return new Promise((resolve, reject) => {
-    const request = http.get({
-      socketPath: config.socketPath,
-      path: config.path,
-      headers: { cookie: session },
-      signal: AbortSignal.timeout(3000),
-    }, (response) => {
-      if (response.statusCode !== 200) {
-        response.resume();
-        if (response.statusCode === 401 || response.statusCode === 403) resolve(null);
-        else reject(new Error("平台会话服务不可用"));
-        return;
-      }
-      let body = "";
-      response.setEncoding("utf8");
-      response.on("data", (chunk: string) => {
-        body += chunk;
-        if (body.length > 65536) request.destroy(new Error("平台会话响应过大"));
-      });
-      response.on("error", reject);
-      response.on("end", () => {
-        try {
-          const { success, data } = JSON.parse(body);
-          resolve(success === true && data?.tokenType === "session" && data.mustChangePassword !== true &&
-            typeof data.username === "string" && data.username ? data.username : null);
-        } catch {
-          reject(new Error("平台会话响应无效"));
-        }
-      });
-    });
-    request.on("error", reject);
-  });
 }
 
 export function createPlanRouter({ db, config, identity, send = fetch, webRoot = path.resolve("web/plan") }: Options) {

@@ -4,7 +4,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { orchestrate } from "./agents/orchestrator";
 import { InputError, parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "./api-input";
-import { scanWorkOrders } from "./group/journey";
+import { activeV3Batch } from "./group/v3-access";
+import { scanWorkOrders, scanV3Services } from "./group/journey";
 import { attachGroupRealtime } from "./group/realtime";
 import { createGroupRouter } from "./group/router";
 import { initGroupStore } from "./group/store";
@@ -141,6 +142,20 @@ const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res
 };
 
 app.use(handleInputError);
+
+const batch = activeV3Batch();
+if (batch) {
+  const tick = () => {
+    try {
+      scanV3Services(roomId => realtime.notifyRoom(roomId), batch);
+    } catch {
+      console.error("多群演练巡检失败");
+    }
+  };
+  tick();
+  const timer = setInterval(tick, 1000).unref();
+  server.on("close", () => clearInterval(timer));
+}
 
 const workOrderScan = setInterval(() => {
   try {

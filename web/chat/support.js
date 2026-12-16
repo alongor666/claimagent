@@ -26,6 +26,7 @@ function materialStatus(state) {
   }
   if (done("photoConfirmed")) return { title: "查勘材料已确认", hint: "如需补件，群内会发出新的清单。" };
   if (done("rephoto")) return { title: "补拍照片已提交", hint: "正在等待查勘员核对。" };
+  if (done("photo") && state.needsRephoto === false) return { title: "首张照片已提交", hint: "请等待查勘员核实，无需补拍。" };
   if (done("photo")) return { title: "首张照片已提交", hint: "请等待顾问确认下一步补拍安排。" };
   return { title: "暂时无需上传", hint: "查勘安排确认后，这里会显示需要提交的照片。" };
 }
@@ -40,14 +41,16 @@ function checkList(state) {
     item.append(el("span", "", title), el("span", `material-status material-status--${tone}`, status));
     list.append(item);
   };
-  if (has("photo")) {
+  if (has("photo") && state.needsRephoto === false) {
+    row("首张车损近照", has("photoConfirmed") ? "complete" : "pending", has("photoConfirmed") ? "已核实" : "已提交，待核对");
+  } else if (has("photo")) {
     row("首张车损近照", "missing", has("photoCheck") ? "反光，原照保留" : "演练反光，原照保留");
   } else {
     row("首张车损近照", "pending", "待提交");
   }
-  if (has("photoConfirmed")) row("受损部位补拍", "complete", "已确认齐全");
+  if (state.needsRephoto !== false && has("photoConfirmed")) row("受损部位补拍", "complete", "已确认齐全");
   else if (has("rephoto")) row("受损部位补拍", "pending", "已提交，待核对");
-  else if (has("photo")) row("受损部位补拍", "missing", "缺少清晰近照");
+  else if (state.needsRephoto !== false && has("photo")) row("受损部位补拍", "missing", "缺少清晰近照");
 
   for (const [index, request] of rounds.entries()) {
     const round = request.round;

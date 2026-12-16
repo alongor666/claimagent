@@ -7,6 +7,8 @@ import { isReference, renderEvidence } from "./evidence.js";
 import { materials } from "./support.js";
 import { workOrders } from "./work-orders.js";
 
+const inDesk = Boolean(document.querySelector("#inbox"));
+let desk;
 const phone = document.querySelector("#mobile");
 const sheet = document.querySelector("#sheet");
 const announcement = document.querySelector("#announcement");
@@ -17,6 +19,7 @@ const store = sessionStorage;
 let channel;
 let workbenchTimer;
 let activeResize;
+let onVisible;
 let generation = 0;
 let pendingRefresh = false;
 let announceTimer;
@@ -41,7 +44,7 @@ function go(url) {
 }
 
 function base() {
-  return new URL("live.html", baseDirectoryUrl());
+  return new URL(inDesk ? "v3.html" : "live.html", baseDirectoryUrl());
 }
 
 function sessionKey(roomId, role) {
@@ -66,13 +69,15 @@ function invitation(code) {
 function restoreUrl(roomId, role) {
   const url = base();
   url.searchParams.set("case", roomId);
-  url.searchParams.set("as", role);
+  if (!inDesk) url.searchParams.set("as", role);
   return url;
 }
 
 function stop() {
   clearInterval(workbenchTimer);
   activeResize?.disconnect();
+  if (onVisible) document.removeEventListener("visibilitychange", onVisible);
+  onVisible = undefined;
   channel?.close();
   channel = null;
   if (sheet.open) sheet.close();
@@ -408,15 +413,15 @@ function workbench(state, retry) {
   return panel;
 }
 
-async function group(roomId, role, initialView) {
+async function group(roomId, role, initialView, assigned, leave = lobby) {
   const current = stop();
-  const session = load(roomId, role);
+  const session = assigned ?? load(roomId, role);
   if (!session) return lobby();
   go(restoreUrl(roomId, role));
   phone.className = `phone phone--${role}`;
   const api = createApiClient(() => session.token);
   const endpoint = `api/journeys/${encodeURIComponent(roomId)}`;
-  const adjusterSession = load(roomId, "adjuster");
+  const adjusterSession = inDesk ? (role === "adjuster" ? session : null) : load(roomId, "adjuster");
   const adjusterApi = adjusterSession?.token ? createApiClient(() => adjusterSession.token) : null;
   const workbenchKey = `journey:workbench:${roomId}`;
   let boardOpen = role === "adjuster" || Boolean(adjusterSession?.token && store.getItem(workbenchKey));
@@ -451,7 +456,7 @@ async function group(roomId, role, initialView) {
   const workFilter = { value: "all" };
   const workCheckRequests = new Map();
   let sending = false;
-  const back = button("‹ 案件", lobby, "text");
+  const back = button(inDesk ? "‹ 服务群" : "‹ 案件", leave, "text");
   const more = button("接待详情", () => showGroupInfo(), "text");
   const heading = top(back, "理赔联系", more);
   const headingLabel = heading.querySelector(".bar-title").firstChild;
@@ -487,7 +492,7 @@ async function group(roomId, role, initialView) {
   }
 
   async function showContact() {
-    const url = (role === "customer" ? invitation(session.joinCode) : restoreUrl(roomId, "customer")).toString();
+    const url = (role === "customer" && !inDesk ? invitation(session.joinCode) : restoreUrl(roomId, "customer")).toString();
     const content = el("div", "sheet-content");
     const perks = el("ul", "contact-benefits");
     for (const label of ["一键查理赔", "一键验真保单", "一键续保", "一键领取随保单赠送的服务", "专属理赔服务群", "专属 AI 客服"]) {
@@ -680,7 +685,7 @@ async function group(roomId, role, initialView) {
       content.append(card);
     }
     const other = role === "customer" ? "adjuster" : "customer";
-    const saved = load(roomId, other);
+    const saved = inDesk ? null : load(roomId, other);
     if (state.joined && adjusterApi) {
       content.append(button("查看岗位预警", () => { sheet.close(); showWorkbench(); }, "secondary"));
     }
@@ -697,7 +702,7 @@ async function group(roomId, role, initialView) {
         announce(await copyText(url.toString()) ? "入口已复制" : "复制失败");
       }), el("p", "muted", "入群口令 " + saved.joinCode));
     }
-    if (role === "adjuster" && state.intake === "invited") {
+    if (!inDesk && role === "adjuster" && state.intake === "invited") {
       const link = actionLink("打开客户群邀请", restoreUrl(roomId, "customer"), "secondary");
       link.target = "_blank";
       link.rel = "noopener";
@@ -770,12 +775,12 @@ async function group(roomId, role, initialView) {
     const prior = state;
     state = next;
     rendered = request;
-    if (!prior) {
+    if (!prior && !inDesk) {
       const history = JSON.parse(store.getItem("journey:rooms") || "[]").filter(item => item.roomId !== roomId);
       history.unshift({ roomId, role, title: state.title, caseId: state.caseId });
       store.setItem("journey:rooms", JSON.stringify(history.slice(0, 6)));
     }
-    headingLabel.nodeValue = state.joined ? "专属理赔群" : "理赔联系";
+    headingLabel.nodeValue = (state.packId ? state.packId+" · " : "") + (state.joined ? "专属理赔群" : "理赔联系");
     more.textContent = state.joined ? "群详情" : "接待详情";
     form.hidden = !state.joined;
     stage.replaceChildren();
@@ -795,6 +800,10 @@ async function group(roomId, role, initialView) {
       const references = button("知识参考与规则", () => openSheet("知识参考与规则", serviceView("references"), "references"), "text");
       stage.insertBefore(references, stage.lastChild);
     }
+    if (state.packId) {
+      const kit = button("合成资料", () => openSheet("本案体验资料", desk.dossier(state)), "text");
+      stage.insertBefore(kit, stage.lastChild);
+    }
     const signature = items => items.map(item => item.id + (item.recalledAt || "")).join(" ");
     const changed = !prior || signature(prior.messages) !== signature(state.messages);
     if (changed) {
@@ -813,6 +822,24 @@ async function group(roomId, role, initialView) {
       for (const text of choices) suggestions.append(button(text, () => sendQuick(text), "secondary"));
     }
     tasks.replaceChildren();
+    if (state.packId) {
+      if (state.standIn) tasks.append(el("p","flag",(state.standIn === "customer" ? "客户" : "顾问")+"由系统代演 · 真人进入后停止"));
+      const step = state.escalations?.at(-1);
+      if (step && !state.events.some(e=>e.key==="humanReply")) {
+        tasks.append(el("p","flag","演练升级 · 已提醒"+step.target+"（"+step.seconds+" 秒）"));
+      }
+      const follow = desk.commitment(state,button,openSheet,async payload=>{
+        await mutate("actions",payload);
+        if (current === generation) { sheet.close(); announce("已发送至本群"); }
+      });
+      if (follow) tasks.append(follow);
+      if (state.actions.some(a=>a.id==="good")) {
+        tasks.append(button("评价本次服务", () => openSheet("四项服务体验", desk.feedbackForm(async payload=>{
+          await mutate("actions", payload);
+          if (current === generation) { sheet.close(); announce("谢谢您的反馈"); }
+        })), "secondary"));
+      }
+    }
     if (!state.joined) {
       const ticket = el("div", "invitation glass");
       const title = { contact: "添加专属理赔顾问", contacted: "等待工作人员发出邀请", invited: "企业微信入群邀请" };
@@ -840,7 +867,8 @@ async function group(roomId, role, initialView) {
       const status = state.assigned
         ? `${state.assigned}已接手，${replied ? "已说明处理安排" : "待说明处理安排"}`
         : "正在等待专属顾问接手";
-      tasks.append(el("p", "notice", status));
+      tasks.append(el("p", "notice", state.assistanceRequested
+        ? status + "。抱歉让您久等了，已提醒同事协助，您无需重新说明。" : status));
     }
     if (state.feedback) {
       const feedback = { open: "回访问题待跟进", escalated: "已交主管处理", supervisor: "已收到主管处理结果", closed: "回访已完成" };
@@ -884,7 +912,7 @@ async function group(roomId, role, initialView) {
   async function reload() {
     const request = ++sequence;
     try {
-      const next = await api(endpoint);
+      const next = await api(inDesk && document.hidden ? endpoint + "?peek=1" : endpoint);
       render(next, request);
     } catch (error) {
       if (current !== generation) return;
@@ -915,7 +943,9 @@ async function group(roomId, role, initialView) {
           payload = { requestId: crypto.randomUUID(), action: item.id, note, round: item.round };
           if (["photo", "rephoto", "clientSupply"].includes(item.id)) {
             payload.photo = await generateSyntheticClaimPhoto({
-              label: item.id === "photo" ? "合成近照 · 模拟反光" : "合成清晰近照",
+              label: item.id === "photo" && state.needsRephoto !== false ? "合成近照 · 模拟反光" : "合成清晰近照",
+              view: !state.packId ? undefined : item.id === "clientSupply" ? "现场全景" :
+                item.id === "photo" && state.needsRephoto ? "模拟反光" : "清晰近照",
             });
           }
           retries.set(item.id, payload);
@@ -998,6 +1028,10 @@ async function group(roomId, role, initialView) {
     }
   }
 
+  if (inDesk) {
+    onVisible = () => { if (!document.hidden && current === generation) void reload(); };
+    document.addEventListener("visibilitychange", onVisible);
+  }
   await reload();
   if (current !== generation) return;
   if (state && role === "adjuster" && initialView === "orders") showOrders();
@@ -1022,6 +1056,15 @@ async function group(roomId, role, initialView) {
 }
 
 async function start() {
+  if (inDesk) {
+    desk = await import("./v3-desk.js");
+    desk.startDesk({
+      open: (r, session, leave) => group(r.roomId, r.role, null, session, leave),
+      close: () => { stop(); phone.replaceChildren(); },
+      openSheet,
+    });
+    return;
+  }
   const url = new URL(location.href);
   if (url.searchParams.has("view") || url.searchParams.has("role")) {
     url.pathname = new URL("classic.html", base()).pathname;

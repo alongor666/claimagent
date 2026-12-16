@@ -1,0 +1,166 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
+import express from "express";
+import { getDb } from "../store";
+import { getJourney, journeyQualitySnapshot, journeySnapshot, setStandIn, startJourney } from "./journey";
+import { authenticateToken, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens } from "./store";
+import type { AuthSession, GroupRole } from "./types";
+import { resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
+import { v3Packs } from "./v3-packs";
+
+interface Seat { packId: string; customer: string; adjuster: string; simulate?: GroupRole }
+interface Config { batch: string; seats: Seat[]; session: PlatformSession }
+type Membership = { room_id: string; pack_id: string; role: GroupRole };
+const hash = (account: string) => createHash("sha256").update(account).digest("hex");
+
+function loadConfig(path: string): Config {
+  if (!isAbsolute(path)) throw new Error("演练席位配置须使用绝对路径");
+  const config: Config = JSON.parse(readFileSync(path, "utf8"));
+  const { seats, batch, session } = config;
+  const validUser = (name: string) => typeof name === "string" && name.trim() === name && name.length > 0 && name.length <= 128;
+  if (!validPlatformSession(session)
+    || typeof batch !== "string" || !/^[\w-]{1,64}$/.test(batch)
+    || !Array.isArray(seats) || !seats.length || seats.length > 10
+    || seats.some(seat => !seat || typeof seat.packId !== "string" || !Object.hasOwn(v3Packs, seat.packId)
+      || !validUser(seat.customer) || !validUser(seat.adjuster)
+      || (seat.simulate !== undefined && !["customer", "adjuster"].includes(seat.simulate)))
+    || new Set(seats.map(s => s.packId)).size !== seats.length
+    || new Set(seats.map(s => s.customer)).size !== seats.length
+    || seats.some(s => seats.some(other => other.adjuster === s.customer))) {
+    throw new Error("演练席位配置无效");
+  }
+  return config;
+}
+
+// 启动时由受控配置分配，浏览器不得自行声明账号、角色或案件归属。
+function provision(config: Config | null) {
+  const batch = config?.batch ?? "";
+  const db = getDb();
+  inGroupTransaction(() => {
+    // 每次重启按本批配置重新核准，移除的席位和旧批次保留记录但停止服务。
+    db.exec("UPDATE group_v3_rooms SET active=0 WHERE active=1");
+    for (const { packId, customer, adjuster, simulate } of config?.seats ?? []) {
+      const old = db.prepare("SELECT * FROM group_v3_rooms WHERE batch=? AND pack_id=?").get(batch, packId);
+      if (old) {
+        if (old.customer !== hash(customer)) throw new Error("更换客户需建立新的合成演练批次");
+        if (old.adjuster !== hash(adjuster)) {
+          revokeRoleTokens(String(old.room_id), "adjuster");
+          db.prepare("UPDATE group_v3_rooms SET adjuster=? WHERE room_id=?").run(hash(adjuster), old.room_id);
+        }
+        const current = getJourney(String(old.room_id))?.standIn;
+        if (current && current !== simulate) setStandIn(String(old.room_id), null);
+        db.prepare("UPDATE group_v3_rooms SET active=1 WHERE room_id=?").run(old.room_id);
+        continue;
+      }
+      const { scenario, collision } = v3Packs[packId];
+      const { roomId } = startJourney({ scenario, packId, requestId: randomUUID(), collision,
+        safe: true, injury: false, drivable: scenario !== "night", rescue: scenario === "night" });
+      // 旧演练建案生成的双角色凭据不用于 V3。
+      revokeRoleTokens(roomId, "customer");
+      revokeRoleTokens(roomId, "adjuster");
+      db.prepare("INSERT INTO group_v3_rooms (room_id,batch,pack_id,customer,adjuster) VALUES (?,?,?,?,?)")
+        .run(roomId, batch, packId, hash(customer), hash(adjuster));
+      if (simulate) setStandIn(roomId, simulate);
+    }
+    db.prepare(`UPDATE group_tokens SET revoked_at=? WHERE revoked_at IS NULL
+      AND room_id IN (SELECT room_id FROM group_v3_rooms WHERE active=0)`).run(Date.now());
+  });
+}
+
+export function isV3Room(id: string): boolean {
+  return Boolean(getDb().prepare("SELECT 1 FROM group_v3_rooms WHERE room_id=?").get(id));
+}
+
+export function reservedReport(requestId: unknown): boolean {
+  return typeof requestId === "string" && Boolean(getDb().prepare(
+    "SELECT 1 FROM group_journeys JOIN group_v3_rooms USING(room_id) WHERE report_id=?",
+  ).get(requestId));
+}
+
+export function markV3Read(session: AuthSession) {
+  if (!isV3Room(session.roomId)) return;
+  getDb().prepare(`INSERT INTO group_v3_seen (room_id, actor, position)
+    SELECT room_id, CASE WHEN ?='customer' THEN customer ELSE adjuster END,
+      (SELECT COALESCE(MAX(rowid),0) FROM group_messages WHERE room_id=?)
+    FROM group_v3_rooms WHERE room_id=?
+    ON CONFLICT(room_id,actor) DO UPDATE SET position=excluded.position WHERE position<excluded.position`)
+    .run(session.role, session.roomId, session.roomId);
+}
+
+function overview({ room_id, role, pack_id }: Membership, actor: string) {
+  const room = getRoom(room_id)!;
+  const { roomId, caseId, stage, joined, intake, handover, assigned, events, workOrders, promises } = journeySnapshot(room_id, role, true);
+  // 与网页 isReference 保持一致，参考卡不在聊天流中，岗位升级提醒仍须计入。
+  const unread = joined ? Number(getDb().prepare(`SELECT count(*) AS total FROM group_messages
+    WHERE room_id=? AND sender_role<>? AND recalled_at IS NULL AND (visibility='all' OR ?='adjuster')
+      AND NOT (visibility='internal' AND COALESCE(json_extract(card_json,'$.title'),'') IN ('岗位知识参考','群内规则执行'))
+      AND rowid>COALESCE((SELECT position FROM group_v3_seen WHERE room_id=? AND actor=?),0)`)
+    .get(roomId, role, role, roomId, actor)?.total) : 0;
+  const urgent = role === "adjuster" && ((handover && !events.some(e => e.key === "humanReply"))
+    || Boolean(promises?.some(p => p.sentAt === undefined && p.dueAt <= Date.now()))
+    || Boolean(workOrders?.some(order => order.level !== "none")));
+  return { roomId, role, packId: pack_id, caseId, title: v3Packs[pack_id].title, stage, joined, intake,
+    handover, assigned, unread, urgent, updatedAt: Math.max(room.updatedAt, events.at(-1)?.at ?? 0) };
+}
+
+let activeBatch: string | undefined;
+export function activeV3Batch() { return activeBatch; }
+
+export function mountV3Access(router: express.Router, bearer: (req: express.Request) => string) {
+  const db = getDb();
+  const path = process.env.CLAIM_V3_CONFIG;
+  const config = path ? loadConfig(path) : null;
+  provision(config);
+  activeBatch = config?.batch;
+
+  // 旧群保留原会话。新群的每次访问（含图片和实时票据）同时验证平台身份与角色。
+  const identify: express.RequestHandler = async (req, res, next) => {
+    if (!config) return void res.status(503).json({ error: "当前环境未启用分组演练" });
+    try {
+      const name = await resolveIdentity(config.session, req.headers.cookie);
+      if (!name) return void res.status(401).json({ error: "请登录平台后重试" });
+      const actor = hash(name);
+      const rooms = db.prepare(`SELECT room_id,pack_id,CASE WHEN customer=? THEN 'customer' ELSE 'adjuster' END role
+        FROM group_v3_rooms WHERE batch=? AND active=1 AND (customer=? OR adjuster=?) ORDER BY pack_id`)
+        .all(actor, config.batch, actor, actor) as Membership[];
+      if (!rooms.length) return void res.status(403).json({ error: "尚未分配演练席位" });
+      res.locals.v3 = { rooms, actor };
+    } catch {
+      return void res.status(503).json({ error: "平台会话服务不可用" });
+    }
+    next();
+  };
+  const memberships = (res: express.Response): Membership[] => res.locals.v3.rooms;
+  router.get("/api/v3/rooms", identify, (_req, res) => {
+    res.json({ rooms: memberships(res).map(m => overview(m, res.locals.v3.actor)) });
+  });
+  router.get("/api/v3/quality", identify, (_req, res) => {
+    const mine = memberships(res).filter(m => m.role === "adjuster");
+    if (!mine.length) return void res.status(403).json({ error: "仅限理赔顾问" });
+    res.json({ asOf: Date.now(), cases: mine.map(m => journeyQualitySnapshot(m.room_id)) });
+  });
+  router.post("/api/v3/rooms/:roomId/session", identify, (req, res) => {
+    if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
+    const member = memberships(res).find(m => m.room_id === req.params.roomId);
+    if (!member) return void res.status(403).json({ error: "当前账号未分配此案" });
+    const { room_id: roomId, role, pack_id: packId } = member;
+    const room = getRoom(roomId)!;
+    const displayName = role === "customer" ? room.customerName : room.adjusterName;
+    const { token, expiresAt } = inGroupTransaction(() => {
+      if (getJourney(roomId)?.standIn === role) setStandIn(roomId, null);
+      return issueRoleToken(roomId, role, displayName);
+    });
+    res.json({ roomId, role, token, expiresAt, displayName, packId });
+  });
+  router.use((req, res, next) => {
+    const session = authenticateToken(bearer(req));
+    if (!session || !isV3Room(session.roomId)) return next();
+    identify(req, res, () => {
+      if (!memberships(res).some(m => m.room_id === session.roomId && m.role === session.role)) {
+        return void res.status(403).json({ error: "当前账号无权使用该案件角色" });
+      }
+      next();
+    });
+  });
+}

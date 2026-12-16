@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { callChat, sendCustomerSafeMessage, type ChatChannel } from "./agent";
 import type { AnswerEvidence } from "./knowledge";
 import { filterOutbound } from "./outbound-filter";
-import { appendMessage, getRoom, inGroupTransaction, isLatestMessage } from "./store";
+import { claimsReceipt } from "./v3-service";
+import { createAnswerQueue } from "./v3-service-queue";
+import { getDb } from "../store";
+import { appendAuditLog, appendMessage, getRoom, inGroupTransaction, isLatestMessage } from "./store";
 
 // 专项群通道独立开启，不能让旧版聊天自动获得新通道的凭据。
 function channel(): ChatChannel | null {
@@ -26,6 +29,7 @@ export interface AnswerJob {
   referenceId: string;
   evidence: AnswerEvidence;
   automatic: boolean;
+  showReviewHint?: boolean;
 }
 
 export const photoQuestion = /^(?:请问)?(?:现场|查勘|理赔|报案)?(?:照片(?:需要|要)?怎么拍|怎么拍照|如何拍照|拍照有(?:什么|哪些)?要求)(?:吗|呢)?$/;
@@ -59,7 +63,7 @@ export async function generateAnswer(evidence: AnswerEvidence, config: ChatChann
     const answer = JSON.parse(result.text).answer;
     if (typeof answer !== "string") return null;
     const body = answer.normalize("NFKC").trim();
-    if (!body || body.length > 120 || body.includes(summary) ||
+    if (!body || body.length > 120 || body.includes(summary) || claimsReceipt(body) ||
       /[0-9@¥￥<>]|https?:|手册|调研|内部|保证|一定赔|拒赔|已到账|已收到|已核实|已通过|无需核实|免审核|赔付金额|全责/.test(body)
       || !filterOutbound({ body }, { assessmentApproved: false }).allowed) return null;
     return body;
@@ -68,38 +72,62 @@ export async function generateAnswer(evidence: AnswerEvidence, config: ChatChann
   }
 }
 
-let pending = 0;
-let minute = 0;
-let calls = 0;
+const schedule = createAnswerQueue();
+const auditRule = "KNOWLEDGE_ANSWER";
+
+export function answerStats(roomId: string) {
+  const stats = { delivered: 0, draft: 0, fallback: 0, expired: 0 };
+  const rows = getDb().prepare(`SELECT effect, json_extract(detail_json, '$.elapsedMs') AS elapsed
+    FROM group_audit_logs WHERE room_id = ? AND rule_id = ? ORDER BY created_at, rowid`).all(roomId, auditRule);
+  const samples = rows.flatMap(row => {
+    const outcome = String(row.effect) as keyof typeof stats;
+    if (!Object.hasOwn(stats, outcome)) return [];
+    stats[outcome]++;
+    return [{ outcome, elapsedMs: Number(row.elapsed) }];
+  });
+  return { ...stats, generated: stats.delivered + stats.draft, samples };
+}
+
+export const reviewHint = "这个问题需要理赔顾问核实。您可在群里补充情况，也可以直接点“转人工”。";
 const failed = "暂时无法生成有依据的答复，请理赔顾问核实。";
 
 // 不跨网络等待持有数据库事务。新消息、人工接手均使迟到的结果失效。
 export async function finishAnswer(job: AnswerJob): Promise<boolean> {
   const { roomId, referenceId, evidence } = job;
   const config = channel();
-  if (!config || !isLatestMessage(roomId, referenceId)) return false;
-  let answer: string | null = null;
-  const now = Math.floor(Date.now() / 60000);
-  if (minute !== now) { minute = now; calls = 0; }
-  if (pending < 3 && calls < 20) {
-    pending++;
-    calls++;
-    try { answer = await generateAnswer(evidence, config, job.automatic); }
-    finally { pending--; }
-  }
+  if (!isLatestMessage(roomId, referenceId)) return false;
+  const startedAt = Date.now();
+  const answer = !config ? null : await schedule(roomId, async signal => {
+    if (!isLatestMessage(roomId, referenceId) || getRoom(roomId)?.agentMode !== "active") return null;
+    return generateAnswer(evidence, { ...config, signal }, job.automatic);
+  });
   return inGroupTransaction(() => {
     const room = getRoom(roomId);
-    if (!room || room.agentMode !== "active" || !isLatestMessage(roomId, referenceId)) return false;
+    if (!room) return false;
+    const audit = (effect: "delivered" | "draft" | "fallback" | "expired") => appendAuditLog({
+      roomId, category: "route", ruleId: auditRule, effect, summary: "知识问答处理结果",
+      detail: { referenceId, elapsedMs: Date.now() - startedAt },
+    });
+    if (room.agentMode !== "active" || !isLatestMessage(roomId, referenceId)) {
+      audit("expired");
+      return false;
+    }
     // 自动回复只能逐字使用部署端审核过的对应话术，模型自由生成的内容一律留给岗位。
     const automatic = job.automatic && !!answer && answer === evidence.approvedReply;
-    if (automatic || (job.automatic && !answer)) {
-      sendCustomerSafeMessage(room, { senderRole: "agent", senderName: answer ? "AI 知识答复" : "理赔服务助理",
-        body: answer ?? failed, agentKind: "care" });
+    let delivered = false;
+    if (automatic && answer) {
+      delivered = sendCustomerSafeMessage(room, { senderRole: "agent", senderName: "AI 知识答复",
+        body: answer, agentKind: "care" }).ok;
     }
+    if (!delivered && (job.showReviewHint || (job.automatic && !answer))) {
+      sendCustomerSafeMessage(room, { senderRole: "agent", senderName: "理赔服务助理",
+        body: job.showReviewHint ? reviewHint : failed, agentKind: "care" });
+    }
+    audit(!answer ? "fallback" : delivered ? "delivered" : "draft");
     appendMessage({ roomId, senderRole: "agent", senderName: "岗位知识助手", visibility: "internal",
       kind: "card", card: { type: "internal_alert",
-        title: !answer ? "知识问答暂不可用" : automatic ? "AI 已依据手册回复" : "AI 建议回复 · 仅顾问可见",
-        subtitle: !answer ? failed : automatic ? undefined : answer,
+        title: !answer ? "知识问答暂不可用" : delivered ? "AI 已依据手册回复" : "AI 建议回复 · 仅顾问可见",
+        subtitle: !answer ? failed : delivered ? undefined : answer,
         note: "手册 · " + evidence.topic + " · " + evidence.ref,
       } });
     return true;

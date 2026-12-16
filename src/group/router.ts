@@ -21,6 +21,7 @@ import {
   triggerLowCarbonGuardrail,
 } from "./agent";
 import { applyJourneyAction, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
+import { isV3Room, markV3Read, mountV3Access, reservedReport } from "./v3-access";
 import { finishAnswer } from "./knowledge-answer";
 import type { GroupRealtimeHub } from "./realtime";
 import {
@@ -93,6 +94,7 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     (isUpload ? parseMedia : parseJson)(req, res, next);
   });
   router.use(noStore);
+  mountV3Access(router, readBearer);
 
   router.get("/api/journeys", (_req, res) => {
     res.json({
@@ -102,13 +104,18 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   });
 
   router.post("/api/journeys", (req, res) => {
+    if (req.body?.packId !== undefined || reservedReport(req.body?.requestId)) {
+      return void res.status(403).json({ error: "请在分组演练中进入本人案件" });
+    }
     res.status(201).json(startJourney(req.body ?? {}));
   });
 
   router.get("/api/journeys/:roomId", (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
-    res.json(journeySnapshot(session.roomId, session.role));
+    const snapshot = journeySnapshot(session.roomId, session.role);
+    if (snapshot.joined && req.query.peek !== "1") markV3Read(session);
+    res.json(snapshot);
   });
 
   router.post("/api/journeys/:roomId/actions", (req, res) => {
@@ -133,7 +140,7 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   router.use("/api/rooms/:roomId", (req, res, next) => {
     const canReadImage = req.method === "GET" && /^\/media\/[^/]+\/?$/.test(req.path);
     const canRevokeRole = req.method === "POST" && /^\/tokens\/(rotate|revoke)\/?$/.test(req.path);
-    if (!getJourney(req.params.roomId) || canReadImage || canRevokeRole) return next();
+    if (!getJourney(req.params.roomId) || canReadImage || (canRevokeRole && !isV3Room(req.params.roomId))) return next();
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
     res.status(409).json({ error: "请在手机演练入口办理该案件" });
