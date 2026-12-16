@@ -22,6 +22,10 @@
 | [0014](0014-live-rehearsal-manager.md) | 合成演练实时管理看板 | accepted |
 | [0015](0015-agent-pr-merge.md) | Agent 按门禁合并 PR，取代 0004 与 0006 的逐单授权条款 | accepted |
 
+| [0016](0016-unified-event-and-proposal-contract.md) | 统一领域事件、人机协同提案与持久化调度契约（承接 0009、0012） | accepted |
+| [0017](0017-proactive-worker-and-llm-boundary.md) | 后台事件驱动主动协同与大模型受控工作边界（取代 0009 相应演练边界，承接 0011） | accepted |
+| [0018](0018-single-core-dual-shell-ui.md) | 同核异壳适配架构、生产端企微侧边栏形态与演示页收拢 | accepted |
+
 ## 规则
 
 > **现行勘误**　以下第 3 条已由[变更闸门](../governance/change-gate.md)的只增规则取代。取代关系写入新决策和索引新增行，旧文件不得追加指针。原条文保留以便追溯。
