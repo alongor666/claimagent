@@ -73,10 +73,11 @@ export interface ChatChannel {
   apiKey: string;
   model: string;
   jsonAnswer?: boolean;
+  signal?: AbortSignal;
 }
 
 export async function callChat(
-  { baseUrl, apiKey, model, jsonAnswer }: ChatChannel, systemPrompt: string, userPrompt: string,
+  { baseUrl, apiKey, model, jsonAnswer, signal }: ChatChannel, systemPrompt: string, userPrompt: string,
 ): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
   try {
     const res = await fetch(`${baseUrl}/chat/completions`, {
@@ -96,7 +97,7 @@ export async function callChat(
           { role: "user", content: userPrompt },
         ],
       }),
-      signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+      signal: signal ?? AbortSignal.timeout(MODEL_TIMEOUT_MS),
     });
 
     if (!res.ok) {

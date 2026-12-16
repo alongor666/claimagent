@@ -53,12 +53,25 @@ type Level = Exclude<ReturnType<typeof fuseLevel>, "none">;
 export const noticeTargets = { L1: "责任岗位", L2: "机构理赔经理", L3: "分公司车物或风控管理岗" } as const;
 export interface WorkNotice { key: string; level: Level; at: number; simulatedAt: number }
 
-export function evaluateWorkOrders(events: readonly WorkEvent[], scope: { safety: boolean; rescue: boolean },
+export function evaluateWorkOrders(events: readonly WorkEvent[], scope: { safety: boolean; rescue: boolean; rephoto?: boolean; paymentApproval?: boolean },
   now: number, staged: boolean) {
   const find = (keys: readonly string[], round?: number) =>
     events.find(e => keys.includes(e.key) && (round === undefined || round === e.round));
   const last = (keys: readonly string[]) => events.filter(event => keys.includes(event.key)).at(-1);
   const definitions = milestones.filter(node => staged || !["contact", "invite"].includes(node.key));
+  if (scope.rephoto === false) {
+    const index = definitions.findIndex(node => node.key === "photos");
+    definitions[index] = { ...definitions[index], title: "提交照片", promise: "按清单提交合成照片", ends: ["photo"] };
+    definitions[index + 1] = { ...definitions[index + 1], starts: ["photo"] };
+  }
+  if (scope.paymentApproval) {
+    const index = definitions.findIndex(node => node.key === "payout");
+    definitions[index] = { ...definitions[index], starts: ["paymentApproved"] };
+    definitions.splice(index, 0, {
+      key: "paymentApproved", stage: "赔付结案", title: "核赔授权", owner: "核赔岗",
+      promise: "核对客户确认及异议处理凭证，通过后交支付岗", starts: ["bill"], ends: ["paymentApproved"],
+    });
+  }
   if (scope.safety) definitions.splice(1, 0, branch.safety);
   if (scope.rescue) definitions.splice(1, 0, branch.rescue);
   const self = find(["self"]);
@@ -74,7 +87,10 @@ export function evaluateWorkOrders(events: readonly WorkEvent[], scope: { safety
       promise: "确认是否解决，保留未解决事项", starts: ["followup", "supervisor"], ends: ["feedback", "supervisorFeedback"],
     });
   }
-  if (self) definitions.splice(definitions.findIndex(node => node.key === "payout"), 0, branch.payConfirm);
+  if (self) {
+    const target = scope.paymentApproval ? "paymentApproved" : "payout";
+    definitions.splice(definitions.findIndex(node => node.key === target), 0, branch.payConfirm);
+  }
   for (const request of events.filter(event => event.key === "returned")) {
     const round = request.round;
     if (!round) continue;
@@ -94,10 +110,11 @@ export function evaluateWorkOrders(events: readonly WorkEvent[], scope: { safety
       ? (scope.safety && !find(["safety"]) ? "等待安全核实" :
         scope.rescue && !find(["rescueDone"]) ? "等待救援安排" :
         find(["human"]) && !find(["humanReply"]) ? "等待首次人工接管回应" : null) : null;
-    const waiting = preSurvey ?? (node.key === "payout" && !find(["payout"])
+    const confirming = node.key === (scope.paymentApproval ? "paymentApproved" : "payout");
+    const waiting = preSurvey ?? (confirming && !done
       ? (self && !find(["quickConfirm"]) ? "等待客户确认快赔" :
         find(["billReview"]) && !find(["billReviewDone"]) ? "等待理算岗答复异议" : null) : null);
-    const payoutStart = node.key === "payout" ? last(["bill", "quickConfirm", "billReviewDone"]) : undefined;
+    const payoutStart = confirming ? last(["bill", "quickConfirm", "billReviewDone"]) : undefined;
     const timingStart = payoutStart ?? started;
     const amount = timingStart ? Math.max(0, (done?.simulatedAt ?? now) - timingStart.simulatedAt) : null;
     const level = amount !== null && started && !done && !waiting && !node.external ? fuseLevel(amount / 3600000) : "none";

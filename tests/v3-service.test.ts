@@ -1,0 +1,421 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { finishAnswer, reviewHint } from "../src/group/knowledge-answer";
+import { createAnswerQueue } from "../src/group/v3-service-queue";
+import { v3Packs } from "../src/group/v3-packs";
+import { getDb, initStore } from "../src/store";
+import { initGroupStore, revokeRoleTokens } from "../src/group/store";
+import { applyJourneyAction, getJourney, journeyQualitySnapshot, journeySnapshot, scanV3Services, setStandIn, startJourney, talkInJourney } from "../src/group/journey";
+
+vi.hoisted(() => { process.env.DB_PATH = ":memory:"; });
+vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
+
+vi.mock("node:fs", async importActual => {
+  const fs = await importActual<typeof import("node:fs")>();
+  return { ...fs, readFileSync(path: string, encoding: BufferEncoding) {
+    if (path === "mock-key") return "synthetic";
+    if (path.endsWith("knowledge.local.json")) return JSON.stringify({
+      version: "test",
+      topics: [{ title: "示例拍照", terms: ["拍照"], refs: [
+        { kind: "handbook", ref: "H-test", summary: "合成蓝卡四角都要拍到。", approvedReply: "请拍全蓝卡四角。" },
+        { kind: "survey", ref: "S-test", summary: "仅供参考的调研。" },
+      ] }],
+    });
+    return fs.readFileSync(path, encoding);
+  } };
+});
+
+beforeAll(() => { initStore(); initGroupStore(); });
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T00:00:00Z")); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+function launch(packId: string, batch: string) {
+  const pack = v3Packs[packId];
+  const { roomId } = startJourney({ packId, requestId: crypto.randomUUID(), collision: pack.collision,
+    safe: true, injury: false, drivable: pack.scenario !== "night", rescue: pack.scenario === "night" });
+  getDb().prepare("INSERT INTO group_v3_rooms(room_id,batch,pack_id,customer,adjuster) VALUES (?,?,?,?,?)").run(roomId, batch, packId, "合成客户", "合成顾问");
+  return roomId;
+}
+
+function openChat() {
+  const batch = crypto.randomUUID();
+  const id = launch("08", batch);
+  act(id, "customer", "contacted");
+  act(id, "adjuster", "groupCreated");
+  act(id, "customer", "joined");
+  act(id, "customer", "human");
+  return { id, batch };
+}
+
+function act(id: string, role: "customer" | "adjuster", action: string, note?: string, fields?: object) {
+  applyJourneyAction(id, role, { action, note, requestId: crypto.randomUUID(), ...fields });
+}
+function advance(ms: number, batch: string) {
+  vi.setSystemTime(Date.now() + ms);
+  const notify = vi.fn();
+  scanV3Services(notify, batch);
+  return notify;
+}
+
+describe("V3 主动反馈", () => {
+  const register = (id: string, seconds = 60, requestId = crypto.randomUUID()) =>
+    act(id, "adjuster", "promise", "", { seconds, requestId });
+  const update = (id: string, dueAt: number, message = "查勘员已确认照片清晰，下一步安排定损。", requestId = crypto.randomUUID()) =>
+    act(id, "adjuster", "fulfillPromise", "", { dueAt, message, requestId });
+
+  it("先入群并首回，转人工仍须有效回复，约定和反馈不替代或推进原任务", () => {
+    const batch = crypto.randomUUID();
+    const id = launch("01", batch);
+    expect(() => register(id)).toThrow(/入群/);
+    act(id, "customer", "contacted");
+    act(id, "adjuster", "groupCreated");
+    act(id, "customer", "joined");
+    expect(() => register(id)).toThrow(/首次有效回复/);
+    act(id, "adjuster", "firstReply", "我先为您核实查勘进度。");
+    act(id, "customer", "human");
+    act(id, "adjuster", "humanClaim");
+    expect(() => register(id)).toThrow(/首次有效回复/);
+    vi.setSystemTime(Date.now() + 17_000);
+    act(id, "adjuster", "humanReply", "我接手核实查勘安排。");
+    const state = () => journeySnapshot(id, "customer");
+    expect(state().elapsed.find(e => e.label === "转人工到首次有效回复")?.actualMs).toBe(17_000);
+    const initial = state();
+    expect(() => act(id, "customer", "promise", "", { seconds: 60 })).toThrow(/仅顾问/);
+    expect(() => register(id, 59)).toThrow(/反馈时间/);
+    const txn = crypto.randomUUID();
+    register(id, 120, txn);
+    register(id, 120, txn);
+    expect(() => register(id)).toThrow(/上次约定/);
+    const dueAt = Date.now() + 120_000;
+    expect(state().promises).toEqual([{ dueAt }]);
+    expect(state().messages.at(-1)?.body).toContain("主动向您反馈");
+    expect(() => update(id, dueAt + 1)).toThrow(/已变化/);
+    for (const message of ["已收到，请您稍等。", "理赔请您耐心等待。", "您的案件正在等待中。", "已收到您的案件，请稍等。", "暂时不能处理您的案件，请继续等待。"]) {
+      expect(() => update(id, dueAt, message)).toThrow(/跟进事项/);
+    }
+    expect(() => update(id, dueAt, "您的赔款已到账，已核对。")).toThrow(/到账回执/);
+    expect(() => update(id, dueAt, "已核对案件，涉嫌欺诈。")).toThrow(/严禁/);
+    expect(state().promises?.[0].sentAt).toBeUndefined();
+    vi.setSystemTime(dueAt);
+    const sendTxn = crypto.randomUUID();
+    update(id, dueAt, undefined, sendTxn);
+    update(id, dueAt, undefined, sendTxn);
+    advance(1000, batch);
+    expect(state().messages.filter(m => m.body?.includes("跟进反馈"))).toHaveLength(1);
+    expect(state().promises).toEqual([{ dueAt, sentAt: dueAt }]);
+    expect(journeySnapshot(id, "adjuster").promises?.[0].remindedAt).toBeUndefined();
+    expect(state().events).toEqual(initial.events);
+    expect(state().actions).toEqual(initial.actions);
+    register(id, 300);
+    expect(() => update(id, dueAt)).toThrow(/已变化/);
+  });
+
+  it("结案及离线不豁免，重启按真实时间补扫一次，仅顾问可见，仍可补发", () => {
+    const batch = crypto.randomUUID();
+    const id = launch("01", batch);
+    setStandIn(id, "customer");
+    advance(4000, batch);
+    act(id, "adjuster", "groupCreated");
+    advance(4000, batch);
+    act(id, "adjuster", "firstReply", "我在核对查勘安排。");
+    register(id, 300);
+    const dueAt = Date.now() + 300_000;
+    for (let i=0; i<16; i++) advance(12_000, batch);
+    act(id, "adjuster", "closed");
+    expect(() => register(id)).toThrow(/结案/);
+    expect(journeySnapshot(id, "adjuster").promises?.[0].remindedAt).toBeUndefined();
+    revokeRoleTokens(id, "adjuster");
+    vi.setSystemTime(dueAt + 6000);
+    advance(0, batch);
+    advance(10_000, batch);
+    const alerts = (role: "customer" | "adjuster") =>
+      journeySnapshot(id, role).messages.filter(m => m.card?.title === "约定反馈已超时");
+    expect(alerts("customer")).toHaveLength(0);
+    expect(alerts("adjuster")).toHaveLength(1);
+    expect(journeySnapshot(id, "customer").promises?.[0]).not.toHaveProperty("remindedAt");
+    update(id, dueAt, "已核对理赔进度，款项已到账。");
+    expect(journeySnapshot(id, "adjuster").promises).toEqual([{ dueAt, sentAt: dueAt + 16_000, remindedAt: dueAt + 6000 }]);
+    expect(alerts("adjuster")).toHaveLength(1);
+  });
+
+  it("漏扫期间的逾期补发仍记录内部提醒", () => {
+    const { id, batch } = openChat();
+    act(id, "adjuster", "humanClaim");
+    act(id, "adjuster", "humanReply", "我先核对查勘安排。");
+    register(id);
+    const dueAt = Date.now() + 60_000;
+    vi.setSystemTime(dueAt + 1);
+    update(id, dueAt);
+    advance(30_000, batch);
+    expect(journeySnapshot(id, "adjuster").promises).toEqual([{ dueAt, sentAt: dueAt + 1, remindedAt: dueAt + 1 }]);
+  });
+});
+
+describe("V3 演练交接", () => {
+  it("无登录会话也按首次请求计时，秒级临界值、重复请求和迟认领都可追溯", () => {
+    const { id, batch } = openChat();
+    revokeRoleTokens(id, "adjuster");
+    act(id, "adjuster", "checkWorkOrders", undefined, { hours: 1 });
+    expect(advance(29_999, batch)).not.toHaveBeenCalled();
+    talkInJourney(id, "customer", { text: "请帮我转人工", requestId: crypto.randomUUID() });
+    expect(advance(1, batch)).toHaveBeenCalledOnce();
+    const notices = () => journeySnapshot(id, "adjuster").escalations?.map(item => item.seconds);
+    expect(notices()).toEqual([30]);
+    expect(journeySnapshot(id, "customer").assistanceRequested).toBe(true);
+    act(id, "adjuster", "humanClaim");
+    for (const note of ["您好，稍等", "我已接手", "收到！", "请耐心等待", "暂时不能处理您的案件，请继续等待。", "我不负责核对查勘安排。"]) {
+      expect(() => act(id, "adjuster", "humanReply", note)).toThrow(/具体事项/);
+    }
+    advance(29_999, batch);
+    expect(notices()).toEqual([30]);
+    advance(1, batch);
+    expect(notices()).toEqual([30, 60]);
+    advance(60_000, batch);
+    expect(advance(1, batch)).not.toHaveBeenCalled();
+    act(id, "adjuster", "humanReply", "我来核对查勘安排。");
+    expect(notices()).toEqual([30, 60, 120]);
+    expect(journeyQualitySnapshot(id).escalations.map(e => e.seconds)).toEqual([30, 60, 120]);
+    const customer = journeySnapshot(id, "customer");
+    expect(customer).not.toHaveProperty("escalations");
+    expect(customer).not.toHaveProperty("assistanceRequested");
+    expect(customer).not.toHaveProperty("answerStats");
+    expect(JSON.stringify(customer)).not.toContain("替班理赔顾问");
+  });
+
+  it("未收回执前拦截顾问提前声明到账，否定、核实询问、客户反馈与具体后续安排仍可发送", () => {
+    const { id, batch } = openChat();
+    act(id, "adjuster", "humanClaim");
+    const send = (text: string, role: "customer" | "adjuster" = "adjuster") =>
+      talkInJourney(id, role, { text, requestId: crypto.randomUUID() });
+    const count = journeySnapshot(id, "customer").messages.length;
+    for (const text of ["您的赔款已到账，已核对。", "已确认赔款到账。", "款项已 经 入 帐", "赔款到账了", "已经收到银行到账回执。", "暂未确认，但款项已到账。"]) {
+      expect(() => send(text)).toThrow(/到账回执/);
+    }
+    expect(() => act(id, "adjuster", "humanReply", "您的赔款已到账，已核对。")).toThrow(/到账回执/);
+    expect(journeySnapshot(id, "customer").messages).toHaveLength(count);
+    advance(60_000, batch);
+    expect(journeyQualitySnapshot(id).escalations.map(e => e.seconds)).toEqual([60]);
+    for (const text of ["赔款暂未到账。", "我还没收到到账回执。", "尚未确认到账。", "请问赔款已到账吗？", "我正在核实是否已到账。", "若已到账，请告诉我。"]) send(text);
+    send("我的赔款已到账。", "customer");
+    act(id, "adjuster", "humanReply", "暂时无法确认到账，但我会核对支付进度。");
+    expect(journeySnapshot(id, "customer").messages.at(-1)?.body).toContain("核对支付进度");
+  });
+
+  it("补扫以完成时间还原义务，早认领免替班，迟回复补主管，已回复不再上报", () => {
+    const { id, batch } = openChat();
+    act(id, "adjuster", "humanClaim");
+    vi.setSystemTime(Date.now() + 65_000);
+    act(id, "adjuster", "humanReply", "我先核实您的理赔进度。");
+    advance(75_000, batch);
+    expect(getJourney(id)?.escalations?.map(e => e.seconds)).toEqual([60]);
+  });
+
+  it("真人恢复后停止代演，后台事件不能通过角色操作伪造", () => {
+    const batch = crypto.randomUUID();
+    const id = launch("01", batch);
+    setStandIn(id, "adjuster");
+    act(id, "customer", "contacted");
+    advance(4000, batch);
+    expect(getJourney(id)?.events.at(-1)?.simulatedBy).toBe("顾问代演");
+    setStandIn(id, null);
+    act(id, "customer", "joined");
+    advance(8000, batch);
+    expect(getJourney(id)?.events.at(-1)?.key).toBe("welcome");
+    expect(() => act(id, "adjuster", "approved", "", { source: "后台模拟" })).toThrow(/模拟后台/);
+    expect(() => act(id, "adjuster", "firstReply", "稍等")).toThrow(/具体事项/);
+  });
+
+  it("退出的批次和移除的席位停止巡检，恢复后按原事件补扫", () => {
+    const { id, batch } = openChat();
+    getDb().prepare("UPDATE group_v3_rooms SET active=0 WHERE room_id=?").run(id);
+    expect(advance(65_000, batch)).not.toHaveBeenCalled();
+    getDb().prepare("UPDATE group_v3_rooms SET active=1 WHERE room_id=?").run(id);
+    expect(advance(0, "其他演练")).not.toHaveBeenCalled();
+    expect(advance(0, batch)).toHaveBeenCalledOnce();
+    expect(getJourney(id)?.escalations?.map(e => e.seconds)).toEqual([30, 60]);
+  });
+
+  it("顾问代演可协助单人体验，模拟接手不计真人，低分与反馈事件同一事务保存", () => {
+    const batch = crypto.randomUUID();
+    const id = launch("01", batch);
+    setStandIn(id, "adjuster");
+    act(id, "customer", "contacted");
+    advance(4000, batch);
+    act(id, "customer", "joined");
+    act(id, "customer", "human");
+    advance(4000, batch);
+    advance(4000, batch);
+    const state = () => journeySnapshot(id, "customer");
+    expect(state().events.find(e => e.key === "humanReply")?.simulatedBy).toBe("顾问代演");
+    act(id, "customer", "self");
+    act(id, "customer", "photo", "", {
+      photo: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+    });
+    expect(state().actions.some(a => a.id === "rephoto")).toBe(false);
+    for (let i = 0; i < 5; i++) advance(15_000, batch);
+    expect(state().bill?.total).toBe(1800);
+    act(id, "customer", "quickConfirm");
+    for (let i = 0; i < 4; i++) advance(15_000, batch);
+    const scores = { ratings: [4, 5, 2, 5] };
+    expect(() => act(id, "customer", "good", "", scores)).toThrow(/体验不佳/);
+    expect(state().ratings).toBeNull();
+    act(id, "customer", "low", "希望进一步提高速度", scores);
+    expect(state()).toMatchObject({ feedback: "open", ratings: scores.ratings });
+    advance(4000, batch);
+    act(id, "customer", "dissatisfied");
+    advance(4000, batch);
+    act(id, "customer", "supervisorFeedback");
+    expect(state().feedback).toEqual("closed");
+    const messages = state().messages;
+    const handover = messages.findIndex(m => m.card?.type === "handover_notice");
+    expect(handover).toBeGreaterThanOrEqual(0);
+    expect(messages.slice(handover + 1).some(m => m.senderRole === "agent")).toBe(false);
+  });
+
+  it("十套合成案按不同分支走完，核赔和付款分岗，延迟到账可追溯", () => {
+    const batch = crypto.randomUUID();
+    const ids = Object.keys(v3Packs).map(pack => launch(pack, batch));
+    for (const id of ids) setStandIn(id, "customer");
+    for (let turn = 0; turn < 50; turn++) {
+      advance(4000, batch);
+      for (const id of ids) {
+        const state = journeySnapshot(id, "adjuster");
+        const next = state.actions.find(action => ["groupCreated", "firstReply", "humanClaim", "humanReply", "closed", "followup"].includes(action.id));
+        if (next) act(id, "adjuster", next.id, "我先核对查勘安排。");
+      }
+    }
+    for (const id of ids) {
+      const snapshot = journeySnapshot(id, "adjuster");
+      const step = (key: string) => snapshot.events.find(e => e.key === key);
+      expect(snapshot.feedback, snapshot.title + " " + snapshot.events.at(-1)?.key).toBe("closed");
+      expect(Boolean(step("rephoto"))).toEqual(snapshot.needsRephoto);
+      expect(step("photo")?.simulatedBy).toBe("客户代演");
+      expect(step("paymentApproved")?.simulatedBy).toBe("后台模拟");
+      expect(step("paymentApproved")!.at).toBeLessThan(step("payout")!.at);
+      expect(snapshot.workOrders!.find(row => row.key === "photos")!.status).toBe("completed");
+      if (snapshot.packId === "05") expect(step("reviewDone")).toBeDefined();
+      if (snapshot.packId === "06") expect(step("billReviewDone")).toBeDefined();
+      if (snapshot.packId === "08") expect(step("humanReply")).toBeDefined();
+      if (snapshot.packId === "10") expect(step("receipt")!.at - step("payout")!.at).toBeGreaterThanOrEqual(20_000);
+    }
+  });
+});
+
+
+describe("多群知识回复与可核对的耗时", () => {
+  function startChat(batch = crypto.randomUUID()) {
+    const id = launch("02", batch);
+    act(id, "customer", "contacted");
+    act(id, "adjuster", "groupCreated");
+    act(id, "customer", "joined");
+    return id;
+  }
+  const talk = (room: string, text: string) => talkInJourney(room, "customer", { text, requestId: crypto.randomUUID() });
+  const customer = (id: string) => journeySnapshot(id, "customer").messages;
+  const stats = (id: string) => journeySnapshot(id, "adjuster").answerStats;
+  beforeEach(() => {
+    vi.stubEnv("CLAIM_KNOWLEDGE_MODEL", "synthetic");
+    vi.stubEnv("CLAIM_KNOWLEDGE_BASE", "https://example.invalid");
+    vi.stubEnv("CLAIM_KNOWLEDGE_KEY_FILE", "mock-key");
+    vi.stubEnv("CLAIM_KNOWLEDGE_AUTO_TOPICS", "示例拍照");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      choices: [{ message: { content: JSON.stringify({ answer: "请拍全蓝卡四角。" }) } }],
+    })));
+  });
+  it("客户查询预计时间和跟进人只用已确认的信息，不外发给模型", () => {
+    const id = startChat();
+    talk(id, "还要等多久、谁在跟进？");
+    expect(customer(id).at(-1)?.body).toMatch(/专属理赔顾问.*等待理赔顾问.*时间尚待核实/);
+    talk(id, "谁来核实责任？");
+    expect(customer(id).at(-1)?.body).toContain("责任需由工作人员核实");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("无依据时给出核实入口，岗内草稿、手册原文、调研与计时均不进入客户消息", async () => {
+    const id = startChat();
+    talk(id, "我有其他业务疑问");
+    expect(customer(id).at(-1)?.body).toBe(reviewHint);
+    const task = talk(id, "还要拍照和补其他材料吗")!;
+    expect(task.automatic).toBe(false);
+    const result = finishAnswer(task);
+    vi.setSystemTime(Date.now() + 325);
+    await result;
+    expect(customer(id).at(-1)?.body).toBe(reviewHint);
+    expect(JSON.stringify(customer(id))).not.toMatch(/H-test|S-test|调研|蓝卡|elapsedMs/);
+    expect(stats(id)).toEqual({
+      generated: 1, delivered: 0, fallback: 0, draft: 1, expired: 0,
+      samples: [{ outcome: "draft", elapsedMs: 325 }],
+    });
+    expect(await finishAnswer(task)).toBe(false);
+    expect(stats(id)?.samples).toHaveLength(1);
+  });
+
+  it("顾问内部提醒不打断对客答疑", async () => {
+    const batch = crypto.randomUUID();
+    const id = startChat(batch);
+    act(id, "adjuster", "firstReply", "我来为您核实查勘安排。");
+    act(id, "adjuster", "promise", "", { seconds: 60 });
+    vi.setSystemTime(Date.now() + 59_000);
+    const answer = finishAnswer(talk(id, "怎么拍照")!);
+    advance(1000, batch);
+    expect(journeySnapshot(id, "adjuster").promises?.[0].remindedAt).toBe(Date.now());
+    expect(await answer).toBe(true);
+    expect(customer(id).at(-1)?.body).toContain("蓝卡");
+  });
+
+  it("同群新消息或人工接管使在途结果过期，其他群照常送达，故障计入降级", async () => {
+    const [a, b, c] = [startChat(), startChat(), startChat()];
+    const promises = [a, b, c].map(id => finishAnswer(talk(id, "怎么拍照")!));
+    talk(a, "转人工");
+    talk(b, "请查看我的进度");
+    expect(await Promise.all(promises)).toEqual([false, false, true]);
+    expect(stats(a)?.expired).toBe(1);
+    expect(stats(b)?.expired).toBe(1);
+    expect(stats(c)?.delivered).toBe(1);
+    expect(customer(c).at(-1)?.body).toContain("蓝卡");
+    expect(JSON.stringify(customer(a))).not.toMatch(/蓝卡|理赔顾问核实/);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
+    await finishAnswer(talk(c, "怎么拍照")!);
+    expect(customer(c).at(-1)?.body).toBe(reviewHint);
+    expect(stats(c)).toMatchObject({ delivered: 1, fallback: 1, generated: 1, draft: 0, expired: 0 });
+  });
+});
+
+describe("共享通道公平调度", () => {
+  it("十群同时提问最多三个并发，每群独立送达", async () => {
+    const schedule = createAnswerQueue();
+    let active = 0, peak = 0;
+    const rooms = Object.keys(v3Packs);
+    const calls = rooms.map(id => schedule(id, () => new Promise(resolve => {
+      peak = Math.max(++active, peak);
+      setTimeout(() => { active--; resolve(id); }, 100);
+    })));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await Promise.all(calls)).toEqual(rooms);
+    expect(peak).toBe(3);
+  });
+
+  it("同群只排最新问题，其他群可执行，八秒预算包含排队", async () => {
+    const schedule = createAnswerQueue();
+    const never = () => new Promise<string>(() => {});
+    const running = schedule("一", never);
+    const prior = schedule("一", async () => "旧");
+    const last = schedule("一", async () => "新");
+    expect(await prior).toBeNull();
+    expect(await schedule("二", async () => "另一个群")).toBe("另一个群");
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(await running).toBeNull();
+    expect(await last).toBeNull();
+  });
+
+  it("维持每分钟二十次预算，超出等待后降级，下一分钟恢复", async () => {
+    const schedule = createAnswerQueue();
+    const task = vi.fn(async () => "回复");
+    for (let i = 0; i < 20; i++) await schedule("同群", task);
+    const excess = schedule("同群", task);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(await excess).toBeNull();
+    expect(task).toHaveBeenCalledTimes(20);
+    await vi.advanceTimersByTimeAsync(52_000);
+    expect(await schedule("同群", task)).toBe("回复");
+  });
+});
