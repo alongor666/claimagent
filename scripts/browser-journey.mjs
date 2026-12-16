@@ -109,8 +109,10 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
   worker.on("websocket", socket => socket.on("framereceived", frame => wsFrames.push(String(frame.payload))));
   try {
     await customer.goto(origin + "/demos/chat/");
+    await customer.getByRole("link", { name: /实时交互体验/ }).click();
+    await customer.locator("[data-scenario=quick]").waitFor();
+    assert.equal(new URL(customer.url()).pathname, "/demos/chat/live.html");
     if (id === "quick" && process.env.CLAIM_JOURNEY_CAPTURE_DIR) {
-      await customer.locator("[data-scenario=quick]").waitFor();
       await customer.screenshot({ path: process.env.CLAIM_JOURNEY_CAPTURE_DIR + "/lobby.png" });
     }
     if (onJoined) {
@@ -136,7 +138,8 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
     await customer.getByRole("button", { name: "群详情", exact: true }).click();
     const share = await customer.getByRole("link", { name: "在另一窗口打开企业微信 · 理赔岗", exact: true }).getAttribute("href");
     assert.match(share, /#join=[A-Z0-9]{6}$/);
-    await worker.goto(share);
+    // 小额案从旧版入口加入，其他案件直接打开新版邀请。
+    await worker.goto(id === "quick" ? origin + "/demos/chat/" + new URL(share).hash : share);
     await seen(worker, "等待客户接受邀请");
     await customer.getByRole("button", { name: "关闭", exact: true }).click();
     await act(customer, "joined");
@@ -283,8 +286,10 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
       const escalateEvent = final.events.find(event => event.key === "escalated");
       assert.ok(escalateEvent.simulatedAt > escalateEvent.at);
     }
-    await customer.reload();
+    if (id === "quick") await customer.goto(origin + "/demos/chat/" + new URL(customer.url()).search);
+    else await customer.reload();
     await seen(customer, "回访已完成");
+    assert.equal(new URL(customer.url()).searchParams.get("case"), roomId);
     await customer.getByRole("button", { name: "进度与时间 ›", exact: true }).click();
     await seen(customer, "工作人员首次有效响应");
     const dimensions = await customer.evaluate(() => [
@@ -326,54 +331,197 @@ export async function verifyMobileJourneys(browser, origin, storageState) {
   await testScenario(browser, origin, "onsite", undefined, storageState, verifyComplaint);
 }
 
+const editions = [
+  { pageName: "series.local.html", source: "story.local.mp4", count: 10 },
+  { pageName: "full.local.html", source: "full.local.mp4", count: 12 },
+];
+
+// 实速有声播放。不拖动、静音或自动恢复，异常时保留首个停顿的媒体状态。
+async function naturalPlayback(browser, origin, { pageName, source, count }) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    await page.goto(origin + "/demos/chat/" + pageName);
+    await page.locator("#start").click();
+    const result = await page.locator("video").evaluate((video, source) => new Promise(resolve => {
+      const ids = [];
+      let last = 0;
+      let lastProgress = performance.now();
+      const started = lastProgress;
+      function finish(reason) {
+        clearInterval(timer);
+        resolve({ reason, ids, time: video.currentTime, duration: video.duration,
+          elapsed: (performance.now() - started) / 1000, paused: video.paused,
+          muted: video.muted, ready: video.readyState, error: video.error?.code });
+      }
+      function check() {
+        const now = performance.now();
+        const id = document.querySelector('nav [aria-current="true"]')?.dataset.id;
+        if (id && id !== ids.at(-1)) ids.push(id);
+        if (video.error) return finish("媒体错误");
+        if (video.muted || !video.volume || video.playbackRate !== 1) return finish("静音或变速");
+        if (video.currentSrc && !video.currentSrc.endsWith("/" + source)) return finish("错误片源");
+        if (video.currentTime > last) lastProgress = now;
+        if (video.currentTime < last) return finish("进度倒退");
+        last = video.currentTime;
+        if (video.ended) return finish("自然结束");
+        if (now - lastProgress > 12000) return finish("超过 12 秒未推进");
+        if (now - started > 300000) return finish("播放超时");
+      }
+      const timer = setInterval(check, 500);
+      video.addEventListener("timeupdate", check);
+      video.addEventListener("pause", () => { if (!video.ended) finish("中途暂停"); });
+      video.addEventListener("emptied", () => finish("换源"));
+      video.addEventListener("ended", check);
+      check();
+    }), source);
+    console.log(pageName, result);
+    assert.equal(result.reason, "自然结束");
+    assert.deepEqual(result.ids, Array.from({ length: count }, (_, i) => String(i + 1).padStart(2, "0")));
+    assert.ok(Math.abs(result.time - result.duration) < 0.1 && result.elapsed >= result.duration - 2);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyPlayer(page, base, { pageName, source, count }) {
+  const video = page.locator("video");
+  const buttons = page.locator("nav button");
+  const mode = page.locator("#auto");
+  const single = page.locator("#single");
+  const selected = (id, combined, paused = false) => page.waitForFunction(({ id, file, paused }) => {
+    const media = document.querySelector("video");
+    return media.paused === paused && !media.seeking && media.readyState >= 2 &&
+      media.currentSrc.endsWith("/" + file) && media.playbackRate === 1 &&
+      document.querySelector('nav [aria-current="true"]')?.dataset.id === id;
+  }, { id, file: combined ? source : id + ".local.mp4", paused });
+  const finish = () => video.evaluate(v => { v.currentTime = v.duration - .15; });
+  await buttons.first().waitFor();
+  assert.equal(new URL(page.url()).pathname, new URL(pageName, base).pathname);
+  assert.equal(await buttons.count(), count);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  await buttons.nth(4).click();
+  await selected("05", true);
+  const offset = Number(await buttons.nth(4).getAttribute("data-start"));
+  assert.ok(Math.abs(await video.evaluate(v => v.currentTime) - offset) < 2);
+  await single.check();
+  await selected("05", false);
+  await finish();
+  await seen(page, "本段已结束");
+  assert.equal(await video.evaluate(v => v.ended), true);
+  await mode.check();
+  await selected("05", true, true);
+  await page.locator("#start").click();
+  await selected("01", true);
+  // 快速冒烟只跳到章节交界前。让播放时钟越过边界，若重新加载同一地址也会触发 emptied。
+  await video.evaluate(v => {
+    v.dataset.loads = "0";
+    v.addEventListener("emptied", () => { v.dataset.loads = String(Number(v.dataset.loads) + 1); });
+  });
+  for (let i = 1; i < count; i++) {
+    const at = Number(await buttons.nth(i).getAttribute("data-start"));
+    await video.evaluate((v, at) => { v.currentTime = at - .25; }, at);
+    await selected(String(i + 1).padStart(2, "0"), true);
+  }
+  await finish();
+  await seen(page, "已播至最后一段");
+  assert.equal(await video.getAttribute("data-loads"), "0");
+  assert.ok(await page.locator("#next").isDisabled());
+  await page.locator("#prev").click();
+  await selected(String(count - 1).padStart(2, "0"), true);
+  await page.goto(base + pageName + "#04");
+  await selected("04", true, true);
+  await single.check();
+  await selected("04", false, true);
+  await page.route("**/07.local.mp4", route => route.fulfill({ status: 404 }));
+  await buttons.nth(6).click();
+  await seen(page, "视频加载失败");
+  await page.unroute("**/07.local.mp4");
+  await page.locator("#retry").click();
+  await selected("07", false);
+  await page.locator("#next").click();
+  await selected("08", false);
+  await mode.check();
+  await selected("08", true);
+  // 鼠标点击原生控制条可能没有页面级指针事件。用真实控件和键盘分别验证。
+  if (page.viewportSize().width === 1440) {
+    const box = await video.boundingBox();
+    await page.mouse.click(box.x + 24, box.y + box.height - 26);
+  } else {
+    await video.focus();
+    await page.keyboard.press("Space");
+  }
+  await page.locator("#resume").waitFor();
+  assert.equal(await video.evaluate(v => v.paused), true);
+  await page.locator("#resume").click();
+  await selected("08", true);
+  if (count === 12 && page.viewportSize().width === 1440) {
+    // 在页面定时器内模拟两次意外暂停，避免浏览器把测试指令当成用户激活。
+    await buttons.nth(10).click();
+    await selected("11", true);
+    await video.evaluate(v => {
+      const start = v.currentTime;
+      let times = 0;
+      v.addEventListener("timeupdate", () => {
+        if (times < 2 && v.currentTime >= start + 7 * (times + 1)) {
+          v.dataset.interruptions = String(++times);
+          v.pause();
+        }
+      });
+    });
+    await page.waitForFunction(() => {
+      const v = document.querySelector("video");
+      return v.dataset.interruptions === "2" && !v.paused &&
+        v.currentTime > Number(document.querySelector('[data-id="11"]').dataset.start) + 15;
+    }, null, { timeout: 22000 });
+  }
+  console.log(pageName, "切换模式、原片停止、连续跨段、末段停止、定位、重试与暂停恢复通过");
+}
+
 async function verifySeries(browser, origin) {
-  for (const width of [1440, 390]) {
+  const available = editions.filter(({ pageName, source }) =>
+    existsSync("web/chat/" + pageName) && existsSync("web/chat/" + source));
+  for (const [width, path] of [[1440, "/demos/chat/"], [390, "/demos/claimagent/chat/"]]) {
+    const base = origin + path;
     const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     try {
-      await page.goto(origin + "/demos/chat/");
-      await page.getByRole("link", { name: /四幕十二段/ }).click();
-      const video = page.locator("video");
-      const buttons = page.locator("nav button");
-      const mode = page.getByRole("radio", { name: "连播" });
-      const playing = id => page.waitForFunction(id => {
-        const media = document.querySelector("video");
-        return !media.paused && media.readyState >= 2 && media.currentSrc.endsWith(id + ".local.mp4")
-          && media.playbackRate === 1 && document.querySelector('[aria-current="true"]').dataset.id === id;
-      }, id);
-      const finish = () => video.evaluate(v => { v.currentTime = v.duration - .15; });
-      assert.equal(await buttons.count(), 12);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-      await page.getByRole("radio", { name: "单段" }).check();
-      await buttons.nth(4).click();
-      await playing("05");
-      await finish();
-      await seen(page, "本段已结束");
-      assert.equal(await video.evaluate(v => v.ended), true);
-      await page.locator("#start").click();
-      assert.ok(await mode.isChecked());
-      for (let i = 1; i <= 12; i++) {
-        await playing(String(i).padStart(2, "0"));
-        await finish();
+      await page.goto(base);
+      await seen(page, "理赔仿真演示");
+      if (!available.some(edition => edition.count === 10)) {
+        await page.getByText(/未安装短片|短片暂不可用/).waitFor();
+        assert.equal(await page.locator("#simulation").getAttribute("href"), null);
       }
-      await seen(page, "已播至最后一段");
-      assert.equal(await page.locator("#next").isDisabled(), true);
-      await page.locator("#prev").click();
-      await playing("11");
-      await page.goto(origin + "/demos/claimagent/chat/series.local.html#04");
-      assert.equal(await page.locator("[aria-current=true]").getAttribute("data-id"), "04");
-      await page.route("**/07.local.mp4", route => route.fulfill({ status: 404 }));
-      await buttons.nth(6).click();
-      await seen(page, "视频加载失败");
-      await page.unroute("**/07.local.mp4");
-      await page.locator("#retry").click();
-      await playing("07");
+      await page.getByRole("link", { name: /实时交互体验/ }).waitFor();
+      await page.getByRole("link", { name: /项目路演/ }).click();
+      await page.locator("#steps").waitFor();
+      assert.equal(new URL(page.url()).pathname, path + "roadshow.html");
+      assert.equal(await page.locator("main section").count(), 12);
       await page.locator("#next").click();
-      await playing("08");
+      await page.locator('section[id="02"]').waitFor();
+      await page.locator('nav a[href="#11"]').click();
+      await page.locator('section[id="11"]').waitFor();
+      for (const edition of available) {
+        if (edition.count === 12) {
+          await page.goto(base + "roadshow.html");
+          await page.locator('a[href="full.local.html"]').click();
+        } else {
+          await page.goto(base);
+          await page.getByRole("link", { name: /理赔仿真演示/ }).click();
+        }
+        await verifyPlayer(page, base, edition);
+      }
+      if (available.length === editions.length) {
+        await page.goto(base + "series.local.html#11");
+        await page.waitForFunction(() => location.href.endsWith("/full.local.html#11") &&
+          document.querySelector('nav [aria-current="true"]')?.dataset.id === "11");
+      }
       assert.deepEqual(errors, []);
-      console.log(width, "十二段切换、单段停止、末段停止、定位与重试通过");
+      console.log(path, "入口与路演通过，已验证合辑数", available.length);
     } finally {
       await page.close();
     }
@@ -399,8 +547,13 @@ async function runLocal() {
       throw new Error(`服务提前退出（${code}）`);
     })]);
     assert.ok(line.toString().includes(origin));
-    browser = await provider.launch({ headless: true });
-    if (existsSync("web/chat/series.local.html")) await verifySeries(browser, origin);
+    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+    browser = await provider.launch({ headless: true, ...(provider === chromium && executablePath ? { executablePath } : {}) });
+    if (process.env.CLAIM_SERIES_NATURAL === "1") {
+      await Promise.all(editions.map(edition => naturalPlayback(browser, origin, edition)));
+      return;
+    }
+    await verifySeries(browser, origin);
     await verifyMobileJourneys(browser, origin);
     console.log(`${provider.name()} ${browser.version()} · iPhone 15 Pro Max 竖屏 ${devices["iPhone 15 Pro Max"].viewport.width}×${devices["iPhone 15 Pro Max"].viewport.height}`);
   } finally {

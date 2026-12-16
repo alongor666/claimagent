@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>ClaimAgent · 20 分钟项目路演</title>
+  <link rel="stylesheet" href="roadshow.css">
+  <script defer src="roadshow.js"></script>
+</head>
+<body>
+<header>
+  <a href="./">‹ 首页</a>
+  <h1>ClaimAgent <span>项目路演 · 20 分钟</span></h1>
+  <a href="live.html">实时对练 ↗</a>
+</header>
+<nav aria-label="四幕讲解">
+  <a href="#01">一 · 团队与研发<small>2 分钟</small></a>
+  <a href="#03">二 · 三个理赔场景<small>9 分钟</small></a>
+  <a href="#08">三 · 红线与人工<small>4 分钟</small></a>
+  <a href="#11">四 · 收益与试点<small>5 分钟</small></a>
+</nav>
+<main>
+  <section id="01">
+    <p class="cue">01　00:00–01:00　组织方案</p>
+    <h2>让客户感受被关怀</h2>
+    <p>客户知道下一步找谁，后台每个关键判断都有人负责。</p>
+    <figure>
+      <figcaption>项目牵头人协调四个小组 · 分工建议，人员待定</figcaption>
+      <div class="grid">
+        <div><b>关心</b>客服与经办<br>接待、进度、回访</div>
+        <div><b>查勘</b>查勘岗<br>现场安排、补拍确认</div>
+        <div><b>维修</b>定损与核价岗<br>修换依据、争议复核</div>
+        <div><b>统筹</b>调度与作业岗<br>分流、督办、追偿</div>
+      </div>
+      <p>风控与品质独立监督，核查规则和处理记录。</p>
+    </figure>
+  </section>
+  <section id="02">
+    <p class="cue">02　01:00–02:00　研发与验证</p>
+    <h2>把一线问题变成可复验的案例</h2>
+    <p>例如客户要求人工，资料还有缺项，系统能否先交接、少问一遍？</p>
+    <figure>
+      <figcaption>从业务规则到演练验收</figcaption>
+      <div class="grid">
+        <div><b>01　任务卡</b>写明目标、禁止项和验收判据</div>
+        <div><b>02　变更评审</b>按仓库规则检查阈值、权限与可见范围</div>
+        <div><b>03　自动检查</b>类型、测试、治理、脱敏逐项核验</div>
+        <div><b>04　双端核对</b>同案对照客户所见与岗位动作</div>
+      </div>
+      <p>演练使用合成资料，内部原件单独保管。研发、测试、生产三区物理隔离为规划目标，实际部署待核验。</p>
+    </figure>
+    <p>电话接报案为上游设计。先核对安全与人伤，风险不明或明确找人时带摘要转接，电话接通另验。</p>
+  </section>
+  <section id="03">
+    <p class="cue">03　02:00–03:30　场景 B · 日间小额案</p>
+    <h2>能自助，也能要求到场</h2>
+    <p>合成案情为日间轻微刮擦，现场安全、无人伤、车辆可行驶，无需救援。</p>
+    <figure>
+      <figcaption>先核对风险和意愿，再决定查勘方式</figcaption>
+      <div class="grid">
+        <div><b>同意自助</b>满足小额及其他准入条件后，客户按指引拍照。</div>
+        <div><b>要求到场</b>即使金额很小，也安排现场查勘。</div>
+        <div><b>意愿不明</b>由工作人员确认，不能默认客户已同意。</div>
+      </div>
+      <p>已知案情随摘要进群。助理只追问缺项，顾问给出具体下一步。</p>
+    </figure>
+    <a hidden href="series.local.html#03">合成短片 · 自助还是现场查勘 ↗</a>
+  </section>
+  <section id="04">
+    <p class="cue">04　03:30–05:00　场景 B · 材料补拍</p>
+    <h2>近照有反光，只补这一张</h2>
+    <figure>
+      <figcaption>合成影像预检示意</figcaption>
+      <div class="grid">
+        <div><b>✓　车辆全景</b>保留已提交材料</div>
+        <div><b class="warn">！　受损近照</b>反光遮挡损伤位置，请换个角度补拍。</div>
+        <div><b>→　查勘员确认</b>核对补拍结果，材料齐全后再进入定损。</div>
+      </div>
+    </figure>
+    <p>保留这笔案子的进度。看完另一笔修换争议，我们再回来看核损结果。</p>
+    <a hidden href="series.local.html#04">合成短片 · 补拍一张近照 ↗</a>
+  </section>
+  <section id="05">
+    <p class="cue">05　05:00–07:00　场景 C · 常规车损案</p>
+    <h2>客户要找人，谁来接手？</h2>
+    <p>“维修厂说要换保险杠，为什么方案只给修？我要转人工。”</p>
+    <figure>
+      <figcaption>把交接拆成三个可核对的事件</figcaption>
+      <div class="grid">
+        <div><b>请求已发出</b>只发一次交接说明，助理暂停自动对客答复。</div>
+        <div><b>顾问已接手</b>顾问认领，核对争议点、已收材料和待核实项。</div>
+        <div><b>首次有效回复</b>说明将复核修换依据，告知后续安排。</div>
+      </div>
+      <p>分别记录等待接手和接手后响应的时间。超时升级岗位与时限待机构确认。</p>
+    </figure>
+    <a hidden href="series.local.html#05">合成短片 · 人工接手 ↗</a>
+    <a hidden href="05.local.html">单机双屏练习 ↗</a>
+    <a href="live.html">双人实时对练 ↗</a>
+  </section>
+  <section id="06">
+    <p class="cue">06　07:00–09:00　场景 A · 回到 B 的小额案</p>
+    <h2>核损通过后，每笔扣减都能解释</h2>
+    <figure>
+      <figcaption>示例车损险 · 合成理算账单（元）</figcaption>
+      <table>
+        <thead><tr><th>维修项目</th><th>核定</th><th>扣减</th><th>应赔</th></tr></thead>
+        <tbody>
+          <tr><th>保险杠修复</th><td>1,200</td><td>200</td><td>1,000</td></tr>
+          <tr><th>漆面修复</th><td>800</td><td>0</td><td>800</td></tr>
+        </tbody>
+        <tfoot><tr><th>合计</th><td>2,000</td><td>200</td><td>1,800</td></tr></tfoot>
+      </table>
+      <p>200 元扣减对应示例核损清单第 1 项。客户如有异议，可申请理赔岗复核。</p>
+    </figure>
+    <p>内部估损 3,200 元仅用于分流。正式金额以核损后发布的账单为准。</p>
+    <a hidden href="series.local.html#06">合成短片 · 账单扣减与复核 ↗</a>
+  </section>
+  <section id="07">
+    <p class="cue">07　09:00–11:00　场景 A · 付款与回访</p>
+    <h2>发起付款后，还要等到账回执</h2>
+    <figure>
+      <figcaption>合成付款流程 · 不涉及真实资金</figcaption>
+      <div class="grid">
+        <div><b>确认账单</b>先处理账单异议，客户确认快赔。</div>
+        <div><b class="warn">等待回执</b>按授权发起付款，缺回执时保留待到账状态。</div>
+        <div><b>确认到账</b>记录到账回执，再向客户显示到账。</div>
+        <div><b>结案回访</b>收集反馈，低分问题交原经办人跟进。</div>
+      </div>
+    </figure>
+    <p>从付款发起到到账单独计时，未完成的记录不能算作零耗时。</p>
+    <a hidden href="series.local.html#07">合成短片 · 付款与到账回执 ↗</a>
+  </section>
+  <section id="08">
+    <p class="cue">08　11:00–12:20　对客信息边界</p>
+    <h2>未经核实的判断，不能发给客户</h2>
+    <figure>
+      <figcaption>对客消息检查 · 合成测试样例</figcaption>
+      <div class="grid">
+        <div><b class="warn">拦截定性指控</b>风险标签、评分和调查方案留在内部。</div>
+        <div><b class="warn">拦截未核损金额</b>核损终审前，禁止发送草稿定损单与预估金额。</div>
+        <div><b>核实后再回复</b>“定损员正在核对修换依据，确认后会在群里说明。”</div>
+      </div>
+    </figure>
+    <p>核对岗位端拦截记录和客户端消息。通用提示注入防护另行测试。</p>
+    <a hidden href="series.local.html#08">合成短片 · 对客消息拦截 ↗</a>
+  </section>
+  <section id="09">
+    <p class="cue">09　12:20–13:40　确定性规则</p>
+    <h2>估损相差一元，去向就可能不同</h2>
+    <figure>
+      <figcaption>默认规则示例 · 仅改变估损金额</figcaption>
+      <div class="grid">
+        <div><b>5,000 元</b>自助查勘</div>
+        <div><b>5,001 元</b>现场查勘</div>
+        <div><b>9,999 元</b>现场查勘</div>
+        <div><b class="warn">10,000 元</b>重案优先<br>强制现场、先报后审</div>
+      </div>
+      <p>共同条件为日间、无人伤、无风险标记、未要求到场且明确同意自助。</p>
+    </figure>
+    <p>分流由规则决定，核损结论由岗位确认。正式阈值须经业务与合规校准。</p>
+    <a hidden href="series.local.html#09">合成短片 · 一元之差如何分流 ↗</a>
+  </section>
+  <section id="10">
+    <p class="cue">10　13:40–15:00　夜间重案与低分回访</p>
+    <h2>接手之后，仍要有人跟到结果</h2>
+    <figure>
+      <figcaption>两个独立的合成案例</figcaption>
+      <div class="grid">
+        <div><b>甲案 · 夜间车辆无法行驶</b>先核对安全和救援需求。入群即转人工，顾问认领并回应，记录救援接收和安排。</div>
+        <div><b>乙案 · 结案后低分</b>原经办人回访，模拟超时或客户仍不满意时交主管。记录处理结果，请客户确认。</div>
+      </div>
+    </figure>
+    <p>低分回访和投诉交接分别计时。客户尚未确认解决时，保留跟进状态。</p>
+    <a hidden href="series.local.html#10">合成短片 · 夜间人工救援 ↗</a>
+  </section>
+  <section id="11">
+    <p class="cue">11　15:00–17:30　财务评审 · 独立合成测算</p>
+    <h2>1,850 元的差额，能计入收益吗？</h2>
+    <figure>
+      <figcaption>换件与修复的成本对照 · 与小额案账单分开核算</figcaption>
+      <div class="bar">换件报价<i></i><strong>2,400 元</strong></div>
+      <div class="bar">修复工时费<i class="repair"></i><strong>550 元</strong></div>
+      <p>待核差额 <strong>2,400 − 550 = 1,850 元</strong>。对照核价单与实际工单，确认已修复、去重并扣除改判影响。</p>
+    </figure>
+    <p>组织净收益 = 核实减损 + 实际降本 − 误拦损失 − 全部投入。基线与试点数据待采集，工时单列。</p>
+    <a hidden href="full.local.html#11">合成短片 · 财务问答 ↗</a>
+  </section>
+  <section id="12">
+    <p class="cue">12　17:30–20:00　项目决策 · 三期集成建议</p>
+    <h2>先验证，再决定是否扩大试点</h2>
+    <figure>
+      <figcaption>拟对接系统与放行条件 · 均待评审</figcaption>
+      <div class="grid">
+        <div><b>一期　后台验证</b>报案触点、视频查勘与影像初审。<p>核对漏报与信息抽取质量，未达标继续验证。</p></div>
+        <div><b>二期　有限试点</b>配件定损、反欺诈与核保协同。<p>验证人工接手、净收益为正、投诉率不升且无重大合规事故。</p></div>
+        <div><b>三期　分批推广</b>核心理赔、票税与财务对接。<p>核赔与支付分离。异常暂停扩围，人伤另行评审。</p></div>
+      </div>
+      <p>跨机构智能体互联（A2A）仅作远期方向，首期不接入。</p>
+    </figure>
+    <p>请评审确定首期范围、值守岗位、对账责任和停止条件。</p>
+    <a hidden href="full.local.html#12">合成短片 · 试点问答 ↗</a>
+  </section>
+</main>
+<footer>
+  <span>案例与金额均为合成示例</span>
+  <a hidden href="full.local.html">独立合成短片 · 全十二段 ↗</a>
+  <div hidden id="steps">
+    <button id="prev">← 上一页</button>
+    <output aria-label="当前页"></output>
+    <button id="next">下一页 →</button>
+  </div>
+</footer>
+</body>
+</html>
