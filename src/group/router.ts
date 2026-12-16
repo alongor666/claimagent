@@ -20,6 +20,13 @@ import {
   triggerHumanTakeover,
   triggerLowCarbonGuardrail,
 } from "./agent";
+import {
+  buildJourneyQualityReview,
+  getAdjusterProposalsPayload,
+  onCustomerMessageGenerateProposal,
+  resolveJourneyProposal,
+  type ProposalResolutionAction,
+} from "./core-bridge";
 import { applyJourneyAction, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
 import { isV3Room, markV3Read, mountV3Access, reservedReport } from "./v3-access";
 import { finishAnswer } from "./knowledge-answer";
@@ -129,7 +136,25 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   router.post("/api/journeys/:roomId/talk", (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
-    const job = talkInJourney(session.roomId, session.role, req.body ?? {});
+    const reqBody = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const job = talkInJourney(session.roomId, session.role, reqBody);
+    if (session.role === "customer" && typeof reqBody.text === "string" && typeof reqBody.requestId === "string") {
+      const saved = findMessageByTransaction(session.roomId, "customer", reqBody.requestId);
+      if (saved) {
+        try {
+          onCustomerMessageGenerateProposal({
+            roomId: session.roomId,
+            messageId: saved.id,
+            customerText: reqBody.text.trim(),
+          });
+        } catch (error) {
+          console.error(
+            "[core-bridge] 生成协同提案失败:",
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      }
+    }
     realtime.notifyRoom(session.roomId);
     res.json(journeySnapshot(session.roomId, session.role));
     if (job) void finishAnswer(job).then(changed => {
@@ -758,6 +783,73 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     realtime.notifyRoom(session.roomId);
     res.json({ ok: true, aiMode: mode });
   });
+
+  // L2 协同提案查询、秒批审定与四项质检（仅理赔顾问可见可操作，客户访问严格返回 403）
+  const handleGetProposals: express.RequestHandler = (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    res.json(getAdjusterProposalsPayload(session.roomId));
+  };
+
+  const handleResolveProposal: express.RequestHandler = (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const rawAction = typeof body.action === "string" ? body.action : "";
+    const normalizedAction = rawAction === "edit_and_send" ? "edit_send" : rawAction;
+    const allowed: ProposalResolutionAction[] = [
+      "approve",
+      "edit_send",
+      "reject",
+      "prefill",
+      "confirm_callback",
+    ];
+    if (!allowed.includes(normalizedAction as ProposalResolutionAction)) {
+      res.status(400).json({ error: "无效的提案处置动作" });
+      return;
+    }
+    const outcome = resolveJourneyProposal({
+      roomId: session.roomId,
+      proposalId: req.params.proposalId,
+      action: normalizedAction as ProposalResolutionAction,
+      operatorId: session.displayName || "专属理赔顾问",
+      editedBody: typeof body.editedBody === "string" ? body.editedBody : undefined,
+      rejectReason: typeof body.rejectReason === "string" ? body.rejectReason : undefined,
+      externalMessageId: typeof body.externalMessageId === "string" ? body.externalMessageId : undefined,
+    });
+    if (!outcome.ok) {
+      res.status(outcome.status).json({
+        error: outcome.message,
+        code: outcome.code,
+        proposal: outcome.proposal,
+      });
+      return;
+    }
+    realtime.notifyRoom(session.roomId);
+    const hasJourney = Boolean(getJourney(session.roomId));
+    res.json({
+      ...outcome,
+      ...(hasJourney ? { snapshot: journeySnapshot(session.roomId, session.role) } : {}),
+    });
+  };
+
+  const handleQualityReview: express.RequestHandler = (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const review = buildJourneyQualityReview(session.roomId);
+    if (!review) {
+      res.status(404).json({ error: "专项群不存在" });
+      return;
+    }
+    res.json(review);
+  };
+
+  router.get("/api/rooms/:roomId/proposals", handleGetProposals);
+  router.post("/api/rooms/:roomId/proposals/:proposalId/resolve", handleResolveProposal);
+  router.get("/api/rooms/:roomId/quality-review", handleQualityReview);
+  router.get("/api/journeys/:roomId/proposals", handleGetProposals);
+  router.post("/api/journeys/:roomId/proposals/:proposalId/resolve", handleResolveProposal);
+  router.get("/api/journeys/:roomId/quality-review", handleQualityReview);
 
   return router;
 }

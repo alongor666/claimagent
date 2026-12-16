@@ -1,5 +1,11 @@
 import { evaluateWorkOrders, noticeTargets, type WorkNotice } from "./work-orders";
 import { orchestrate } from "../agents/orchestrator";
+import {
+  getProposalStats,
+  listRoomProposals,
+  WELCOME_CAPABILITY_BOUNDARY,
+} from "../core/proposal-engine";
+import { reviewRoomConversation } from "../core/quality-judge";
 import { getCase, getDb } from "../store";
 import { sendCustomerSafeMessage, triggerHumanTakeover } from "./agent";
 import { lookup } from "./knowledge";
@@ -380,6 +386,7 @@ function welcomeMessage(run: Journey, needsHandover: boolean): string {
   if (!report.collision) lines.push(needsSafety ? "事故方数尚未记录，等现场安全后再补充。"
     : "事故方数尚未记录，方便时请回复“单方事故”或“多方事故”。");
   if (!needsHandover) lines.push("有问题直接发在群里。下方可查案件、补传资料，也能转人工。");
+  lines.push(WELCOME_CAPABILITY_BOUNDARY);
   return lines.join("\n");
 }
 
@@ -980,6 +987,22 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
     contactStatus: has(run, "contacted") ? "confirmed" : has(run, "contactOffered") ? "offered" : "unverified",
     ...(role === "adjuster" ? {
       ...(run.packId ? { escalations: run.escalations ?? [], ...(!summary && { answerStats: answerStats(roomId) }) } : {}),
+      ...(!summary ? {
+        proposals: listRoomProposals(getDb(), roomId, 20),
+        proposalStats: getProposalStats(getDb(), roomId),
+        qualityReview: "messages" in room
+          ? reviewRoomConversation({
+              roomId,
+              messages: room.messages.map((m) => ({
+                id: m.id,
+                senderRole: m.senderRole,
+                visibility: m.visibility,
+                body: m.body,
+              })),
+              receiptReceived: has(run, "receipt"),
+            })
+          : null,
+      } : {}),
       workOrders: projectWorkOrders(run),
       workHours: (run.workClock ?? 0) / 3600000,
       workNotices: (run.workNotices ?? []).map(notice => ({ ...notice, recipient: noticeTargets[notice.level] })),

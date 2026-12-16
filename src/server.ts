@@ -54,6 +54,7 @@ if (claimEnv !== "prod") {
   );
   const groupRouter = createGroupRouter(realtime);
   const chatStatic = express.static(path.join(process.cwd(), "web", "chat"));
+  const coreStatic = express.static(path.join(process.cwd(), "web", "core"));
 
   for (const mount of chatMounts) {
     app.use((req, res, next) => {
@@ -64,6 +65,7 @@ if (claimEnv !== "prod") {
       }
       next();
     });
+    app.use(`${mount}/core`, coreStatic);
     app.use(mount, groupRouter);
     app.use(mount, chatStatic);
   }

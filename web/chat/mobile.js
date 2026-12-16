@@ -4,6 +4,8 @@ import {
 
 import { caseInfo, stages } from "./case-info.js";
 import { isReference, renderEvidence } from "./evidence.js";
+import { renderProposalBar } from "./core/proposal-bar.js";
+import { renderQualityLedger } from "./core/quality-ledger.js";
 import { materials } from "./support.js";
 import { workOrders } from "./work-orders.js";
 
@@ -437,6 +439,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const shortcuts = el("nav", "shortcuts");
   shortcuts.setAttribute("aria-label", "客户快捷服务");
   shortcuts.hidden = true;
+  const proposalSlot = el("section", "proposal-slot");
+  proposalSlot.hidden = true;
+  let editingProposalId = null;
   const overview = el("aside", "overview scroll");
   overview.setAttribute("aria-label", "案件信息");
   overview.hidden = true;
@@ -463,7 +468,19 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   heading.querySelector(".bar-title").append(el("small", "", roleName[role]));
   const suggestions = el("div", "action-grid suggestions");
   stream.append(messages, suggestions);
-  phone.replaceChildren(heading, stage, stream, tasks, shortcuts, form, overview);
+  phone.replaceChildren(heading, stage, stream, tasks, shortcuts, proposalSlot, form, overview);
+
+  function jumpToMessage(messageId) {
+    if (sheet.open) sheet.close();
+    const target = messages.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
+    if (!target) {
+      announce("未在当前消息流中找到对应原话");
+      return;
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.classList.add("message--highlighted");
+    setTimeout(() => target.classList.remove("message--highlighted"), 2200);
+  }
 
   function showLatest() {
     if (stream.scrollHeight > stream.clientHeight) stream.scrollTop = stream.scrollHeight - stream.clientHeight;
@@ -743,6 +760,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   function messageView(item) {
     const mine = item.senderRole === role;
     const row = el("article", `message ${mine ? "mine" : "peer"} role-${item.senderRole}`);
+    row.dataset.messageId = item.id;
     const sender = item.visibility === "internal" ? "理赔岗参考 · 客户不可见"
       : item.senderRole === "agent" && item.senderName !== "AI 知识答复" ? "AI 理赔管家" : item.senderName;
     const name = el("span", "sender", sender);
@@ -799,6 +817,17 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (role === "adjuster" && state.joined) {
       const references = button("知识参考与规则", () => openSheet("知识参考与规则", serviceView("references"), "references"), "text");
       stage.insertBefore(references, stage.lastChild);
+      if (state.qualityReview) {
+        const badge = state.qualityReview.highRiskCount
+          ? `话术质检 · ${state.qualityReview.highRiskCount} 高风险`
+          : "话术质检";
+        const qc = button(badge, () => openSheet("协同提案与话术质检", renderQualityLedger({
+          proposalStats: state.proposalStats,
+          qualityReview: state.qualityReview,
+          onJumpMessage: jumpToMessage,
+        })), "text");
+        stage.insertBefore(qc, stage.lastChild);
+      }
     }
     if (state.packId) {
       const kit = button("合成资料", () => openSheet("本案体验资料", desk.dossier(state)), "text");
@@ -901,6 +930,44 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       tasks.append(panel);
     }
     renderServices();
+    if (role === "adjuster" && state.joined) {
+      const activeProposal = (state.proposals || []).find((p) => p.status === "pending" || p.status === "awaiting_callback") || null;
+      if (editingProposalId && activeProposal?.id !== editingProposalId) {
+        editingProposalId = null;
+      }
+      renderProposalBar(proposalSlot, {
+        proposal: activeProposal,
+        onResolve: async (proposal, payload) => {
+          const request = ++sequence;
+          const result = await api(endpoint + "/proposals/" + encodeURIComponent(proposal.id) + "/resolve", {
+            method: "POST",
+            json: payload,
+          });
+          editingProposalId = null;
+          if (result?.snapshot) render(result.snapshot, request);
+          else await reload();
+          announce(payload.action === "reject" ? "已驳回该提案" : "提案已采纳并发送");
+          showLatest();
+        },
+        onEditLoad: (proposal) => {
+          editingProposalId = proposal.id;
+          input.value = proposal.suggestedBody;
+          input.focus();
+          announce("已载入提案正文，微调后点击发送将记录改写差异");
+        },
+        onStatus: (msg, meta) => {
+          announce(msg);
+          if (meta?.stale || meta?.status === 409) {
+            editingProposalId = null;
+            void reload();
+          }
+        },
+      });
+    } else {
+      editingProposalId = null;
+      proposalSlot.hidden = true;
+      proposalSlot.replaceChildren();
+    }
     stream.hidden = !state.joined;
     const waiting = role === "adjuster" && state.handover && !state.assigned;
     send.disabled = waiting || sending;
@@ -1013,13 +1080,23 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     sending = send.disabled = true;
     try {
       const { requestId } = talkRequest;
-      if (talkRequest.first) await mutate("actions", { action: "humanReply", requestId, note: text });
+      if (role === "adjuster" && editingProposalId && !talkRequest.first) {
+        const pid = editingProposalId;
+        const result = await api(endpoint + "/proposals/" + encodeURIComponent(pid) + "/resolve", {
+          method: "POST",
+          json: { action: "edit_and_send", editedBody: text, requestId },
+        });
+        editingProposalId = null;
+        if (result?.snapshot) render(result.snapshot, ++sequence);
+        else await reload();
+      } else if (talkRequest.first) await mutate("actions", { action: "humanReply", requestId, note: text });
       else await mutate("talk", { text, requestId });
       if (input.value.trim() === text) input.value = "";
       talkRequest = undefined;
       showLatest();
     } catch (error) {
       announce(error.message);
+      if (error.status === 404 || error.status === 409) editingProposalId = null;
       if (error.status >= 400 && error.status < 500) talkRequest = undefined;
       if (error.status === 409) await reload();
     } finally {
