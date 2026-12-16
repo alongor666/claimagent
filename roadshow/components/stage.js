@@ -137,9 +137,13 @@ function paint(t) {
   for (const [id,who] of [["send","customer"],["respond","staff"],["claim","claim"]]) {
     $(id).classList.toggle("pressed", action?.[2] === who && action[1] - t < .6);
   }
-  $("caption").textContent = scene05.captions.findLast(([start]) => t >= start)[1];
+  const [, line, speaker] = scene05.captions.findLast(([start]) => t >= start);
+  if ($("line").textContent !== line) {
+    $("speaker").textContent = speaker;
+    $("line").textContent = line;
+  }
   $("seek").value = t;
-  $("time").textContent = $("filmTime").textContent = stamp(t) + " / 02:00";
+  $("time").textContent = $("filmTime").textContent = stamp(t / scene05.speed) + " / " + stamp(scene05.duration / scene05.speed);
   $("progress").style.setProperty("--played", (100 * t / scene05.duration) + "%");
 }
 draw(live);

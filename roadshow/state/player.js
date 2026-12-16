@@ -1,5 +1,5 @@
 const audio = $("audio");
-const {duration, actions, captions} = scene05;
+const {duration, actions, captions, speed} = scene05;
 const milestones = actions.map(([, end]) => [end]);
 let position = 0;
 let playing = false;
@@ -34,17 +34,18 @@ function tick() {
 }
 function manual() {
   stop();
-  $("soundStatus").textContent = "旁白不可用 · 已暂停，可用上下步或拖动查看字幕，点播放重试";
+  $("soundStatus").textContent = "配音不可用 · 已暂停，可用上下步或拖动查看字幕，点播放重试";
 }
 // 只调用设备本地中文音色；缺失时保留手动字幕。
 function fallback(id) {
   if (round !== id || !playing) return;
+  if (audio.hasAttribute("data-cast-required")) return manual();
   stop();
   const voice = window.speechSynthesis?.getVoices().find(v => v.localService && /^zh[-_]CN/i.test(v.lang));
   if (!voice || audio.muted) return manual();
   speech = playing = true;
   const token = round;
-  $("soundStatus").textContent = "正在使用本机中文朗读";
+  $("soundStatus").textContent = "四声配音不可用 · 正在使用本机单声朗读";
   function read(index) {
     if (token !== round) return;
     if (index >= captions.length) return jump(duration);
@@ -52,7 +53,7 @@ function fallback(id) {
     const utterance = new SpeechSynthesisUtterance(captions[index][1]);
     utterance.voice = voice;
     utterance.lang = "zh-CN";
-    utterance.rate = 1.05;
+    utterance.rate = speed;
     const start = performance.now(), offset = position;
     let ended = false;
     utterance.onend = () => { ended = true; };
@@ -60,7 +61,7 @@ function fallback(id) {
     window.speechSynthesis.speak(utterance);
     function update(now) {
       if (token !== round) return;
-      const t = offset + (now - start) / 1000;
+      const t = offset + (now - start) * speed / 1000;
       if (t > end + 10) return manual();
       show(Math.min(t, end));
       if (t >= end && ended) read(index + 1);
@@ -85,6 +86,8 @@ function play() {
     jump(duration);
   };
   if (audio.error) audio.load();
+  audio.playbackRate = speed;
+  audio.preservesPitch = true;
   audio.currentTime = position;
   audio.onwaiting();
   audio.play().then(() => { if (id === round) tick(); }).catch(fail);
@@ -102,7 +105,7 @@ $("seek").oninput = event => jump(Number(event.target.value));
 $("voice").onclick = () => {
   if (speech) stop();
   audio.muted = !audio.muted;
-  $("voice").textContent = audio.muted ? "旁白关" : "旁白开";
+  $("voice").textContent = audio.muted ? "配音关" : "配音开";
 };
 window.addEventListener("keydown", event => {
   if (shown === live || event.target.matches("input,textarea") || event.altKey || event.metaKey || event.ctrlKey) return;
@@ -117,7 +120,7 @@ function preview() {
   for (const role of roles) drafts[role] = [$(role).value, $(role).placeholder];
   $("live").hidden = true;
   $("sample").hidden = false;
-  $("source").textContent = "两分钟示范 · 模拟计时";
+  $("source").textContent = "四声演练 · 1.5× · 模拟计时";
   show(0);
 }
 $("demo").onclick = () => { preview(); play(); };

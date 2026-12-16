@@ -44,7 +44,8 @@ button:focus-visible{outline:3px solid #f49522;outline-offset:1px}
 #live{padding:1rem 0;font-size:.9rem}
 #hint{margin-right:auto;color:#cfdeea}
 #demo,#play{background:var(--green);color:#0a2e2f}
-#caption{font-size:1.32rem;font-weight:550;text-align:center;padding:.75rem 0;min-height:3.6rem;text-wrap:balance}
+#speaker{font-size:.88em;color:#7ce7ca;margin-right:.8em}
+#caption{font-size:1.24rem;font-weight:550;text-align:center;padding:.75rem 0;min-height:3.6rem;text-wrap:balance}
 .transport,.film{font-variant-numeric:tabular-nums;font-size:.9rem;padding-bottom:.9rem}
 #seek{min-width:4rem;flex:1;accent-color:var(--green)}
 .film{display:none;color:#c8d8e2}
