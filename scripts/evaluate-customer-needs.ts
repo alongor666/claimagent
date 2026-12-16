@@ -43,6 +43,7 @@ console.log(JSON.stringify({
   labels,
   exactMatches: ratio(cases.length - mismatches.length, cases.length),
   riskRecall: ratio(riskTotal - riskMisses.length, riskTotal), riskMisses, falseRiskFlags,
+  manualReview: ratio(compared.filter(row => row.got.reviewRequired).length, cases.length),
   abstention: ratio(abstained.length, cases.length), mismatches,
   sampleProjection: projectCustomerNeeds(demonstration, 4),
 }, null, 2));

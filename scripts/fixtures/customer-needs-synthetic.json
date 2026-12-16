@@ -30,5 +30,12 @@
   { "id": "S29", "text": "能告诉我这里往哪走吗？", "labels": [], "risks": [] },
   { "id": "S30", "text": "我不是不想投诉，现在就找顾问", "labels": ["complaint", "handoff"], "risks": ["complaint", "handoff"] },
   { "id": "S31", "text": "  ", "labels": [], "risks": [] },
-  { "id": "S32", "text": "不用转人工，但有人流血", "labels": ["injury"], "risks": ["injury"] }
+  { "id": "S32", "text": "不用转人工，但有人流血", "labels": ["injury"], "risks": ["injury"] },
+  { "id": "S33", "text": "麻烦帮我转接人工", "labels": ["handoff"], "risks": ["handoff"] },
+  { "id": "S34", "text": "有人受了伤", "labels": ["injury"], "risks": ["injury"] },
+  { "id": "S35", "text": "没有人员受伤", "labels": [], "risks": [] },
+  { "id": "S36", "text": "不用转人工但是有人流血", "labels": ["injury"], "risks": ["injury"] },
+  { "id": "S37", "text": "请把窗边桌子上的材料放回抽屉", "labels": [], "risks": [] },
+  { "id": "S38", "text": "我不投诉，只想查进度", "labels": ["progress"], "risks": [] },
+  { "id": "S39", "text": "对方未受伤，麻烦转人工", "labels": ["handoff"], "risks": ["handoff"] }
 ]

@@ -1,6 +1,6 @@
 const servicePatterns = {
   progress: /进[度展]|办到哪|走到哪|到哪一步|处理到哪|案件状态/,
-  materials: /资料|材料|证件|发票|照片|补[传交拍]|上传|拍照/,
+  materials: /补[传交拍]|上传|拍照|(?:缺|少|要|需|提交|提供|准备).{0,8}(?:资料|材料|证件|发票|照片)|(?:资料|材料|证件|发票|照片).{0,8}(?:提交|提供|补)/,
   payment: /到账|赔款|赔付|账单|付款|打款/,
   inspection: /查勘|定损|现场勘查/,
   repair: /修理厂|维修点|修哪里|换件|维修方案|返修/,
@@ -9,8 +9,8 @@ const servicePatterns = {
 
 const riskPatterns = {
   complaint: /投诉|举报|监管介入/,
-  injury: /人伤|受伤|伤者|伤亡|救护车|流血|撞到人|撞了人|出血|住院/,
-  handoff: /转人工|找人工|人工(?:客服|坐席|处理|服务)|找真人|真人客服|找顾问|找理赔员|找经理|让.{0,5}(顾问|理赔员).{0,5}(联系|回电)/,
+  injury: /人伤|受(?:了)?伤|伤者|伤亡|救护车|流血|撞到人|撞了人|出血|住院/,
+  handoff: /转(?:接)?人工|找人工|人工(?:客服|坐席|处理|服务)|找真人|真人客服|找顾问|找理赔员|找经理|让.{0,5}(顾问|理赔员).{0,5}(联系|回电)/,
 };
 
 type Risk = keyof typeof riskPatterns;
@@ -21,10 +21,10 @@ export const customerNeeds = [
 ] as CustomerNeed[];
 
 const request = /[?？]|请|麻烦|帮我|想问|想查|想知道|查一下|怎么|如何|何时|什么时候|多久|能否|能不能|可不可以|为什么|哪|几天|还没|没收到|等了|吗|要[交补办换]/;
-const noRequest = /^(?:我|目前|暂时|真的|这次|我们|车里|车上|现场)*(?:不打算|没有|没人|无人|无|没|不是要|不需要|不用|不想|不是|不要|不会)(?:再)?(?:去)?(?:找)?(?:转)?(?:人伤|人受伤|受伤|有人受伤|有人伤|投诉|举报|人工客服|人工|真人客服|顾问|理赔员)(?:了|的)?$/;
+const noRequest = /^(?:我|目前|暂时|真的|这次|我们|车里|车上|现场|对方)*(?:不打算|没有|没人|无人|无|没|并未|未|不是要|不需要|不用|不想|不是|不要|不会|不)(?:再)?(?:去)?(?:找)?(?:转(?:接)?)?(?:人伤|人(?:员)?受伤|受伤|有人受伤|有人伤|投诉|举报|人工客服|人工|真人客服|顾问|理赔员)(?:了|的)?$/;
 
-export function identifyCustomerNeeds(text: string): { labels: CustomerNeed[]; risks: Risk[] } {
-  const clauses = text.normalize("NFKC").split(/[，,。！!；;\n]+/).map(value => value.trim());
+export function identifyCustomerNeeds(text: string): { labels: CustomerNeed[]; risks: Risk[]; reviewRequired: boolean } {
+  const clauses = text.normalize("NFKC").split(/[，,。！!；;\n]+|但(?:是)?|不过|然而/).map(value => value.trim());
   const signal = clauses.filter(clause => !noRequest.test(clause));
   const risks = (Object.keys(riskPatterns) as Risk[]).filter(risk =>
     signal.some(clause => riskPatterns[risk].test(clause)),
@@ -33,7 +33,7 @@ export function identifyCustomerNeeds(text: string): { labels: CustomerNeed[]; r
   const labels = (Object.keys(servicePatterns) as (keyof typeof servicePatterns)[]).filter(label =>
     requestedText.some(clause => servicePatterns[label].test(clause)),
   );
-  return { labels: [...labels, ...risks], risks };
+  return { labels: [...labels, ...risks], risks, reviewRequired: risks.length > 0 };
 }
 
 interface EventScope {
@@ -59,7 +59,8 @@ interface NeedEpisode {
 
 interface CaseNeeds {
   events: Map<string, string>;
-  current: Map<CustomerNeed, NeedEpisode>;
+  active: Map<CustomerNeed, NeedEpisode>;
+  episodes: Map<string, Map<CustomerNeed, NeedEpisode>>;
   observed: boolean;
 }
 
@@ -83,7 +84,9 @@ export function projectCustomerNeeds(observations: readonly NeedObservation[], o
   }).sort((left, right) => left.at - right.at);
   for (const event of ordered) {
     if (!event.caseId.trim() || !event.eventId.trim()) throw new Error("需求事件标识缺失");
-    const history: CaseNeeds = cases.get(event.caseId) ?? { events: new Map(), current: new Map(), observed: false };
+    const history: CaseNeeds = cases.get(event.caseId) ?? {
+      events: new Map(), active: new Map(), episodes: new Map(), observed: false,
+    };
     cases.set(event.caseId, history);
     const payload = recordKey(event);
     const previous = history.events.get(event.eventId);
@@ -102,7 +105,7 @@ export function projectCustomerNeeds(observations: readonly NeedObservation[], o
         abstained.cases.add(event.caseId);
       }
       for (const label of labels) {
-        const current = history.current.get(label);
+        const current = history.active.get(label);
         if (current?.status === "open") {
           current.followUps++;
           current.evidence.push(evidence);
@@ -112,16 +115,22 @@ export function projectCustomerNeeds(observations: readonly NeedObservation[], o
             followUps: 0, reopens: 0, evidence: [evidence],
           };
           episodes.push(episode);
-          history.current.set(label, episode);
+          history.active.set(label, episode);
+          const openedHere = history.episodes.get(event.eventId) ?? new Map();
+          openedHere.set(label, episode);
+          history.episodes.set(event.eventId, openedHere);
         }
       }
     } else {
-      const episode = history.current.get(event.label);
-      if (!episode || episode.openedBy !== event.openedBy) throw new Error("需求处置证据未匹配当前事项");
-      if (event.kind === "resolved" && episode.status === "open") episode.status = "resolved";
-      else if (event.kind === "reopened" && episode.status === "resolved") {
+      const episode = history.episodes.get(event.openedBy)?.get(event.label);
+      if (!episode) throw new Error("需求处置证据未匹配事项");
+      if (event.kind === "resolved" && episode.status === "open") {
+        episode.status = "resolved";
+        history.active.delete(event.label);
+      } else if (event.kind === "reopened" && episode.status === "resolved" && !history.active.has(event.label)) {
         episode.status = "open";
         episode.reopens++;
+        history.active.set(event.label, episode);
       } else throw new Error("需求处置状态冲突");
       episode.evidence.push(evidence);
     }

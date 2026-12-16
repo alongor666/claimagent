@@ -15,12 +15,12 @@ const resolved: NeedObservation = {
 describe("合成客户需求", () => {
   it("区分复合诉求、明确否定以及否定旁的其他高风险信号", () => {
     expect(identifyCustomerNeeds("车里没人受伤，对方在流血，赔款多久到账、还要补传哪些资料？"))
-      .toEqual({ labels: ["materials", "payment", "injury"], risks: ["injury"] });
+      .toEqual({ labels: ["materials", "payment", "injury"], risks: ["injury"], reviewRequired: true });
     expect(identifyCustomerNeeds("我不是要投诉，只想查理赔进度"))
-      .toEqual({ labels: ["progress"], risks: [] });
+      .toEqual({ labels: ["progress"], risks: [], reviewRequired: false });
     expect(identifyCustomerNeeds("没有人受伤。等了很久，我要找真人。"))
-      .toEqual({ labels: ["handoff"], risks: ["handoff"] });
-    expect(identifyCustomerNeeds("资料已经发了，谢谢")).toEqual({ labels: [], risks: [] });
+      .toEqual({ labels: ["handoff"], risks: ["handoff"], reviewRequired: true });
+    expect(identifyCustomerNeeds("资料已经发了，谢谢")).toEqual({ labels: [], risks: [], reviewRequired: false });
   });
 
   it("按案与意图去重，追问独立计数，未分类病例进入可观测分母", () => {
@@ -59,11 +59,24 @@ describe("合成客户需求", () => {
     )).toBe(true);
   });
 
+  it("同类后续事项办结后仍可按证据重开原事项", () => {
+    const second: NeedObservation = { ...repeated, at: 13 };
+    const secondClosed: NeedObservation = { ...resolved, eventId: "示例办结二", at: 14, openedBy: second.eventId };
+    const firstReopened: NeedObservation = { ...resolved, kind: "reopened", eventId: "示例重开一", at: 15 };
+    expect(() => projectCustomerNeeds([first, resolved, second, firstReopened], 15)).toThrow("状态冲突");
+    const result = projectCustomerNeeds([first, resolved, second, secondClosed, firstReopened], 15);
+    expect(result.episodes.filter(item => item.label === "materials")).toMatchObject([
+      { openedBy: first.eventId, status: "open", reopens: 1 },
+      { openedBy: second.eventId, status: "resolved", reopens: 0 },
+    ]);
+  });
+
   it("可用仓内标注集复跑离线评估，结果不包含消息原文", () => {
     const output = execFileSync(process.execPath, ["--import", "tsx", "scripts/evaluate-customer-needs.ts"], { encoding: "utf8" });
     expect(JSON.parse(output)).toMatchObject({
-      dataset: "合成手工标注基线", samples: 32,
-      exactMatches: { numerator: 32, denominator: 32 },
+      dataset: "合成手工标注基线", samples: 39,
+      exactMatches: { numerator: 39, denominator: 39 },
+      manualReview: { numerator: 12, denominator: 39 },
       riskMisses: [], falseRiskFlags: [], mismatches: [],
       sampleProjection: expect.objectContaining({
         observedCases: 2,
