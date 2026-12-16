@@ -15,7 +15,7 @@
 - **一切改动走分支 + PR**；禁止直推 `main`，禁止强推、禁止删除主干。
 - 合并前必需检查全绿：`CI`（typecheck + unit test + governance + sanitization）。
 - PR 不要求固定批准人数。按需发起独立评审，结论直接留在 PR，详见 [决策 0004](docs/decisions/0004-optional-pr-review.md)。
-- **Agent 权限**：可建分支、提 PR、评论；仅可合并 owner 明确授权的指定 PR，不可发布，不得擅改保护规则。
+- **Agent 权限**：可建分支、提 PR、评论，并按 [决策 0015](docs/decisions/0015-agent-pr-merge.md) 合并职责范围内通过门禁的 PR。不得自行发布或擅改保护规则。
 - 未解决的严重正确性、安全或数据问题阻塞合并；作者不得单方降级或关闭。
 - 合并后检查实际合并提交；主干 CI 绿才算完成。
 
