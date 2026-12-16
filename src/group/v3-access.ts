@@ -91,8 +91,10 @@ export function markV3Read(session: AuthSession) {
 function overview({ room_id, role, pack_id }: Membership, actor: string) {
   const room = getRoom(room_id)!;
   const { roomId, caseId, stage, joined, intake, handover, assigned, events, workOrders, promises } = journeySnapshot(room_id, role, true);
+  // 与网页 isReference 保持一致，参考卡不在聊天流中，岗位升级提醒仍须计入。
   const unread = joined ? Number(getDb().prepare(`SELECT count(*) AS total FROM group_messages
     WHERE room_id=? AND sender_role<>? AND recalled_at IS NULL AND (visibility='all' OR ?='adjuster')
+      AND NOT (visibility='internal' AND COALESCE(json_extract(card_json,'$.title'),'') IN ('岗位知识参考','群内规则执行'))
       AND rowid>COALESCE((SELECT position FROM group_v3_seen WHERE room_id=? AND actor=?),0)`)
     .get(roomId, role, role, roomId, actor)?.total) : 0;
   const urgent = role === "adjuster" && ((handover && !events.some(e => e.key === "humanReply"))
@@ -136,7 +138,7 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   router.get("/api/v3/quality", identify, (_req, res) => {
     const mine = memberships(res).filter(m => m.role === "adjuster");
     if (!mine.length) return void res.status(403).json({ error: "仅限理赔顾问" });
-    res.json({ cases: mine.map(m => journeyQualitySnapshot(m.room_id)) });
+    res.json({ asOf: Date.now(), cases: mine.map(m => journeyQualitySnapshot(m.room_id)) });
   });
   router.post("/api/v3/rooms/:roomId/session", identify, (req, res) => {
     if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });

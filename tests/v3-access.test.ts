@@ -154,6 +154,7 @@ describe("V3 合成席位和旧群隔离", () => {
       await act("c01", token, "contacted");
       await act("a01", staff, "groupCreated");
       await act("c01", token, "joined");
+      await call("a01", journey, { token: staff });
       await call("c01", journey + "/talk", { token, body: { text: "请问我的案件进度", requestId: crypto.randomUUID() } });
       const quality = await call("a01", "v3/quality");
       expect(quality.cases).toMatchObject([{ roomId, packId: "01" }]);
@@ -165,7 +166,9 @@ describe("V3 合成席位和旧群隔离", () => {
         expect(Object.keys(event).every(key => ["key", "at", "simulatedBy"].includes(key))).toBe(true);
       }
       const unread = (await call("a01", "v3/rooms")).rooms[0].unread;
-      expect(unread).toBeGreaterThan(0);
+      // 顾问只看到客户问题与进度回答，知识和规则两张卡在专门的视图中。
+      expect(unread).toBe(2);
+      expect(quality.asOf).toEqual(expect.any(Number));
       expect((await call("a01", journey + "?peek=1", { token: staff })).roomId).toBe(roomId);
       expect((await call("a01", "v3/rooms")).rooms[0].unread).toBe(unread);
       await call("a01", journey, { token: staff });

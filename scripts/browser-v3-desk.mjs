@@ -85,9 +85,9 @@ async function shared() {
     await button(advisor,"发送反馈约定").click();
     await visible(customer,"下次反馈约定");
     await advisor.getByRole("button",{name:/^反馈进展/}).click();
-    await advisor.locator("dialog textarea").fill("查勘员已确认照片清晰，下一步安排定损。");
+    await advisor.locator("dialog textarea").fill("我正在联系查勘员核实到场安排，确认后会在群里告诉您。");
     await button(advisor,"发送跟进结果").click();
-    await visible(customer,"下一步安排定损");
+    await visible(customer,"正在联系查勘员核实到场安排");
     await snap(customer,"customer");
     await snap(advisor,"advisor");
     await select("01");

@@ -50,10 +50,10 @@ export function measureCases(cases, now=Date.now()) {
   };
 }
 
-export function qualityView(cases, select) {
+export function qualityView(cases, asOf, select) {
   const view=el("div","sheet-content kit");
-  const {metrics,scores,turns}=measureCases(cases);
-  view.append(el("small","","合成演练 · 当前获授权的 "+cases.length+" 起案件 · 截至 "+new Date().toLocaleTimeString("zh-CN")),
+  const {metrics,scores,turns}=measureCases(cases,asOf);
+  view.append(el("small","","合成演练 · 当前获授权的 "+cases.length+" 起案件 · 截至 "+new Date(asOf).toLocaleTimeString("zh-CN")),
     el("p","","实时时钟从请求开始计算。未满 60 秒的待回复不进入达标率，超时仍未回复计为未达标。代演独立标注。"));
   for (const [title,rows] of [["服务跟进",metrics],["客户自愿评分",scores]]) {
     view.append(el("strong","",title));
@@ -70,7 +70,7 @@ export function qualityView(cases, select) {
     if (turn) view.append(el("small","", (turn.assisted?"有代演 · ":"")+(turn.reply?"已回应":turn.claim?"已认领":"未认领")+" · "+time(turn.ms)));
     for (const p of s.promises ?? []) view.append(el("small","",
       "约定反馈 "+new Date(p.dueAt).toLocaleTimeString("zh-CN")+" · "+
-      (p.sentAt ? p.sentAt<=p.dueAt ? "按时反馈" : "逾期补发" : p.dueAt<=Date.now() ? "已到期" : "待反馈")));
+      (p.sentAt ? p.sentAt<=p.dueAt ? "按时反馈" : "逾期补发" : p.dueAt<=asOf ? "已到期" : "待反馈")));
     if (s.ratings) view.append(el("small","","关怀 / 掌控 / 速度 / 便捷　"+s.ratings.join(" / ")));
     for (const step of s.escalations) view.append(el("p","flag",step.seconds+" 秒 · 已提醒"+step.target+" · "+new Date(step.at).toLocaleTimeString("zh-CN")));
   }

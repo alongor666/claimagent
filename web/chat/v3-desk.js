@@ -102,8 +102,8 @@ export function startDesk({ open, close, openSheet }) {
   byId("quality").onclick = async () => {
     const mine = revision;
     try {
-      const {cases} = await api("api/v3/quality");
-      if (mine === revision) openSheet("服务质量 · 本人案件", qualityView(cases, id => {
+      const {cases,asOf} = await api("api/v3/quality");
+      if (mine === revision) openSheet("服务质量 · 本人案件", qualityView(cases, asOf, id => {
         const room = rows.find(r => r.roomId === id);
         if (room) choose(room);
       }));
