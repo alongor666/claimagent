@@ -1,0 +1,117 @@
+.evidence-panel {
+  display: grid;
+  gap: 18px;
+  color: var(--ink);
+}
+
+.evidence-panel__visibility {
+  margin: 0;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.evidence-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.evidence-section h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.evidence-section__hint,
+.evidence-card__summary,
+.evidence-card__meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.evidence-list {
+  display: grid;
+  gap: 9px;
+}
+
+.evidence-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass);
+  overflow-wrap: anywhere;
+}
+
+.evidence-card--knowledge {
+  border-color: #dfbf7c;
+  background: #fffaf0;
+}
+
+.evidence-card__heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.evidence-card__heading strong {
+  font-size: 13px;
+}
+
+.evidence-card__heading time,
+.evidence-card__note {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.evidence-reference {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgb(24 51 74 / 12%);
+}
+
+.evidence-reference__kind {
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.evidence-reference__source {
+  font-size: 12px;
+}
+
+.evidence-reference p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.evidence-reference--keywords {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 8px;
+  background: var(--glass);
+}
+
+.evidence-card__note {
+  white-space: normal;
+}
+
+.evidence-empty {
+  margin: 0;
+  padding: 10px;
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--glass);
+  font-size: 12px;
+}
+.evidence-history summary { color: var(--blue); font-size: 13px; padding: 10px 0; }
+.evidence-history .evidence-card { margin-bottom: 8px; }
+.evidence-rule-row { display: grid; grid-template-columns: 62px 1fr; gap: 6px; align-items: baseline; font-size: 13px; }

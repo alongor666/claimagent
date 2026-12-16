@@ -22,7 +22,7 @@ function short(value: unknown, limit: number): value is string {
   return typeof value === "string" && !!value.trim() && value.length <= limit;
 }
 
-// 只加载部署时单独提供的脱敏摘要，原件、检索词和路径均不返回前端。
+// 只加载部署时单独提供的脱敏摘要。原件、索引路径和未命中的词不出现在岗位卡上。
 export function readLibrary(file: string): Library | null {
   try {
     const data: Library = JSON.parse(readFileSync(file, "utf8"));
@@ -63,23 +63,29 @@ export function lookup(question: string, source = library): { card: ClaimCard; e
   if (!source) return { card };
 
   const query = normalize(question);
-  const hits = source.topics.map(topic => ({
-    topic,
-    score: topic.terms.reduce((sum, term) => sum + (query.includes(normalize(term)) ? term.length : 0), 0),
-  })).filter(hit => hit.score > 0).sort((a, b) => b.score - a.score).slice(0, 2);
-  card.subtitle = hits.length ? "按问题检索。调研仅供参考，不能替代手册或个案核实。"
+  const hits = source.topics.map(topic => {
+    const terms = topic.terms.filter(term => query.includes(normalize(term)));
+    return { topic, terms, score: terms.reduce((sum, term) => sum + term.length, 0) };
+  }).filter(hit => hit.score > 0).sort((a, b) => b.score - a.score).slice(0, 2);
+  card.subtitle = hits.length ? "找到相关资料。调研仅供参考，个案请由理赔岗核实。"
     : "没有匹配的知识，请向经办人员核实。";
   card.note = "资料版本 " + source.version;
-  card.rows = hits.flatMap(({ topic }) => topic.refs.map(item => ({
-    label: [item.kind === "handbook" ? "手册" : "调研", topic.title, item.ref].join(" · "),
-    value: item.summary,
-  })));
+  if (hits.length) {
+    const matchedTerms = [...new Set(hits.flatMap(hit => hit.terms))];
+    card.rows = [
+      { label: "匹配词", value: matchedTerms.join("、") },
+      ...hits.flatMap(({ topic }) => topic.refs.map(item => ({
+        label: [item.kind === "handbook" ? "手册" : "调研", topic.title, item.ref].join(" · "),
+        value: item.summary,
+      }))),
+    ];
+  }
   // 只把排名第一的主题交给模型。只有调研或主题并列时，留给理赔岗判断。
   const best = hits[0];
   const handbook = best?.topic.refs.find(item => item.kind === "handbook");
   if (!handbook || hits[1]?.score === best.score) return { card };
   return { card, evidence: {
-    topic: best.topic.title, terms: best.topic.terms.filter(term => query.includes(normalize(term))).slice(0, 4),
+    topic: best.topic.title, terms: best.terms.slice(0, 4),
     summary: handbook.summary, ref: handbook.ref,
     approvedReply: short(handbook.approvedReply, 120) ? handbook.approvedReply.normalize("NFKC").trim() : undefined,
   } };

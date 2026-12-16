@@ -32,6 +32,14 @@ describe("合成问答的检索和生成", () => {
     expect(lookup(question, { ...library, topics: [{ ...topic, refs: topic.refs.slice(1) }] }).evidence).toBeUndefined();
     expect(lookup(question, { ...library, topics: [topic, topic] }).evidence).toBeUndefined();
   });
+  it("岗位卡只列出实际命中的检索词", () => {
+    const topic = library.topics[0];
+    const source = { ...library, topics: [{ ...topic, terms: [...topic.terms, "上传附件"] }] };
+    expect(lookup("拍 照怎么拍？", source).card.rows).toContainEqual({ label: "匹配词", value: "拍照" });
+    expect(JSON.stringify(lookup("拍 照怎么拍？", source).card)).not.toContain("上传附件");
+    expect(lookup("绿卡", source).card.rows).toEqual([]);
+    expect(lookup("拍照", null).card.rows).toEqual([]);
+  });
   it("只外发受控主题词和一条手册摘要，不夹带客户原话或内部标识", async () => {
     const request = vi.fn().mockResolvedValue(response("请把蓝卡四角都拍进画面。"));
     vi.stubGlobal("fetch", request);
@@ -66,6 +74,88 @@ describe("实时演练的异步问答（合成）", () => {
     store.initGroupStore();
     journey = await import("../src/group/journey");
   });
+  function join(report: Record<string, unknown> = {}) {
+    const { roomId } = journey.startJourney({ scenario: "onsite", requestId: crypto.randomUUID(),
+      safe: true, injury: false, drivable: true, rescue: false, ...report });
+    const action = { action: "joined", requestId: crypto.randomUUID() };
+    journey.applyJourneyAction(roomId, "customer", action);
+    journey.applyJourneyAction(roomId, "customer", action);
+    return roomId;
+  }
+  function talk(roomId: string, text: string) {
+    return journey.talkInJourney(roomId, "customer", { text, requestId: crypto.randomUUID() });
+  }
+  it("欢迎复用报案要点，只追问缺失方数，重复入群不会重复欢迎", () => {
+    const known = journey.journeySnapshot(join({ collision: "single" }), "customer");
+    expect(known.events.filter(event => event.key === "welcome")).toHaveLength(1);
+    const welcome = known.messages.find(message => message.senderRole === "agent")?.body;
+    expect(welcome).toContain("我是本群的理赔服务助理");
+    expect(welcome).toContain("单方事故");
+    expect(welcome).toContain("理赔顾问");
+    expect(welcome).not.toContain("单方事故”或“多方事故");
+    const unknown = journey.journeySnapshot(join(), "customer");
+    expect(unknown.messages.find(message => message.senderRole === "agent")?.body).toContain("单方事故”或“多方事故");
+  });
+  it("救援和现场安全分开提示，顾问接手前仍显示请求状态", () => {
+    const rescue = journey.journeySnapshot(join({ drivable: false }), "customer");
+    expect(rescue.messages[0]?.body).toContain("救援安排");
+    expect(rescue.messages[0]?.body).not.toMatch(/已派车|已安排救援/);
+    const unsafe = journey.journeySnapshot(join({ safe: false, injury: true }), "customer");
+    expect(unsafe.messages[0]?.body).toContain("现场安全和人伤");
+    expect(unsafe.messages[0]?.body).not.toContain("单方事故”或“多方事故");
+    expect(unsafe.messages.some(message => message.card?.title === "已发出人工接手请求")).toBe(true);
+    expect(unsafe.assigned).toBeNull();
+  });
+  it("本案查询按事件作答，人工协助优先且接手中继续保留内部知识卡", () => {
+    const roomId = join({ collision: "single" });
+    talk(roomId, "查我的案件");
+    expect(journey.journeySnapshot(roomId, "customer").messages.at(-1)?.body).toContain("报案已受理");
+    talk(roomId, "补传资料");
+    expect(journey.journeySnapshot(roomId, "customer").messages.at(-1)?.body).toContain("当前没有需要您补交的材料");
+    talk(roomId, "别的案件现在到哪一步");
+    expect(journey.journeySnapshot(roomId, "customer").messages.at(-1)?.senderRole).toBe("customer");
+    talk(roomId, "我想投诉，查我的案件");
+    expect(journey.journeySnapshot(roomId, "customer").messages.at(-1)?.card?.title).toBe("已发出人工接手请求");
+    expect(journey.journeySnapshot(roomId, "adjuster").messages.at(-1)?.card?.rows)
+      .toContainEqual({ label: "规则", value: "人工协助" });
+    journey.applyJourneyAction(roomId, "adjuster", { action: "humanClaim", requestId: crypto.randomUUID() });
+    talk(roomId, "补传资料");
+    expect(journey.journeySnapshot(roomId, "customer").messages.at(-1)?.senderRole).toBe("customer");
+    expect(journey.journeySnapshot(roomId, "adjuster").messages.at(-1)?.card?.title).toBe("岗位知识参考");
+  });
+  it("拍照和补传快捷问题依本案的首张照片、预检与补拍结果答复", () => {
+    const roomId = join({ collision: "single" });
+    const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+    const reply = () => journey.journeySnapshot(roomId, "customer").messages.at(-1)?.body;
+    talk(roomId, "照片要怎么拍？");
+    expect(reply()).toContain("群内任务的指引");
+    journey.applyJourneyAction(roomId, "adjuster", {
+      action: "firstReply", requestId: crypto.randomUUID(), note: "我来安排现场查勘。",
+    });
+    journey.applyJourneyAction(roomId, "adjuster", { action: "onsite", requestId: crypto.randomUUID() });
+    talk(roomId, "我的案件到哪一步了？");
+    expect(reply()).toContain("已确认完成现场查勘");
+    talk(roomId, "我还要补什么资料？");
+    expect(reply()).toContain("提交首张车损照片");
+    journey.applyJourneyAction(roomId, "customer", { action: "photo", requestId: crypto.randomUUID(), photo });
+    talk(roomId, "照片要怎么拍？");
+    expect(reply()).toContain("清晰的受损部位近照");
+    journey.applyJourneyAction(roomId, "customer", { action: "rephoto", requestId: crypto.randomUUID(), photo });
+    talk(roomId, "我还要补什么资料？");
+    expect(reply()).toContain("已收到您补拍的近照");
+    for (const action of ["photoConfirmed", "plan"]) {
+      journey.applyJourneyAction(roomId, "adjuster", { action, requestId: crypto.randomUUID() });
+    }
+    journey.applyJourneyAction(roomId, "customer", { action: "review", requestId: crypto.randomUUID() });
+    talk(roomId, "我的案件到哪一步了？");
+    expect(reply()).toContain("复核申请，等待定损员接收");
+    expect(journey.journeySnapshot(roomId, "customer").messages.some(m => m.card?.title === "群内规则执行")).toBe(false);
+    const rules = journey.journeySnapshot(roomId, "adjuster").messages
+      .filter(m => m.card?.title === "群内规则执行").flatMap(m => m.card?.rows ?? []);
+    expect(rules).toContainEqual({ label: "规则", value: "本案进度查询" });
+    expect(rules).toContainEqual({ label: "规则", value: "本案补件查询" });
+    expect(rules).toContainEqual({ label: "规则", value: "拍照指引" });
+  });
   function start(text = "拍照有什么要求？") {
     vi.stubEnv("CLAIM_KNOWLEDGE_MODEL", config.model);
     vi.stubEnv("CLAIM_KNOWLEDGE_BASE", config.baseUrl);
@@ -79,7 +169,7 @@ describe("实时演练的异步问答（合成）", () => {
   }
   it("常规问题才自动发言，涉及理赔争议只能产生草稿", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => response("请拍全蓝卡四角。")));
-    for (const [text, automatic] of [["怎么拍照", true], [question, false], ["拍照后赔多少", false]] as const) {
+    for (const [text, automatic] of [["怎么拍照", true], ["拍照有要求吗？", true], ["照片要怎么拍？", true], [question, false], ["拍照后赔多少", false]] as const) {
       const job = start(text);
       expect(job.automatic).toBe(automatic);
       expect(await finishAnswer(job)).toBe(true);

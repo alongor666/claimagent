@@ -15,9 +15,9 @@ describe("岗位知识检索（合成）", () => {
       { kind: "survey" as const, ref: "S-test:3-4", summary: "建议增加图标。" },
     ],
   }] };
-  it("命中时区分手册与调研，不返回检索词或客户输入", () => {
+  it("命中时区分手册与调研，只列匹配词，不返回完整词表或原问题", () => {
     const card = knowledgeCard("蓝 卡是什么？", source);
-    expect(card.rows?.map(row => row.label)).toEqual(["手册 · 样例任务 · H-test:1-2", "调研 · 样例任务 · S-test:3-4"]);
+    expect(card.rows?.map(row => row.label)).toEqual(["匹配词", "手册 · 样例任务 · H-test:1-2", "调研 · 样例任务 · S-test:3-4"]);
     expect(JSON.stringify(card)).not.toMatch(/蓝色卡片|蓝 卡/);
   });
   it("未命中和知识未就绪分别提示，不编造答案", () => {

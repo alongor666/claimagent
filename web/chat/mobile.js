@@ -2,15 +2,19 @@ import {
   baseDirectoryUrl, connectRealtime, copyText, createApiClient, el, fmtMoney, generateSyntheticClaimPhoto,
 } from "./client.js";
 
+import { caseInfo, stages } from "./case-info.js";
+import { isReference, renderEvidence } from "./evidence.js";
+import { materials } from "./support.js";
+
 const phone = document.querySelector("#mobile");
 const sheet = document.querySelector("#sheet");
 const announcement = document.querySelector("#announcement");
 const plainApi = createApiClient();
-const stages = ["报案", "入群接待", "查勘", "定损", "核损", "赔付结案", "回访"];
 const roleName = { customer: "微信 · 客户", adjuster: "企业微信 · 理赔岗" };
 const tileIcon = { quick: "↗", onsite: "◈", night: "☾" };
 const store = sessionStorage;
 let channel;
+let activeResize;
 let generation = 0;
 let pendingRefresh = false;
 let announceTimer;
@@ -65,6 +69,7 @@ function restoreUrl(roomId, role) {
 }
 
 function stop() {
+  activeResize?.disconnect();
   channel?.close();
   channel = null;
   if (sheet.open) sheet.close();
@@ -87,12 +92,14 @@ function actionLink(text, href, variant = "quiet") {
   return node;
 }
 
-function openSheet(title, content) {
+function openSheet(title, content, view = "") {
+  sheet.dataset.view = view;
   const header = el("header", "sheet-head");
   const heading = el("h2", "", title);
   heading.id = "sheet-title";
   header.append(heading, button("关闭", () => sheet.close(), "text"));
   sheet.replaceChildren(header, content);
+  sheet.scrollTop = 0;
   if (!sheet.open) sheet.showModal();
 }
 
@@ -331,6 +338,12 @@ async function group(roomId, role) {
   const messages = el("div", "messages");
   messages.setAttribute("aria-label", "群消息");
   const tasks = el("section", "tasks");
+  const shortcuts = el("nav", "shortcuts");
+  shortcuts.setAttribute("aria-label", "客户快捷服务");
+  shortcuts.hidden = true;
+  const overview = el("aside", "overview scroll");
+  overview.setAttribute("aria-label", "案件信息");
+  overview.hidden = true;
   const form = el("form", "composer glass");
   const input = el("textarea", "composer-input");
   input.placeholder = "在专属群里留言";
@@ -348,25 +361,50 @@ async function group(roomId, role) {
   const more = button("群详情", () => showGroupInfo(), "text");
   const heading = top(back, "专属理赔群", more);
   heading.querySelector(".bar-title").append(el("small", "", roleName[role]));
-  stream.append(messages);
-  phone.replaceChildren(heading, stage, stream, tasks, form);
+  const suggestions = el("div", "action-grid suggestions");
+  stream.append(messages, suggestions);
+  phone.replaceChildren(heading, stage, stream, tasks, shortcuts, form, overview);
 
   function showLatest() {
     if (stream.scrollHeight > stream.clientHeight) stream.scrollTop = stream.scrollHeight - stream.clientHeight;
   }
   stream.addEventListener("load", showLatest, true);
+  const resize = new ResizeObserver(showLatest);
+  resize.observe(stream);
+  activeResize = resize;
 
-  function showReferences(item) {
-    const content = el("div", "sheet-content");
-    const source = item.card;
-    content.append(el("p", "muted", "仅理赔岗可见 · " + source.subtitle));
-    for (const row of source.rows || []) {
-      const box = el("section", "notice");
-      box.append(el("strong", "", row.label), el("p", "", row.value));
-      content.append(box);
+  function draft(text) {
+    sheet.close();
+    if (input.value.trim()) announce("已保留原草稿，请先处理");
+    else input.value = text;
+    input.focus();
+  }
+
+  function serviceView(view) {
+    if (view === "references") return renderEvidence(state, role);
+    if (view === "materials") return materials(state, takeAction, draft);
+    const info = caseInfo(state, role);
+    if (state.bill) info.append(button("查看赔款明细", () => showBill(state.bill), "secondary"));
+    if (role === "customer") info.append(button("填入问题 · 我的案件到哪一步了？", () => draft("我的案件到哪一步了？"), "secondary"));
+    return info;
+  }
+
+  function renderServices() {
+    shortcuts.hidden = role !== "customer" || !state.joined;
+    overview.hidden = !state.joined;
+    if (state.joined) overview.replaceChildren(caseInfo(state, role));
+    if (!shortcuts.hidden) {
+      const help = state.actions.find(action => action.id === "human");
+      const label = state.assigned ? "已接手" : state.handover ? "等待接手" : "转人工";
+      const ask = button(label, () => takeAction(help, ask));
+      ask.disabled = !help;
+      if (help) ask.dataset.action = "human";
+      shortcuts.replaceChildren(
+        button("查看我的案件", () => openSheet("我的案件", serviceView("case"), "case")),
+        button("补传资料", () => openSheet("补传资料", serviceView("materials"), "materials")), ask);
     }
-    if (source.note) content.append(el("small", "muted", source.note));
-    openSheet("岗位知识参考", content);
+    const view = sheet.dataset.view;
+    if (sheet.open && view) sheet.lastElementChild.replaceWith(serviceView(view));
   }
 
   function showGroupInfo() {
@@ -467,11 +505,9 @@ async function group(roomId, role) {
     step.append(progress);
     stage.append(step, button("进度与时间 ›", () => showProgress(state), "text"));
 
-    const isReference = item => item.visibility === "internal" && item.card?.title === "岗位知识参考";
-    const knowledge = role === "adjuster" && state.messages.findLast(isReference);
-    if (knowledge) {
-      const count = knowledge.card.rows.length;
-      stage.insertBefore(button(count ? `知识参考 · ${count}` : "知识参考", () => showReferences(knowledge), "text"), stage.lastChild);
+    if (role === "adjuster" && state.joined) {
+      const references = button("知识参考与规则", () => openSheet("知识参考与规则", serviceView("references"), "references"), "text");
+      stage.insertBefore(references, stage.lastChild);
     }
     const signature = items => items.map(item => item.id + (item.recalledAt || "")).join(" ");
     const changed = !prior || signature(prior.messages) !== signature(state.messages);
@@ -483,6 +519,12 @@ async function group(roomId, role) {
       for (const item of state.messages.slice(incremental ? previous.length : 0)) {
         if (!isReference(item)) messages.append(messageView(item));
       }
+    }
+    suggestions.replaceChildren();
+    if (role === "customer" && state.joined && !state.handover && state.messages.length === 1) {
+      const choices = state.reportLine.includes("事故方数待补充")
+        ? ["单方事故", "多方事故"] : ["我的案件到哪一步了？", "照片要怎么拍？"];
+      for (const text of choices) suggestions.append(button(text, () => draft(text), "secondary"));
     }
     tasks.replaceChildren();
     if (!state.joined) {
@@ -529,18 +571,13 @@ async function group(roomId, role) {
       panel.append(items);
       tasks.append(panel);
     }
-    const help = state.actions.find(action => action.id === "human");
-    if (help) {
-      const ask = button(help.label, () => takeAction(help, ask), "text");
-      ask.dataset.action = "human";
-      tasks.append(ask);
-    }
+    renderServices();
     stream.hidden = !state.joined;
     const waiting = role === "adjuster" && state.handover && !state.assigned;
     send.disabled = waiting || sending;
     input.placeholder = waiting ? "请先接手群聊，可先输入草稿" :
       state.actions.some(item => item.id === "humanReply") ? "写明下一步后点上方记录，回车仅发消息" : "在专属群里留言";
-    if (changed) showLatest();
+    if (changed || prior?.stage !== state.stage) showLatest();
   }
 
   async function reload() {
@@ -562,9 +599,13 @@ async function group(roomId, role) {
   }
 
   const retries = new Map();
+  const inFlight = new Set();
 
   async function takeAction(item, trigger) {
     async function sendAction(note, submit, status) {
+      if (inFlight.has(item.id)) return;
+      inFlight.add(item.id);
+      const fromMaterials = sheet.open && sheet.contains(submit) && sheet.dataset.view === "materials";
       submit.disabled = true;
       if (status) status.textContent = "";
       try {
@@ -580,13 +621,21 @@ async function group(roomId, role) {
         }
         await mutate("actions", payload);
         retries.delete(item.id);
-        if (item.note) sheet.close();
+        if (current !== generation) return;
+        if (item.note && sheet.contains(submit)) sheet.close();
+        if (fromMaterials && sheet.dataset.view === "materials") {
+          sheet.close();
+          announce(item.id === "clientClaim" ? "已接收清单，可以补传现场照片" : "合成照片已提交，请查看群内进展");
+        }
         showLatest();
       } catch (error) {
+        if (current !== generation) return;
+        if (fromMaterials && sheet.dataset.view === "materials") sheet.close();
         if (status) status.textContent = error.message;
         else announce(error.message);
         if (error.status === 409) void reload();
       } finally {
+        inFlight.delete(item.id);
         submit.disabled = false;
       }
     }
