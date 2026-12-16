@@ -28,13 +28,16 @@ export interface AnswerJob {
   automatic: boolean;
 }
 
+export const photoQuestion = /^(?:请问)?(?:现场|查勘|理赔|报案)?(?:照片(?:需要|要)?怎么拍|怎么拍照|如何拍照|拍照有(?:什么|哪些)?要求)(?:吗|呢)?$/;
+const simpleMaterialsQuestion = /^(?:请问)?(?:现场|查勘|理赔|报案)?(?:需要(?:哪些|什么)材料|材料(?:清单|有哪些))(?:吗|呢)?$/;
+
 export function prepareAnswer(roomId: string, referenceId: string, text: string, evidence?: AnswerEvidence): AnswerJob | undefined {
   if (!channel() || !evidence) return;
   // 除部署端明确批准的主题外，一律由理赔岗复核。多意图问题从严处理。
   const allow = process.env.CLAIM_KNOWLEDGE_AUTO_TOPICS?.split("|") ?? [];
-  const simple = /^(请问)?(现场|查勘|理赔|报案)?(照片(需要)?怎么拍|怎么拍照|拍照有(什么|哪些)?要求|需要(哪些|什么)材料|材料(清单|有哪些))(吗|呢)?$/;
+  const question = text.normalize("NFKC").replace(/[\s\p{P}]/gu, "");
   const automatic = !!evidence.approvedReply && allow.includes(evidence.topic)
-    && simple.test(text.normalize("NFKC").replace(/[\s\p{P}]/gu, ""));
+    && (photoQuestion.test(question) || simpleMaterialsQuestion.test(question));
   return { roomId, referenceId, evidence, automatic };
 }
 

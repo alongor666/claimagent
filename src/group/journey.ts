@@ -2,7 +2,7 @@ import { orchestrate } from "../agents/orchestrator";
 import { getCase, getDb } from "../store";
 import { sendCustomerSafeMessage, triggerHumanTakeover } from "./agent";
 import { lookup } from "./knowledge";
-import { prepareAnswer } from "./knowledge-answer";
+import { photoQuestion, prepareAnswer } from "./knowledge-answer";
 import {
   appendMessage,
   createRoom,
@@ -302,9 +302,32 @@ export function startJourney(input: Record<string, unknown>) {
   });
 }
 
-function describeReport(report: Report): string {
-  const collision = report.collision === "single" ? "单方事故" : report.collision === "multiple" ? "多方事故" : "事故方数待补充";
-  return `现场${report.safe ? "已确认安全" : "仍需安全协助"}，${report.injury ? "有人伤" : "已反馈无人伤"}，车辆${report.drivable ? "可行驶" : "不可行驶"}，${report.rescue ? "需要救援" : "未主动请求救援"}，${collision}`;
+function describeReport(report: Report, showMissing = true): string {
+  const collision = report.collision === "single" ? "单方事故" : report.collision === "multiple" ? "多方事故" : null;
+  return [
+    report.safe ? "现场已确认安全" : "现场仍需安全协助",
+    report.injury ? "有人伤" : "已反馈无人伤",
+    report.drivable ? "车辆可行驶" : "车辆不可行驶",
+    report.rescue ? "需要救援" : "未主动请求救援",
+    collision ?? (showMissing ? "事故方数待补充" : ""),
+  ].filter(Boolean).join("，");
+}
+
+function welcomeMessage(run: Journey, needsHandover: boolean): string {
+  const { report } = run;
+  const needsSafety = !report.safe || report.injury;
+  const lines = [
+    "您好，我是本群的理赔服务助理。您的报案已受理，接下来的事我们一起处理。",
+    `已记录：${describeReport(report, false)}。`,
+    needsSafety ? "请优先处理现场安全和人伤，理赔顾问接手后会在群里回复。"
+      : mustRescue(run) ? "接下来由理赔顾问核对救援安排，确认后会在群里更新。"
+        : needsHandover ? "接下来由理赔顾问接手核对案情，并在群里说明查勘安排。"
+          : "理赔顾问会在群里联系您，安排查勘。定损、核损和赔款进度也会在这里更新。",
+  ];
+  if (!report.collision) lines.push(needsSafety ? "事故方数尚未记录，等现场安全后再补充。"
+    : "事故方数尚未记录，方便时请回复“单方事故”或“多方事故”。");
+  if (!needsHandover) lines.push("有问题直接发在群里。下方可查案件、补传资料，也能转人工。");
+  return lines.join("\n");
 }
 
 function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: string, mediaIds?: string[]) {
@@ -316,12 +339,31 @@ function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: stri
     senderName: role === "agent" ? "AI 理赔管家" : role === "adjuster" ? room.adjusterName : "理赔进度",
     body, clientTxnId: requestId, mediaIds });
   if (!sent.ok && role !== "agent") reject(422, sent.reason);
+  return sent.ok;
+}
+
+function recordRule(roomId: string, rule: string, reason: string, action: string) {
+  appendMessage({ roomId, senderRole: "agent", senderName: "理赔流程助手", visibility: "internal",
+    kind: "card", card: { type: "internal_alert", title: "群内规则执行", badge: "仅理赔岗可见",
+      rows: [
+        { label: "规则", value: rule },
+        { label: "触发原因", value: reason },
+        { label: "执行动作", value: action },
+      ],
+    },
+  });
+}
+
+function requestHumanTakeover(room: GroupRoomRecord, reason: string) {
+  if (room.agentMode === "human_takeover") return;
+  triggerHumanTakeover(room.id, reason);
+  recordRule(room.id, "人工协助", reason, "已发出人工接手请求，等待理赔顾问认领。");
 }
 
 function handover(room: GroupRoomRecord, run: Journey, reason: string) {
   if (has(run, "human")) return;
   record(run, "human", "system");
-  triggerHumanTakeover(room.id, reason);
+  requestHumanTakeover(room, reason);
 }
 
 function makeBill(scenario: Scenario) {
@@ -400,14 +442,18 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
     if (body) post(room, role === "customer" ? role : "system", body);
 
     switch (action) {
-      case "joined":
+      case "joined": {
         updateRoom(roomId, { stage: "routed" });
-        post(room, "agent", `您好，已收到报案。${describeReport(run.report)}。${run.report.collision ? "" : "事故方数尚未记录，请在群里补充是单方还是多方事故。"}您可以在这里查看进度、补齐材料和联系顾问。`);
-        record(run, "welcome", "agent");
-        if (run.scenario === "night" || run.report.injury || !run.report.safe) {
-          handover(getRoom(roomId)!, run, "合成案件需要人工安全或重案处理");
+        const needsHandover = run.scenario === "night" || run.report.injury || !run.report.safe;
+        if (post(room, "agent", welcomeMessage(run, needsHandover))) {
+          record(run, "welcome", "agent");
+          const next = !run.report.safe || run.report.injury ? "提示优先处理现场安全和人伤。"
+            : mustRescue(run) ? "提示由顾问核对救援安排。" : "说明后续查勘安排。";
+          recordRule(roomId, "首次入群接待", describeReport(run.report), next);
         }
+        if (needsHandover) handover(getRoom(roomId)!, run, "合成案件需要人工安全或重案处理");
         break;
+      }
       case "firstReply":
       case "reviewDone":
       case "billReview":
@@ -441,8 +487,10 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
       case "photo":
         addPhoto(room, input.photo, "上传了合成车损照（演练反光）");
         if (room.agentMode === "active") {
-          post(room, "agent", "示例预检发现这张车损照片反光，受损近照看不清。只需补一张清晰近照，已提交的材料会保留。");
-          record(run, "photoCheck", "agent");
+          if (post(room, "agent", "示例预检发现这张车损照片反光，受损近照看不清。只需补一张清晰近照，已提交的材料会保留。")) {
+            record(run, "photoCheck", "agent");
+            recordRule(roomId, "合成照片预检", "演练设定为首张近照反光。", "提示仅补拍一张清晰近照。");
+          }
         } else {
           post(room, "system", "已收到合成照片。近照任务尚未完成，请按任务卡补拍。");
         }
@@ -455,7 +503,7 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
         if (room.agentMode === "active") post(room, "agent", "已收到这张补拍近照，交查勘员核对。");
         break;
       case "human":
-        triggerHumanTakeover(room.id, "客户在演练中请求人工");
+        requestHumanTakeover(room, "客户点击了转人工。");
         break;
       case "dissatisfied":
         record(run, "escalated", "system");
@@ -480,6 +528,62 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
     if (has(run, "clientSupply") && has(run, "staffSupply") && !has(run, "supplied")) record(run, "supplied", "system");
     save(roomId, run);
   });
+}
+
+const caseProgressQuestion = /^(?:请问|请帮我|帮我)?(?:(?:查|查看|查询)(?:一下)?(?:我的|这个|这单的)?(?:案件(?:进度)?|理赔进度)|(?:我的案件|本案|这单|案件|理赔)(?:现在|目前)?(?:到哪一步了?|进度(?:怎么样|如何)?|怎么样了))(?:吗|呢)?$/;
+const materialsQuestion = /^(?:请问|请帮我|帮我)?(?:补传资料|补充材料|(?:我还|还)(?:需要|要)补(?:什么|哪些)(?:材料|资料)?|(?:我|本案)?(?:需要|要)补(?:什么|哪些)(?:材料|资料)?|(?:怎么|如何)(?:补传|补交|补充)(?:材料|资料)|(?:查|查看|查询)(?:本案|我的)?补件(?:状态|进度)?)(?:吗|呢)?$/;
+
+function materialsReply(run: Journey): string {
+  if (has(run, "returned") && !has(run, "approved")) {
+    if (has(run, "supplied")) return "本轮补件已齐，等待核损岗复审。";
+    if (has(run, "clientSupply")) return "您已提交本轮补充照片，等待其余材料齐备后由核损岗复审。";
+    return "本轮核损需要您补一张现场照片。您可以在群内任务中查看补件清单并上传。";
+  }
+  if (has(run, "photo") && !has(run, "photoConfirmed")) {
+    return has(run, "rephoto") ? "已收到您补拍的近照，等待查勘员核对。"
+      : "还需要补一张清晰的受损部位近照，请按群内任务补拍。";
+  }
+  if (!has(run, "photo") && (has(run, "self") || has(run, "onsite"))) {
+    return "请按群内任务提交首张车损照片，查勘员会核对是否还需要补拍。";
+  }
+  return "当前没有需要您补交的材料。后续如需补件，群里会更新清单。";
+}
+
+const progressReplies: [EventKey, string][] = [
+  ["closed", "本次理赔演练已结案。"],
+  ["receipt", "群里已收到本次演练的模拟到账回执，等待确认结案。"],
+  ["payout", "本次演练已发起模拟付款，正在等待到账回执。"],
+  ["bill", "理算结果已确认，您可以在群里打开账单核对。"],
+  ["approved", "核损已通过，接下来准备理算结果。"],
+  ["assessment", "材料已提交核损，群里会更新核对结果。"],
+  ["plan", "定损员已说明修换方案，接下来可办理核损。"],
+  ["photoConfirmed", "查勘员已确认材料齐全，接下来核对定损方案。"],
+  ["rephoto", "已收到补拍近照，等待查勘员核对。"],
+  ["photo", "已提交首张车损照片，还有一张近照待补。"],
+  ["onsite", "工作人员已确认完成现场查勘，接下来可提交照片。"],
+  ["self", "您已确认线上自助查勘，接下来可按群内任务提交照片。"],
+  ["requestOnsite", "您已选择现场查勘，等待工作人员确认安排。"],
+  ["firstReply", "理赔顾问已在群里回复，接下来办理查勘。"],
+  ["rescueDone", "工作人员已确认本次演练的救援安排，接下来在群里说明查勘安排。"],
+];
+
+function caseProgressReply(run: Journey): string {
+  if (has(run, "billReview") && !has(run, "billReviewDone") && !has(run, "payout")) {
+    return has(run, "billReviewClaim") ? "工作人员已接收账单异议，核对后会在群里回复。"
+      : "已收到您的账单异议，等待工作人员接收。";
+  }
+  if (has(run, "returned") && !has(run, "approved")) return materialsReply(run);
+  if (has(run, "review") && !has(run, "reviewDone")) {
+    return has(run, "reviewClaim") ? "定损员已接收修换复核申请，核对后会在群里回复。"
+      : "已收到您的修换复核申请，等待定损员接收。";
+  }
+  if (mustRescue(run) && !has(run, "rescueDone")) {
+    return has(run, "rescueClaim")
+      ? "工作人员已接收救援任务，救援安排待确认。"
+      : "报案已受理，救援安排待理赔顾问核对。";
+  }
+  return progressReplies.find(([event]) => has(run, event))?.[1]
+    ?? "您的报案已受理，当前等待理赔顾问在群里回复并说明下一步。";
 }
 
 export function talkInJourney(roomId: string, role: GroupRole, input: Record<string, unknown>) {
@@ -525,8 +629,29 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
       post(room, "agent", `已补录${declared[1]}事故，工作人员可在同一案情摘要查看。`);
       return;
     }
+    if (caseProgressQuestion.test(text)) {
+      if (post(room, "agent", caseProgressReply(run))) {
+        recordRule(roomId, "本案进度查询", "客户询问当前案件进度。", "已按本案已记录的节点回复当前进展。");
+      }
+      return;
+    }
+    if (materialsQuestion.test(text)) {
+      if (post(room, "agent", materialsReply(run))) {
+        recordRule(roomId, "本案补件查询", "客户询问当前案件的补件要求或进展。", "已按本案影像和补件记录答复。");
+      }
+      return;
+    }
     const job = prepareAnswer(roomId, reference.id, text, evidence);
     if (job) return job;
+    if (photoQuestion.test(text)) {
+      const guidance = has(run, "photo") && !has(run, "photoConfirmed")
+        ? materialsReply(run)
+        : "有拍照任务时，可以按群内任务的指引拍摄和上传。如需确认本案要拍哪些照片，请联系群内理赔顾问核实。";
+      if (post(room, "agent", guidance)) {
+        recordRule(roomId, "拍照指引", "客户询问拍摄方法，当前没有可用的知识问答。", "已提示查看群内拍照任务或向顾问核实。");
+      }
+      return;
+    }
     if (/修复|换件|只给修|修换/.test(text) && room.agentMode === "active") {
       const explanation = has(run, "plan")
         ? "定损员已核实示例前杠可修复，依据是裂纹范围与合成修复工艺清单。仍有异议可以点「申请修换复核」。"

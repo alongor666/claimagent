@@ -35,6 +35,80 @@ async function readState(page, role, access) {
   }, { role, access });
 }
 
+async function capture(page, name) {
+  const dir = process.env.CLAIM_JOURNEY_CAPTURE_DIR;
+  if (dir) await page.screenshot({ path: dir + "/" + name + ".png" });
+}
+
+async function verifyShortcuts(customer, worker) {
+  const bar = customer.getByRole("navigation", { name: "客户快捷服务" });
+  assert.deepEqual(await bar.locator("button").allTextContents(), ["查看我的案件", "补传资料", "转人工"]);
+  assert.equal(await worker.locator(".shortcuts").isVisible(), false);
+  assert.equal(await customer.locator(".stream").evaluate(node => node.scrollTop), 0);
+  await capture(customer, "welcome");
+  await customer.locator(".suggestions").getByText("单方事故").click();
+  assert.equal(await customer.locator(".composer-input").inputValue(), "单方事故");
+  const dialog = customer.getByRole("dialog");
+  const input = customer.getByRole("textbox", { name: "群消息", exact: true });
+  await input.fill("合成草稿");
+  await bar.getByText("补传资料").click();
+  await dialog.getByText("暂时无需上传").waitFor();
+  assert.equal(await dialog.locator("[data-material]").count(), 0);
+  await dialog.getByText("照片要怎么拍？").click();
+  assert.equal(await input.inputValue(), "合成草稿");
+  await input.fill("");
+  await bar.getByText("查看我的案件").click();
+  const { caseId } = (await readState(customer, "customer")).data;
+  await dialog.getByText(caseId, { exact: true }).waitFor();
+  assert.equal(await dialog.locator(".case-info__step").count(), 7);
+  await dialog.locator('[aria-current="step"]').getByText("入群接待").waitFor();
+  await capture(customer, "case");
+  await dialog.getByText(/填入问题/).click();
+  assert.equal(await input.inputValue(), "我的案件到哪一步了？");
+  await input.press("Enter");
+  await seen(customer, "当前等待理赔顾问");
+  await worker.getByRole("button", { name: /^知识参考/ }).click();
+  await seen(worker, "本案进度查询");
+  await seen(worker, "执行动作");
+  await worker.locator(".evidence-history summary").last().click();
+  await seen(worker, "首次入群接待");
+  await capture(worker, "evidence");
+  await worker.getByRole("button", { name: "关闭", exact: true }).click();
+  assert.doesNotMatch(JSON.stringify((await readState(customer, "customer")).data), /岗位知识参考|群内规则执行/);
+  const original = customer.viewportSize();
+  await customer.setViewportSize({ width: 1280, height: 900 });
+  await customer.locator(".overview").getByText(caseId).waitFor();
+  await capture(customer, "desktop");
+  await customer.setViewportSize(original);
+  await bar.getByText("补传资料").click();
+  await dialog.getByText("照片要怎么拍？").click();
+  await input.press("Enter");
+  await seen(worker, "照片要怎么拍？");
+  await worker.getByRole("button", { name: /^知识参考/ }).click();
+  const evidence = worker.getByRole("dialog");
+  await evidence.getByText("岗位知识参考", { exact: true }).first().waitFor();
+  if (process.env.CLAIM_SYNTHETIC_LIBRARY === "1") {
+    for (const label of ["手册参考", "调研参考", "命中关键词"]) {
+      await evidence.getByText(label, { exact: true }).first().waitFor();
+    }
+    await capture(worker, "hit");
+    assert.doesNotMatch(JSON.stringify((await readState(customer, "customer")).data), /H-example|S-example|匹配词/);
+  }
+  await evidence.getByRole("button", { name: "关闭", exact: true }).click();
+  console.log("群内快捷服务、案件信息、草稿保护和岗位规则隔离通过");
+}
+
+async function submitMaterial(customer, action, round) {
+  await customer.locator('[data-action="' + action + '"]').waitFor();
+  await customer.getByRole("button", { name: "补传资料", exact: true }).click();
+  const dialog = customer.getByRole("dialog");
+  if (round) await dialog.getByText("核损补件 · 第 " + round + " 轮").waitFor();
+  if (action === "rephoto") await capture(customer, "materials");
+  await dialog.locator('[data-material="' + action + '"]').click();
+  await dialog.waitFor({ state: "hidden" });
+  await customer.locator('[data-action="' + action + '"]').waitFor({ state: "hidden" });
+}
+
 async function verifyComplaint(customer, worker) {
   const snapshot = async () => (await readState(customer, "customer")).data;
   assert.equal((await snapshot()).handover, false);
@@ -48,6 +122,7 @@ async function verifyComplaint(customer, worker) {
     }
   }
   await seen(customer, "正在等待专属顾问接手");
+  assert.ok(await customer.locator(".shortcuts").getByText("等待接手").isDisabled());
   const pending = await snapshot();
   assert.equal(pending.assigned, null);
   assert.doesNotMatch(await customer.locator("body").innerText(), /已为您接入|已接手/);
@@ -61,6 +136,7 @@ async function verifyComplaint(customer, worker) {
   })).status, 409);
   await act(worker, "humanClaim");
   await seen(customer, "专属理赔顾问已接手，待说明处理安排");
+  assert.ok(await customer.locator(".shortcuts").getByText("已接手").isDisabled());
   const composer = worker.getByRole("textbox", { name: "群消息", exact: true });
   await composer.fill("嗯，您好。");
   await composer.press("Enter");
@@ -144,13 +220,14 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
     await customer.getByRole("button", { name: "关闭", exact: true }).click();
     await act(customer, "joined");
     if (onJoined) {
-      await seen(worker, "已收到报案");
+      await seen(worker, "报案已受理");
       await onJoined(customer, worker);
       assert.deepEqual(errors, []);
       return;
     }
     await seen(customer, "事故方数尚未记录");
     await seen(worker, "事故方数尚未记录");
+    if (id === "quick") await verifyShortcuts(customer, worker);
     assert.ok(wsFrames.some(frame => frame.includes("room-changed")), "入群后企微端收到真实 WebSocket 事件");
     await customer.getByRole("textbox", { name: "群消息", exact: true }).fill("是单方事故，已确认车辆停好。");
     await customer.getByRole("button", { name: "发送", exact: true }).click();
@@ -190,7 +267,8 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
     await act(customer, "photo");
     await seen(worker, "上传了合成车损照");
     if (id !== "night") await seen(customer, "示例预检发现这张车损照片反光");
-    await act(customer, "rephoto");
+    if (id === "quick") await submitMaterial(customer, "rephoto");
+    else await act(customer, "rephoto");
     await worker.getByRole("button", { name: "查看合成照片" }).first().waitFor();
     await act(worker, "photoConfirmed");
     await act(worker, "plan");
@@ -214,9 +292,9 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
           });
           assert.equal(stale.status, 409);
         }
-        await act(customer, "clientClaim");
+        await submitMaterial(customer, "clientClaim", round);
         await act(worker, "staffClaim");
-        await act(customer, "clientSupply");
+        await submitMaterial(customer, "clientSupply", round);
         await act(worker, "staffSupply");
         const client = (await readState(customer, "customer")).data;
         assert.ok(!client.events.some(event => event.key === "staffClaim"));
