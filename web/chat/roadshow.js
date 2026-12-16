@@ -1,3 +1,8 @@
+import { renderRuleLab } from "./rule-lab.js";
+
+const ruleLabMount = document.querySelector("#ruleLabMount");
+ruleLabMount?.append(renderRuleLab());
+
 const pages = [...document.querySelectorAll("main section")];
 const acts = [...document.querySelectorAll("nav a")];
 const previous = document.querySelector("#prev");
