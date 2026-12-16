@@ -1,0 +1,29 @@
+:root { color-scheme:dark; --ink:#e7eff5; --quiet:#b2c4d3; --sea:#79ebcd; --line:#35546a; }
+* { box-sizing:border-box; }
+body { margin:0; background:#091627; color:var(--ink); font:16px/1.6 system-ui,"PingFang SC",sans-serif; }
+main { width:min(1100px,calc(100% - 32px)); margin:auto; padding:28px 0 36px; }
+a { color:var(--sea); }
+h1 { font-size:clamp(30px,5vw,52px); margin:0; line-height:1.2; }
+h2,h3,p { margin:0 0 10px; }
+h2 { font-size:23px; } h3 { font-size:17px; }
+p,footer { color:var(--quiet); }
+header { padding:25px 0 20px; }
+header > p:last-child { margin-top:12px; }
+.tag { width:max-content; margin:18px 0 12px; padding:4px 12px; border:1px solid var(--line); border-radius:20px; color:var(--sea); }
+.panel { margin:14px 0; padding:clamp(15px,3vw,28px); background:#12263b; border:1px solid var(--line); border-radius:18px; }
+.split { display:grid; grid-template-columns:1fr 1fr; gap:18px 32px; }
+.measures { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.controls { display:flex; flex-wrap:wrap; gap:8px; }
+button { color:inherit; background:#172f46; border:1px solid var(--line); border-radius:12px; padding:10px 14px; font:inherit; text-align:left; cursor:pointer; }
+button:is(:hover,[aria-pressed=true]) { border-color:var(--sea); background:#19403f; }
+:focus-visible { outline:2px solid var(--sea); outline-offset:3px; }
+.measures strong { display:block; color:var(--sea); font-size:clamp(20px,4vw,35px); font-variant-numeric:tabular-nums; }
+blockquote { margin:0 0 12px; border-left:3px solid var(--sea); padding:8px 14px; background:#172f46; }
+ol { padding-left:22px; margin:0; }
+li+li { margin-top:5px; }
+.table-scroll { overflow:auto; }
+table { width:100%; border-collapse:collapse; }
+th,td { padding:9px; text-align:left; border-bottom:1px solid var(--line); }
+dt { font-weight:650; }
+dd { margin:0 0 10px; color:var(--quiet); }
+@media (max-width:660px) { .split { grid-template-columns:1fr; } .measures button { padding:8px; font-size:14px; } table { min-width:430px; } }
