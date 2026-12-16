@@ -17,8 +17,13 @@ function pickCase(item) {
     item.request + " 秒 · 请求转人工",
     item.claim === null ? "顾问待认领" : item.claim + " 秒 · 顾问已认领",
     item.reply === null ? "尚无有效回应" : item.reply + " 秒 · 顾问明确处理安排",
+    ...(item.promise ? [
+      item.promise.due + " 秒 · 反馈承诺到期",
+      item.promise.sent === null ? "未发送反馈" : item.promise.sent + " 秒 · 已发送反馈",
+    ] : ["暂无反馈承诺"]),
     item.action,
     item.followup,
+    item.age + " 秒 · 样本观察截止（从入群时计算）",
   ];
   byId("timeline").replaceChildren(...events.map(text => el("li", "", text)));
   for (const choice of document.querySelectorAll("#case-list button, #queue button")) {
