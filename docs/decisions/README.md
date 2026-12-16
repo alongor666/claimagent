@@ -14,7 +14,9 @@
 | [0006](0006-production-drift-pr-gates.md) | 创建 PR 与合并前校验网页、规则、代码和知识漂移 | accepted |
 | [0007](0007-claim-group-demo.md) | 三方理赔专项群全流程体验路由与轻量角色加入口令 | accepted |
 | [0008](0008-mobile-claim-journey.md) | 手机端理赔演练与时效留痕 | accepted |
-| [0009](0009-node-timing-adoption.md) | 时限节点接入与条款校准，待业务签核 | proposed |
+| [0009](0009-journey-grounded-answers.md) | 实时演练的知识问答与人工交接 | proposed |
+| [0010](0010-platform-login-evidence.md) | 演示页面按平台会话验证 | accepted |
+| [0011](0011-node-timing-adoption.md) | 时限节点接入与条款校准，待业务签核 | proposed |
 
 ## 规则
 
