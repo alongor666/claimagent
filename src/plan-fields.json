@@ -1,0 +1,177 @@
+[
+  {
+    "key": "name",
+    "title": "填写人",
+    "type": "text",
+    "required": true,
+    "maxLength": 40,
+    "chapter": 0,
+    "hint": "您的姓名"
+  },
+  {
+    "key": "dept",
+    "title": "部门机构",
+    "type": "text",
+    "required": true,
+    "maxLength": 60,
+    "chapter": 0,
+    "hint": "如「示例分公司 理赔部」"
+  },
+  {
+    "key": "selectedName",
+    "title": "选定名字",
+    "type": "single_select",
+    "required": false,
+    "maxLength": 20,
+    "chapter": 2,
+    "hint": "使用智能表格当前提供的选项"
+  },
+  {
+    "key": "customName",
+    "title": "自拟名字",
+    "type": "text",
+    "required": false,
+    "maxLength": 40,
+    "chapter": 2,
+    "requiredWhen": {
+      "key": "selectedName",
+      "equals": "自拟名字"
+    },
+    "hint": "选「自拟名字」时必填"
+  },
+  {
+    "key": "introDesc",
+    "title": "一句话介绍",
+    "type": "text",
+    "required": true,
+    "maxLength": 200,
+    "chapter": 2,
+    "hint": "它是什么，一句话说清"
+  },
+  {
+    "key": "introNot",
+    "title": "它不是什么",
+    "type": "text",
+    "required": true,
+    "maxLength": 400,
+    "chapter": 2,
+    "hint": "划清边界，如「不承诺赔多少钱」"
+  },
+  {
+    "key": "opening",
+    "title": "开场白",
+    "type": "text",
+    "required": false,
+    "maxLength": 400,
+    "chapter": 3,
+    "hint": "第一次说话怎么说"
+  },
+  {
+    "key": "soothe",
+    "title": "安抚话术",
+    "type": "text",
+    "required": false,
+    "maxLength": 400,
+    "chapter": 3,
+    "hint": "客户着急时怎么开口"
+  },
+  {
+    "key": "closing",
+    "title": "收尾话术",
+    "type": "text",
+    "required": false,
+    "maxLength": 400,
+    "chapter": 3,
+    "hint": "说完怎么留口子"
+  },
+  {
+    "key": "forbidden",
+    "title": "绝对不能说的话",
+    "type": "text",
+    "required": true,
+    "maxLength": 600,
+    "chapter": 3,
+    "hint": "红线措辞"
+  },
+  {
+    "key": "functions",
+    "title": "核心功能",
+    "type": "text",
+    "required": true,
+    "maxLength": 2000,
+    "chapter": 4,
+    "hint": "3—5 个，写清功能名与它解决什么麻烦"
+  },
+  {
+    "key": "canDo",
+    "title": "可直接答或直接办",
+    "type": "text",
+    "required": true,
+    "maxLength": 1000,
+    "chapter": 4,
+    "hint": "查进度、说材料清单一类"
+  },
+  {
+    "key": "needConfirm",
+    "title": "需真人确认",
+    "type": "text",
+    "required": true,
+    "maxLength": 1000,
+    "chapter": 4,
+    "hint": "涉及能不能赔的事，先出草稿等理赔员确认"
+  },
+  {
+    "key": "neverDo",
+    "title": "绝对不做",
+    "type": "text",
+    "required": true,
+    "maxLength": 1000,
+    "chapter": 4,
+    "hint": "不替公司做决定、没把握不瞎说"
+  },
+  {
+    "key": "reachPaths",
+    "title": "客户怎么加上它",
+    "type": "text",
+    "required": true,
+    "maxLength": 1500,
+    "chapter": 5,
+    "hint": "扫码、短信、公众号、现场引导，写明谁来做"
+  },
+  {
+    "key": "firstMessage",
+    "title": "建群后第一条消息",
+    "type": "text",
+    "required": true,
+    "maxLength": 1500,
+    "chapter": 5,
+    "hint": "进群后第一句话的完整文案"
+  },
+  {
+    "key": "scenes",
+    "title": "客户使用场景",
+    "type": "text",
+    "required": true,
+    "maxLength": 2000,
+    "chapter": 6,
+    "hint": "什么情况会来找它，对应哪个功能"
+  },
+  {
+    "key": "dialogSamples",
+    "title": "场景对话样例",
+    "type": "text",
+    "required": false,
+    "maxLength": 3000,
+    "chapter": 7,
+    "hint": "挑 2—3 个场景写成聊天样例"
+  },
+  {
+    "key": "faqScripts",
+    "title": "高频问题与预设回复",
+    "type": "text",
+    "required": false,
+    "maxLength": 3000,
+    "chapter": 8,
+    "hint": "客户常问什么，预设怎么答"
+  }
+]

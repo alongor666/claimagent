@@ -1,11 +1,13 @@
 import http from "node:http";
 import express from "express";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { orchestrate } from "./agents/orchestrator";
 import { InputError, parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "./api-input";
 import { attachGroupRealtime } from "./group/realtime";
 import { createGroupRouter } from "./group/router";
 import { initGroupStore } from "./group/store";
+import { initPlanRouter } from "./plan";
 import {
   checkAssessmentLock,
   checkAcceptance,
@@ -106,6 +108,16 @@ router.get("/api/metrics", (_req, res) => {
     generatedAt: new Date().toISOString(),
   });
 });
+
+const planBase = `${BASE}/plan`;
+const plan = initPlanRouter((filename) => new DatabaseSync(filename));
+app.get(planBase, (req, res, next) => {
+  if (!req.path.endsWith("/")) res.redirect(302, `${planBase}/`);
+  else next();
+});
+app.use(planBase, plan ?? ((_req, res) => {
+  res.status(503).json({ status: "unavailable", message: "方案收集暂未启用" });
+}));
 
 app.use(BASE || "/", router);
 app.use(BASE || "/", express.static(path.join(process.cwd(), "web")));
