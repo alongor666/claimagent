@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' data:; img-src data:">
+<title>ClaimAgent · 05 客户与理赔顾问实时对话</title>
+<link rel="stylesheet" href="components/stage.css">
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><svg viewBox="0 0 42 42" aria-hidden="true"><path fill="#5de5bd" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/><path fill="none" stroke="#0b2b37" stroke-width="4" d="m12 19 6 6 12-13"/></svg>ClaimAgent</div>
+  <span class="episode">第二幕　/　05</span>
+  <h1>修还是换？客户要投诉</h1>
+  <div id="source">本机对话 · 示例 / 合成</div>
+</header>
+<section class="stage">
+  <section class="panel client" aria-label="客户视角">
+    <div class="bar"><span class="avatar">客</span><div><h2>客户群聊</h2><small>个人微信视角 · 车损理赔专属群</small></div><b id="badge"></b></div>
+    <div class="chat" id="customerChat" role="log" aria-label="客户收到的群消息" tabindex="0"></div>
+    <form class="compose" id="customerForm">
+      <textarea id="customer" aria-label="客户输入消息" rows="2" placeholder="输入客户消息，例如「我要投诉」"></textarea>
+      <button id="send" aria-label="客户发送">发送</button>
+    </form>
+  </section>
+  <section class="panel desk" aria-label="理赔岗视角">
+    <div class="bar"><span class="avatar">理</span><div><h2>理赔顾问</h2><small>企业微信视角 · 常规车损现场查勘</small></div><b id="mode"></b></div>
+    <div class="chat" id="staffChat" role="log" aria-label="顾问收到的群消息" tabindex="0"></div>
+    <form class="compose" id="staffForm">
+      <textarea id="staff" aria-label="理赔顾问输入回复" rows="2" placeholder="输入顾问回复"></textarea>
+      <button type="button" id="claim" hidden>接手群聊</button>
+      <button id="respond" aria-label="顾问发送">发送</button>
+    </form>
+  </section>
+</section>
+<section class="trail" aria-label="接管记录">
+  <strong>人工交接</strong>
+  <div><span>发起请求</span><b id="requested">—</b></div>
+  <div><span>顾问接手</span><b id="claimed">—</b></div>
+  <div><span>首次回复</span><b id="replied">—</b></div>
+</section>
+<footer>
+  <div id="live">
+    <span id="hint" role="status">双方可自由输入。按 Enter 发送，Shift + Enter 换行。请只用合成信息。</span>
+    <button id="reset">重新演练</button><button id="demo">观看示范 · 1.5×</button>
+  </div>
+  <div id="sample" hidden>
+    <div id="caption"><b id="speaker"></b><span id="line"></span></div>
+    <div class="transport">
+      <button id="play">播放</button><button id="prev">上一步</button><button id="next">下一步</button>
+      <input id="seek" type="range" min="0" step="0.01" value="0" aria-label="短样进度">
+      <span id="time"></span><button id="voice">配音开</button><button id="effects" aria-pressed="true">键音开</button><button id="back">返回实时对话</button>
+    </div>
+    <div class="film">05　/　人工交接<div id="progress"></div><span id="filmTime"></span></div>
+    <small id="soundStatus" role="status"></small>
+  </div>
+</footer>
+<audio id="audio" preload="none" src="audio/05-cast.mp3"></audio>
+<audio id="keys" preload="auto" src="audio/05-keys.wav"></audio>
+</main>
+<script src="chapters/05.js"></script>
+<script src="components/stage.js"></script>
+<script src="state/player.js"></script>
+</body>
+</html>

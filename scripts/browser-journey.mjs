@@ -34,7 +34,67 @@ async function readState(page, role, access) {
   }, { role, access });
 }
 
-async function testScenario(browser, origin, id, otherCase, storageState) {
+async function verifyComplaint(customer, worker) {
+  const snapshot = async () => (await readState(customer, "customer")).data;
+  assert.equal((await snapshot()).handover, false);
+  for (const message of ["我要投诉", "转人工", "为什么只给修"]) {
+    await customer.getByRole("textbox", { name: "群消息", exact: true }).fill(message);
+    await customer.getByRole("button", { name: "发送", exact: true }).click();
+    await seen(worker, message);
+    if (message === "我要投诉") {
+      await seen(customer, "已发出人工接手请求");
+      await seen(worker, "接手群聊");
+    }
+  }
+  await seen(customer, "正在等待专属顾问接手");
+  const pending = await snapshot();
+  assert.equal(pending.assigned, null);
+  assert.doesNotMatch(await customer.locator("body").innerText(), /已为您接入|已接手/);
+  assert.ok(pending.messages.every(item => item.visibility === "all"));
+  assert.doesNotMatch(JSON.stringify(pending), /岗位知识参考/);
+  await worker.getByRole("button", { name: /^知识参考/ }).click();
+  await seen(worker, "仅理赔岗可见");
+  await worker.getByRole("button", { name: "关闭", exact: true }).click();
+  assert.equal((await readState(worker, "adjuster", {
+    suffix: "/talk", json: { text: "尚未接手的消息", requestId: crypto.randomUUID() },
+  })).status, 409);
+  await act(worker, "humanClaim");
+  await seen(customer, "专属理赔顾问已接手，待说明处理安排");
+  const composer = worker.getByRole("textbox", { name: "群消息", exact: true });
+  await composer.fill("嗯，您好。");
+  await composer.press("Enter");
+  await seen(customer, "嗯，您好。");
+  assert.ok(!(await snapshot()).events.some(event => event.key === "humanReply"));
+  const reply = "我已接手，下一步核对查勘安排。";
+  await composer.fill(reply);
+  await worker.route("**/actions", route => route.fulfill({ status: 503, json: { error: "合成网络故障" } }), { times: 1 });
+  await worker.locator('[data-action="humanReply"]').click();
+  await worker.getByRole("button", { name: "发送", exact: true }).click();
+  await seen(worker, "上次发送结果未确认");
+  assert.ok(!(await snapshot()).messages.some(message => message.body === reply));
+  await act(worker, "humanReply");
+  await seen(customer, reply);
+  await seen(customer, "专属理赔顾问已接手，已说明处理安排");
+  const { messages, events } = await snapshot();
+  assert.equal(messages.filter(message => message.body === reply).length, 1);
+  const notice = message => message.card?.type === "handover_notice";
+  assert.equal(messages.filter(notice).length, 1);
+  assert.ok(!messages.slice(messages.findIndex(notice) + 1).some(message => message.senderRole === "agent"));
+  assert.deepEqual(events.map(event => event.key).filter(key => key.startsWith("human")),
+    ["human", "humanClaim", "humanReply"]);
+  await customer.locator(".stream").evaluate(node => { node.scrollTop = 0; });
+  const followUp = "已收到，稍后在这里继续跟进。";
+  await worker.getByRole("textbox", { name: "群消息", exact: true }).fill(followUp);
+  await worker.getByRole("button", { name: "发送", exact: true }).click();
+  await seen(customer, followUp);
+  for (const page of [customer, worker]) {
+    assert.ok(await page.locator(".stream").evaluate(node =>
+      node.scrollHeight - node.clientHeight - node.scrollTop <= 1));
+  }
+  console.log("投诉交接：一次请求、静默、接手和首次回复通过");
+}
+
+async function testScenario(browser, origin, id, otherCase, storageState, onJoined) {
   const mobile = { ...devices["iPhone 15 Pro Max"] };
   delete mobile.defaultBrowserType;
   if (storageState) mobile.storageState = storageState;
@@ -52,10 +112,25 @@ async function testScenario(browser, origin, id, otherCase, storageState) {
       await customer.locator("[data-scenario=quick]").waitFor();
       await customer.screenshot({ path: process.env.CLAIM_JOURNEY_CAPTURE_DIR + "/lobby.png" });
     }
-    await customer.locator(`[data-scenario="${id}"]`).click();
-    await customer.getByLabel("已确认安全", { exact: true }).check();
-    await customer.getByLabel("无人受伤", { exact: true }).check();
-    await customer.getByRole("button", { name: "提交报案", exact: true }).click();
+    if (onJoined) {
+      const practice = customer.getByRole("button", { name: "双人实时对练" });
+      let created;
+      await customer.route("**/api/journeys", async route => {
+        const response = await route.fetch();
+        created = (await response.json()).roomId;
+        await route.abort();
+      }, { times: 1 });
+      await practice.click();
+      await practice.click();
+      await seen(customer, "企业微信入群邀请");
+      assert.ok(created);
+      assert.equal(new URL(customer.url()).searchParams.get("case"), created);
+    } else {
+      await customer.locator(`[data-scenario="${id}"]`).click();
+      await customer.getByLabel("已确认安全", { exact: true }).check();
+      await customer.getByLabel("无人受伤", { exact: true }).check();
+      await customer.getByRole("button", { name: "提交报案", exact: true }).click();
+    }
     await seen(customer, "企业微信入群邀请");
     await customer.getByRole("button", { name: "群详情", exact: true }).click();
     const share = await customer.getByRole("link", { name: "在另一窗口打开企业微信 · 理赔岗", exact: true }).getAttribute("href");
@@ -64,6 +139,12 @@ async function testScenario(browser, origin, id, otherCase, storageState) {
     await seen(worker, "等待客户接受邀请");
     await customer.getByRole("button", { name: "关闭", exact: true }).click();
     await act(customer, "joined");
+    if (onJoined) {
+      await seen(worker, "已收到报案");
+      await onJoined(customer, worker);
+      assert.deepEqual(errors, []);
+      return;
+    }
     await seen(customer, "事故方数尚未记录");
     await seen(worker, "事故方数尚未记录");
     assert.ok(wsFrames.some(frame => frame.includes("room-changed")), "入群后企微端收到真实 WebSocket 事件");
@@ -159,6 +240,12 @@ async function testScenario(browser, origin, id, otherCase, storageState) {
       await act(customer, "billReview", "请核对账单中的扣减依据。");
       assert.ok(!(await readState(worker, "adjuster")).data.actions.some(action => action.id === "payout"));
       await act(worker, "billReviewClaim");
+      await act(customer, "human");
+      await seen(worker, "接手群聊");
+      assert.equal((await readState(worker, "adjuster", { suffix: "/actions",
+        json: { action: "billReviewDone", note: "尚未接手", requestId: crypto.randomUUID() } })).status, 409);
+      await act(worker, "humanClaim");
+      await act(worker, "humanReply", "我已接手，接下来核对账单。");
       await act(worker, "billReviewDone", "已核对合成清单，扣减依据与账单一致。");
       await seen(customer, "账单异议 · 已答复");
     }
@@ -235,6 +322,7 @@ export async function verifyMobileJourneys(browser, origin, storageState) {
   const a = await testScenario(browser, origin, "quick", undefined, storageState);
   await testScenario(browser, origin, "onsite", a, storageState);
   await testScenario(browser, origin, "night", a, storageState);
+  await testScenario(browser, origin, "onsite", undefined, storageState, verifyComplaint);
 }
 
 async function runLocal() {
