@@ -220,6 +220,40 @@ describe("Phase 0.5 静态架构门禁与内核存储复用（#79）", () => {
       },
     );
     expect(decision).toBe("approved");
+
+    // 嵌套 withTransaction（SAVEPOINT）内层异常仅回滚内层，不破坏外层事务提交
+    stores.withTransaction(() => {
+      stores.domainEvents.append({
+        eventId: "ev-outer",
+        caseId: "SIM-79-01",
+        roomId: "room-79-01",
+        type: "outer.ok",
+        source: "system",
+        payloadJson: "{}",
+        idempotencyKey: "idem-outer",
+        occurredAt: demoClock.wallNow() + 3_000,
+        traceId: "trace-outer",
+      });
+      expect(() =>
+        stores.withTransaction(() => {
+          stores.domainEvents.append({
+            eventId: "ev-inner-rollback",
+            caseId: "SIM-79-01",
+            roomId: "room-79-01",
+            type: "inner.fail",
+            source: "system",
+            payloadJson: "{}",
+            idempotencyKey: "idem-inner-fail",
+            occurredAt: demoClock.wallNow() + 3_001,
+            traceId: "trace-inner",
+          });
+          throw new Error("模拟内层异常");
+        }),
+      ).toThrow("模拟内层异常");
+    });
+    const replayedIds = stores.domainEvents.replay("SIM-79-01", "room-79-01").map((e) => e.eventId);
+    expect(replayedIds).toContain("ev-outer");
+    expect(replayedIds).not.toContain("ev-inner-rollback");
     db.close();
   });
 });
@@ -334,36 +368,148 @@ describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => 
     });
     expect(sent1.ok).toBe(true);
     expect(sent2.externalMessageId).toBe(sent1.externalMessageId);
+
+    // 空幂等键与跨案 caseId 不一致均必须拒绝
+    const emptyIdem = await demo.messaging!.sendOutbound({
+      roomId,
+      caseId: room.caseId,
+      body: "您好，测试空幂等键。",
+      mode: "direct_send",
+      idempotencyKey: "   ",
+    });
+    expect(emptyIdem.ok).toBe(false);
+
+    const wrongCase = await demo.messaging!.sendOutbound({
+      roomId,
+      caseId: "WRONG-CASE-ID",
+      body: "您好，测试跨案编号。",
+      mode: "direct_send",
+      idempotencyKey: "msg-wrong-case",
+    });
+    expect(wrongCase.ok).toBe(false);
+
+    // set_promise：普通单群演练返回 skipped 不崩溃；多群 packId 演练满足前置后成功登记
+    const skippedNonPack = demo.coreClaim!.executeAction({
+      roomId,
+      caseId: room.caseId,
+      kind: "set_promise",
+      operatorId: "demo-adj-1",
+      params: { minutes: 2 },
+    });
+    expect(skippedNonPack.ok).toBe(true);
+    expect(skippedNonPack.skipped).toBe(true);
+
+    const { applyJourneyAction } = await import("../src/group/journey");
+    const packStarted = startJourney({
+      packId: "01",
+      requestId: "22222222-2222-4222-8222-222222222222",
+      safe: true,
+      injury: false,
+      drivable: true,
+      rescue: false,
+      collision: "single",
+    });
+    const packRoom = groupStore.getRoom(packStarted.roomId)!;
+    // 前置未满足（尚未入群/首回）返回 skipped 不崩溃
+    const skippedPre = demo.coreClaim!.executeAction({
+      roomId: packRoom.id,
+      caseId: packRoom.caseId,
+      kind: "set_promise",
+      operatorId: "demo-adj-1",
+      params: { seconds: 120 },
+    });
+    expect(skippedPre.ok).toBe(true);
+    expect(skippedPre.skipped).toBe(true);
+
+    // 完成建群入群与首次有效安排后，set_promise 正常登记成功
+    applyJourneyAction(packRoom.id, "customer", {
+      action: "contacted",
+      requestId: "33333333-3333-4333-8333-333333333331",
+    });
+    applyJourneyAction(packRoom.id, "adjuster", {
+      action: "groupCreated",
+      requestId: "33333333-3333-4333-8333-333333333332",
+    });
+    applyJourneyAction(packRoom.id, "customer", {
+      action: "joined",
+      requestId: "33333333-3333-4333-8333-333333333333",
+    });
+    applyJourneyAction(packRoom.id, "adjuster", {
+      action: "firstReply",
+      note: "我已核对您的车损照片并安排查勘跟进。",
+      requestId: "33333333-3333-4333-8333-333333333334",
+    });
+    const promiseOk = demo.coreClaim!.executeAction({
+      roomId: packRoom.id,
+      caseId: packRoom.caseId,
+      kind: "set_promise",
+      operatorId: "demo-adj-1",
+      params: { seconds: 120 },
+    });
+    expect(promiseOk.ok).toBe(true);
+    expect(promiseOk.skipped).toBeUndefined();
   });
 });
 
 describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 / #79）", () => {
-  it("对数字前缀邮箱、带分隔符手机号/银行卡、大小写车牌/VIN 与占位符碰撞零漏脱敏", async () => {
+  it("对数字前缀邮箱、带分隔符银行卡/手机号、含X身份证、特殊号牌、带分隔VIN、占位符碰撞与 ReDoS 零漏洞", async () => {
     const mobilePlain = ["139", "0000", "1234"].join("");
     const mobileSpaced = ["138", "0001", "5678"].join("-");
+    const mobileWith86 = `86${["137", "0002", "5678"].join("")}`;
+    const mobile443 = ["1360", "0003", "567"].join(" ");
     const bankSpaced = ["6222", "0200", "1234", "5678"].join(" ");
+    const bankWithPhoneSegment = ["6228", "139", "0013", "8000", "1234"].join("-");
     const emailNum = `${mobilePlain}@example.com`;
-    const idCard = ["110101", "19900101", "1234"].join("");
+    const idCardSpacedX = ["110101", "19900101", "123X"].join(" ");
     const plateLower = "粤b·d12345";
-    const vinLower = "lsvau2180c2183921";
+    const plateSpecial = "粤B1234挂";
+    const vinSpaced = "LSVAU 2180C 2183921";
     const decoy = "[PHONE_1] «PII:deadbeef:PHONE:1»";
 
-    const raw = `邮箱 ${emailNum}，手机 ${mobileSpaced}，银行卡 ${bankSpaced}，证件 ${idCard}，车牌 ${plateLower}，车架号 ${vinLower}，混淆 ${decoy}`;
+    const raw = [
+      `邮箱 ${emailNum}`,
+      `手机 ${mobileSpaced} / ${mobileWith86} / ${mobile443}`,
+      `银行卡 ${bankSpaced} 与 ${bankWithPhoneSegment} 请查收`,
+      `证件 ${idCardSpacedX}`,
+      `车牌 ${plateLower} / ${plateSpecial}`,
+      `车架号 ${vinSpaced}`,
+      `混淆 ${decoy}`,
+    ].join("，");
+
     const vault = createPiiVault();
     const out = redactPii(raw, vault);
 
-    expect(out.redactionCount).toBe(6);
-    expect(out.redactedText).not.toContain(emailNum);
-    expect(out.redactedText).not.toContain(mobilePlain);
-    expect(out.redactedText).not.toContain(mobileSpaced);
-    expect(out.redactedText).not.toContain(bankSpaced);
-    expect(out.redactedText).not.toContain(idCard);
-    expect(out.redactedText).not.toContain(plateLower);
-    expect(out.redactedText).not.toContain(vinLower);
+    expect(out.redactionCount).toBe(10);
+    for (const secret of [
+      emailNum,
+      mobilePlain,
+      mobileSpaced,
+      mobileWith86,
+      mobile443,
+      bankSpaced,
+      bankWithPhoneSegment,
+      "6228",
+      idCardSpacedX,
+      "123X",
+      plateLower,
+      plateSpecial,
+      vinSpaced,
+    ]) {
+      expect(out.redactedText, `不得明文泄露 ${secret}`).not.toContain(secret);
+    }
+    // 银行卡号后的空格不得被吞入 token
+    expect(out.redactedText).toContain(" 请查收");
     expect(out.redactedText).toContain(decoy);
 
     const restored = restorePii(out.redactedText, vault);
     expect(restored).toBe(raw);
+
+    // ReDoS 线性耗时回归（50KB 恶意连续点号邮箱片段应在 200ms 内完成）
+    const evilEmail = `a@${"a.".repeat(25_000)}!`;
+    const t0 = Date.now();
+    const evilOut = redactPii(evilEmail);
+    expect(Date.now() - t0).toBeLessThan(200);
+    expect(evilOut.redactionCount).toBe(0);
 
     // systemPrompt 与 userPayload 共用同一 vault，完整脱敏且还原
     let capturedSystem = "";
@@ -378,18 +524,42 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
     const res = await gw.complete({
       traceId: "tr-pii-1",
       systemPrompt: `案件车牌 ${plateLower}`,
-      userPayload: `联系邮箱 ${emailNum}，手机 ${mobileSpaced}`,
+      userPayload: `联系邮箱 ${emailNum}，银行卡 ${bankWithPhoneSegment}`,
     });
     expect(res.ok).toBe(true);
     expect(res.desensitized).toBe(true);
     expect(capturedSystem).not.toContain(plateLower);
     expect(capturedUser).not.toContain(emailNum);
-    expect(capturedUser).not.toContain(mobileSpaced);
+    expect(capturedUser).not.toContain("6228");
     expect(res.text).toContain(emailNum);
-    expect(res.text).toContain(mobileSpaced);
+    expect(res.text).toContain(bankWithPhoneSegment);
   });
 
-  it("模型异常或空回执时严格 fail-closed 并返回回退人工标记", async () => {
+  it("SSRF 风险主机、非法 timeout、异常输入与模型故障均严格 fail-closed", async () => {
+    for (const badEndpoint of [
+      "https://127.0.0.1/v1/chat",
+      "https://localhost/v1/chat",
+      "https://169.254.169.254/latest/meta-data",
+      "https://[::1]/v1/chat",
+      "http://gateway.example.invalid/v1/chat",
+    ]) {
+      const gw = createProdModelGateway({
+        endpoint: badEndpoint,
+        apiKey: "synthetic-key",
+        model: "synthetic-model",
+      });
+      expect(gw.isReady(), `${badEndpoint} 必须被拒绝`).toBe(false);
+    }
+
+    expect(
+      createProdModelGateway({
+        endpoint: "https://gateway.example.invalid/v1/chat",
+        apiKey: "synthetic-key",
+        model: "synthetic-model",
+        timeoutMs: 0,
+      }).isReady(),
+    ).toBe(false);
+
     const failing = createProdModelGateway({
       invoke: async () => {
         throw new Error("上游超时");
@@ -399,6 +569,15 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
     expect(r1.ok).toBe(false);
     expect(r1.fallbackToManual).toBe(true);
     expect(r1.text).toBe("");
+
+    // 非字符串异常输入不得抛出未捕获 TypeError
+    const rInvalid = await failing.complete({
+      traceId: "t-bad",
+      systemPrompt: undefined as unknown as string,
+      userPayload: "u",
+    });
+    expect(rInvalid.ok).toBe(false);
+    expect(rInvalid.fallbackToManual).toBe(true);
 
     const empty = createProdModelGateway({ invoke: async () => "   " });
     const r2 = await empty.complete({ traceId: "t2", systemPrompt: "s", userPayload: "u" });
@@ -476,7 +655,7 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
     expect(stderr).toContain("脱敏模型网关");
   });
 
-  it("默认演练入口健康可用；CLAIM_ENV=prod 配置脱敏网关后正常启动且不挂载演练群路由", async () => {
+  it("默认演练入口健康可用；CLAIM_ENV=prod 彻底阻断演练页、演练 API 与种子数据", async () => {
     const demoPort = await getFreePort();
     const demoProc = spawnServer({ PORT: String(demoPort), CLAIM_ENV: "demo" });
     try {
@@ -489,9 +668,12 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
       await waitExit(demoProc).catch(() => undefined);
     }
 
+    const prodTmp = makeTempDir("claimagent-prod-isolated-");
+    const prodDbPath = path.join(prodTmp, "prod-should-not-seed.db");
     const prodPort = await getFreePort();
     const prodProc = spawnServer({
       PORT: String(prodPort),
+      DB_PATH: prodDbPath,
       CLAIM_ENV: "prod",
       CLAIM_PROD_MODEL_ENDPOINT: "https://gateway.example.invalid/v1/chat/completions",
       CLAIM_PROD_MODEL_KEY: "synthetic-test-key",
@@ -500,8 +682,29 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
     try {
       const health = await waitHttpReady(prodPort, prodProc);
       expect(health.status).toBe(200);
-      const demoChat = await fetch(`http://127.0.0.1:${prodPort}/demos/chat/v3.html`);
-      expect(demoChat.status).toBe(404);
+      const body = (await health.json()) as { env?: string };
+      expect(body.env).toBe("prod");
+
+      // 正式态绝不暴露任何演练静态页（/demos/chat/*、/chat/*、根双屏演示页 /）或演练 API
+      for (const forbidden of [
+        "/demos/chat/v3.html",
+        "/chat/v3.html",
+        "/chat/manager.html",
+        "/",
+        "/api/cases",
+        "/api/metrics",
+      ]) {
+        const res = await fetch(`http://127.0.0.1:${prodPort}${forbidden}`);
+        expect(res.status, `prod 下 ${forbidden} 必须返回 404`).toBe(404);
+      }
+      const routeRes = await fetch(`http://127.0.0.1:${prodPort}/api/route`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(routeRes.status).toBe(404);
+      // 正式态未调用演练 initStore，不灌入 data/seed.json
+      expect(fs.existsSync(prodDbPath)).toBe(false);
     } finally {
       prodProc.kill("SIGTERM");
       await waitExit(prodProc).catch(() => undefined);

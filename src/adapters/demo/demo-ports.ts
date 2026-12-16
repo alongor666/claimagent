@@ -90,11 +90,18 @@ export function createDemoMessagingPort(onNotify?: (roomId: string) => void): Me
   return {
     deliveryMode: "direct_send",
     async sendOutbound(request: OutboundSendRequest): Promise<OutboundSendReceipt> {
+      const idempotencyKey = request.idempotencyKey?.trim();
+      if (!idempotencyKey) {
+        return { ok: false, mode: request.mode, reason: "缺少有效的消息幂等键" };
+      }
       const room = getRoom(request.roomId);
       if (!room) {
         return { ok: false, mode: request.mode, reason: "专项群不存在" };
       }
-      const existing = findMessageByTransaction(request.roomId, "adjuster", request.idempotencyKey);
+      if (room.caseId !== request.caseId) {
+        return { ok: false, mode: request.mode, reason: "案件编号与专项群归属不一致" };
+      }
+      const existing = findMessageByTransaction(request.roomId, "adjuster", idempotencyKey);
       if (existing) {
         return { ok: true, mode: request.mode, externalMessageId: existing.id };
       }
@@ -115,7 +122,7 @@ export function createDemoMessagingPort(onNotify?: (roomId: string) => void): Me
       }
       const { message } = appendMessage({
         roomId: request.roomId,
-        clientTxnId: request.idempotencyKey,
+        clientTxnId: idempotencyKey,
         senderRole: "adjuster",
         senderName: request.operatorId ?? "专属理赔顾问",
         visibility: "all",
@@ -145,9 +152,10 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
         stage: room.stage,
         stageLabel: String(jSnap?.stage ?? room.stage),
         assessmentApproved: room.assessmentApproved,
-        handoverActive: Boolean(journey?.events.some((e) => e.key === "human")),
+        handoverActive: room.agentMode === "human_takeover",
         handoverWaiting: Boolean(
-          journey?.events.some((e) => e.key === "human") &&
+          room.agentMode === "human_takeover" &&
+            journey?.events.some((e) => e.key === "human") &&
             !journey?.events.some((e) => e.key === "humanReply"),
         ),
         payoutReceiptConfirmed: Boolean(journey?.events.some((e) => e.key === "receipt")),
@@ -185,23 +193,53 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
     executeAction(request: CoreActionRequest): CoreActionReceipt {
       const room = getRoom(request.roomId);
       if (!room) return { ok: false, detail: "案件专项群不存在" };
+      if (room.caseId !== request.caseId) {
+        return { ok: false, detail: "案件编号与专项群归属不一致" };
+      }
       if (request.kind === "set_promise") {
-        const minutes = Number(request.params.minutes ?? 30);
-        const note = typeof request.params.note === "string" && request.params.note.trim()
-          ? request.params.note.trim()
-          : `将在 ${minutes} 分钟内向您反馈核实进展。`;
         const journey = getJourney(request.roomId);
-        const hasReply = Boolean(journey?.events.some((e) => e.key === "firstReply" || e.key === "humanReply"));
-        if (!journey || !hasReply) {
-          return { ok: true, skipped: true, detail: "案件尚未产生首次有效回复，已跳过约定登记" };
+        if (!journey?.packId) {
+          appendAuditLog({
+            roomId: request.roomId,
+            category: "hitl",
+            ruleId: "CORE_ACTION_SET_PROMISE_SKIPPED",
+            effect: "skipped",
+            summary: "非多群演练案件不支持主动反馈约定登记，已跳过",
+            detail: { operatorId: request.operatorId, params: request.params },
+          });
+          return { ok: true, skipped: true, detail: "非多群演练案件，已跳过主动反馈约定登记" };
         }
-        applyJourneyAction(request.roomId, "adjuster", {
-          action: "promise",
-          minutes,
-          note,
-          requestId: `demo-action-${Date.now()}`,
-        });
-        return { ok: true, detail: `已登记 ${minutes} 分钟内服务约定` };
+        const rawSeconds =
+          typeof request.params.seconds === "number"
+            ? request.params.seconds
+            : typeof request.params.minutes === "number"
+              ? Math.round(request.params.minutes * 60)
+              : 120;
+        const seconds: 60 | 120 | 300 =
+          rawSeconds <= 60 ? 60 : rawSeconds <= 120 ? 120 : 300;
+        const requestId =
+          typeof request.params.requestId === "string" &&
+          /^[a-f0-9-]{36}$/i.test(request.params.requestId)
+            ? request.params.requestId
+            : crypto.randomUUID();
+        try {
+          applyJourneyAction(request.roomId, "adjuster", {
+            action: "promise",
+            seconds,
+            requestId,
+          });
+          return { ok: true, detail: `已登记 ${seconds} 秒内主动反馈约定` };
+        } catch (error) {
+          const status =
+            error && typeof error === "object" && "status" in error
+              ? Number((error as { status?: unknown }).status)
+              : 500;
+          const message = error instanceof Error ? error.message : String(error);
+          if (status === 409) {
+            return { ok: true, skipped: true, detail: `当前状态不满足约定前置条件：${message}` };
+          }
+          return { ok: false, detail: message };
+        }
       }
       appendAuditLog({
         roomId: request.roomId,

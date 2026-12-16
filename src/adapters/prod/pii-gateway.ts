@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import net from "node:net";
 import type { ModelCompletionRequest, ModelCompletionResult, ModelGatewayPort } from "../../core/ports";
 
 export interface PiiVault {
@@ -15,21 +16,30 @@ export interface RedactionOutcome {
 }
 
 /**
- * 生产脱敏识别顺序（高特异度优先，防止数字前缀邮箱或长号段被误拆）：
- * 1. EMAIL（必须在 PHONE/BANK 之前）
- * 2. ID_CARD（18 位居民身份证）
- * 3. VIN（17 位车架号，大小写不敏感）
- * 4. PLATE（新能源与常规号牌，大小写不敏感）
- * 5. PHONE（支持空格/连字符分隔的 11 位手机号）
- * 6. BANK（支持空格/连字符分隔的 16–19 位银行卡号）
+ * 生产脱敏识别顺序（高特异度与长号段优先，且全部采用线性无回溯模式防 ReDoS）：
+ * 1. EMAIL（分段标签匹配，避免嵌套量词回溯，且先于数字号段）
+ * 2. ID_CARD（18 位身份证，支持 6-8-4 空格/连字符及末位 X/x）
+ * 3. BANK（16–19 位银行卡号，首尾严格为数字，排在 PHONE 之前避免中间 11 位被截胡）
+ * 4. VIN（17 位车架号，支持空格/连字符分组与大小写不敏感）
+ * 5. PLATE（含挂/学/警/港/澳特殊号牌及新能源 6 位，大小写不敏感）
+ * 6. PHONE（支持 +86/86 前缀及 3-4-4 / 4-4-3 空格或连字符分组）
  */
 const PII_RULES: ReadonlyArray<{ tag: string; pattern: RegExp }> = [
-  { tag: "EMAIL", pattern: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g },
-  { tag: "ID_CARD", pattern: /(?<![0-9A-Za-z])[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![0-9A-Za-z])/g },
-  { tag: "VIN", pattern: /(?<![0-9A-Za-z])[A-HJ-NPR-Za-hj-npr-z0-9]{17}(?![0-9A-Za-z])/g },
-  { tag: "PLATE", pattern: /[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Za-z][·\-\s]?[A-Za-z0-9]{5,6}/g },
-  { tag: "PHONE", pattern: /(?<!\d)1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}(?!\d)/g },
-  { tag: "BANK", pattern: /(?<!\d)(?:\d[\s-]?){16,19}(?!\d)/g },
+  { tag: "EMAIL", pattern: /[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24}/g },
+  {
+    tag: "ID_CARD",
+    pattern: /(?<![0-9A-Za-z])[1-9]\d{5}[\s-]?(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[\s-]?\d{3}[\dXx](?![0-9A-Za-z])/g,
+  },
+  { tag: "BANK", pattern: /(?<!\d)\d(?:[\s-]?\d){15,18}(?!\d)/g },
+  {
+    tag: "VIN",
+    pattern: /(?<![0-9A-Za-z])[A-HJ-NPR-Za-hj-npr-z0-9](?:[\s-]?[A-HJ-NPR-Za-hj-npr-z0-9]){16}(?![0-9A-Za-z])/g,
+  },
+  {
+    tag: "PLATE",
+    pattern: /[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Za-z][·\-\s]?(?:[A-Za-z0-9]{4}[挂学警港澳]|[A-Za-z0-9]{5,6})/g,
+  },
+  { tag: "PHONE", pattern: /(?<!\d)(?:\+?86[\s-]?)?1[3-9]\d(?:[\s-]?\d){8}(?!\d)/g },
 ];
 
 export function createPiiVault(): PiiVault {
@@ -52,14 +62,20 @@ function isStrictDigitSequence(raw: string, minDigits: number, maxDigits: number
 
 /** 对外发模型的文本执行可逆实体替换脱敏；每次调用使用会话级随机 nonce 占位符防止文本碰撞。 */
 export function redactPii(text: string, existingVault?: PiiVault): RedactionOutcome {
+  if (typeof text !== "string") {
+    throw new TypeError("待脱敏文本必须是字符串");
+  }
   const vault = existingVault ?? createPiiVault();
   let redacted = text;
   let count = 0;
 
   for (const rule of PII_RULES) {
     redacted = redacted.replace(rule.pattern, (match) => {
-      if (rule.tag === "VIN" && (!/[A-Za-z]/.test(match) || !/\d/.test(match))) {
-        return match;
+      if (rule.tag === "VIN") {
+        const compact = match.replace(/[\s-]/g, "");
+        if (compact.length !== 17 || !/[A-Za-z]/.test(compact) || !/\d/.test(compact)) {
+          return match;
+        }
       }
       if (rule.tag === "BANK" && !isStrictDigitSequence(match, 16, 19)) {
         return match;
@@ -89,11 +105,42 @@ export function restorePii(text: string, vault: PiiVault): string {
   return text.replace(pattern, (token) => vault.tokenToOriginal.get(token) ?? token);
 }
 
+function isDisallowedEndpointHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
+    return true;
+  }
+  const ipKind = net.isIP(host);
+  if (ipKind === 4) {
+    const [a, b] = host.split(".").map(Number);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (ipKind === 6) {
+    const normalized = host.replace(/^::ffff:/, "");
+    if (net.isIP(normalized) === 4) return isDisallowedEndpointHost(normalized);
+    return (
+      host === "::" ||
+      host === "::1" ||
+      host.startsWith("fe80:") ||
+      host.startsWith("fc") ||
+      host.startsWith("fd")
+    );
+  }
+  return false;
+}
+
 export interface ProdModelGatewayOptions {
   endpoint?: string;
   apiKey?: string;
   model?: string;
   timeoutMs?: number;
+  /** 仅在明确配置受控内网网关域名/地址时按需放行私网地址，默认 false 拒绝 SSRF 风险目标。 */
+  allowPrivateHost?: boolean;
   /** 测试或内网受控通道可显式注入底层调用函数，输入保证已脱敏。 */
   invoke?: (payload: {
     traceId: string;
@@ -106,22 +153,25 @@ export interface ProdModelGatewayOptions {
 /**
  * 生产受控脱敏模型网关（ADR 0017 / #79）：
  * - 强制先脱敏 `systemPrompt` 与 `userPayload`（共用同一次会话 vault），仅将脱敏结果发往模型；
- * - 未配置受控 endpoint 或 invoke 时 `isReady() === false`，生产装配拒绝启动；
- * - 模型超时、异常或返回空响应时显式返回 `{ ok: false, fallbackToManual: true }`，不越权外发或写入业务。
+ * - 未配置受控 endpoint/invoke、endpoint 存在 SSRF 风险或 timeoutMs 非法时 `isReady() === false`；
+ * - 禁止 HTTP 重定向，任何脱敏/网络/空回执异常均严格 fail-closed 返回 `{ ok: false, fallbackToManual: true }`。
  */
 export function createProdModelGateway(options: ProdModelGatewayOptions = {}): ModelGatewayPort {
   const endpoint = (options.endpoint ?? process.env.CLAIM_PROD_MODEL_ENDPOINT ?? "").trim();
   const apiKey = (options.apiKey ?? process.env.CLAIM_PROD_MODEL_KEY ?? "").trim();
   const model = (options.model ?? process.env.CLAIM_PROD_MODEL_NAME ?? "").trim();
   const timeoutMs = options.timeoutMs ?? 8000;
+  const timeoutValid = Number.isFinite(timeoutMs) && timeoutMs > 0;
 
   const hasValidEndpoint = (() => {
     if (!endpoint || !URL.canParse(endpoint)) return false;
     const parsed = new URL(endpoint);
-    return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return false;
+    if (!options.allowPrivateHost && isDisallowedEndpointHost(parsed.hostname)) return false;
+    return true;
   })();
 
-  const ready = Boolean(options.invoke || (hasValidEndpoint && apiKey && model));
+  const ready = Boolean(timeoutValid && (options.invoke || (hasValidEndpoint && apiKey && model)));
 
   return {
     requiresDesensitization: true,
@@ -138,12 +188,24 @@ export function createProdModelGateway(options: ProdModelGatewayOptions = {}): M
         };
       }
 
-      const vault = createPiiVault();
-      const sysRedacted = redactPii(request.systemPrompt, vault);
-      const userRedacted = redactPii(request.userPayload, vault);
-      const totalRedactions = sysRedacted.redactionCount + userRedacted.redactionCount;
-
+      let totalRedactions = 0;
       try {
+        if (typeof request?.systemPrompt !== "string" || typeof request?.userPayload !== "string") {
+          return {
+            ok: false,
+            text: "",
+            desensitized: true,
+            redactionCount: 0,
+            fallbackToManual: true,
+            reason: "模型输入格式无效，已回退人工处理",
+          };
+        }
+
+        const vault = createPiiVault();
+        const sysRedacted = redactPii(request.systemPrompt, vault);
+        const userRedacted = redactPii(request.userPayload, vault);
+        totalRedactions = sysRedacted.redactionCount + userRedacted.redactionCount;
+
         let rawResponse = "";
         if (options.invoke) {
           rawResponse = await options.invoke({
@@ -155,6 +217,7 @@ export function createProdModelGateway(options: ProdModelGatewayOptions = {}): M
         } else {
           const response = await fetch(endpoint, {
             method: "POST",
+            redirect: "error",
             headers: {
               "content-type": "application/json",
               authorization: `Bearer ${apiKey}`,

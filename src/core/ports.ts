@@ -151,23 +151,42 @@ export function openCoreStores(db: DatabaseSync) {
   const domainEvents = openDomainEvents(db);
   const agentProposals = openAgentProposals(db);
   const scheduledTriggers = openScheduledTriggers(db);
+  let savepointDepth = 0;
+
   return {
     domainEvents,
     agentProposals,
     scheduledTriggers,
     withTransaction<T>(fn: () => T): T {
-      db.exec("BEGIN IMMEDIATE");
+      const nested = savepointDepth > 0 || Boolean((db as { isTransaction?: boolean }).isTransaction);
+      const spName = `core_sp_${++savepointDepth}`;
+      if (nested) {
+        db.exec(`SAVEPOINT ${spName}`);
+      } else {
+        db.exec("BEGIN IMMEDIATE");
+      }
       try {
         const result = fn();
-        db.exec("COMMIT");
+        if (nested) {
+          db.exec(`RELEASE SAVEPOINT ${spName}`);
+        } else {
+          db.exec("COMMIT");
+        }
         return result;
       } catch (error) {
         try {
-          db.exec("ROLLBACK");
+          if (nested) {
+            db.exec(`ROLLBACK TO SAVEPOINT ${spName}`);
+            db.exec(`RELEASE SAVEPOINT ${spName}`);
+          } else {
+            db.exec("ROLLBACK");
+          }
         } catch {
           // SQLite 已自动回滚时静默忽略
         }
         throw error;
+      } finally {
+        savepointDepth = Math.max(0, savepointDepth - 1);
       }
     },
   };
