@@ -116,6 +116,24 @@ async function lobby() {
   const hero = el("section", "hero");
   hero.append(el("h1", "", "理赔服务管家"));
   hero.append(el("p", "", "选一个案件，从报案走到回访。"));
+  const practiceId = crypto.randomUUID();
+  const practice = button("双人实时对练", async () => {
+    practice.disabled = true;
+    try {
+      const result = await plainApi("api/journeys", { method: "POST", json: {
+        scenario: "onsite", requestId: practiceId, collision: "single",
+        safe: true, injury: false, drivable: true, rescue: false,
+      } });
+      if (current !== generation) return;
+      remember(result.roomId, "customer", result.customer);
+      remember(result.roomId, "adjuster", result.adjuster);
+      await group(result.roomId, "customer");
+    } catch (error) {
+      announce(error.message);
+      practice.disabled = false;
+    }
+  }, "secondary");
+  hero.append(practice, el("small", "", "合成单方车损 · 现场安全、无人伤。发起人可切换演练角色，从群详情邀请另一人扮演理赔岗。仅使用合成信息。"));
   body.append(hero);
   const recent = JSON.parse(store.getItem("journey:rooms") || "[]")
     .filter(item => load(item.roomId, item.role));
@@ -325,12 +343,31 @@ async function group(roomId, role) {
   let sequence = 0;
   let rendered = 0;
   let talkRequest;
+  let sending = false;
   const back = button("‹ 案件", lobby, "text");
   const more = button("群详情", () => showGroupInfo(), "text");
   const heading = top(back, "专属理赔群", more);
   heading.querySelector(".bar-title").append(el("small", "", roleName[role]));
-  stream.append(messages, tasks);
-  phone.replaceChildren(heading, stage, stream, form);
+  stream.append(messages);
+  phone.replaceChildren(heading, stage, stream, tasks, form);
+
+  function showLatest() {
+    if (stream.scrollHeight > stream.clientHeight) stream.scrollTop = stream.scrollHeight - stream.clientHeight;
+  }
+  stream.addEventListener("load", showLatest, true);
+
+  function showReferences(item) {
+    const content = el("div", "sheet-content");
+    const source = item.card;
+    content.append(el("p", "muted", "仅理赔岗可见 · " + source.subtitle));
+    for (const row of source.rows || []) {
+      const box = el("section", "notice");
+      box.append(el("strong", "", row.label), el("p", "", row.value));
+      content.append(box);
+    }
+    if (source.note) content.append(el("small", "muted", source.note));
+    openSheet("岗位知识参考", content);
+  }
 
   function showGroupInfo() {
     if (!state) return;
@@ -419,11 +456,22 @@ async function group(roomId, role) {
     step.append(progress);
     stage.append(step, button("进度与时间 ›", () => showProgress(state), "text"));
 
-    const position = stream.scrollTop;
-    const nearEnd = stream.scrollHeight - stream.clientHeight - position < 100;
+    const isReference = item => item.visibility === "internal" && item.card?.title === "岗位知识参考";
+    const knowledge = role === "adjuster" && state.messages.findLast(isReference);
+    if (knowledge) {
+      const count = knowledge.card.rows.length;
+      stage.insertBefore(button(count ? `知识参考 · ${count}` : "知识参考", () => showReferences(knowledge), "text"), stage.lastChild);
+    }
     const signature = items => items.map(item => item.id + (item.recalledAt || "")).join(" ");
-    if (!prior || signature(prior.messages) !== signature(state.messages)) {
-      messages.replaceChildren(...state.messages.map(messageView));
+    const changed = !prior || signature(prior.messages) !== signature(state.messages);
+    if (changed) {
+      const previous = prior?.messages || [];
+      const incremental = previous.length <= state.messages.length &&
+        signature(previous) === signature(state.messages.slice(0, previous.length));
+      if (!incremental) messages.replaceChildren();
+      for (const item of state.messages.slice(incremental ? previous.length : 0)) {
+        if (!isReference(item)) messages.append(messageView(item));
+      }
     }
     tasks.replaceChildren();
     if (!state.joined) {
@@ -433,7 +481,13 @@ async function group(roomId, role) {
       if (role === "adjuster") ticket.append(el("p", "muted", "等待客户接受邀请"));
       tasks.append(ticket);
     }
-    if (state.handover) tasks.append(el("p", "notice", state.assigned ? `已由${state.assigned}接手` : "正在等待专属顾问接手"));
+    if (state.handover) {
+      const replied = state.events.some(event => event.key === "humanReply");
+      const status = state.assigned
+        ? `${state.assigned}已接手，${replied ? "已说明处理安排" : "待说明处理安排"}`
+        : "正在等待专属顾问接手";
+      tasks.append(el("p", "notice", status));
+    }
     if (state.feedback) {
       const feedback = { open: "回访问题待跟进", escalated: "已交主管处理", supervisor: "已收到主管处理结果", closed: "回访已完成" };
       tasks.append(el("p", "notice", feedback[state.feedback]));
@@ -453,7 +507,11 @@ async function group(roomId, role) {
       if (state.joined) panel.append(el("strong", "", label));
       const items = el("div", "action-grid");
       for (const item of direct) {
-        const task = button(item.label, () => takeAction(item, task), direct.length === 1 ? "primary" : "secondary");
+        const first = item.id === "humanReply";
+        const task = button(first ? "发送并记录首次有效回应" : item.label, () => {
+          if (first && input.value.trim()) return sendMessage(true);
+          return takeAction(item, task);
+        }, direct.length === 1 ? "primary" : "secondary");
         task.dataset.action = item.id;
         items.append(task);
       }
@@ -466,7 +524,12 @@ async function group(roomId, role) {
       ask.dataset.action = "human";
       tasks.append(ask);
     }
-    stream.scrollTop = nearEnd || !prior ? stream.scrollHeight : position;
+    stream.hidden = !state.joined;
+    const waiting = role === "adjuster" && state.handover && !state.assigned;
+    send.disabled = waiting || sending;
+    input.placeholder = waiting ? "请先接手群聊，可先输入草稿" :
+      state.actions.some(item => item.id === "humanReply") ? "写明下一步后点上方记录，回车仅发消息" : "在专属群里留言";
+    if (changed) showLatest();
   }
 
   async function reload() {
@@ -507,7 +570,7 @@ async function group(roomId, role) {
         await mutate("actions", payload);
         retries.delete(item.id);
         if (item.note) sheet.close();
-        stream.scrollTop = stream.scrollHeight;
+        showLatest();
       } catch (error) {
         if (status) status.textContent = error.message;
         else announce(error.message);
@@ -535,23 +598,37 @@ async function group(roomId, role) {
     openSheet(item.label, entry);
   }
 
-  form.addEventListener("submit", async event => {
+  input.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
+    if (!send.disabled) form.requestSubmit();
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    void sendMessage(false);
+  });
+
+  async function sendMessage(first) {
     const text = input.value.trim();
-    if (!text) return;
-    if (talkRequest?.text !== text) talkRequest = { requestId: crypto.randomUUID(), text };
-    send.disabled = true;
+    if (!text || send.disabled) return;
+    if (talkRequest?.text !== text) talkRequest = { requestId: crypto.randomUUID(), text, first };
+    sending = send.disabled = true;
     try {
-      await mutate("talk", talkRequest);
+      const { requestId } = talkRequest;
+      if (talkRequest.first) await mutate("actions", { action: "humanReply", requestId, note: text });
+      else await mutate("talk", { text, requestId });
       if (input.value.trim() === text) input.value = "";
       talkRequest = undefined;
-      stream.scrollTop = stream.scrollHeight;
+      showLatest();
     } catch (error) {
       announce(error.message);
+      if (error.status >= 400 && error.status < 500) talkRequest = undefined;
+      if (error.status === 409) await reload();
     } finally {
-      send.disabled = false;
+      sending = false;
+      send.disabled = role === "adjuster" && state.handover && !state.assigned;
     }
-  });
+  }
 
   await reload();
   if (current !== generation) return;

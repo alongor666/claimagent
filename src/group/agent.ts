@@ -542,12 +542,11 @@ export function triggerHumanTakeover(roomId: string, triggerReason: string): Gro
     agentKind: "care",
     card: {
       type: "handover_notice",
-      title: "已为您接入专属理赔顾问",
-      subtitle: "这件事我请专属顾问直接跟您确认，马上在群内联系您。",
-      badge: "专属顾问接管中",
+      title: "已发出人工接手请求",
+      subtitle: "顾问接手后会在群里回复您，您可以继续留言。",
+      badge: "转人工申请",
       tone: "info",
       rows: [
-        { label: "对接顾问", value: updated.adjusterName },
         { label: "当前阶段", value: STAGE_LABEL[updated.stage] },
       ],
     },

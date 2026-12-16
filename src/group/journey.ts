@@ -1,6 +1,7 @@
 import { orchestrate } from "../agents/orchestrator";
 import { getCase, getDb } from "../store";
 import { sendCustomerSafeMessage, triggerHumanTakeover } from "./agent";
+import { knowledgeCard } from "./knowledge";
 import {
   appendMessage,
   createRoom,
@@ -189,7 +190,7 @@ function allowed(run: Journey, role: GroupRole): Action[] {
   if (done("bill")) {
     if (!done("billReview")) options.push("billReview");
     else if (!done("billReviewClaim")) options.push("billReviewClaim");
-    else if (!done("billReviewDone")) options.push("billReviewDone");
+    else if (!done("billReviewDone") && (!done("human") || done("humanReply"))) options.push("billReviewDone");
   }
 
   const canSurvey = done("firstReply") && ((run.report.safe && !run.report.injury) || done("safety"))
@@ -489,19 +490,30 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
     const room = getRoom(roomId);
     if (!run || !room || !has(run, "joined")) return reject(409, "请先接受入群邀请");
     if (findMessageByTransaction(roomId, role, txn)) return;
+    if (role === "adjuster" && has(run, "human") && !has(run, "humanClaim")) {
+      return reject(409, "请先接手群聊，再回复客户");
+    }
     post(room, role, text, txn);
-    const declared = role === "customer" && !run.report.collision &&
+    // 普通聊天不计入有效回应。顾问通过 humanReply 明确记录处理安排。
+    if (role !== "customer") return;
+
+    // 沿用内部消息投影。即使人工已接手，岗位仍可查证，客户侧保持静默。
+    appendMessage({ roomId, senderRole: "agent", senderName: "岗位知识助手",
+      visibility: "internal", kind: "card", card: knowledgeCard(text) });
+    const declared = !run.report.collision &&
       /^(?:是|这次是)?\s*(单方|多方)事故(?:[，。！!\s]|$)/.exec(text);
     if (declared) {
       run.report.collision = declared[1] === "单方" ? "single" : "multiple";
       record(run, "clarified", role);
-      post(room, "agent", `已补录${declared[1]}事故，工作人员可在同一案情摘要查看。`);
       save(roomId, run);
     }
     if (role === "customer" && /投诉|找真人|转人工|12378/.test(text)) {
       handover(room, run, `客户消息请求人工或出现投诉线索。已收案情：${describeReport(run.report)}`);
       save(roomId, run);
-    } else if (role === "customer" && /修复|换件|只给修|修换/.test(text) && room.agentMode === "active") {
+      return;
+    }
+    if (declared) post(room, "agent", `已补录${declared[1]}事故，工作人员可在同一案情摘要查看。`);
+    if (/修复|换件|只给修|修换/.test(text) && room.agentMode === "active") {
       const explanation = has(run, "plan")
         ? "定损员已核实示例前杠可修复，依据是裂纹范围与合成修复工艺清单。仍有异议可以点「申请修换复核」。"
         : "定损员还在核对修换依据，有正式结论后会在群里说明。";

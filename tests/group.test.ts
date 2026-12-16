@@ -6,6 +6,25 @@ import { WebSocket } from "ws";
 import { attachGroupRealtime } from "../src/group/realtime";
 import http from "node:http";
 import { filterOutbound } from "../src/group/outbound-filter";
+import { knowledgeCard } from "../src/group/knowledge";
+
+describe("岗位知识检索（合成）", () => {
+  const source = { version: "demo", topics: [{
+    title: "样例任务", terms: ["蓝色卡片", "蓝卡"], refs: [
+      { kind: "handbook" as const, ref: "H-test:1-2", summary: "核对样例颜色。" },
+      { kind: "survey" as const, ref: "S-test:3-4", summary: "建议增加图标。" },
+    ],
+  }] };
+  it("命中时区分手册与调研，不返回检索词或客户输入", () => {
+    const card = knowledgeCard("蓝 卡是什么？", source);
+    expect(card.rows?.map(row => row.label)).toEqual(["手册 · 样例任务 · H-test:1-2", "调研 · 样例任务 · S-test:3-4"]);
+    expect(JSON.stringify(card)).not.toMatch(/蓝色卡片|蓝 卡/);
+  });
+  it("未命中和知识未就绪分别提示，不编造答案", () => {
+    expect(knowledgeCard("红色卡片", source).subtitle).toContain("没有匹配");
+    expect(knowledgeCard("蓝卡", null).subtitle).toContain("未就绪");
+  });
+});
 
 // 最小合法 1x1 PNG（用于真实二进制魔法字节校验测试）
 const TINY_PNG_BASE64 =
@@ -391,7 +410,14 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
     };
     expect(afterL3.agentMode).toBe("human_takeover");
     expect(afterL3.formalAmount).toBeGreaterThan(0);
-    expect(afterL3.messages.filter((m) => m.card?.type === "handover_notice")).toHaveLength(1);
+    const notices = afterL3.messages.filter((m) => m.card?.type === "handover_notice");
+    expect(notices).toHaveLength(1);
+    expect(notices[0].card).toMatchObject({
+      title: "已发出人工接手请求",
+      subtitle: "顾问接手后会在群里回复您，您可以继续留言。",
+      badge: "转人工申请",
+    });
+    expect(JSON.stringify(notices[0].card)).not.toMatch(/已为您接入|马上|接管中|对接顾问/);
 
     for (const action of ["send_payout", "send_payout", "approve_and_send"]) {
       expect((await req(`api/rooms/${roomId}/guardrails/assessment`, {
