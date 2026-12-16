@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
-  <title>四幕十二段 · 理赔演练</title>
+  <title>__TITLE__ · ClaimAgent</title>
   <link rel="stylesheet" href="series.css">
   <script defer src="series.js"></script>
 </head>
 <body>
   <main>
     <header>
-      <h1>理赔现场 <span>四幕十二段</span></h1>
-      <a href="./">返回实时对练</a>
+      <h1>__TITLE__</h1>
+      <a href="__BACK__">__LABEL__</a>
     </header>
     <div class="layout">
       <section aria-label="演练视频">
-        <video aria-label="四声合成演练，含中文字幕" controls playsinline preload="auto"></video>
+        <video data-movie="__MOVIE__" aria-label="四声合成演练，含中文字幕" controls playsinline preload="auto"></video>
         <div class="controls">
           <button id="prev">上一段</button>
           <button id="start">从头连播</button>
@@ -30,13 +30,14 @@
         <div class="info">
           <strong id="current" aria-live="polite"></strong>
           <span id="hint" role="status"></span>
+          <button id="resume" hidden>继续播放</button>
           <button id="retry" hidden>重新加载</button>
         </div>
       </section>
       <aside>
         <p>合成演练 · <!-- duration --> · 已按 1.5 倍速制作</p>
         <nav aria-label="选择段落"><!-- chapters --></nav>
-        <a href="05.local.html">第 05 段 · 打开双屏交接演练 ↗</a>
+        <a hidden id="sample" href="05.local.html">第 05 段 · 单机双屏练习 ↗</a>
       </aside>
     </div>
   </main>

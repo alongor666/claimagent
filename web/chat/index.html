@@ -1,19 +1,57 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-    <meta name="referrer" content="no-referrer">
-    <meta name="theme-color" content="#eef3f9">
-    <title>理赔服务管家</title>
-    <link rel="stylesheet" href="mobile.css">
-  </head>
-  <body>
-    <main id="mobile" class="phone" aria-label="理赔服务管家">
-      <p class="empty">正在打开演练…</p>
-    </main>
-    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
-    <p id="announcement" class="announcement" aria-live="polite"></p>
-    <script src="mobile.js" type="module"></script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#091627">
+  <title>理赔演练中心 · ClaimAgent</title>
+  <link rel="stylesheet" href="home.css">
+  <script src="home.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <strong><svg viewBox="0 0 42 42" aria-hidden="true"><path fill="#79ebcd" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/><path fill="none" stroke="#0b2b37" stroke-width="4" d="m12 19 6 6 12-13"/></svg>ClaimAgent</strong>
+    <span>车险理赔 · 合成演练</span>
+  </header>
+  <h1>理赔演练中心</h1>
+  <nav aria-label="选择演练方式">
+    <a href="roadshow.html" aria-labelledby="present">
+      <svg viewBox="0 0 260 136" aria-hidden="true">
+        <path d="M128 88v17m-30 16 30-16 30 16M54 17h148"/>
+        <rect x="60" y="17" width="136" height="77" rx="5"/>
+        <path class="accent" d="M79 72V58m16 14V48m16 24V38M136 66l14-18 14 8 18-20m-12 0h12v12"/>
+      </svg>
+      <small>四幕讲解 · 20 分钟</small>
+      <h2 id="present">项目路演</h2>
+      <p>了解研发过程、三类案件与人工接管，查看收益测算和试点计划。</p>
+      <b>开始讲解</b>
+    </a>
+    <a id="simulation" aria-labelledby="watch" aria-disabled="true">
+      <svg viewBox="0 0 260 136" aria-hidden="true">
+        <rect x="56" y="19" width="148" height="98" rx="12"/>
+        <path d="M70 98h120"/><path class="accent" d="M70 98h47m-1-60v40l34-20z"/>
+        <circle class="accent" cx="118" cy="98" r="4"/>
+      </svg>
+      <small>十段短片 · 1.5 倍速制作</small>
+      <h2 id="watch">理赔仿真演示</h2>
+      <p>跟随客户、精灵 AI 和理赔顾问，观看报案、查勘、赔付与救援。</p>
+      <b>正在检查短片…</b>
+    </a>
+    <a href="live.html" aria-labelledby="practice">
+      <svg viewBox="0 0 260 136" aria-hidden="true">
+        <path d="M105 82H87L63 99V33Q63 20 76 20H148Q161 20 161 33V45"/>
+        <path class="accent" d="M112 45H188Q199 45 199 56V117L177 102H112Q101 102 101 91V56Q101 45 112 45Z"/>
+        <path class="dots" d="M131 74h.1m19 0h.1m19 0h.1"/>
+      </svg>
+      <small>实时对话 · 可邀请同伴</small>
+      <h2 id="practice">实时交互体验</h2>
+      <p>扮演客户或理赔岗，亲自输入消息，体验 AI 应答与人工接手。</p>
+      <b>进入对练</b>
+    </a>
+  </nav>
+  <footer>仅用于演练，请勿输入真实客户资料。</footer>
+</main>
+</body>
 </html>

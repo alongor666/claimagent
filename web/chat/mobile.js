@@ -35,7 +35,7 @@ function go(url) {
 }
 
 function base() {
-  return baseDirectoryUrl();
+  return new URL("live.html", baseDirectoryUrl());
 }
 
 function sessionKey(roomId, role) {
@@ -170,22 +170,11 @@ async function lobby() {
       submit.disabled = false;
     }
   });
-  body.append(joinForm, actionLink("专题回放", new URL("classic.html", base()), "text"));
-  phone.replaceChildren(top(null, "理赔演练", el("span", "tag", "合成数据")), body);
+  body.append(joinForm, actionLink("专项群角色对练", new URL("classic.html", base()), "text"));
+  phone.replaceChildren(top(actionLink("‹ 首页", "./", "text"), "实时交互体验", el("span", "tag", "合成数据")), body);
   try {
-    const { scenarios, demoAvailable } = await plainApi("api/journeys");
+    const { scenarios } = await plainApi("api/journeys");
     if (current !== generation) return;
-    if (demoAvailable) {
-      const sample = actionLink("第 05 段 · 四声示范 · 1.5×", new URL("05.local.html", base()), "secondary");
-      hero.append(sample);
-      // 只有已安装完整合辑的环境才显示入口，探测失败不影响实时对练。
-      const series = new URL("series.local.html", base());
-      fetch(series, { method: "HEAD", redirect: "error" }).then(response => {
-        if (response.ok && current === generation) {
-          sample.before(actionLink("四幕十二段 · 连播与选播", series, "secondary"));
-        }
-      }).catch(() => {});
-    }
     for (const scenario of scenarios) {
       const card = button("", () => report(scenario), "case");
       card.dataset.scenario = scenario.id;
