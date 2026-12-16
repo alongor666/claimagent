@@ -1,0 +1,216 @@
+import { el, createApiClient, generateSyntheticClaimPhoto } from "./client.js";
+import { stages } from "./case-info.js";
+export { feedbackForm } from "./v3-quality.js";
+import { qualityView } from "./v3-quality.js";
+
+const api = createApiClient();
+const byId = id => document.getElementById(id);
+const phase = r => r.joined ? stages[r.stage-1] : ({contact:"待添加", contacted:"待邀请", invited:"待入群"})[r.intake] ?? "接待中";
+
+// 列表只从平台授权关系恢复。 URL 仅定位案件，不能指定角色。
+export function startDesk({ open, close, openSheet }) {
+  const nav = byId("rooms");
+  const status = byId("connection");
+  const query = byId("find");
+  const filter = byId("filter");
+  let rows = [], active, signature, revision = 0, refreshing = false;
+  const url = new URL(location.href);
+  const initialRoom = url.searchParams.get("case");
+  let first = true;
+  function leave() {
+    revision++;
+    active = undefined;
+    close();
+    delete document.body.dataset.active;
+    history.replaceState(null, "", "v3.html");
+    render();
+  }
+  async function choose(r) {
+    const mine = ++revision;
+    status.textContent = "正在恢复案件…";
+    try {
+      const session = await api("api/v3/rooms/" + encodeURIComponent(r.roomId) + "/session", { method:"POST", json:{} });
+      if (mine !== revision) return;
+      if (session.role !== r.role || session.roomId !== r.roomId) throw new Error("分配已变更，请刷新。");
+      active = r;
+      document.body.dataset.active = "";
+      status.textContent = "";
+      render();
+      await open(r, session, leave);
+    } catch (error) {
+      if (mine !== revision) return;
+      leave();
+      status.textContent = error.message;
+    }
+  }
+  function render() {
+    const key = JSON.stringify([rows, active?.roomId, query.value, filter.value]);
+    if (signature === key) return;
+    signature = key;
+    const selected = rows.filter(r => (r.caseId + r.title + r.packId).toLowerCase().includes(query.value.trim().toLowerCase()) &&
+      ({all:true,urgent:r.urgent,unread:r.unread,active:r.joined,new:!r.joined})[filter.value]);
+    const items = selected.map(r => {
+      const entry = el("button", r.urgent ? "urgent" : "");
+      entry.setAttribute("aria-current", String(active?.roomId === r.roomId));
+      entry.append(el("span","",r.packId), el("b","",r.title), el("small","",
+        [r.urgent ? "需优先处理" : phase(r), r.unread ? r.unread + " 未读" : "", r.caseId].filter(Boolean).join(" · ")));
+      entry.onclick = () => choose(r);
+      return entry;
+    });
+    nav.replaceChildren(...items);
+    if (!items.length && rows.length) nav.append(el("p","","没有匹配的案件"));
+  }
+  function clear() {
+    rows = [];
+    byId("filters").hidden = byId("quality").hidden = true;
+    byId("identity").textContent = "仅显示本账号已分配的案件";
+    leave();
+  }
+  async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const {rooms} = await api("api/v3/rooms", {signal:AbortSignal.timeout(7000)});
+      if (!Array.isArray(rooms)) throw new Error("请重新登录");
+      rows = rooms.sort((a,b) => Number(b.urgent)-Number(a.urgent) || b.unread-a.unread || a.packId.localeCompare(b.packId));
+      if (active && !rows.some(r => r.roomId===active.roomId && r.role===active.role)) leave();
+      const isStaff = rows.some(r=>r.role==="adjuster");
+      byId("filters").hidden = rows.length < 2;
+      byId("quality").hidden = !isStaff;
+      byId("identity").textContent = !rows.length ? "当前账号尚未分配案件" :
+        (isStaff ? "理赔顾问" : "客户") + " · " + rows.length + " 个案件 · " + rows.filter(r=>r.urgent).length + " 需优先处理";
+      if (status.dataset.offline) {
+        status.textContent = "";
+        delete status.dataset.offline;
+      }
+      render();
+      if (first) {
+        first = false;
+        if (initialRoom) {
+          const room = rows.find(r=>r.roomId===initialRoom);
+          if (room) await choose(room);
+          else status.textContent = "当前账号无此案件，请核对邀请。";
+        } else if (rows.length === 1) await choose(rows[0]);
+      }
+    } catch (error) {
+      if (error.status || error instanceof SyntaxError) clear();
+      status.dataset.offline = "1";
+      status.textContent = error.status===503 || error.status===404 ? "本环境尚未启用体验席位。可返回演练中心参加双人实时对练。" :
+        error.status === 403 ? "当前平台账号尚未分配体验席位。" : error.status === 401 || error instanceof SyntaxError ? "请重新登录平台。" : "分配刷新失败，请重试。";
+    } finally { refreshing = false; }
+  }
+  byId("quality").onclick = async () => {
+    const mine = revision;
+    try {
+      const {cases} = await api("api/v3/quality");
+      if (mine === revision) openSheet("服务质量 · 本人案件", qualityView(cases, id => {
+        const room = rows.find(r => r.roomId === id);
+        if (room) choose(room);
+      }));
+    } catch { status.textContent = "服务质量暂不可用，请重试。"; }
+  };
+  byId("guide").onclick = () => {
+    const guide = el("div","sheet-content kit");
+    const prompt = "请按我的现场指令，交替操作两个已登录窗口。先核对同一合成案号，一边是客户，一边是理赔顾问。客户添加顾问，顾问邀请，客户进群。客户问“照片怎么拍？”，等数字客服回复，再提出转人工。顾问先点「接手群聊」，再用「发送并记录首次有效回应」明确谁负责、下一步做什么，用「约定下次反馈」说明何时联系。回到客户窗口核对结果，最后向我报告实际看到的交接记录。每次只做一步，看见反馈再继续。若案号不一致、缺权限或信息不足，停下说明，禁止更换账号或使用真实资料。";
+    const copy = el("button","btn btn--primary","复制指令");
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(prompt); copy.textContent="已复制"; }
+      catch { copy.textContent="请手动选中上方文字复制"; }
+    };
+    guide.append(el("strong","","由人下指令，交给一位 WorkBuddy 专家"),
+      el("small","","先用两个独立的浏览器个人资料登录，分别打开同案。请选择未代演的新群。"),
+      el("p","",prompt),copy,el("small","","时间建议　入群 30 秒 · 提问 30 秒 · 人工接手和核对 60 秒。只复制文字，网页不会自动接管窗口。"));
+    openSheet("两分钟现场体验",guide);
+  };
+  query.oninput = render;
+  filter.onchange = render;
+  byId("sync").onclick = refresh;
+  window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+  setInterval(() => { if (!document.hidden) void refresh(); }, 4500);
+  void refresh();
+}
+
+// 仅提供合成客户可知的报案事实，办理凭证由服务端事件逐步解锁。
+const kits = {
+  "01":["地库东区","转弯时擦到墙角，前保险杠有划痕。","选择自助查勘，确认材料后核对赔款。"],
+  "02":["停车楼二层","倒车时前角擦到立柱，近照有反光。","问一问照片怎么拍，再按提示补一张。"],
+  "03":["示例路口","两辆车追尾，本车前杠受损。","请顾问说明下一步由谁核实责任。"],
+  "04":["商场停车区","拐弯时蹭到隔离墩，希望工作人员到场。","看到查勘选项时，要求现场查勘。"],
+  "05":["维修接待区","前保险杠破损，想了解为什么安排修复。","查勘完成后，选择申请修换复核。"],
+  "06":["社区地库","车头刮花，想核对保险杠与漆面项目。","展开正式账单，提交扣减异议。"],
+  "07":["办公楼车位","前杠擦伤，等待现场查勘安排。","询问还要等多久、谁在跟进。"],
+  "08":["园区车道","车头擦到护栏，想找人解释流程。","直接提出转人工，观察两端状态。"],
+  "09":["夜间停车区","碰撞后车无法行驶，已报救援需求。","询问救援安排，等待顾问核实。"],
+  "10":["公寓车库","前杠受损，关心赔款什么时候到账。","查看付款与回执的区别，回访时反馈问题。"],
+};
+
+export function dossier(state) {
+  const [place, incident, goal] = kits[state.packId];
+  const box = el("div","sheet-content kit");
+  box.append(el("strong","",state.packId + "　" + state.title), el("small","","全套资料为合成示例 · 不可用于业务办理"));
+  const list = el("dl");
+  const row = (name,value) => list.append(el("dt","",name), el("dd","",value));
+  row("示例客户及车辆","体验车主 " + state.packId + " · 合成轿车 V3-" + state.packId);
+  row("保单与证件示意","DEMO-POL-" + state.packId + " · 车损险 · 证件样本 DEMO-ID-" + state.packId);
+  row(place, incident + state.reportLine);
+  row(state.role==="customer" ? "体验任务" : "顾问任务",state.role==="customer" ? goal :
+    "先核对已有记录，只追问缺项。说明负责人和下一步，处理等待与异议。后台岗位由系统模拟。");
+  box.append(list);
+  const gallery = el("details");
+  gallery.append(el("summary","","影像示意 · 不会自动提交"));
+  gallery.addEventListener("toggle",async () => {
+    if (!gallery.open || gallery.querySelector("img")) return;
+    for (const label of ["现场全景",...(state.needsRephoto?["模拟反光"]:[]),"清晰近照"]) {
+      const img = el("img");
+      img.alt = label;
+      gallery.append(img);
+      img.src = await generateSyntheticClaimPhoto({label:state.packId+" · "+label,view:label});
+    }
+  });
+  box.append(gallery,el("b","","已生成的凭证"));
+  for (const e of state.events) {
+    box.append(el("small","",new Date(e.at).toLocaleTimeString("zh-CN")+"　"+e.label+(e.simulatedBy?" · "+e.simulatedBy:"")));
+  }
+  if (state.bill) {
+    for (const item of state.bill.items) box.append(el("p","",item.label+" · "+item.basis));
+    box.append(el("b","",state.bill.payment));
+  }
+  return box;
+}
+
+// 服务承诺只约定下一次主动联系时间，处理结论仍由办理岗确认。
+export function commitment(state, button, show, submit) {
+  const done = key => state.events.some(e => e.key === key);
+  const pending = state.promises?.find(item => !item.sentAt);
+  if (!done("firstReply") || done("human") && !done("humanReply") || !pending && done("closed")) return;
+  const deadline = pending && new Date(pending.dueAt).toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai",hourCycle:"h23"});
+  if (state.role === "customer") return pending && el("p","flag","下次反馈约定 · 北京时间 "+deadline);
+  return button(pending ? (pending.remindedAt ? "已到期 · " : "")+"反馈进展 "+deadline : "约定下次反馈", () => {
+    const form = el("form","sheet-content kit");
+    const field = el(pending ? "textarea" : "select");
+    const label = el("label","",pending ? "当前进展与下一步" : "多久内主动向客户更新？");
+    if (pending) {
+      field.placeholder = "说明核实了什么、当前结果和下一步";
+      field.maxLength = 500;
+      field.required = true;
+    } else {
+      for (const m of [1,2,5]) field.append(new Option(m+" 分钟",String(60*m)));
+    }
+    label.append(field);
+    const send = el("button","btn btn--primary",pending ? "发送跟进结果" : "发送反馈约定");
+    const alert = el("small");
+    alert.setAttribute("role","alert");
+    form.append(label,el("small","","仅约定联系时间，请勿承诺赔付或到账。"),send,alert);
+    const requestId = crypto.randomUUID();
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (send.disabled) return;
+      send.disabled = true;
+      try {
+        await submit(pending ? {requestId,action:"fulfillPromise",dueAt:pending.dueAt,message:field.value}
+          : {requestId,action:"promise",seconds:Number(field.value)});
+      } catch (error) { send.disabled=false; alert.textContent=error.message; }
+    };
+    show(pending ? "反馈进展 · 北京时间 "+deadline : "下一次主动反馈",form);
+  },pending?.remindedAt ? "primary" : "secondary");
+}

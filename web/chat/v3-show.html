@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0a1924">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'">
+  <title>ClaimAgent V3 · 智能理赔全景演示</title>
+  <link rel="stylesheet" href="v3-show.css">
+  <script type="module" src="v3-show.js"></script>
+</head>
+<body>
+<header>
+  <a href="./" class="brand" aria-label="返回理赔演练中心">
+    <svg viewBox="0 0 42 42" aria-hidden="true"><path fill="#75efd2" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/><path fill="none" stroke="#0b2b37" stroke-width="4" d="m12 19 6 6 12-13"/></svg>
+    ClaimAgent <small>V3</small>
+  </a>
+  <nav aria-label="三个环节">
+    <button id="project">项目开发 <small>03′</small></button>
+    <button id="demo">理赔演示 <small>05′</small></button>
+    <a href="v3.html" id="live">现场体验 <small>02′ ↗</small></a>
+  </nav>
+  <button id="catalog" aria-haspopup="dialog">☰ <span>选段</span></button>
+</header>
+<main aria-label="全景演示" id="stage"></main>
+<footer>
+  <progress id="cueProgress" max="1" value="0" aria-hidden="true"></progress>
+  <section id="captions" aria-label="角色字幕"><b id="speaker"></b><span id="line"></span></section>
+  <div id="controls">
+    <div class="rail">
+      <output id="elapsed" for="seek">00:00</output>
+      <input id="seek" type="range" min="0" max="480" step="0.1" aria-label="路演进度">
+      <span>08:00</span>
+    </div>
+    <div class="tools">
+      <button id="prev" aria-label="上一段" title="上一段（←）"><svg viewBox="0 0 24 24"><path d="M5 4h2v16H5Zm14 0v16L8 12Z"/></svg></button>
+      <button id="play" class="primary">开始路演</button>
+      <button id="next" aria-label="下一段" title="下一段（→）"><svg viewBox="0 0 24 24"><path d="M17 4h2v16h-2ZM5 4l11 8-11 8Z"/></svg></button>
+      <span id="status" role="status"></span>
+      <button id="keys" aria-pressed="true">键音开</button>
+      <button id="voice" aria-pressed="true">配音开</button>
+      <button id="reset" aria-label="重置本段" title="重置本段">↺ <span>本段</span></button>
+      <button id="fullscreen" title="全屏（F）" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M3 3h7v2H5v5H3Zm11 0h7v7h-2V5h-5Zm5 11h2v7h-7v-2h5ZM3 14h2v5h5v2H3Z"/></svg></button>
+    </div>
+  </div>
+</footer>
+<dialog id="directory" aria-labelledby="dirTitle">
+  <div class="dialog-title"><h2 id="dirTitle">路演目录</h2><button id="close" aria-label="关闭目录">×</button></div>
+  <div id="chapters"></div>
+  <p>合成演练 · 选择一段后从该段继续，左右键切段，空格播放或暂停。</p>
+</dialog>
+<audio id="cast" preload="auto"></audio>
+</body>
+</html>

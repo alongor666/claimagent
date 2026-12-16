@@ -232,7 +232,7 @@ export async function preparePhotoAsBase64(file) {
 }
 
 /** 生成一张 100% 合成演示车损现场照（零外部图片依赖，方便无图设备立即演练 R8） */
-export async function generateSyntheticClaimPhoto({ source = "camera", gpsKm = 0.2, label = "前保险杠轻微刮擦" } = {}) {
+export async function generateSyntheticClaimPhoto({ source = "camera", gpsKm = 0.2, label = "前保险杠轻微刮擦", view } = {}) {
   const canvas = document.createElement("canvas");
   canvas.width = 720;
   canvas.height = 480;
@@ -245,6 +245,13 @@ export async function generateSyntheticClaimPhoto({ source = "camera", gpsKm = 0
   ctx.fillRect(0, 0, 720, 480);
 
   // 简笔示意车头与受损区
+  ctx.save();
+  if (view === "现场全景") {
+    ctx.strokeStyle = "#7297a9";
+    for (const x of [80,285,490]) ctx.strokeRect(x,120,185,234);
+    ctx.translate(172,112);
+    ctx.scale(.55,.55);
+  }
   ctx.strokeStyle = "rgba(255,255,255,0.28)";
   ctx.lineWidth = 4;
   ctx.strokeRect(110, 120, 500, 220);
@@ -259,6 +266,14 @@ export async function generateSyntheticClaimPhoto({ source = "camera", gpsKm = 0
   ctx.lineTo(340, 260);
   ctx.stroke();
 
+  if (view === "模拟反光") {
+    const glare = ctx.createRadialGradient(286,236,5,286,236,100);
+    glare.addColorStop(0, "white");
+    glare.addColorStop(1, "transparent");
+    ctx.fillStyle = glare;
+    ctx.fillRect(176,130,220,220);
+  }
+  ctx.restore();
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 28px sans-serif";
   ctx.fillText("ClaimAgent 合成演示车损照", 42, 68);

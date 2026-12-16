@@ -9,7 +9,7 @@ const dateTime = new Intl.DateTimeFormat("zh-CN", {
 const milestones = new Set([
   "reported", "joined", "firstReply", "safety", "rescueDone", "onsite", "photo",
   "photoConfirmed", "plan", "assessment", "returned", "reviewReturned", "clientSupply",
-  "approved", "bill", "payout", "receipt", "closed", "good", "low", "feedback", "supervisorFeedback",
+  "approved", "bill", "paymentApproved", "payout", "receipt", "closed", "good", "low", "feedback", "supervisorFeedback",
 ]);
 const supportActions = new Set(["human", "billReview"]);
 
