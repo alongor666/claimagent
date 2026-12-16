@@ -12,7 +12,7 @@
 <header>
   <div class="brand"><svg viewBox="0 0 42 42" aria-hidden="true"><path fill="#5de5bd" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/><path fill="none" stroke="#0b2b37" stroke-width="4" d="m12 19 6 6 12-13"/></svg>ClaimAgent</div>
   <span class="episode">第二幕　/　05</span>
-  <h1>客户说“我要投诉”</h1>
+  <h1>修还是换？客户要投诉</h1>
   <div id="source">本机对话 · 示例 / 合成</div>
 </header>
 <section class="stage">
@@ -43,20 +43,21 @@
 <footer>
   <div id="live">
     <span id="hint" role="status">双方可自由输入。按 Enter 发送，Shift + Enter 换行。请只用合成信息。</span>
-    <button id="reset">重新演练</button><button id="demo">观看示范 · 1.5× · 80 秒</button>
+    <button id="reset">重新演练</button><button id="demo">观看示范 · 1.5×</button>
   </div>
   <div id="sample" hidden>
     <div id="caption"><b id="speaker"></b><span id="line"></span></div>
     <div class="transport">
       <button id="play">播放</button><button id="prev">上一步</button><button id="next">下一步</button>
-      <input id="seek" type="range" min="0" max="120" step="0.1" value="0" aria-label="短样进度">
-      <span id="time"></span><button id="voice">配音开</button><button id="back">返回实时对话</button>
+      <input id="seek" type="range" min="0" step="0.01" value="0" aria-label="短样进度">
+      <span id="time"></span><button id="voice">配音开</button><button id="effects" aria-pressed="true">键音开</button><button id="back">返回实时对话</button>
     </div>
     <div class="film">05　/　人工交接<div id="progress"></div><span id="filmTime"></span></div>
     <small id="soundStatus" role="status"></small>
   </div>
 </footer>
 <audio id="audio" preload="none" src="audio/05-cast.mp3"></audio>
+<audio id="keys" preload="auto" src="audio/05-keys.wav"></audio>
 </main>
 <script src="chapters/05.js"></script>
 <script src="components/stage.js"></script>

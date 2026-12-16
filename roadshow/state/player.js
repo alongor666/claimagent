@@ -1,5 +1,8 @@
 const audio = $("audio");
 const {duration, actions, captions, speed} = scene05;
+const keys = $("keys");
+$("seek").max = duration;
+$("demo").textContent = `观看示范 · ${speed}× · ${duration / speed} 秒`;
 const milestones = actions.map(([, end]) => [end]);
 let position = 0;
 let playing = false;
@@ -17,6 +20,7 @@ function stop() {
   clearTimeout(timeout);
   cancelAnimationFrame(frame);
   audio.pause();
+  keys.pause();
   audio.onended = audio.onerror = audio.onwaiting = audio.onplaying = null;
   if (speech) window.speechSynthesis.cancel();
   speech = false;
@@ -29,7 +33,14 @@ function jump(t) {
 }
 function tick() {
   if (!playing) return;
-  show(audio.currentTime);
+  const t = audio.currentTime;
+  // 只在连续播放跨过输入起点时触发，跳段和拖动不补播键音。
+  if (!keys.muted && actions.some(([start, end, who]) =>
+    who !== "claim" && position < start && start <= t && t < end)) {
+    keys.currentTime = 0;
+    keys.play().catch(() => {}); // 音效失败不阻断人声和剧情。
+  }
+  show(t);
   frame = requestAnimationFrame(tick);
 }
 function manual() {
@@ -102,6 +113,12 @@ $("prev").onclick = previous;
 $("next").onclick = next;
 
 $("seek").oninput = event => jump(Number(event.target.value));
+$("effects").onclick = () => {
+  keys.muted = !keys.muted;
+  if (keys.muted) keys.pause();
+  $("effects").textContent = keys.muted ? "键音关" : "键音开";
+  $("effects").setAttribute("aria-pressed", String(!keys.muted));
+};
 $("voice").onclick = () => {
   if (speech) stop();
   audio.muted = !audio.muted;
