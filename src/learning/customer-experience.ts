@@ -2,6 +2,11 @@ import { reconcileClaims } from "../group/manager-evidence";
 import { projectCustomerNeeds, type NeedObservation } from "./customer-needs";
 
 type ClaimsInput = Parameters<typeof reconcileClaims>[0];
+type ClaimsCase = ClaimsInput["cases"][number];
+type ExperienceCase = Omit<ClaimsCase, "promises" | "standIn" | "ratings"> & {
+  promises: (ClaimsCase["promises"][number] & { recordedAt: number })[];
+};
+export type ExperienceObservation = NeedObservation & { batch: string };
 
 interface ReceiptScope { batch: string; caseId: string; id: string; at: number }
 export type ExperienceReceipt = ReceiptScope & (
@@ -23,6 +28,27 @@ const ratio = (numerator: number, denominator: number) => ({
 });
 const evidence = ({ id, at }: ReceiptScope): Evidence => ({ id, at });
 const validTime = (at: number) => Number.isSafeInteger(at) && at >= 0;
+
+function serviceAt(sample: ExperienceCase, asOf: number): ClaimsCase {
+  function seen(at: number) {
+    if (!validTime(at)) throw new Error("合成办理记录时间无效");
+    return at <= asOf;
+  }
+  const { id, batch, events, escalations, promises } = sample;
+  return {
+    id, batch,
+    events: events.filter(event => seen(event.at)),
+    escalations: escalations.filter(event => seen(event.at)),
+    promises: promises.flatMap(({ recordedAt, dueAt, sentAt }) => {
+      const recorded = seen(recordedAt);
+      if (!validTime(dueAt) || dueAt < recordedAt || (sentAt != null && sentAt < recordedAt)) {
+        throw new Error("合成承诺回执时间顺序无效");
+      }
+      const sent = sentAt != null && seen(sentAt) ? sentAt : null;
+      return recorded ? [{ dueAt, sentAt: sent }] : [];
+    }),
+  };
+}
 
 function projectReceipts(batch: string, caseIds: ReadonlySet<string>, asOf: number, receipts: readonly ExperienceReceipt[]) {
   const cases = new Map<string, CaseReceipts>();
@@ -82,15 +108,20 @@ function projectReceipts(batch: string, caseIds: ReadonlySet<string>, asOf: numb
 }
 
 /** 合成样本从批次起点复算至截止时刻。同毫秒的回执按输入证据顺序处理。 */
-export function reconcileCustomerExperience(input: ClaimsInput & {
-  observations: readonly NeedObservation[]; receipts: readonly ExperienceReceipt[];
+export function reconcileCustomerExperience(input: Omit<ClaimsInput, "cases"> & {
+  cases: readonly ExperienceCase[]; observations: readonly ExperienceObservation[]; receipts: readonly ExperienceReceipt[];
 }) {
-  const { batch, asOf, observations, receipts } = input;
-  const service = reconcileClaims(input);
+  const { synthetic, batch, asOf, receipts } = input;
+  const service = reconcileClaims({ synthetic, batch, asOf, cases: input.cases.map(sample => serviceAt(sample, asOf)) });
   const caseIds = new Set(service.cases.map(row => row.id));
-  if (observations.some(observation => observation.at <= asOf && !caseIds.has(observation.caseId))) {
-    throw new Error("需求观测未匹配本批合成案件");
-  }
+  const observations = input.observations.filter(observation => {
+    if (!validTime(observation.at)) throw new Error("需求观测时间无效");
+    if (observation.at > asOf) return false;
+    if (observation.batch !== batch || !caseIds.has(observation.caseId)) {
+      throw new Error("需求观测未匹配本批合成案件");
+    }
+    return true;
+  });
   const needs = projectCustomerNeeds(observations, asOf);
   const evidenceByCase = projectReceipts(batch, caseIds, asOf, receipts);
   const cases = service.cases.map(({ ratings: _legacyRatings, ...row }) => {

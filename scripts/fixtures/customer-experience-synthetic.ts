@@ -1,5 +1,4 @@
-import type { reconcileCustomerExperience, ExperienceReceipt } from "../../src/learning/customer-experience";
-import type { NeedObservation } from "../../src/learning/customer-needs";
+import type { reconcileCustomerExperience, ExperienceObservation, ExperienceReceipt } from "../../src/learning/customer-experience";
 
 type Input = Parameters<typeof reconcileCustomerExperience>[0];
 const batch = "合成体验十案";
@@ -8,7 +7,7 @@ const caseIds = Array.from({ length: 10 }, (_, index) => `SYN-${String(index + 1
 const request = { key: "human", at: 10_000 };
 const claim = { key: "humanClaim", at: 20_000 };
 const reply = { key: "humanReply", at: 40_000 };
-const cases: Input["cases"] = caseIds.map(id => ({
+const cases: Input["cases"][number][] = caseIds.map(id => ({
   id, batch, events: [], escalations: [], promises: [],
 }));
 cases[0].events = [request, claim, reply];
@@ -18,24 +17,24 @@ cases[5].events = [request, claim, { ...reply, simulatedBy: "顾问代演" }];
 cases[6].events = [{ ...request, at: 160_000 }];
 cases[7].events = [request, claim, { ...reply, at: 70_000 }];
 
-cases[0].promises = [{ dueAt: 65_000, sentAt: 60_000 }];
-cases[1].promises = [{ dueAt: 70_000, sentAt: 75_000 }];
-cases[2].promises = [{ dueAt: 75_000 }];
-cases[3].promises = [{ dueAt: 210_000 }];
-cases[4].promises = [{ dueAt: 95_000, sentAt: 95_000 }];
+cases[0].promises = [{ recordedAt: 41_000, dueAt: 65_000, sentAt: 60_000 }];
+cases[1].promises = [{ recordedAt: 40_000, dueAt: 70_000, sentAt: 75_000 }];
+cases[2].promises = [{ recordedAt: 50_000, dueAt: 75_000 }];
+cases[3].promises = [{ recordedAt: 120_000, dueAt: 210_000 }];
+cases[4].promises = [{ recordedAt: 70_000, dueAt: 95_000, sentAt: 95_000 }];
 
 const messages = [
   "进度怎么样，还缺哪些资料？", "发票在哪里上传？", "赔款什么时候到账？", "好的，谢谢",
   "还缺哪些资料？", "麻烦转接人工", "查勘什么时候到，能不能自己选修理厂？", "已经收到，谢谢",
 ];
-const observations: NeedObservation[] = messages.map((text, index) => ({
-  caseId: caseIds[index], eventId: `合成消息-${index + 1}`, at: 10_000, kind: "message", text,
+const observations: ExperienceObservation[] = messages.map((text, index) => ({
+  batch, caseId: caseIds[index], eventId: `合成消息-${index + 1}`, at: 10_000, kind: "message", text,
 }));
 observations.push(
-  { caseId: caseIds[0], eventId: "合成追问-01", at: 59_000, kind: "message", text: "还要交哪些材料？" },
-  { caseId: caseIds[4], eventId: "合成补件办结-05", at: 100_000, kind: "resolved", label: "materials", openedBy: "合成消息-5" },
-  { caseId: caseIds[4], eventId: "合成补件重开-05", at: 125_000, kind: "reopened", label: "materials", openedBy: "合成消息-5" },
-  { caseId: caseIds[9], eventId: "合成消息-10", at: asOf + 1, kind: "message", text: "在哪里上传现场照片？" },
+  { batch, caseId: caseIds[0], eventId: "合成追问-01", at: 59_000, kind: "message", text: "还要交哪些材料？" },
+  { batch, caseId: caseIds[4], eventId: "合成补件办结-05", at: 100_000, kind: "resolved", label: "materials", openedBy: "合成消息-5" },
+  { batch, caseId: caseIds[4], eventId: "合成补件重开-05", at: 125_000, kind: "reopened", label: "materials", openedBy: "合成消息-5" },
+  { batch, caseId: caseIds[9], eventId: "合成消息-10", at: asOf + 1, kind: "message", text: "在哪里上传现场照片？" },
 );
 
 const scope = (index: number, id: string, at: number) => ({ batch, caseId: caseIds[index], id, at });

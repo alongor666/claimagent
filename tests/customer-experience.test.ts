@@ -44,6 +44,20 @@ it("截止后才收到的消息、已读和评分只进入后续快照", () => {
   expect(after.totals).toMatchObject({ needCoverage: match(9, 10), feedbackRead: match(3, 5), invitedRating: match(3, 4) });
 });
 
+it("同一份完整日志可回看早期截止，未来办理和承诺不会回填", () => {
+  const early = reconcileCustomerExperience({ ...fixture, asOf: 70_000 });
+  expect(early.cases[1].service.firstReplyAt).toBeNull();
+  expect(early.cases[1].service.promises[0]).toMatchObject({ dueAt: 70_000, sentAt: null, eligible: true, onTime: false });
+  expect(early.cases[3].service.promises).toEqual([]);
+  expect(early.cases[6].service.requestedAt).toBeNull();
+  const extended = fixture.cases.map(row => row.id === "SYN-07" ? {
+    ...row,
+    events: [...row.events, { key: "humanClaim", at: 182_000 }, { key: "humanReply", at: 183_000 }],
+    escalations: [{ seconds: 30 as const, target: "替班理赔顾问", at: 190_000 }],
+  } : row);
+  expect(reconcileCustomerExperience({ ...fixture, cases: extended })).toEqual(report());
+});
+
 it("重复回执不增加分子，重用编号但内容冲突时拒绝复算", () => {
   const receipt = fixture.receipts[5];
   expect(addReceipt({ ...receipt })).toEqual(report());
@@ -62,6 +76,9 @@ it("拒绝串批、跨案关联、先读后发送、无合格触达的评分", (
     .toThrow("没有同案的邀评触达");
   expect(() => addReceipt({ ...valid, kind: "rating", caseId: "SYN-10", scores: [4, 6, 4, 4], id: "示例评分异常" }))
     .toThrow("四项体验评分无效");
+  expect(() => reconcileCustomerExperience({ ...fixture, observations: [...fixture.observations, {
+    batch: "合成外批", caseId: "SYN-09", eventId: "外批消息", kind: "message", at: 10_000, text: "还要补传哪些资料？",
+  }] })).toThrow("需求观测未匹配本批");
 });
 
 it("零分母保持空值，离线入口可重复运行并且输出不含消息原文", () => {
