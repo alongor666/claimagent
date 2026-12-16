@@ -19,6 +19,9 @@
 | [0011](0011-node-timing-adoption.md) | 时限节点接入与条款校准，待业务签核 | proposed |
 | [0012](0012-journey-work-orders.md) | 企业微信联系与生命周期工单督办 | proposed |
 | [0013](0013-v3-experience.md) | 双角色十群体验与演练时限 | accepted |
+| [0014](0014-unified-event-and-proposal-contract.md) | 统一领域事件、人机协同提案与持久化调度契约（承接 0009、0012） | accepted |
+| [0015](0015-proactive-worker-and-llm-boundary.md) | 后台事件驱动主动协同与大模型受控工作边界（承接 0009、0011） | accepted |
+| [0016](0016-single-core-dual-shell-ui.md) | 同核异壳适配架构、生产端企微侧边栏形态与演示页收拢 | accepted |
 
 ## 规则
 
