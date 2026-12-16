@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { orchestrate } from "./agents/orchestrator";
 import { InputError, parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "./api-input";
+import { scanWorkOrders } from "./group/journey";
 import { attachGroupRealtime } from "./group/realtime";
 import { createGroupRouter } from "./group/router";
 import { initGroupStore } from "./group/store";
@@ -140,6 +141,15 @@ const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res
 };
 
 app.use(handleInputError);
+
+const workOrderScan = setInterval(() => {
+  try {
+    scanWorkOrders(roomId => realtime.notifyRoom(roomId));
+  } catch {
+    console.error("演练工单巡检失败");
+  }
+}, 60_000).unref();
+server.on("close", () => clearInterval(workOrderScan));
 
 server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => {
   console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);
