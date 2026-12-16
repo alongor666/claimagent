@@ -1,0 +1,142 @@
+const servicePatterns = {
+  progress: /进[度展]|办到哪|走到哪|到哪一步|处理到哪|案件状态/,
+  materials: /资料|材料|证件|发票|照片|补[传交拍]|上传|拍照/,
+  payment: /到账|赔款|赔付|账单|付款|打款/,
+  inspection: /查勘|定损|现场勘查/,
+  repair: /修理厂|维修点|修哪里|换件|维修方案|返修/,
+  follow_up: /回访|约[的定]|跟进|催办|还没回[复应]|联系我/,
+};
+
+const riskPatterns = {
+  complaint: /投诉|举报|监管介入/,
+  injury: /人伤|受伤|伤者|伤亡|救护车|流血|撞到人|撞了人|出血|住院/,
+  handoff: /转人工|找人工|人工(?:客服|坐席|处理|服务)|找真人|真人客服|找顾问|找理赔员|找经理|让.{0,5}(顾问|理赔员).{0,5}(联系|回电)/,
+};
+
+type Risk = keyof typeof riskPatterns;
+export type CustomerNeed = keyof typeof servicePatterns | Risk;
+
+export const customerNeeds = [
+  ...Object.keys(servicePatterns), ...Object.keys(riskPatterns),
+] as CustomerNeed[];
+
+const request = /[?？]|请|麻烦|帮我|想问|想查|想知道|查一下|怎么|如何|何时|什么时候|多久|能否|能不能|可不可以|为什么|哪|几天|还没|没收到|等了|吗|要[交补办换]/;
+const noRequest = /^(?:我|目前|暂时|真的|这次|我们|车里|车上|现场)*(?:不打算|没有|没人|无人|无|没|不是要|不需要|不用|不想|不是|不要|不会)(?:再)?(?:去)?(?:找)?(?:转)?(?:人伤|人受伤|受伤|有人受伤|有人伤|投诉|举报|人工客服|人工|真人客服|顾问|理赔员)(?:了|的)?$/;
+
+export function identifyCustomerNeeds(text: string): { labels: CustomerNeed[]; risks: Risk[] } {
+  const clauses = text.normalize("NFKC").split(/[，,。！!；;\n]+/).map(value => value.trim());
+  const signal = clauses.filter(clause => !noRequest.test(clause));
+  const risks = (Object.keys(riskPatterns) as Risk[]).filter(risk =>
+    signal.some(clause => riskPatterns[risk].test(clause)),
+  );
+  const requestedText = signal.filter(clause => request.test(clause));
+  const labels = (Object.keys(servicePatterns) as (keyof typeof servicePatterns)[]).filter(label =>
+    requestedText.some(clause => servicePatterns[label].test(clause)),
+  );
+  return { labels: [...labels, ...risks], risks };
+}
+
+interface EventScope {
+  caseId: string;
+  eventId: string;
+  at: number;
+}
+
+export type NeedObservation = EventScope & (
+  | { kind: "message"; text: string }
+  | { kind: "resolved" | "reopened"; label: CustomerNeed; openedBy: string }
+);
+
+interface NeedEpisode {
+  caseId: string;
+  label: CustomerNeed;
+  openedBy: string;
+  status: "open" | "resolved";
+  followUps: number;
+  reopens: number;
+  evidence: Pick<NeedObservation, "at" | "eventId" | "kind">[];
+}
+
+interface CaseNeeds {
+  events: Map<string, string>;
+  current: Map<CustomerNeed, NeedEpisode>;
+  observed: boolean;
+}
+
+function recordKey(event: NeedObservation) {
+  return event.kind === "message"
+    ? JSON.stringify([event.at, event.kind, event.text])
+    : JSON.stringify([event.at, event.kind, event.label, event.openedBy]);
+}
+
+/** 离线复算同一批次从记录起点到观察截止时刻的需求。输入顺序决定同毫秒的先后。 */
+export function projectCustomerNeeds(observations: readonly NeedObservation[], observedThrough: number) {
+  if (!Number.isSafeInteger(observedThrough) || observedThrough < 0) {
+    throw new Error("观察截止时刻无效");
+  }
+  const cases = new Map<string, CaseNeeds>();
+  const episodes: NeedEpisode[] = [];
+  const abstained = { messages: 0, cases: new Set<string>() };
+  const ordered = observations.filter(event => {
+    if (!Number.isSafeInteger(event.at) || event.at < 0) throw new Error("需求事件时刻无效");
+    return event.at <= observedThrough;
+  }).sort((left, right) => left.at - right.at);
+  for (const event of ordered) {
+    if (!event.caseId.trim() || !event.eventId.trim()) throw new Error("需求事件标识缺失");
+    const history: CaseNeeds = cases.get(event.caseId) ?? { events: new Map(), current: new Map(), observed: false };
+    cases.set(event.caseId, history);
+    const payload = recordKey(event);
+    const previous = history.events.get(event.eventId);
+    if (previous !== undefined) {
+      if (previous !== payload) throw new Error("同案需求事件标识冲突");
+      continue;
+    }
+    history.events.set(event.eventId, payload);
+    const evidence = { at: event.at, eventId: event.eventId, kind: event.kind };
+
+    if (event.kind === "message") {
+      history.observed = true;
+      const { labels } = identifyCustomerNeeds(event.text);
+      if (labels.length === 0) {
+        abstained.messages++;
+        abstained.cases.add(event.caseId);
+      }
+      for (const label of labels) {
+        const current = history.current.get(label);
+        if (current?.status === "open") {
+          current.followUps++;
+          current.evidence.push(evidence);
+        } else {
+          const episode: NeedEpisode = {
+            caseId: event.caseId, label, openedBy: event.eventId, status: "open",
+            followUps: 0, reopens: 0, evidence: [evidence],
+          };
+          episodes.push(episode);
+          history.current.set(label, episode);
+        }
+      }
+    } else {
+      const episode = history.current.get(event.label);
+      if (!episode || episode.openedBy !== event.openedBy) throw new Error("需求处置证据未匹配当前事项");
+      if (event.kind === "resolved" && episode.status === "open") episode.status = "resolved";
+      else if (event.kind === "reopened" && episode.status === "resolved") {
+        episode.status = "open";
+        episode.reopens++;
+      } else throw new Error("需求处置状态冲突");
+      episode.evidence.push(evidence);
+    }
+  }
+
+  const observedCases = [...cases.values()].filter(scope => scope.observed).length;
+  const counts = customerNeeds.map(label => {
+    const matching = episodes.filter(episode => episode.label === label);
+    const numerator = new Set(matching.map(episode => episode.caseId)).size;
+    return {
+      label, cases: { numerator, denominator: observedCases, ratio: observedCases ? numerator / observedCases : null },
+      demands: matching.length, open: matching.filter(episode => episode.status === "open").length,
+      followUps: matching.reduce((sum, episode) => sum + episode.followUps, 0),
+      reopens: matching.reduce((sum, episode) => sum + episode.reopens, 0),
+    };
+  });
+  return { observedThrough, observedCases, counts, episodes, abstainedCases: abstained.cases.size, abstainedMessages: abstained.messages };
+}
