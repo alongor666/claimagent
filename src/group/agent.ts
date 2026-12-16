@@ -36,7 +36,7 @@ import type {
 } from "./types";
 
 const PHOTO_REVIEW_FLAG = "r8_pending_review";
-const DEEPSEEK_TIMEOUT_MS = 8_000;
+const MODEL_TIMEOUT_MS = 8_000;
 const CARE_AGENT_NAME = "理赔服务助理";
 const AGENT_NAMES: Record<AgentKind, string> = {
   care: "关心 Agent（对客助理）",
@@ -65,24 +65,38 @@ async function callDeepSeek(
   const baseUrl = process.env.DEEPSEEK_BASE_URL?.trim().replace(/\/$/, "");
   if (!apiKey || !baseUrl) return { ok: false, reason: "未配置平台模型网关" };
   const model = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-chat";
+  return callChat({ baseUrl, apiKey, model }, systemPrompt, userPrompt);
+}
 
+export interface ChatChannel {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  jsonAnswer?: boolean;
+}
+
+export async function callChat(
+  { baseUrl, apiKey, model, jsonAnswer }: ChatChannel, systemPrompt: string, userPrompt: string,
+): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
   try {
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model,
-        temperature: 0.3,
-        max_tokens: 420,
+        temperature: jsonAnswer ? 0.1 : 0.3,
+        max_tokens: jsonAnswer ? 300 : 420,
+        ...(jsonAnswer ? { thinking: { type: "disabled" }, response_format: { type: "json_object" } } : {}),
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
         ],
       }),
-      signal: AbortSignal.timeout(DEEPSEEK_TIMEOUT_MS),
+      signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -542,12 +556,11 @@ export function triggerHumanTakeover(roomId: string, triggerReason: string): Gro
     agentKind: "care",
     card: {
       type: "handover_notice",
-      title: "已为您接入专属理赔顾问",
-      subtitle: "这件事我请专属顾问直接跟您确认，马上在群内联系您。",
-      badge: "专属顾问接管中",
+      title: "已发出人工接手请求",
+      subtitle: "顾问接手后会在群里回复您，您可以继续留言。",
+      badge: "转人工申请",
       tone: "info",
       rows: [
-        { label: "对接顾问", value: updated.adjusterName },
         { label: "当前阶段", value: STAGE_LABEL[updated.stage] },
       ],
     },
