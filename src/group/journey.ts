@@ -1,7 +1,8 @@
 import { orchestrate } from "../agents/orchestrator";
 import { getCase, getDb } from "../store";
 import { sendCustomerSafeMessage, triggerHumanTakeover } from "./agent";
-import { knowledgeCard } from "./knowledge";
+import { lookup } from "./knowledge";
+import { prepareAnswer } from "./knowledge-answer";
 import {
   appendMessage,
   createRoom,
@@ -482,9 +483,9 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
 }
 
 export function talkInJourney(roomId: string, role: GroupRole, input: Record<string, unknown>) {
-  const text = typeof input.text === "string" ? input.text.trim() : "";
+  const body = typeof input.text === "string" ? input.text.trim() : "";
   const txn = input.requestId;
-  if (!text || text.length > 800 || typeof txn !== "string" || !/^[a-f0-9-]{36}$/i.test(txn)) return reject(400, "请输入要发送的消息，最多 800 字");
+  if (!body || body.length > 800 || typeof txn !== "string" || !/^[a-f0-9-]{36}$/i.test(txn)) return reject(400, "请输入要发送的消息，最多 800 字");
   return inGroupTransaction(() => {
     const run = getJourney(roomId);
     const room = getRoom(roomId);
@@ -493,26 +494,39 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
     if (role === "adjuster" && has(run, "human") && !has(run, "humanClaim")) {
       return reject(409, "请先接手群聊，再回复客户");
     }
-    post(room, role, text, txn);
+    post(room, role, body, txn);
     // 普通聊天不计入有效回应。顾问通过 humanReply 明确记录处理安排。
     if (role !== "customer") return;
 
     // 沿用内部消息投影。即使人工已接手，岗位仍可查证，客户侧保持静默。
-    appendMessage({ roomId, senderRole: "agent", senderName: "岗位知识助手",
-      visibility: "internal", kind: "card", card: knowledgeCard(text) });
+    const { card, evidence } = lookup(body);
+    const reference = appendMessage({ roomId, senderRole: "agent", senderName: "岗位知识助手",
+      visibility: "internal", kind: "card", card }).message;
     const declared = !run.report.collision &&
-      /^(?:是|这次是)?\s*(单方|多方)事故(?:[，。！!\s]|$)/.exec(text);
+      /^(?:是|这次是)?\s*(单方|多方)事故(?:[，。！!\s]|$)/.exec(body);
     if (declared) {
       run.report.collision = declared[1] === "单方" ? "single" : "multiple";
       record(run, "clarified", role);
       save(roomId, run);
     }
+    const text = body.normalize("NFKC").replace(/[\s\p{Cf}\p{P}]/gu, "");
     if (role === "customer" && /投诉|找真人|转人工|12378/.test(text)) {
       handover(room, run, `客户消息请求人工或出现投诉线索。已收案情：${describeReport(run.report)}`);
       save(roomId, run);
       return;
     }
-    if (declared) post(room, "agent", `已补录${declared[1]}事故，工作人员可在同一案情摘要查看。`);
+    if (room.agentMode !== "active") return;
+    if (/找经理|监管|银保监|人伤|住院|伤亡|受伤了|太慢了|骗人|气死了|人工|真人客服/.test(text)) {
+      handover(room, run, "客户提出人工协助请求或需要人工安全核实。");
+      save(roomId, run);
+      return;
+    }
+    if (declared) {
+      post(room, "agent", `已补录${declared[1]}事故，工作人员可在同一案情摘要查看。`);
+      return;
+    }
+    const job = prepareAnswer(roomId, reference.id, text, evidence);
+    if (job) return job;
     if (/修复|换件|只给修|修换/.test(text) && room.agentMode === "active") {
       const explanation = has(run, "plan")
         ? "定损员已核实示例前杠可修复，依据是裂纹范围与合成修复工艺清单。仍有异议可以点「申请修换复核」。"

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import express from "express";
 import QRCode from "qrcode";
 import { listCases } from "../store";
@@ -20,6 +21,7 @@ import {
   triggerLowCarbonGuardrail,
 } from "./agent";
 import { applyJourneyAction, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
+import { finishAnswer } from "./knowledge-answer";
 import type { GroupRealtimeHub } from "./realtime";
 import {
   appendMessage,
@@ -93,7 +95,10 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   router.use(noStore);
 
   router.get("/api/journeys", (_req, res) => {
-    res.json({ scenarios: Object.entries(journeyScenarios).map(([id, { title, summary }]) => ({ id, title, summary })) });
+    res.json({
+      demoAvailable: existsSync("web/chat/05.local.html"),
+      scenarios: Object.entries(journeyScenarios).map(([id, { title, summary }]) => ({ id, title, summary })),
+    });
   });
 
   router.post("/api/journeys", (req, res) => {
@@ -117,9 +122,12 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   router.post("/api/journeys/:roomId/talk", (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
-    talkInJourney(session.roomId, session.role, req.body ?? {});
+    const job = talkInJourney(session.roomId, session.role, req.body ?? {});
     realtime.notifyRoom(session.roomId);
     res.json(journeySnapshot(session.roomId, session.role));
+    if (job) void finishAnswer(job).then(changed => {
+      if (changed) realtime.notifyRoom(session.roomId);
+    }).catch(() => console.error("演练知识答复写入失败"));
   });
 
   router.use("/api/rooms/:roomId", (req, res, next) => {

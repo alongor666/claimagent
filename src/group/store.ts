@@ -530,6 +530,13 @@ export function findMessageByTransaction(roomId: string, role: SenderRole, txn?:
   return row ? hydrateMessages(roomId, [row], role !== "customer")[0] : null;
 }
 
+export function isLatestMessage(roomId: string, messageId: string): boolean {
+  const row = getDb().prepare(
+    "SELECT id FROM group_messages WHERE room_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+  ).get(roomId) as { id: string } | undefined;
+  return row?.id === messageId;
+}
+
 export function isMessageVisible(roomId: string, messageId: string, role: GroupRole): boolean {
   return Boolean(getDb().prepare(
     `SELECT 1 FROM group_messages WHERE room_id = ? AND id = ? AND recalled_at IS NULL

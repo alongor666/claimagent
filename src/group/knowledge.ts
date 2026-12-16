@@ -6,6 +6,7 @@ interface Evidence {
   kind: "handbook" | "survey";
   ref: string;
   summary: string;
+  approvedReply?: string;
 }
 interface Topic {
   title: string;
@@ -43,11 +44,23 @@ const library = readLibrary(join(process.cwd(), "data", "knowledge.local.json"))
 const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s/g, "");
 
 export function knowledgeCard(question: string, source = library): ClaimCard {
+  return lookup(question, source).card;
+}
+
+export interface AnswerEvidence {
+  topic: string;
+  terms: string[];
+  summary: string;
+  ref: string;
+  approvedReply?: string;
+}
+
+export function lookup(question: string, source = library): { card: ClaimCard; evidence?: AnswerEvidence } {
   const card: ClaimCard = {
     type: "internal_alert", title: "岗位知识参考", badge: "仅理赔岗可见",
     subtitle: "知识库未就绪，请人工核实。", rows: [],
   };
-  if (!source) return card;
+  if (!source) return { card };
 
   const query = normalize(question);
   const hits = source.topics.map(topic => ({
@@ -61,5 +74,13 @@ export function knowledgeCard(question: string, source = library): ClaimCard {
     label: [item.kind === "handbook" ? "手册" : "调研", topic.title, item.ref].join(" · "),
     value: item.summary,
   })));
-  return card;
+  // 只把排名第一的主题交给模型。只有调研或主题并列时，留给理赔岗判断。
+  const best = hits[0];
+  const handbook = best?.topic.refs.find(item => item.kind === "handbook");
+  if (!handbook || hits[1]?.score === best.score) return { card };
+  return { card, evidence: {
+    topic: best.topic.title, terms: best.topic.terms.filter(term => query.includes(normalize(term))).slice(0, 4),
+    summary: handbook.summary, ref: handbook.ref,
+    approvedReply: short(handbook.approvedReply, 120) ? handbook.approvedReply.normalize("NFKC").trim() : undefined,
+  } };
 }

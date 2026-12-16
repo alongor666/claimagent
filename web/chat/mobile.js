@@ -173,8 +173,9 @@ async function lobby() {
   body.append(joinForm, actionLink("专题回放", new URL("classic.html", base()), "text"));
   phone.replaceChildren(top(null, "理赔演练", el("span", "tag", "合成数据")), body);
   try {
-    const { scenarios } = await plainApi("api/journeys");
+    const { scenarios, demoAvailable } = await plainApi("api/journeys");
     if (current !== generation) return;
+    if (demoAvailable) hero.append(actionLink("第 05 段 · 四声示范 · 1.5× · 80 秒", new URL("05.local.html", base()), "secondary"));
     for (const scenario of scenarios) {
       const card = button("", () => report(scenario), "case");
       card.dataset.scenario = scenario.id;
@@ -420,7 +421,8 @@ async function group(roomId, role) {
   function messageView(item) {
     const mine = item.senderRole === role;
     const row = el("article", `message ${mine ? "mine" : "peer"} role-${item.senderRole}`);
-    const sender = item.senderRole === "agent" ? "AI 理赔管家" : item.senderName;
+    const sender = item.visibility === "internal" ? "理赔岗参考 · 客户不可见"
+      : item.senderRole === "agent" && item.senderName !== "AI 知识答复" ? "AI 理赔管家" : item.senderName;
     const name = el("span", "sender", sender);
     const at = el("time", "", clock.format(item.createdAt));
     at.dateTime = new Date(item.createdAt).toISOString();
@@ -430,6 +432,16 @@ async function group(roomId, role) {
     if (item.card) {
       bubble.append(el("strong", "", item.card.title));
       if (item.card.subtitle) bubble.append(el("p", "", item.card.subtitle));
+      if (item.visibility === "internal" && item.card.note) bubble.append(el("small", "muted", item.card.note));
+      if (role === "adjuster" && item.visibility === "internal" && item.card.title === "AI 建议回复 · 仅顾问可见") {
+        bubble.append(button("填入输入框，核对后发送", () => {
+          if (state.handover) return announce("已转人工，请自行核实并回复");
+          if (state.messages.at(-1)?.id !== item.id) return announce("已有新消息，请重新核实答复");
+          if (input.value.trim()) return announce("请先处理正在编辑的草稿");
+          input.value = item.card.subtitle;
+          input.focus();
+        }, "text"));
+      }
     }
     for (const photo of item.mediaMeta || []) addImage(bubble, photo);
     row.append(name, bubble);
@@ -611,6 +623,12 @@ async function group(roomId, role) {
   async function sendMessage(first) {
     const text = input.value.trim();
     if (!text || send.disabled) return;
+    if (talkRequest?.text === text && talkRequest.first !== first) {
+      announce("上次发送结果未确认，请核对群消息。若未送达，请按原方式重试：" +
+        (talkRequest.first ? "发送并记录首次有效回应" : "普通发送"));
+      await reload();
+      return;
+    }
     if (talkRequest?.text !== text) talkRequest = { requestId: crypto.randomUUID(), text, first };
     sending = send.disabled = true;
     try {

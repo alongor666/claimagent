@@ -67,10 +67,16 @@ async function verifyComplaint(customer, worker) {
   assert.ok(!(await snapshot()).events.some(event => event.key === "humanReply"));
   const reply = "我已接手，下一步核对查勘安排。";
   await composer.fill(reply);
+  await worker.route("**/actions", route => route.fulfill({ status: 503, json: { error: "合成网络故障" } }), { times: 1 });
+  await worker.locator('[data-action="humanReply"]').click();
+  await worker.getByRole("button", { name: "发送", exact: true }).click();
+  await seen(worker, "上次发送结果未确认");
+  assert.ok(!(await snapshot()).messages.some(message => message.body === reply));
   await act(worker, "humanReply");
   await seen(customer, reply);
   await seen(customer, "专属理赔顾问已接手，已说明处理安排");
   const { messages, events } = await snapshot();
+  assert.equal(messages.filter(message => message.body === reply).length, 1);
   const notice = message => message.card?.type === "handover_notice";
   assert.equal(messages.filter(notice).length, 1);
   assert.ok(!messages.slice(messages.findIndex(notice) + 1).some(message => message.senderRole === "agent"));
