@@ -58,6 +58,27 @@ it("区分时钟域，工单时钟快进不缩短真实租期", () => {
   expect(store.claimDue(trigger, times)?.triggerId).toBe(trigger.triggerId);
 });
 
+it("同案在不同房间和时钟域串行，其他案件可同时认领", () => {
+  const store = openScheduledTriggers(db);
+  const sameCase = {
+    ...trigger, triggerId: "示例触发器-2", dedupeKey: "示例去重键-2",
+    roomId: "示例房间-2", clockType: "work_order" as const,
+  };
+  const otherCase = {
+    ...trigger, triggerId: "示例触发器-3", dedupeKey: "示例去重键-3", caseId: "示例案件-2",
+  };
+  const businessTime = { ...times, clockType: "work_order" as const, workOrderNow: 5000 };
+  store.schedule(trigger);
+  store.schedule(sameCase);
+  store.schedule(otherCase);
+  const first = store.claimDue(trigger, times);
+  expect(first).toBeDefined();
+  expect(store.claimDue(sameCase, businessTime)).toBeUndefined();
+  expect(store.claimDue(otherCase, times)?.triggerId).toBe(otherCase.triggerId);
+  expect(store.complete(first!, times.wallNow)).toBe(true);
+  expect(store.claimDue(sameCase, businessTime)?.triggerId).toBe(sameCase.triggerId);
+});
+
 it("重开库后可以回收到期认领，旧认领和已完成任务均不能再次完成", () => {
   const store = openScheduledTriggers(db);
   store.schedule(trigger);
@@ -96,9 +117,10 @@ it("触发完成与领域事件参加同一个事务，可以一起回滚", () =
   expect(store.complete(lease!, 1010)).toBe(true);
 });
 
-it("两个进程同时查询到期任务时只有一个取得认领", async () => {
+it("两个进程争抢同案多条到期任务时只有一个取得认领", async () => {
   const store = openScheduledTriggers(db);
   store.schedule(trigger);
+  store.schedule({ ...trigger, triggerId: "示例触发器-2", dedupeKey: "示例去重键-2" });
   const script = `
     import { DatabaseSync } from "node:sqlite";
     import { openScheduledTriggers } from "./src/core/scheduled-triggers.ts";

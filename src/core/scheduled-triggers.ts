@@ -50,6 +50,8 @@ export function openScheduledTriggers(db: DatabaseSync) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS idx_scheduled_triggers_scope_due
       ON scheduled_triggers(case_id, room_id, clock_type, due_at, trigger_id);
+    CREATE INDEX IF NOT EXISTS idx_scheduled_triggers_case_lease
+      ON scheduled_triggers(case_id, lease_until) WHERE status = 'leased';
   `);
 
   const insert = db.prepare(`
@@ -62,12 +64,17 @@ export function openScheduledTriggers(db: DatabaseSync) {
   const previous = db.prepare(`SELECT ${projection} FROM scheduled_triggers WHERE dedupe_key = ?`);
   const claim = db.prepare(`
     UPDATE scheduled_triggers
-    SET status = 'leased', lease_token = ?, lease_until = ?
+    SET status = 'leased', lease_token = :leaseToken, lease_until = :leaseUntil
     WHERE trigger_id = (
-      SELECT trigger_id FROM scheduled_triggers
-      WHERE case_id = ? AND room_id = ? AND clock_type = ? AND due_at <= ?
-        AND (status = 'pending' OR (status = 'leased' AND lease_until <= ?))
-      ORDER BY due_at, trigger_id
+      SELECT candidate.trigger_id FROM scheduled_triggers AS candidate
+      WHERE candidate.case_id = :caseId AND candidate.room_id = :roomId
+        AND candidate.clock_type = :clockType AND candidate.due_at <= :dueNow
+        AND (candidate.status = 'pending' OR (candidate.status = 'leased' AND candidate.lease_until <= :wallNow))
+        AND NOT EXISTS (
+          SELECT 1 FROM scheduled_triggers AS active
+          WHERE active.case_id = candidate.case_id AND active.status = 'leased' AND active.lease_until > :wallNow
+        )
+      ORDER BY candidate.due_at, candidate.trigger_id
       LIMIT 1
     )
     RETURNING ${projection}, lease_token AS leaseToken, lease_until AS leaseUntil
@@ -109,10 +116,10 @@ export function openScheduledTriggers(db: DatabaseSync) {
           || !Number.isSafeInteger(leaseUntil) || leaseUntil <= time.wallNow) {
         throw new Error("触发器时钟或认领租期无效");
       }
-      return claim.get(
-        randomUUID(), leaseUntil, scope.caseId, scope.roomId, time.clockType,
-        dueNow, time.wallNow,
-      ) as unknown as TriggerLease | undefined;
+      return claim.get({
+        caseId: scope.caseId, roomId: scope.roomId, clockType: time.clockType,
+        dueNow, wallNow: time.wallNow, leaseToken: randomUUID(), leaseUntil,
+      }) as unknown as TriggerLease | undefined;
     },
 
     // 完成可与本地领域事件同事务提交。正式渠道的回执另由发送方处理。
