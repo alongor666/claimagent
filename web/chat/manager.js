@@ -4,6 +4,8 @@ import { cases, demandSummary, measure, measures } from "./manager-data.js";
 const byId = id => document.getElementById(id);
 const content = (id, value) => { byId(id).textContent = value; };
 
+const resultText = ({ eligible, passed }) => eligible.length ? passed.length + " / " + eligible.length : "暂无样本";
+
 function pickCase(item) {
   content("detail-title", item.id + " 群 · " + item.title);
   content("question", item.customer);
@@ -18,8 +20,8 @@ function pickCase(item) {
     item.claim === null ? "顾问待认领" : item.claim + " 秒 · 顾问已认领",
     item.reply === null ? "尚无有效回应" : item.reply + " 秒 · 顾问明确处理安排",
     ...(item.promise ? [
-      item.promise.due + " 秒 · 反馈承诺到期",
       item.promise.sent === null ? "未发送反馈" : item.promise.sent + " 秒 · 已发送反馈",
+      item.promise.due + " 秒 · 反馈承诺到期",
     ] : ["暂无反馈承诺"]),
     item.action,
     item.followup,
@@ -37,7 +39,7 @@ function pickMeasure(key) {
   for (const choice of byId("measures").querySelectorAll("button")) {
     choice.setAttribute("aria-pressed", String(choice.dataset.measure === key));
   }
-  content("measure-title", m.label + " · " + passed.length + " / " + eligible.length);
+  content("measure-title", m.label + " · " + resultText({ eligible, passed }));
   content("scope", m.scope);
   const ordered = [...eligible, ...cases.filter(c => !eligible.includes(c))];
   byId("case-list").replaceChildren(...ordered.map(item => {
@@ -48,7 +50,8 @@ function pickMeasure(key) {
     choice.onclick = () => pickCase(item);
     return choice;
   }));
-  pickCase(eligible.find(item => !passed.includes(item)) ?? ordered[0]);
+  const first = eligible.find(item => !passed.includes(item)) ?? ordered[0];
+  if (first) pickCase(first);
 }
 
 for (const [key, m] of Object.entries(measures)) {
@@ -56,7 +59,7 @@ for (const [key, m] of Object.entries(measures)) {
   const button = el("button");
   button.type = "button";
   button.dataset.measure = key;
-  button.append(el("span", "", m.label), el("strong", "", eligible.length ? passed.length + " / " + eligible.length : "暂无样本"));
+  button.append(el("span", "", m.label), el("strong", "", resultText({ eligible, passed })));
   button.onclick = () => pickMeasure(key);
   byId("measures").append(button);
 }
