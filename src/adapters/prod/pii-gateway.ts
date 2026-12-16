@@ -106,7 +106,7 @@ export function restorePii(text: string, vault: PiiVault): string {
 }
 
 function isDisallowedEndpointHost(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const host = hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase();
   if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
     return true;
   }
@@ -123,10 +123,19 @@ function isDisallowedEndpointHost(hostname: string): boolean {
   if (ipKind === 6) {
     const normalized = host.replace(/^::ffff:/, "");
     if (net.isIP(normalized) === 4) return isDisallowedEndpointHost(normalized);
+    // WHATWG URL 会将 ::ffff:127.0.0.1 归一化为 ::ffff:7f00:1 十六进制格式，须反向还原为 IPv4 校验。
+    const hexMapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (hexMapped) {
+      const hi = parseInt(hexMapped[1], 16);
+      const lo = parseInt(hexMapped[2], 16);
+      return isDisallowedEndpointHost(
+        `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`,
+      );
+    }
     return (
       host === "::" ||
       host === "::1" ||
-      host.startsWith("fe80:") ||
+      /^fe[89ab][0-9a-f]:/.test(host) ||
       host.startsWith("fc") ||
       host.startsWith("fd")
     );

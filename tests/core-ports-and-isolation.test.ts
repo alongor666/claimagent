@@ -6,7 +6,6 @@ import os from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { createDemoAssembly } from "../src/adapters/demo/assembly";
 import { createDemoClock } from "../src/adapters/demo/demo-clock";
 import { createProdAssembly } from "../src/adapters/prod/assembly";
 import { createPiiVault, createProdModelGateway, redactPii, restorePii } from "../src/adapters/prod/pii-gateway";
@@ -309,7 +308,8 @@ describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => 
     appStore.initStore();
     const groupStore = await import("../src/group/store");
     groupStore.initGroupStore();
-    const { startJourney } = await import("../src/group/journey");
+    const { startJourney, applyJourneyAction } = await import("../src/group/journey");
+    const { createDemoAssembly } = await import("../src/adapters/demo/assembly");
 
     const started = startJourney({
       scenario: "quick",
@@ -399,7 +399,6 @@ describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => 
     expect(skippedNonPack.ok).toBe(true);
     expect(skippedNonPack.skipped).toBe(true);
 
-    const { applyJourneyAction } = await import("../src/group/journey");
     const packStarted = startJourney({
       packId: "01",
       requestId: "22222222-2222-4222-8222-222222222222",
@@ -539,8 +538,14 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
     for (const badEndpoint of [
       "https://127.0.0.1/v1/chat",
       "https://localhost/v1/chat",
+      "https://localhost./v1/chat",
+      "https://sub.localhost./v1/chat",
       "https://169.254.169.254/latest/meta-data",
       "https://[::1]/v1/chat",
+      "https://[::ffff:127.0.0.1]/v1/chat",
+      "https://[::ffff:169.254.169.254]/latest/meta-data",
+      "https://[fe90::1]/v1/chat",
+      "https://[febf::1]/v1/chat",
       "http://gateway.example.invalid/v1/chat",
     ]) {
       const gw = createProdModelGateway({
