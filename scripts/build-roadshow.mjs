@@ -6,7 +6,7 @@ const read = file => readFileSync("roadshow/" + file, "utf8").replaceAll("\r\n",
 const digest = (data, encoding) => createHash("sha256").update(data).digest(encoding);
 const cast = readFileSync("roadshow/audio/05-cast.mp3");
 const keys = readFileSync("roadshow/audio/05-keys.wav");
-if (digest(cast, "hex") !== "cbd8129fa03b464271870012f19b12d40759e1aa1b8ac3bfcdf8657fadbccc3a") {
+if (digest(cast, "hex") !== "07c0d5dc632398494a003f3ebf6d22a5b98ae8d25658d728aa6fee97e2af5688") {
   throw new Error("第 05 段四角色配音校验失败");
 }
 if (digest(keys, "hex") !== "4390ebf261fddb6768c20f60aee8870e5815bbaaa7b09050efaf9c4f27960258") {
