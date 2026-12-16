@@ -27,3 +27,12 @@ th,td { padding:9px; text-align:left; border-bottom:1px solid var(--line); }
 dt { font-weight:650; }
 dd { margin:0 0 10px; color:var(--quiet); }
 @media (max-width:660px) { .split { grid-template-columns:1fr; } .measures button { padding:8px; font-size:14px; } table { min-width:430px; } }
+
+#live .measures article { padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:#12263b; }
+.score-list { display:grid; grid-template-columns:auto 1fr; gap:4px 16px; margin:0 0 12px; }
+.score-list dd { margin:0; font-variant-numeric:tabular-nums; }
+#needs { padding-inline-start:20px; }
+#detail { margin-top:16px; }
+#detail summary { cursor:pointer; padding:8px 0; }
+#queue[hidden], #live[hidden] { display:none; }
+@media (max-width:450px) { #live .measures { grid-template-columns:1fr; } }

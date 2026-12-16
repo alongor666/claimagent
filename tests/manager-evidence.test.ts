@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcileClaims } from "../scripts/manager-evidence";
+import { reconcileClaims } from "../src/group/manager-evidence";
 
 const batch = "synthetic-review";
 type Sample = Parameters<typeof reconcileClaims>[0]["cases"][number];
