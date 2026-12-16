@@ -175,7 +175,17 @@ async function lobby() {
   try {
     const { scenarios, demoAvailable } = await plainApi("api/journeys");
     if (current !== generation) return;
-    if (demoAvailable) hero.append(actionLink("第 05 段 · 四声示范 · 1.5×", new URL("05.local.html", base()), "secondary"));
+    if (demoAvailable) {
+      const sample = actionLink("第 05 段 · 四声示范 · 1.5×", new URL("05.local.html", base()), "secondary");
+      hero.append(sample);
+      // 只有已安装完整合辑的环境才显示入口，探测失败不影响实时对练。
+      const series = new URL("series.local.html", base());
+      fetch(series, { method: "HEAD", redirect: "error" }).then(response => {
+        if (response.ok && current === generation) {
+          sample.before(actionLink("四幕十二段 · 连播与选播", series, "secondary"));
+        }
+      }).catch(() => {});
+    }
     for (const scenario of scenarios) {
       const card = button("", () => report(scenario), "case");
       card.dataset.scenario = scenario.id;
