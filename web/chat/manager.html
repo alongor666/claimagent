@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>理赔服务复盘 · ClaimAgent</title>
+  <link rel="stylesheet" href="manager.css">
+  <script type="module" src="manager.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <a href="./">← 演练中心</a>
+    <p class="tag">合成样本 · 管理视角</p>
+    <h1>理赔服务复盘</h1>
+    <p>从客户等候到顾问动作，查看服务证据和待核改进。</p>
+  </header>
+
+  <section class="panel" aria-labelledby="queue-title">
+    <h2 id="queue-title">待办与时限</h2>
+    <p>各案按本案合成时钟观察，初始等待与超时分别显示。</p>
+    <div id="queue" class="controls" aria-label="待跟进案件"></div>
+  </section>
+
+  <section aria-labelledby="overview-title">
+    <h2 id="overview-title">服务结果</h2>
+    <div id="measures" class="measures"></div>
+    <section class="panel" aria-labelledby="measure-title">
+      <h3 id="measure-title"></h3>
+      <p id="scope"></p>
+      <div id="case-list" class="controls" aria-label="指标关联样本"></div>
+    </section>
+  </section>
+
+  <section class="panel" aria-labelledby="detail-title">
+    <h2 id="detail-title"></h2>
+    <div class="split">
+      <div>
+        <h3>客户诉求</h3>
+        <blockquote id="question"></blockquote>
+        <p id="case-needs"></p>
+        <h3>办理证据</h3>
+        <p id="responsibility"></p>
+        <ol id="timeline"></ol>
+      </div>
+      <div>
+        <h3>顾问回应</h3>
+        <blockquote id="reply"></blockquote>
+        <p id="evidence"></p>
+        <h3>复盘与改进</h3>
+        <p id="finding"></p>
+        <p id="change"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="demand-title">
+    <h2 id="demand-title">需求分布</h2>
+    <p>未闭环的同类复问计入追问次数。同一案可涉及多个需求。</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th scope="col">需求</th><th scope="col">覆盖案件</th><th scope="col">需求数</th><th scope="col">追问</th><th scope="col">待解决</th></tr></thead>
+        <tbody id="demand"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="playbook-title">
+    <h2 id="playbook-title">优秀回复候选</h2>
+    <p>样本 02 · 质检待审</p>
+    <blockquote id="candidate"></blockquote>
+    <dl>
+      <dt>适用条件</dt><dd>已有全景合格，且已核实缺项仅为受损近照。</dd>
+      <dt>配套动作</dt><dd id="candidate-action"></dd>
+      <dt>审批前证据</dt><dd>材料核验记录、任务范围、承诺发送记录和客户确认。</dd>
+    </dl>
+  </section>
+  <footer>样本用于讲解指标和审核流程。统计仅覆盖此页三件合成案。</footer>
+</main>
+</body>
+</html>
