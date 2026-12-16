@@ -19,7 +19,7 @@ function append(state, who, body, at) {
     return;
   }
   state.messages.push({ who, body, at });
-  if (who === "customer" && state.requested === null && /投诉|转人工|找真人/.test(body)) {
+  if (who === "customer" && state.requested === null && /投诉|人工|找真人/.test(body.normalize("NFKC").replace(/[\s\p{Cf}\p{P}]/gu, ""))) {
     state.requested = at;
     state.messages.push({ who: "notice", body: "已发出人工接手请求，正在等待顾问接手", at });
   }
@@ -120,14 +120,18 @@ $("reset").onclick = () => {
 function paint(t) {
   const finished = scene05.actions.filter(([, end]) => end <= t);
   if (finished.length < demo.index) demo = blank();
-  for (const [, end, who, body] of finished.slice(demo.index || 0)) append(demo, who, body, end);
+  for (let i = demo.index || 0; i < finished.length; i++) {
+    const [, , who, body] = finished[i];
+    append(demo, who, body, scene05.eventTimes[i]);
+  }
   demo.index = finished.length;
   draw(demo);
   const action = scene05.actions.find(([start,end]) => start <= t && t < end);
   for (const role of roles) {
     const active = action?.[2] === role;
     $(role + "Form").classList.toggle("typing", active);
-    const text = active ? action[3].slice(0, Math.ceil(action[3].length * (t - action[0]) / (action[1] - action[0] - .6))) : "";
+    const progress = active ? (t - action[0]) / (action[1] - action[0]) : 0;
+    const text = active ? action[3].slice(0, Math.ceil(action[3].length * progress / .72)) : "";
     if ($(role).value !== text) {
       $(role).value = text;
       bottom($(role));
@@ -135,7 +139,7 @@ function paint(t) {
     $(role).placeholder = " ";
   }
   for (const [id,who] of [["send","customer"],["respond","staff"],["claim","claim"]]) {
-    $(id).classList.toggle("pressed", action?.[2] === who && action[1] - t < .6);
+    $(id).classList.toggle("pressed", action?.[2] === who && action[1] - t < .1);
   }
   const [, line, speaker] = scene05.captions.findLast(([start]) => t >= start);
   if ($("line").textContent !== line) {

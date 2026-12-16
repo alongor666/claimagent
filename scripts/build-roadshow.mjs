@@ -5,10 +5,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 const read = file => readFileSync("roadshow/" + file, "utf8").replaceAll("\r\n", "\n");
 const digest = (data, encoding) => createHash("sha256").update(data).digest(encoding);
 const cast = readFileSync("roadshow/audio/05-cast.mp3");
-if (digest(cast, "hex") !== "831664e3b9ee69cdcda0d8c363a2d296deb2f7188d8be9a325ce1058c84c92a9") {
+const keys = readFileSync("roadshow/audio/05-keys.wav");
+if (digest(cast, "hex") !== "cbd8129fa03b464271870012f19b12d40759e1aa1b8ac3bfcdf8657fadbccc3a") {
   throw new Error("第 05 段四角色配音校验失败");
 }
-if (!read("chapters/05.js").includes("speed: 1.5,") || !read("state/player.js").includes("audio.playbackRate = speed;")) {
+if (digest(keys, "hex") !== "4390ebf261fddb6768c20f60aee8870e5815bbaaa7b09050efaf9c4f27960258") {
+  throw new Error("第 05 段键音校验失败");
+}
+if (!read("chapters/05.js").includes("const speed = 1.5;") || !read("state/player.js").includes("audio.playbackRate = speed;")) {
   throw new Error("请先核验 1.5 倍速播放");
 }
 let html = read("index.html");
@@ -25,5 +29,6 @@ for (const file of ["chapters/05.js", "components/stage.js", "state/player.js"])
 }
 embed("script-src 'self'", "script-src " + hashes.join(" "));
 embed('src="audio/05-cast.mp3"', 'data-cast-required src="data:audio/mpeg;base64,' + cast.toString("base64") + '"');
+embed('src="audio/05-keys.wav"', 'src="data:audio/wav;base64,' + keys.toString("base64") + '"');
 writeFileSync("web/chat/05.local.html", html);
 console.log("第 05 段四声示范 · 1.5×", digest(html, "hex"));
