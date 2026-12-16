@@ -19,6 +19,7 @@
 | [0011](0011-node-timing-adoption.md) | 时限节点接入与条款校准，待业务签核 | proposed |
 | [0012](0012-journey-work-orders.md) | 企业微信联系与生命周期工单督办 | proposed |
 | [0013](0013-v3-experience.md) | 双角色十群体验与演练时限 | accepted |
+| [0014](0014-live-rehearsal-manager.md) | 合成演练实时管理看板 | accepted |
 
 ## 规则
 
