@@ -1,0 +1,510 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { createDemoAssembly } from "../src/adapters/demo/assembly";
+import { createDemoClock } from "../src/adapters/demo/demo-clock";
+import { createProdAssembly } from "../src/adapters/prod/assembly";
+import { createPiiVault, createProdModelGateway, redactPii, restorePii } from "../src/adapters/prod/pii-gateway";
+import { createProdClock } from "../src/adapters/prod/prod-clock";
+import { openCoreStores } from "../src/core/ports";
+import { assertRuntimeAssembly, resolveClaimEnv } from "../src/core/runtime";
+
+vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
+
+const require = createRequire(import.meta.url);
+const { DatabaseSync: SqliteDatabase } = require("node:sqlite") as {
+  DatabaseSync: new (filename: string) => DatabaseSync;
+};
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of tempDirs) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** 递归解析 TypeScript 静态 import / export from 闭包，用于检查直接与间接依赖隔离（#79）。 */
+function collectStaticDependencyClosure(entryFiles: string[]): Map<string, Set<string>> {
+  const result = new Map<string, Set<string>>();
+  const importRegex = /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g;
+
+  const resolveLocal = (fromFile: string, specifier: string): string | null => {
+    if (!specifier.startsWith(".")) return null;
+    const base = path.resolve(path.dirname(fromFile), specifier);
+    for (const candidate of [base, `${base}.ts`, `${base}.mts`, path.join(base, "index.ts")]) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+    }
+    return null;
+  };
+
+  for (const entry of entryFiles) {
+    const visited = new Set<string>();
+    const queue = [entry];
+    while (queue.length) {
+      const current = queue.shift()!;
+      if (visited.has(current)) continue;
+      visited.add(current);
+      const source = fs.readFileSync(current, "utf8");
+      for (const match of source.matchAll(importRegex)) {
+        const target = resolveLocal(current, match[1]);
+        if (target && !visited.has(target)) queue.push(target);
+      }
+    }
+    result.set(entry, visited);
+  }
+  return result;
+}
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === "string") {
+        srv.close(() => reject(new Error("无法分配临时端口")));
+        return;
+      }
+      const { port } = addr;
+      srv.close(() => resolve(port));
+    });
+    srv.on("error", reject);
+  });
+}
+
+describe("Phase 0.5 静态架构门禁与内核存储复用（#79）", () => {
+  it("src/core 与 src/adapters/prod 递归依赖闭包零指向演练适配器或剧本", () => {
+    const root = process.cwd();
+    const listTs = (dir: string) =>
+      fs.readdirSync(dir)
+        .filter((name) => name.endsWith(".ts"))
+        .map((name) => path.join(dir, name));
+
+    const coreFiles = listTs(path.join(root, "src", "core"));
+    const prodFiles = listTs(path.join(root, "src", "adapters", "prod"));
+    expect(coreFiles.length).toBeGreaterThanOrEqual(5);
+    expect(prodFiles.length).toBeGreaterThanOrEqual(3);
+
+    const closures = collectStaticDependencyClosure([...coreFiles, ...prodFiles]);
+    for (const [entry, closure] of closures) {
+      for (const dep of closure) {
+        const rel = path.relative(root, dep).replaceAll(path.sep, "/");
+        expect(rel, `${path.relative(root, entry)} 不应直接或间接依赖演练模块 ${rel}`).not.toMatch(
+          /^src\/adapters\/demo\/|^src\/group\/(journey|v3-service|v3-packs|router)\.ts$/,
+        );
+        const content = fs.readFileSync(dep, "utf8");
+        expect(content, `${rel} 不应引用演练字段 packId`).not.toMatch(/\bpackId\b/);
+        expect(content, `${rel} 不应引用演练字段 simulatedStep`).not.toMatch(/\bsimulatedStep\b/);
+      }
+    }
+  });
+
+  it("openCoreStores 直接复用主干三张 STRICT 表，并支持同事务提交与双时钟隔离", () => {
+    const db = new SqliteDatabase(":memory:");
+    const stores = openCoreStores(db);
+
+    const baseWall = 1_760_000_000_000;
+    const demoClock = createDemoClock(() => baseWall);
+    expect(demoClock.canAdvanceWorkOrderClock).toBe(true);
+
+    // 同一事务写入领域事件、协同提案与两条不同类型时钟的触发器
+    stores.withTransaction(() => {
+      const evStatus = stores.domainEvents.append({
+        eventId: "ev-001",
+        caseId: "SIM-79-01",
+        roomId: "room-79-01",
+        type: "customer.message",
+        source: "customer",
+        payloadJson: JSON.stringify({ text: "定损进展如何" }),
+        idempotencyKey: "idem-ev-001",
+        occurredAt: demoClock.wallNow(),
+        traceId: "trace-001",
+      });
+      expect(evStatus).toBe("appended");
+
+      stores.agentProposals.create({
+        proposalId: "prop-001",
+        caseId: "SIM-79-01",
+        roomId: "room-79-01",
+        diagnosis: "客户催问定损进度",
+        suggestedBody: "您好，当前已完成定损初审，正在核对配件明细。",
+        actionsJson: JSON.stringify([]),
+        evidenceJson: JSON.stringify([{ source: "case_state", ref: "SIM-79-01" }]),
+        intervention: "advisor",
+        expiresOnMessageId: "msg-1",
+        createdAt: demoClock.wallNow(),
+      });
+
+      expect(
+        stores.scheduledTriggers.schedule({
+          triggerId: "trg-wall-1",
+          caseId: "SIM-79-01",
+          roomId: "room-79-01",
+          kind: "handover_30s",
+          clockType: "wall",
+          dueAt: baseWall + 30_000,
+          dedupeKey: "wall:SIM-79-01:30s",
+        }),
+      ).toBe("scheduled");
+
+      expect(
+        stores.scheduledTriggers.schedule({
+          triggerId: "trg-wo-1",
+          caseId: "SIM-79-01",
+          roomId: "room-79-01",
+          kind: "sla_warning",
+          clockType: "work_order",
+          dueAt: baseWall + 3_600_000,
+          dedupeKey: "wo:SIM-79-01:1h",
+        }),
+      ).toBe("scheduled");
+    });
+
+    // 快进工单时钟 2 小时：work_order 触发器必须到期，但 wall 时钟触发器绝对不能提前生效！
+    demoClock.advanceWorkOrderMs!(2 * 3_600_000);
+    expect(demoClock.wallNow()).toBe(baseWall);
+    expect(demoClock.workOrderNow()).toBe(baseWall + 2 * 3_600_000);
+
+    const wallEarly = stores.scheduledTriggers.claimDue(
+      { caseId: "SIM-79-01", roomId: "room-79-01" },
+      { clockType: "wall", wallNow: demoClock.wallNow(), leaseMilliseconds: 10_000 },
+    );
+    expect(wallEarly).toBeUndefined();
+
+    const woLease = stores.scheduledTriggers.claimDue(
+      { caseId: "SIM-79-01", roomId: "room-79-01" },
+      {
+        clockType: "work_order",
+        wallNow: demoClock.wallNow(),
+        workOrderNow: demoClock.workOrderNow(),
+        leaseMilliseconds: 10_000,
+      },
+    );
+    expect(woLease?.triggerId).toBe("trg-wo-1");
+    // 租约到期时间严格基于真实墙钟而非快进后的工单时钟
+    expect(woLease?.leaseUntil).toBe(baseWall + 10_000);
+
+    // 同一案件已有活跃墙钟租约时，不能被重复认领，完成之后释放
+    const secondClaim = stores.scheduledTriggers.claimDue(
+      { caseId: "SIM-79-01", roomId: "room-79-01" },
+      {
+        clockType: "work_order",
+        wallNow: demoClock.wallNow() + 1_000,
+        workOrderNow: demoClock.workOrderNow(),
+        leaseMilliseconds: 10_000,
+      },
+    );
+    expect(secondClaim).toBeUndefined();
+    expect(stores.scheduledTriggers.complete(woLease!, demoClock.wallNow() + 1_000)).toBe(true);
+
+    // 提案在消息锚点一致时通过审定
+    const decision = stores.agentProposals.review(
+      { proposalId: "prop-001", caseId: "SIM-79-01", roomId: "room-79-01" },
+      {
+        currentMessageId: "msg-1",
+        manualTakeover: false,
+        reviewerId: "advisor-1",
+        reviewedAt: demoClock.wallNow() + 2_000,
+        decision: { status: "approved", finalBody: "您好，当前定损已核对完毕，预计半小时内同步结果。" },
+      },
+    );
+    expect(decision).toBe("approved");
+    db.close();
+  });
+});
+
+describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => {
+  it("resolveClaimEnv 与 assertRuntimeAssembly 严格执行环境与脱敏网关守卫", () => {
+    expect(resolveClaimEnv(undefined)).toBe("demo");
+    expect(resolveClaimEnv("")).toBe("demo");
+    expect(resolveClaimEnv("DEMO")).toBe("demo");
+    expect(resolveClaimEnv("prod")).toBe("prod");
+    expect(() => resolveClaimEnv("staging")).toThrow(/无效的运行环境/);
+
+    const readyGateway = createProdModelGateway({ invoke: async () => "ok" });
+    const unreadyGateway = createProdModelGateway({ endpoint: "", apiKey: "", model: "" });
+
+    expect(() =>
+      assertRuntimeAssembly({
+        env: "prod",
+        allowSimulation: true,
+        clock: createProdClock(),
+        modelGateway: readyGateway,
+      }),
+    ).toThrow(/演练代演/);
+
+    expect(() =>
+      assertRuntimeAssembly({
+        env: "prod",
+        allowSimulation: false,
+        clock: createDemoClock(),
+        modelGateway: readyGateway,
+      }),
+    ).toThrow(/演练业务时钟/);
+
+    expect(() =>
+      assertRuntimeAssembly({
+        env: "prod",
+        allowSimulation: false,
+        clock: createProdClock(),
+        modelGateway: unreadyGateway,
+      }),
+    ).toThrow(/脱敏模型网关/);
+
+    const prod = createProdAssembly({ modelGateway: readyGateway });
+    expect(prod.env).toBe("prod");
+    expect(prod.allowSimulation).toBe(false);
+    expect(prod.clock.canAdvanceWorkOrderClock).toBe(false);
+    expect(prod.modelGateway.requiresDesensitization).toBe(true);
+  });
+
+  it("演练侧五端口复用既有专项群与对客过滤规则且支持幂等发送", async () => {
+    vi.stubEnv("DB_PATH", ":memory:");
+    const appStore = await import("../src/store");
+    appStore.initStore();
+    const groupStore = await import("../src/group/store");
+    groupStore.initGroupStore();
+    const { startJourney } = await import("../src/group/journey");
+
+    const started = startJourney({
+      scenario: "quick",
+      requestId: "11111111-1111-4111-8111-111111111111",
+      safe: true,
+      injury: false,
+      drivable: true,
+      rescue: false,
+      collision: "single",
+    });
+    const roomId = started.roomId;
+    const room = groupStore.getRoom(roomId)!;
+
+    const demo = createDemoAssembly({
+      identityOptions: {
+        adjusterRooms: { "demo-adj-1": [roomId] },
+        managers: ["demo-mgr-1"],
+        resolveAccount: async (cookie) => (cookie === "sid=adj1" ? "demo-adj-1" : null),
+      },
+    });
+
+    const actor = await demo.identity!.resolveActor({ cookie: "sid=adj1" });
+    expect(actor?.roles).toEqual(["adjuster"]);
+    expect(demo.identity!.canAccessCase(actor!.actorHash, roomId, "adjuster")).toBe(true);
+    expect(demo.identity!.canAccessCase(actor!.actorHash, "other-room", "adjuster")).toBe(false);
+    expect(demo.identity!.canAccessCase(actor!.actorHash, roomId, "manager")).toBe(false);
+
+    const state = demo.coreClaim!.getCaseState(roomId);
+    expect(state?.caseId).toBe(room.caseId);
+    expect(demo.coreClaim!.listPartnerRepairShops(roomId).every((s) => s.synthetic)).toBe(true);
+
+    // 复用既有出站过滤器：未核损前严禁承诺已赔付/泄露内部评分
+    const blocked = await demo.messaging!.sendOutbound({
+      roomId,
+      caseId: room.caseId,
+      body: "风险评分 92 分，属于黑名单案件。",
+      mode: "direct_send",
+      idempotencyKey: "msg-blocked-1",
+    });
+    expect(blocked.ok).toBe(false);
+
+    // 合法消息按幂等键防重复写入
+    const sent1 = await demo.messaging!.sendOutbound({
+      roomId,
+      caseId: room.caseId,
+      body: "您好，已为您核对查勘进展，后续结果第一时间同步。",
+      mode: "direct_send",
+      idempotencyKey: "msg-idem-1",
+    });
+    const sent2 = await demo.messaging!.sendOutbound({
+      roomId,
+      caseId: room.caseId,
+      body: "您好，已为您核对查勘进展，后续结果第一时间同步。",
+      mode: "direct_send",
+      idempotencyKey: "msg-idem-1",
+    });
+    expect(sent1.ok).toBe(true);
+    expect(sent2.externalMessageId).toBe(sent1.externalMessageId);
+  });
+});
+
+describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 / #79）", () => {
+  it("对数字前缀邮箱、带分隔符手机号/银行卡、大小写车牌/VIN 与占位符碰撞零漏脱敏", async () => {
+    const mobilePlain = ["139", "0000", "1234"].join("");
+    const mobileSpaced = ["138", "0001", "5678"].join("-");
+    const bankSpaced = ["6222", "0200", "1234", "5678"].join(" ");
+    const emailNum = `${mobilePlain}@example.com`;
+    const idCard = ["110101", "19900101", "1234"].join("");
+    const plateLower = "粤b·d12345";
+    const vinLower = "lsvau2180c2183921";
+    const decoy = "[PHONE_1] «PII:deadbeef:PHONE:1»";
+
+    const raw = `邮箱 ${emailNum}，手机 ${mobileSpaced}，银行卡 ${bankSpaced}，证件 ${idCard}，车牌 ${plateLower}，车架号 ${vinLower}，混淆 ${decoy}`;
+    const vault = createPiiVault();
+    const out = redactPii(raw, vault);
+
+    expect(out.redactionCount).toBe(6);
+    expect(out.redactedText).not.toContain(emailNum);
+    expect(out.redactedText).not.toContain(mobilePlain);
+    expect(out.redactedText).not.toContain(mobileSpaced);
+    expect(out.redactedText).not.toContain(bankSpaced);
+    expect(out.redactedText).not.toContain(idCard);
+    expect(out.redactedText).not.toContain(plateLower);
+    expect(out.redactedText).not.toContain(vinLower);
+    expect(out.redactedText).toContain(decoy);
+
+    const restored = restorePii(out.redactedText, vault);
+    expect(restored).toBe(raw);
+
+    // systemPrompt 与 userPayload 共用同一 vault，完整脱敏且还原
+    let capturedSystem = "";
+    let capturedUser = "";
+    const gw = createProdModelGateway({
+      invoke: async (p) => {
+        capturedSystem = p.systemPrompt;
+        capturedUser = p.userPayload;
+        return `核实记录：${p.userPayload}`;
+      },
+    });
+    const res = await gw.complete({
+      traceId: "tr-pii-1",
+      systemPrompt: `案件车牌 ${plateLower}`,
+      userPayload: `联系邮箱 ${emailNum}，手机 ${mobileSpaced}`,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.desensitized).toBe(true);
+    expect(capturedSystem).not.toContain(plateLower);
+    expect(capturedUser).not.toContain(emailNum);
+    expect(capturedUser).not.toContain(mobileSpaced);
+    expect(res.text).toContain(emailNum);
+    expect(res.text).toContain(mobileSpaced);
+  });
+
+  it("模型异常或空回执时严格 fail-closed 并返回回退人工标记", async () => {
+    const failing = createProdModelGateway({
+      invoke: async () => {
+        throw new Error("上游超时");
+      },
+    });
+    const r1 = await failing.complete({ traceId: "t1", systemPrompt: "s", userPayload: "u" });
+    expect(r1.ok).toBe(false);
+    expect(r1.fallbackToManual).toBe(true);
+    expect(r1.text).toBe("");
+
+    const empty = createProdModelGateway({ invoke: async () => "   " });
+    const r2 = await empty.complete({ traceId: "t2", systemPrompt: "s", userPayload: "u" });
+    expect(r2.ok).toBe(false);
+    expect(r2.fallbackToManual).toBe(true);
+  });
+});
+
+describe("入口子进程启动与环境隔离验收（#79）", () => {
+  const tsxCli = require.resolve("tsx/cli");
+
+  function spawnServer(extraEnv: Record<string, string>) {
+    const tmp = makeTempDir("claimagent-proc-79-");
+    return spawn(process.execPath, [tsxCli, "src/server.ts"], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        DB_PATH: path.join(tmp, "test.db"),
+        CLAIM_PROD_MODEL_ENDPOINT: "",
+        CLAIM_PROD_MODEL_KEY: "",
+        CLAIM_PROD_MODEL_NAME: "",
+        ...extraEnv,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  }
+
+  async function waitExit(proc: ReturnType<typeof spawn>, timeoutMs = 10_000) {
+    let stderr = "";
+    proc.stderr?.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    const code = await new Promise<number | null>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        proc.kill("SIGKILL");
+        reject(new Error("子进程未按预期退出"));
+      }, timeoutMs);
+      proc.once("exit", (exitCode) => {
+        clearTimeout(timer);
+        resolve(exitCode);
+      });
+    });
+    return { code, stderr };
+  }
+
+  async function waitHttpReady(port: number, proc: ReturnType<typeof spawn>) {
+    for (let i = 0; i < 60; i++) {
+      if (proc.exitCode !== null) {
+        throw new Error(`服务提前退出，exitCode=${proc.exitCode}`);
+      }
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+        if (res.ok) return res;
+      } catch {
+        // 等待监听就绪
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    throw new Error("服务启动超时");
+  }
+
+  it("非法 CLAIM_ENV 在监听前立即非零退出", async () => {
+    const port = await getFreePort();
+    const proc = spawnServer({ PORT: String(port), CLAIM_ENV: "invalid-env" });
+    const { code, stderr } = await waitExit(proc);
+    expect(code).not.toBe(0);
+    expect(stderr).toContain("无效的运行环境");
+  });
+
+  it("CLAIM_ENV=prod 缺少脱敏模型网关时在监听前立即非零退出", async () => {
+    const port = await getFreePort();
+    const proc = spawnServer({ PORT: String(port), CLAIM_ENV: "prod" });
+    const { code, stderr } = await waitExit(proc);
+    expect(code).not.toBe(0);
+    expect(stderr).toContain("脱敏模型网关");
+  });
+
+  it("默认演练入口健康可用；CLAIM_ENV=prod 配置脱敏网关后正常启动且不挂载演练群路由", async () => {
+    const demoPort = await getFreePort();
+    const demoProc = spawnServer({ PORT: String(demoPort), CLAIM_ENV: "demo" });
+    try {
+      const health = await waitHttpReady(demoPort, demoProc);
+      expect(health.status).toBe(200);
+      const demoChat = await fetch(`http://127.0.0.1:${demoPort}/demos/chat/v3.html`);
+      expect(demoChat.status).toBe(200);
+    } finally {
+      demoProc.kill("SIGTERM");
+      await waitExit(demoProc).catch(() => undefined);
+    }
+
+    const prodPort = await getFreePort();
+    const prodProc = spawnServer({
+      PORT: String(prodPort),
+      CLAIM_ENV: "prod",
+      CLAIM_PROD_MODEL_ENDPOINT: "https://gateway.example.invalid/v1/chat/completions",
+      CLAIM_PROD_MODEL_KEY: "synthetic-test-key",
+      CLAIM_PROD_MODEL_NAME: "synthetic-model",
+    });
+    try {
+      const health = await waitHttpReady(prodPort, prodProc);
+      expect(health.status).toBe(200);
+      const demoChat = await fetch(`http://127.0.0.1:${prodPort}/demos/chat/v3.html`);
+      expect(demoChat.status).toBe(404);
+    } finally {
+      prodProc.kill("SIGTERM");
+      await waitExit(prodProc).catch(() => undefined);
+    }
+  });
+});

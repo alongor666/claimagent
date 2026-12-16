@@ -2,8 +2,10 @@ import http from "node:http";
 import express from "express";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createProdAssembly } from "./adapters/prod/assembly";
 import { orchestrate } from "./agents/orchestrator";
 import { InputError, parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "./api-input";
+import { resolveClaimEnv } from "./core/runtime";
 import { activeV3Batch } from "./group/v3-access";
 import { scanWorkOrders, scanV3Services } from "./group/journey";
 import { attachGroupRealtime } from "./group/realtime";
@@ -25,6 +27,12 @@ const BASE = (process.env.BASE_PATH ?? "").replace(/\/$/, "");
 /** 专项群体验路径，默认 /demos/chat */
 const CHAT_BASE = (process.env.CHAT_BASE_PATH ?? "/demos/chat").replace(/\/$/, "");
 
+const claimEnv = resolveClaimEnv(process.env.CLAIM_ENV);
+if (claimEnv === "prod") {
+  // 正式环境在初始化存储、挂载路由与监听端口前完成受控脱敏网关与运行时隔离校验（ADR 0017 / #79）。
+  createProdAssembly();
+}
+
 initStore();
 initGroupStore();
 
@@ -34,22 +42,24 @@ const server = http.createServer(app);
 const chatMounts = [...new Set([CHAT_BASE, `${BASE}/chat`].filter(Boolean))];
 const realtime = attachGroupRealtime(
   server,
-  chatMounts.map((mount) => `${mount}/ws`),
+  claimEnv === "prod" ? [] : chatMounts.map((mount) => `${mount}/ws`),
 );
 const groupRouter = createGroupRouter(realtime);
 const chatStatic = express.static(path.join(process.cwd(), "web", "chat"));
 
-for (const mount of chatMounts) {
-  app.use((req, res, next) => {
-    if (req.path === mount) {
-      const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
-      res.redirect(302, `${mount}/${qs}`);
-      return;
-    }
-    next();
-  });
-  app.use(mount, groupRouter);
-  app.use(mount, chatStatic);
+if (claimEnv !== "prod") {
+  for (const mount of chatMounts) {
+    app.use((req, res, next) => {
+      if (req.path === mount) {
+        const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
+        res.redirect(302, `${mount}/${qs}`);
+        return;
+      }
+      next();
+    });
+    app.use(mount, groupRouter);
+    app.use(mount, chatStatic);
+  }
 }
 
 const router = express.Router();
@@ -143,28 +153,30 @@ const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res
 
 app.use(handleInputError);
 
-const batch = activeV3Batch();
-if (batch) {
-  const tick = () => {
-    try {
-      scanV3Services(roomId => realtime.notifyRoom(roomId), batch);
-    } catch {
-      console.error("多群演练巡检失败");
-    }
-  };
-  tick();
-  const timer = setInterval(tick, 1000).unref();
-  server.on("close", () => clearInterval(timer));
-}
-
-const workOrderScan = setInterval(() => {
-  try {
-    scanWorkOrders(roomId => realtime.notifyRoom(roomId));
-  } catch {
-    console.error("演练工单巡检失败");
+if (claimEnv !== "prod") {
+  const batch = activeV3Batch();
+  if (batch) {
+    const tick = () => {
+      try {
+        scanV3Services(roomId => realtime.notifyRoom(roomId), batch);
+      } catch {
+        console.error("多群演练巡检失败");
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000).unref();
+    server.on("close", () => clearInterval(timer));
   }
-}, 60_000).unref();
-server.on("close", () => clearInterval(workOrderScan));
+
+  const workOrderScan = setInterval(() => {
+    try {
+      scanWorkOrders(roomId => realtime.notifyRoom(roomId));
+    } catch {
+      console.error("演练工单巡检失败");
+    }
+  }, 60_000).unref();
+  server.on("close", () => clearInterval(workOrderScan));
+}
 
 server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => {
   console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);
