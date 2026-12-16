@@ -445,15 +445,38 @@ async function verifyPlayer(page, base, { pageName, source, count }) {
   await selected("08", false);
   await mode.check();
   await selected("08", true);
-  // 模拟前台无用户输入的意外暂停，再验证显式暂停不会被播放器抢回。
-  await video.evaluate(v => v.pause());
-  await page.waitForFunction(() => !document.querySelector("video").paused);
-  await video.focus();
-  await page.keyboard.press("Space");
+  // 鼠标点击原生控制条可能没有页面级指针事件。用真实控件和键盘分别验证。
+  if (page.viewportSize().width === 1440) {
+    const box = await video.boundingBox();
+    await page.mouse.click(box.x + 24, box.y + box.height - 26);
+  } else {
+    await video.focus();
+    await page.keyboard.press("Space");
+  }
   await page.locator("#resume").waitFor();
   assert.equal(await video.evaluate(v => v.paused), true);
   await page.locator("#resume").click();
   await selected("08", true);
+  if (count === 12 && page.viewportSize().width === 1440) {
+    // 在页面定时器内模拟两次意外暂停，避免浏览器把测试指令当成用户激活。
+    await buttons.nth(10).click();
+    await selected("11", true);
+    await video.evaluate(v => {
+      const start = v.currentTime;
+      let times = 0;
+      v.addEventListener("timeupdate", () => {
+        if (times < 2 && v.currentTime >= start + 7 * (times + 1)) {
+          v.dataset.interruptions = String(++times);
+          v.pause();
+        }
+      });
+    });
+    await page.waitForFunction(() => {
+      const v = document.querySelector("video");
+      return v.dataset.interruptions === "2" && !v.paused &&
+        v.currentTime > Number(document.querySelector('[data-id="11"]').dataset.start) + 15;
+    }, null, { timeout: 22000 });
+  }
   console.log(pageName, "切换模式、原片停止、连续跨段、末段停止、定位、重试与暂停恢复通过");
 }
 

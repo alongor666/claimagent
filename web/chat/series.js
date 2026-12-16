@@ -154,12 +154,13 @@ video.onwaiting = () => {
 video.onpause = () => {
   clearTimeout(watchdog);
   if (!video.paused || video.ended || video.error || video.seeking || !video.currentTime) return;
-  const elapsed = performance.now() - lastInput;
-  const recover = intended && auto.checked && recoveryAt === null && elapsed > 2000 &&
+  // Chrome 原生控件可能吞掉指针事件，此时浏览器的短时用户激活仍有效。
+  const recentInput = performance.now() - lastInput <= 2000 || navigator.userActivation?.isActive;
+  const recover = intended && auto.checked && recoveryAt === null && !recentInput &&
     !document.hidden && !document.pictureInPictureElement && !document.fullscreenElement;
   // 仅记录播放状态，不采集用户操作内容、地址或身份。
   console.info("演练播放暂停", { chapter: index + 1, time: video.currentTime,
-    ready: video.readyState, visible: !document.hidden, recentInput: elapsed <= 2000, recover });
+    ready: video.readyState, visible: !document.hidden, recentInput, recover });
   if (recover) {
     recoveryAt = video.currentTime;
     play();
