@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -20,6 +21,8 @@ const demo = Array.from({ length: 10 }, (_, i) => {
 });
 const dir = mkdtempSync(join(tmpdir(), "v3-cases-"));
 const path = join(dir, "seats.json");
+const managerPath = join(dir, "manager.json");
+const managerHash = (name: string) => createHash("sha256").update(name).digest("hex");
 let appStore: typeof import("../src/store");
 let group: typeof import("../src/group/store");
 let createGroupRouter: typeof import("../src/group/router").createGroupRouter;
@@ -50,19 +53,21 @@ function app(batch: string, seats: Seat[] | undefined) {
   return express().use(createGroupRouter(hub));
 }
 
-type Options = { token?: string; body?: object; status?: number };
+type Options = { token?: string; body?: object; status?: number; managerMode?: string };
 type Call = (who: string, route: string, options?: Options) => Promise<any>;
 async function verify(batch: string, seats: Seat[] | undefined, work: (call: Call) => Promise<void>) {
   const server = app(batch, seats).listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/api/";
-  const call: Call = async (who, route, { token = "", body, status = 200 } = {}) => {
+  const call: Call = async (who, route, { token = "", body, status = 200, managerMode } = {}) => {
     const response = await fetch(base + route, {
       method: body ? "POST" : "GET",
-      headers: { "X-Claim-Token": token, cookie: "example=" + who, "Content-Type": "application/json" },
+      headers: { "X-Claim-Token": token, cookie: "example=" + who, "Content-Type": "application/json",
+        ...(managerMode ? { "X-Claim-Platform-Mode": managerMode } : {}) },
       body: JSON.stringify(body),
     });
     expect(response.status, route).toBe(status);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
     if (response.headers.get("content-type") === "image/png") return Buffer.from(await response.arrayBuffer());
     return response.json();
   };
@@ -88,7 +93,7 @@ describe("V3 合成席位和旧群隔离", () => {
       if (cookie === "example=broken") return void response.end("...");
       response.end(JSON.stringify({ success: true, data: {
         username: "synthetic", tokenType: cookie === "example=grant" ? "grant" : "session",
-        mustChangePassword: cookie === "example=first",
+        ...(cookie === "example=unspecified" ? {} : { mustChangePassword: cookie === "example=first" }),
       } }));
     }).listen(socketPath);
     await once(platform, "listening");
@@ -99,6 +104,8 @@ describe("V3 合成席位和旧群隔离", () => {
       for (const kind of ["first", "grant", "expired"]) {
         expect(await resolveIdentity(session, "example=" + kind)).toBeNull();
       }
+      expect(await resolveIdentity(session, "example=unspecified", true)).toBeNull();
+      expect(await resolveIdentity(session, "example=valid", true)).toBe("synthetic");
       await expect(resolveIdentity(session, "example=broken")).rejects.toThrow("无效");
     } finally {
       platform.close();
@@ -264,6 +271,113 @@ describe("V3 合成席位和旧群隔离", () => {
       await call("a01", "v3/rooms/" + room + "/session", { body: {}, status: 403 });
       await call("a01", "ws-ticket", { token, body: {}, status: 401 });
       expect((await call("a01", "rooms")).rooms.map((r: { id: string }) => r.id)).not.toContain(room);
+    });
+  });
+});
+
+describe("实时管理视图", () => {
+  const route = "v3/quality?view=manager";
+  const normal = { managerMode: "regular" };
+  const codename = "reviewer";
+  const access = (batch: string, names: string[]) => writeFileSync(managerPath, JSON.stringify({
+    batch, managerHashes: names.map(managerHash),
+    session: { socketPath: join(dir, "platform.sock"), path: "/session", cookie: "example" },
+  }), { mode: 0o600 });
+
+  it("单独授予普通会话本批只读权限，拒绝所有席位、替代模式、旧批及非精确查询", async () => {
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+    access("cohort-before", [codename]);
+    await verify("cohort-before", demo, async call => {
+      expect((await call(codename, route, normal)).cases).toHaveLength(10);
+    });
+    await verify("cohort-now", demo, async call => {
+      await call(codename, route, { ...normal, status: 403 });
+      access("cohort-now", [codename, ...demo.flatMap(seat => [seat.customer, seat.adjuster])]);
+      const first = await call(codename, route, normal);
+      expect(first.cases.map((row: { id: string }) => row.id)).toEqual(demo.map(row => row.packId));
+      expect(first.cases.every((row: { events: unknown[] }) => row.events.length > 0)).toBe(true);
+      expect(first).not.toHaveProperty("batch");
+      expect(JSON.stringify(first)).not.toMatch(/cohort-|RM-|answerStats|roomId/);
+      expect(first.totals).toMatchObject({ response: { passed: 0, eligible: 0 }, ratings: 0 });
+
+      await call("", route, { ...normal, status: 401 });
+      for (const who of ["other", ...demo.flatMap(seat => [seat.customer, seat.adjuster])]) {
+        const denial = await call(who, route, { ...normal, status: 403 });
+        expect(Object.keys(denial)).toEqual(["error"]);
+      }
+      for (const managerMode of [undefined, "experience", "regular, regular"]) {
+        await call(codename, route, { managerMode, status: 403 });
+      }
+      for (const query of ["view=manager&view=manager", "view=other", "view=manager&batch=cohort-before", "room=09"]) {
+        await call(codename, "v3/quality?" + query, { ...normal, status: 400 });
+      }
+      const adjuster = await call("a01", "v3/quality");
+      expect(adjuster.cases).toHaveLength(1);
+      expect(adjuster.cases[0]).toHaveProperty("roomId");
+      access("cohort-now", []);
+      await call(codename, route, { ...normal, status: 403 });
+      expect((await call("a01", "v3/quality")).cases).toHaveLength(1);
+      writeFileSync(managerPath, "{", { mode: 0o600 });
+      await call(codename, route, { ...normal, status: 403 });
+    });
+  });
+
+  it("响应随客户求助、升级、顾问办理和承诺兑现更新，使用原事件顺序及服务端时钟", async () => {
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+    const batch = "live-evidence";
+    access(batch, [codename]);
+    const { applyJourneyAction, scanV3Services, journeyQualitySnapshot } = await import("../src/group/journey");
+    await verify(batch, demo, async call => {
+      const { rooms: [room] } = await call("c01", "v3/rooms");
+      const id: string = room.roomId;
+      const base = Date.now() + 100;
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(base);
+        const act = (role: "customer" | "adjuster", action: string, fields: object = {}) =>
+          applyJourneyAction(id, role, { action, requestId: crypto.randomUUID(), ...fields });
+        const read = async () => {
+          const report = await call(codename, route, normal);
+          return { report, evidence: report.cases[0] };
+        };
+        act("customer", "contacted");
+        act("adjuster", "groupCreated");
+        act("customer", "joined");
+        act("customer", "human");
+        let { report, evidence } = await read();
+        expect(evidence).toMatchObject({ requestedAt: base, claimedAt: null, firstReplyAt: null });
+        expect(report.totals.response).toEqual({ passed: 0, eligible: 0 });
+        vi.setSystemTime(base + 30000);
+        scanV3Services(() => {}, batch);
+        ({ report, evidence } = await read());
+        expect(evidence.escalation).toEqual([{ seconds: 30, dueAt: base + 30000, sentAt: base + 30000, onTime: true }]);
+        // 巡检已在截止毫秒写入升级，随后顾问在同一毫秒接手。
+        act("adjuster", "humanClaim");
+        ({ evidence } = await read());
+        expect(evidence).toMatchObject({ claimedAt: base + 30000, firstReplyAt: null });
+        vi.setSystemTime(base + 32000);
+        act("adjuster", "humanReply", { note: "我负责核实查勘安排，再在群里回复下一步。" });
+        act("adjuster", "promise", { seconds: 60 });
+        ({ report, evidence } = await read());
+        expect(report.totals.response).toEqual({ passed: 1, eligible: 1 });
+        expect(report.totals.promise).toEqual({ passed: 0, eligible: 0 });
+        expect(evidence.firstReplyAt).toBe(base + 32000);
+        expect(evidence.workOrders.find((order: { title: string }) => order.title === "人工认领")).toMatchObject({
+          owner: "专属理赔顾问", completedAt: base + 30000,
+        });
+        const dueAt = journeyQualitySnapshot(id).promises![0].dueAt;
+        vi.setSystemTime(dueAt + 1000);
+        scanV3Services(() => {}, batch);
+        act("adjuster", "fulfillPromise", { dueAt, message: "我已核对查勘进度，下一步联系定损人员。" });
+        ({ report, evidence } = await read());
+        expect(report.totals.promise).toEqual({ passed: 0, eligible: 1 });
+        expect(evidence.promises).toEqual([{ dueAt, sentAt: dueAt + 1000, eligible: true, onTime: false }]);
+        expect(report.needs.find((need: { label: string }) => need.label === "人工接管").groups)
+          .toContainEqual({ id: "01", resolved: true, simulated: false });
+        expect(JSON.stringify(report)).not.toContain("我已核对查勘进度");
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

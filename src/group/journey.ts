@@ -660,12 +660,12 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
   });
 }
 
-function projectWorkOrders(run: Journey) {
+function projectWorkOrders(run: Journey, observedAt = Date.now()) {
   // 督办演练推进独立时钟，原有节点业务时间不因演练被篡改。
   const clockOffset = run.workClock ?? 0;
   const times = run.events.map(event => ({ ...event, simulatedAt: event.simulatedAt + (event.workOffset ?? 0) }));
   return evaluateWorkOrders(times, { safety: !run.report.safe || run.report.injury, rescue: mustRescue(run), rephoto: needsRephoto(run), paymentApproval: !!run.packId },
-    Date.now() + run.clockOffset + clockOffset, run.stagedContact === true);
+    observedAt + run.clockOffset + clockOffset, run.stagedContact === true);
 }
 
 function dispatchWorkOrders(run: Journey) {
@@ -951,6 +951,11 @@ function measure(label: string, start?: Event, end?: Event) {
     simulatedMs: end ? end.simulatedAt - start.simulatedAt : null }] : [];
 }
 
+function feedbackStatus(run: Journey) {
+  return has(run, "supervisorFeedback") || has(run, "feedback") || has(run, "good") ? "closed"
+    : has(run, "supervisor") ? "supervisor" : has(run, "escalated") ? "escalated" : has(run, "low") ? "open" : null;
+}
+
 export function journeySnapshot(roomId: string, role: GroupRole, summary = false) {
   const run = getJourney(roomId);
   const room = summary ? getRoom(roomId) : getRoomSnapshot(roomId, role);
@@ -982,8 +987,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
     } : {}),
     handover: room.agentMode === "human_takeover",
     assigned: has(run, "humanClaim") ? "专属理赔顾问" : null,
-    feedback: has(run, "supervisorFeedback") || has(run, "feedback") || has(run, "good") ? "closed"
-      : has(run, "supervisor") ? "supervisor" : has(run, "escalated") ? "escalated" : has(run, "low") ? "open" : null,
+    feedback: feedbackStatus(run),
     reportLine: describeReport(run.report),
     events: visible.map(({ key, label, role, at, simulatedAt, round, simulatedBy }) => ({ key, label, role, at, simulatedAt, round, simulatedBy })),
     billReview: has(run, "billReviewDone") ? "已答复" : has(run, "billReviewClaim") ? "工作人员处理中" :
@@ -1021,5 +1025,30 @@ export function journeyQualitySnapshot(roomId: string) {
     events: events.map(({ key, at, simulatedBy }) => ({ key, at, simulatedBy })),
     escalations: escalations ?? [],
     ratings: readRatings(roomId), answerStats: answerStats(roomId),
+  };
+}
+
+// 管理者仅取得结构化事件和固定岗位字段，无需载入群消息、工作备注和知识。
+export function journeyManagerSnapshot(roomId: string, packId: string, asOf: number) {
+  const run = getJourney(roomId);
+  if (!run?.packId || run.packId !== packId) return reject(404, "未找到指定演练");
+  const timeline = run.events.map(({ key, at, role, simulatedBy, round }) => {
+    if (!Object.hasOwn(events, key) || !Number.isSafeInteger(at) || at < 0 || at > asOf ||
+        !["customer", "adjuster", "agent", "system"].includes(role) ||
+        (simulatedBy !== undefined && !["后台模拟", "客户代演", "顾问代演"].includes(simulatedBy)) ||
+        (round !== undefined && !Number.isSafeInteger(round))) {
+      throw new Error("演练事件待核对");
+    }
+    return { key, at, role, simulatedBy, round, label: events[key as EventKey] };
+  });
+  const workOrders = projectWorkOrders(run, asOf)
+    .filter(node => node.startedAt !== null || node.completedAt !== null)
+    .map(({ title, stage, owner, status, waiting, level, startedAt, completedAt }) => ({
+      title, stage, owner, status, waiting, level, startedAt, completedAt,
+    }));
+  return {
+    events: timeline, standIn: run.standIn, escalations: run.escalations ?? [],
+    promises: run.promises ?? [], ratings: readRatings(roomId),
+    feedback: feedbackStatus(run), workOrders,
   };
 }

@@ -3,79 +3,54 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>理赔服务复盘 · ClaimAgent</title>
+  <meta name="referrer" content="no-referrer">
+  <title>理赔服务实时看板 · ClaimAgent</title>
   <link rel="stylesheet" href="manager.css">
-  <script type="module" src="manager.js"></script>
+  <script type="module" src="manager-live.js"></script>
 </head>
 <body>
 <main>
   <header>
-    <a href="./">← 演练中心</a>
-    <p class="tag">合成样本 · 管理视角</p>
-    <h1>理赔服务复盘</h1>
-    <p>从客户等候到顾问动作，查看服务证据和待核改进。</p>
+    <a href="./">← 演练中心</a>　<a href="manager-replay.html">三案教学回放</a>
+    <p class="tag">当前合成批次 · 管理视角</p>
+    <h1>理赔服务实时看板</h1>
+    <p id="live-status" role="status">正在核验平台会话与本批权限…</p>
+    <p><time id="observed"></time></p>
   </header>
 
-  <section class="panel" aria-labelledby="queue-title">
-    <h2 id="queue-title">待办与时限</h2>
-    <p>各案按本案合成时钟观察，初始等待与超时分别显示。</p>
-    <div id="queue" class="controls" aria-label="待跟进案件"></div>
-  </section>
-
-  <section aria-labelledby="overview-title">
-    <h2 id="overview-title">服务结果</h2>
-    <div id="measures" class="measures"></div>
-    <section class="panel" aria-labelledby="measure-title">
-      <h3 id="measure-title"></h3>
-      <p id="scope"></p>
-      <div id="case-list" class="controls" aria-label="指标关联样本"></div>
+  <div id="live" hidden>
+    <section aria-labelledby="queue-title">
+      <h2 id="queue-title">待办与时限</h2>
+      <div id="measures" class="measures" aria-label="演练时效"></div>
+      <div class="panel">
+        <p>30 秒未认领提醒替班，60 秒无有效回应升级主管，120 秒仍无回应继续上报。升级提醒目标为到期后 1 秒内。</p>
+        <p id="waiting-basis"></p>
+        <div id="queue" class="controls" aria-label="待跟进案件"></div>
+      </div>
     </section>
-  </section>
 
-  <section class="panel" aria-labelledby="detail-title">
-    <h2 id="detail-title"></h2>
     <div class="split">
-      <div>
-        <h3>客户诉求</h3>
-        <blockquote id="question"></blockquote>
-        <p id="case-needs"></p>
-        <h3>办理证据</h3>
-        <p id="responsibility"></p>
-        <ol id="timeline"></ol>
-      </div>
-      <div>
-        <h3>顾问回应</h3>
-        <blockquote id="reply"></blockquote>
-        <p id="evidence"></p>
-        <h3>复盘与改进</h3>
-        <p id="finding"></p>
-        <p id="change"></p>
-      </div>
+      <section class="panel" aria-labelledby="experience-title">
+        <h2 id="experience-title">客户体验</h2>
+        <p id="feedback-summary"></p>
+        <dl id="ratings" class="score-list"></dl>
+        <p>评分以自愿提交的有效样本计算。邀评触达和客户读到反馈的时间待接入。</p>
+      </section>
+      <section class="panel" aria-labelledby="needs-title">
+        <h2 id="needs-title">需求与改进</h2>
+        <p>已留痕的服务请求按群去重，待解决项可打开对应的办理记录。</p>
+        <ul id="needs"></ul>
+        <p>自由提问、重复追问、需求重开和话术审批待接入。</p>
+      </section>
     </div>
-  </section>
 
-  <section class="panel" aria-labelledby="demand-title">
-    <h2 id="demand-title">需求分布</h2>
-    <p>未闭环的同类复问计入追问次数。同一案可涉及多个需求。</p>
-    <div class="table-scroll">
-      <table>
-        <thead><tr><th scope="col">需求</th><th scope="col">覆盖案件</th><th scope="col">需求数</th><th scope="col">追问</th><th scope="col">待解决</th></tr></thead>
-        <tbody id="demand"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="panel" aria-labelledby="playbook-title">
-    <h2 id="playbook-title">优秀回复候选</h2>
-    <p>样本 02 · 质检待审</p>
-    <blockquote id="candidate"></blockquote>
-    <dl>
-      <dt>适用条件</dt><dd>已有全景合格，且已核实缺项仅为受损近照。</dd>
-      <dt>配套动作</dt><dd id="candidate-action"></dd>
-      <dt>审批前证据</dt><dd>材料核验记录、任务范围、承诺发送记录和客户确认。</dd>
-    </dl>
-  </section>
-  <footer>样本用于讲解指标和审核流程。统计仅覆盖此页三件合成案。</footer>
+    <section class="panel" aria-labelledby="flow-title">
+      <h2 id="flow-title">流程与授权</h2>
+      <div id="groups" class="controls" aria-label="选择合成演练群"></div>
+      <div id="detail"></div>
+    </section>
+  </div>
+  <footer>本页读取演练服务端的办理记录。岗位仅展示职责名称，后台模拟动作单列。</footer>
 </main>
 </body>
 </html>

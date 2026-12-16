@@ -1,5 +1,5 @@
-// 离线复算合成快照。只复用交接规则，不接收账号、群消息或生产接口。
-import { dueEscalations, type Escalation } from "../src/group/v3-service";
+// 合成演练质量复算。输入仅包含结构化事件、时限和评分。
+import { dueEscalations, type Escalation } from "./v3-service";
 
 type Event = { key: string; at: number; simulatedBy?: string };
 type Counts = { passed: number; eligible: number };
@@ -41,17 +41,22 @@ function row(sample: Sample, asOf: number) {
   const response = elapsed === undefined || simulated
     ? count()
     : count(Number(Boolean(reply && elapsed <= 60000)), Number(Boolean(reply || elapsed >= 60000)));
-  const expected = dueEscalations(events, [], asOf);
+  const expected = new Set(dueEscalations(events, [], asOf).map(stage => stage.seconds));
+  const thresholds = request ? dueEscalations([request], [], asOf) : [];
   const escalations = new Map<number, number>();
   for (const item of sample.escalations) {
-    const stage = expected.find(stage => stage.seconds === item.seconds);
-    if (!request || !stage || item.target !== stage.target || !before(item.at, asOf)
-      || item.at < request.at + item.seconds * 1000 || escalations.has(item.seconds)) {
+    const stage = thresholds.find(stage => stage.seconds === item.seconds);
+    const dueAt = (request?.at ?? 0) + item.seconds * 1000;
+    const completed = item.seconds === 30 ? claim : reply;
+    // 巡检先落库、同毫秒完成时，两条证据同样有效。
+    const completedInSameTick = completed?.at === dueAt && item.at === dueAt;
+    if (!stage || item.target !== stage.target || !before(item.at, asOf) || item.at < dueAt ||
+      (!expected.has(item.seconds) && !completedInSameTick) || escalations.has(item.seconds)) {
       throw new Error("升级证据无效，待核对");
     }
     escalations.set(item.seconds, item.at);
   }
-  const escalation = expected.map(({ seconds }) => {
+  const escalation = thresholds.filter(({ seconds }) => expected.has(seconds) || escalations.has(seconds)).map(({ seconds }) => {
     const dueAt = request!.at + seconds * 1000;
     const sentAt = escalations.get(seconds) ?? null;
     return { seconds, dueAt, sentAt, onTime: sentAt !== null && sentAt - dueAt <= 1000 };

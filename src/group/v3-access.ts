@@ -8,6 +8,7 @@ import { authenticateToken, getRoom, inGroupTransaction, issueRoleToken, revokeR
 import type { AuthSession, GroupRole } from "./types";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { v3Packs } from "./v3-packs";
+import { managerQuality } from "./v3-manager";
 
 interface Seat { packId: string; customer: string; adjuster: string; simulate?: GroupRole }
 interface Config { batch: string; seats: Seat[]; session: PlatformSession }
@@ -135,7 +136,14 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   router.get("/api/v3/rooms", identify, (_req, res) => {
     res.json({ rooms: memberships(res).map(m => overview(m, res.locals.v3.actor)) });
   });
-  router.get("/api/v3/quality", identify, (_req, res) => {
+  router.get("/api/v3/quality", (req, res, next) => {
+    const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
+    if (query.size === 0) return next();
+    if (query.size !== 1 || query.get("view") !== "manager") {
+      return void res.status(400).json({ error: "无效的质量视图参数" });
+    }
+    return managerQuality(req, res, config?.batch);
+  }, identify, (_req, res) => {
     const mine = memberships(res).filter(m => m.role === "adjuster");
     if (!mine.length) return void res.status(403).json({ error: "仅限理赔顾问" });
     res.json({ asOf: Date.now(), cases: mine.map(m => journeyQualitySnapshot(m.room_id)) });

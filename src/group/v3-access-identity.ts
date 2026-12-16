@@ -9,7 +9,7 @@ export function validPlatformSession(config?: Partial<PlatformSession>): config 
     && typeof config.cookie === "string" && /^[A-Za-z0-9_-]+$/.test(config.cookie);
 }
 
-export function resolveIdentity(config: PlatformSession, cookies?: string): Promise<string | null> {
+export function resolveIdentity(config: PlatformSession, cookies?: string, requireReady = false): Promise<string | null> {
   const session = cookies?.split(";").map((value) => value.trim())
     .find((value) => value.startsWith(config.cookie + "="));
   if (!session || session.length === config.cookie.length + 1) return Promise.resolve(null);
@@ -38,6 +38,7 @@ export function resolveIdentity(config: PlatformSession, cookies?: string): Prom
         try {
           const { success, data } = JSON.parse(body);
           resolve(success === true && data?.tokenType === "session" && data.mustChangePassword !== true &&
+            (!requireReady || data.mustChangePassword === false) &&
             typeof data.username === "string" && data.username ? data.username : null);
         } catch {
           reject(new Error("平台会话响应无效"));

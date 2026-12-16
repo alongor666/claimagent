@@ -3,7 +3,7 @@ import { getDb, initStore } from "../src/store";
 import { initGroupStore } from "../src/group/store";
 import { applyJourneyAction, journeyQualitySnapshot, scanV3Services, startJourney } from "../src/group/journey";
 import { v3Packs } from "../src/group/v3-packs";
-import { reconcileClaims } from "../scripts/manager-evidence";
+import { reconcileClaims } from "../src/group/manager-evidence";
 
 vi.hoisted(() => { process.env.DB_PATH = ":memory:"; });
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
