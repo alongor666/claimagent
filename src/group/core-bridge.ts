@@ -57,8 +57,8 @@ function makeCorePort() {
   return createDemoCoreClaimPort();
 }
 
-/** 客户在专项群发言后，在同一事务内原子写入领域事件并生成 L2 协同提案（失败一起回滚，重传不占坑也不刷废旧提案）。 */
-export function onCustomerMessageGenerateProposal(message: GroupMessage): ProposalView | null {
+/** 客户发言的领域事件始终记录。开启副驾时与提案同事务提交，重传不会重复生成。 */
+export function onCustomerMessageGenerateProposal(message: GroupMessage, proposalEngineEnabled: boolean): ProposalView | null {
   if (message.senderRole !== "customer" || message.recalledAt !== null || !message.body) return null;
   const db = getDb();
   const stores = openCoreStores(db);
@@ -86,7 +86,7 @@ export function onCustomerMessageGenerateProposal(message: GroupMessage): Propos
       occurredAt: message.createdAt,
       traceId,
     });
-    if (appendResult === "duplicate") return null;
+    if (appendResult === "duplicate" || !proposalEngineEnabled) return null;
 
     // 重试可以补齐旧消息事件，但旧消息的提案已失去当前上下文。
     if (getLatestCustomerMessageId(room.id) !== message.id) return null;
