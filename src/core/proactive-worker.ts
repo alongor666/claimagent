@@ -290,8 +290,24 @@ export function drainDueProactiveTriggers(
       if (!lease) break;
 
       let committedOutcome: { trigger: ScheduledTrigger; proposal: ProposalView } | null = null;
+      let waitingForAdvisor = false;
       try {
         committedOutcome = stores.withTransaction(() => {
+          const rootKey = lease.dedupeKey.replace(/:deferred$/, "");
+          const rootId = deterministicTriggerId(rootKey);
+          const workOrderId = input.slaWorkOrderIds?.get(rootId);
+          const source = { roomId: lease.roomId, kind: lease.kind, dedupeKey: rootKey, workOrderId };
+          const active = (!input.activeTriggerIds || input.activeTriggerIds.has(rootId)) && input.validateTrigger?.(source) !== false;
+          const caseState = active ? input.corePort.getCaseState(lease.roomId) : null;
+          const pendingProposal = active ? db
+            .prepare("SELECT proposal_id AS proposalId FROM agent_proposals WHERE room_id = ? AND status = 'pending' LIMIT 1")
+            .get(lease.roomId) as { proposalId: string } | undefined : undefined;
+          if (active && lease.kind === "sla_overdue" && (caseState?.handoverActive || pendingProposal)) {
+            // 保留原租约，由到期回收重试，避免待批提案或人工接管耗尽三级熔断的执行机会。
+            waitingForAdvisor = true;
+            return null;
+          }
+
           const completed = stores.scheduledTriggers.complete(lease, wallNow);
           if (!completed) return null;
 
@@ -303,11 +319,7 @@ export function drainDueProactiveTriggers(
             .get(idemKey) as { event_id: string } | undefined;
           if (existingEvent) return null;
 
-          const rootKey = lease.dedupeKey.replace(/:deferred$/, "");
-          const rootId = deterministicTriggerId(rootKey);
-          const workOrderId = input.slaWorkOrderIds?.get(rootId);
-          const source = { roomId: lease.roomId, kind: lease.kind, dedupeKey: rootKey, workOrderId };
-          if ((input.activeTriggerIds && !input.activeTriggerIds.has(rootId)) || input.validateTrigger?.(source) === false) {
+          if (!active) {
             stores.domainEvents.append({
               eventId,
               caseId: lease.caseId,
@@ -321,8 +333,6 @@ export function drainDueProactiveTriggers(
             });
             return null;
           }
-
-          const caseState = input.corePort.getCaseState(lease.roomId);
 
           // 人工接管静默红线：处于人工接管时严禁主动生成推返修/跟进提案，也不得作废既有 L3 接管提案
           if (caseState?.handoverActive) {
@@ -371,11 +381,6 @@ export function drainDueProactiveTriggers(
           }
 
           // 既有待批提案保护红线：主动巡检只补新提案，绝不作废同群顾问已看到、正在审批的待批提案
-          const pendingProposal = db
-            .prepare(
-              "SELECT proposal_id AS proposalId FROM agent_proposals WHERE room_id = ? AND status = 'pending' LIMIT 1",
-            )
-            .get(lease.roomId) as { proposalId: string } | undefined;
           if (pendingProposal) {
             const retry = scheduleDeferredRetry(stores, lease, dueNow);
             stores.domainEvents.append({
@@ -447,6 +452,7 @@ export function drainDueProactiveTriggers(
         break;
       }
 
+      if (waitingForAdvisor) break;
       // 只在事务成功提交（触发器确实被消费）时计配额，失败 scope 不吃掉健康案件的配额
       processed += 1;
 
