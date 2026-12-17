@@ -21,6 +21,7 @@ const { DatabaseSync: SqliteDatabase } = require("node:sqlite") as {
 };
 
 const tempDirs: string[] = [];
+const processes = new Set<ReturnType<typeof spawn>>();
 
 function makeTempDir(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -28,11 +29,15 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
-afterAll(() => {
+afterAll(async () => {
+  await Promise.all([...processes].map(proc => new Promise<void>((resolve) => {
+    proc.once("close", () => resolve());
+    proc.kill("SIGKILL");
+  })));
   for (const dir of tempDirs) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
-});
+}, 10_000);
 
 /** 递归解析 TypeScript 静态 import / export from 闭包，用于检查直接与间接依赖隔离（#79）。 */
 function collectStaticDependencyClosure(entryFiles: string[]): Map<string, Set<string>> {
@@ -670,11 +675,11 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
 });
 
 describe("入口子进程启动与环境隔离验收（#79）", () => {
-  const tsxCli = require.resolve("tsx/cli");
+  const exits = new WeakMap<ReturnType<typeof spawn>, Promise<{ code: number | null; stderr: string }>>();
 
   function spawnServer(extraEnv: Record<string, string>) {
     const tmp = makeTempDir("claimagent-proc-79-");
-    return spawn(process.execPath, [tsxCli, "src/server.ts"], {
+    const proc = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
       cwd: process.cwd(),
       env: {
         ...process.env,
@@ -686,24 +691,32 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
+    processes.add(proc);
+    let stderr = "";
+    proc.stderr?.on("data", chunk => { stderr += String(chunk); });
+    exits.set(proc, new Promise(resolve => {
+      proc.once("close", code => {
+        processes.delete(proc);
+        resolve({ code, stderr });
+      });
+    }));
+    return proc;
   }
 
   async function waitExit(proc: ReturnType<typeof spawn>, timeoutMs = 10_000) {
-    let stderr = "";
-    proc.stderr?.on("data", (chunk) => {
-      stderr += String(chunk);
-    });
-    const code = await new Promise<number | null>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        proc.kill("SIGKILL");
-        reject(new Error("子进程未按预期退出"));
-      }, timeoutMs);
-      proc.once("exit", (exitCode) => {
-        clearTimeout(timer);
-        resolve(exitCode);
-      });
-    });
-    return { code, stderr };
+    const exit = exits.get(proc);
+    if (!exit) throw new Error("子进程未登记");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([exit, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          proc.kill("SIGKILL");
+          reject(new Error("子进程未按预期退出"));
+        }, timeoutMs);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function waitHttpReady(port: number, proc: ReturnType<typeof spawn>) {
@@ -712,7 +725,7 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
         throw new Error(`服务提前退出，exitCode=${proc.exitCode}`);
       }
       try {
-        const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+        const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(600) });
         if (res.ok) return res;
       } catch {
         // 等待监听就绪
@@ -728,7 +741,7 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
     const { code, stderr } = await waitExit(proc);
     expect(code).not.toBe(0);
     expect(stderr).toContain("无效的运行环境");
-  });
+  }, 15_000);
 
   it("CLAIM_ENV=prod 缺少脱敏模型网关时在监听前立即非零退出", async () => {
     const port = await getFreePort();
@@ -736,7 +749,7 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
     const { code, stderr } = await waitExit(proc);
     expect(code).not.toBe(0);
     expect(stderr).toContain("脱敏模型网关");
-  });
+  }, 15_000);
 
   it("默认演练入口健康可用；CLAIM_ENV=prod 彻底阻断演练页、演练 API 与种子数据", async () => {
     const demoPort = await getFreePort();
@@ -750,7 +763,7 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
       expect(demoChat.status).toBe(200);
     } finally {
       demoProc.kill("SIGTERM");
-      await waitExit(demoProc).catch(() => undefined);
+      await waitExit(demoProc);
     }
     expect(demoModules).toMatch(/\/src\/adapters\/demo\/http\.ts/);
     expect(demoModules).toMatch(/\/src\/group\/v3-packs\.ts/);
@@ -797,9 +810,9 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
       expect(fs.existsSync(prodDbPath)).toBe(false);
     } finally {
       prodProc.kill("SIGTERM");
-      await waitExit(prodProc).catch(() => undefined);
+      await waitExit(prodProc);
     }
     expect(prodModules).toMatch(/\/src\/adapters\/prod\/assembly\.ts/);
     expect(prodModules).not.toMatch(/\/src\/(?:adapters\/demo\/|group\/(?:journey|v3-packs|router|realtime)\.ts)/);
-  });
+  }, 30_000);
 });
