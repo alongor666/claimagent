@@ -552,8 +552,10 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
       `混淆 ${decoy}`,
     ].join("，");
 
-    const vault = createPiiVault();
+    // 随机串可以恰好包含银行卡前缀，扫描明文时只排除已签发占位符的随机串。
+    const vault = { ...createPiiVault(), nonce: "8c6228c1" };
     const out = redactPii(raw, vault);
+    const textWithoutNonce = out.redactedText.replaceAll(`«PII:${vault.nonce}:`, "«PII:");
 
     expect(out.redactionCount).toBe(10);
     for (const secret of [
@@ -571,7 +573,7 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
       plateSpecial,
       vinSpaced,
     ]) {
-      expect(out.redactedText, `不得明文泄露 ${secret}`).not.toContain(secret);
+      expect(textWithoutNonce, `不得明文泄露 ${secret}`).not.toContain(secret);
     }
     // 银行卡号后的空格不得被吞入 token
     expect(out.redactedText).toContain(" 请查收");
@@ -607,8 +609,7 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
     expect(res.ok).toBe(true);
     expect(res.desensitized).toBe(true);
     expect(capturedSystem).not.toContain(plateLower);
-    expect(capturedUser).not.toContain(emailNum);
-    expect(capturedUser).not.toContain("6228");
+    expect(capturedUser).toMatch(/^联系邮箱 «PII:([0-9a-f]{8}):EMAIL:\d+»，银行卡 «PII:\1:BANK:\d+»$/u);
     expect(capturedTrace).toMatch(/^[0-9a-f-]{36}$/);
     expect(capturedTrace).not.toContain(emailNum);
     expect(res.text).not.toContain(emailNum);

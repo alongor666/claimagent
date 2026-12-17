@@ -1,5 +1,6 @@
 import { el, createApiClient, generateSyntheticClaimPhoto } from "./client.js";
 import { stages } from "./case-info.js";
+import { renderNbaInboxItem, sortByNbaPriority } from "./core/nba-inbox.js";
 export { feedbackForm } from "./v3-quality.js";
 import { qualityView } from "./v3-quality.js";
 
@@ -49,14 +50,11 @@ export function startDesk({ open, close, openSheet }) {
     signature = key;
     const selected = rows.filter(r => (r.caseId + r.title + r.packId).toLowerCase().includes(query.value.trim().toLowerCase()) &&
       ({all:true,urgent:r.urgent,unread:r.unread,active:r.joined,new:!r.joined})[filter.value]);
-    const items = selected.map(r => {
-      const entry = el("button", r.urgent ? "urgent" : "");
-      entry.setAttribute("aria-current", String(active?.roomId === r.roomId));
-      entry.append(el("span","",r.packId), el("b","",r.title), el("small","",
-        [r.urgent ? "需优先处理" : phase(r), r.unread ? r.unread + " 未读" : "", r.caseId].filter(Boolean).join(" · ")));
-      entry.onclick = () => choose(r);
-      return entry;
-    });
+    const items = selected.map(r => renderNbaInboxItem(r, {
+      activeRoomId: active?.roomId,
+      phaseLabel: phase(r),
+      onSelect: choose,
+    }));
     nav.replaceChildren(...items);
     if (!items.length && rows.length) nav.append(el("p","","没有匹配的案件"));
   }
@@ -72,7 +70,7 @@ export function startDesk({ open, close, openSheet }) {
     try {
       const {rooms} = await api("api/v3/rooms", {signal:AbortSignal.timeout(7000)});
       if (!Array.isArray(rooms)) throw new Error("请重新登录");
-      rows = rooms.sort((a,b) => Number(b.urgent)-Number(a.urgent) || b.unread-a.unread || a.packId.localeCompare(b.packId));
+      rows = sortByNbaPriority(rooms);
       if (active && !rows.some(r => r.roomId===active.roomId && r.role===active.role)) leave();
       const isStaff = rows.some(r=>r.role==="adjuster");
       byId("filters").hidden = rows.length < 2;

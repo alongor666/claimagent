@@ -122,6 +122,7 @@ export function evaluateWorkOrders(events: readonly WorkEvent[], scope: { safety
     return { key: node.round ? node.key + "-" + node.round : node.key, stage: node.stage,
       title: node.round ? "第 " + node.round + " 轮 · " + node.title : node.title,
       owner: node.owner, promise: node.promise, status, level, waiting,
-      startedAt: timingStart?.at ?? null, elapsedMs: amount, completedAt: done?.at ?? null, evidence: done?.label ?? null };
+      startedAt: timingStart?.at ?? null, workStartedAt: timingStart?.simulatedAt ?? null,
+      elapsedMs: amount, completedAt: done?.at ?? null, evidence: done?.label ?? null };
   });
 }

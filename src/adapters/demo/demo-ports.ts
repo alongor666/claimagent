@@ -16,7 +16,7 @@ import type {
   ReadonlyCaseState,
   RepairShopCandidate,
 } from "../../core/ports";
-import { getJourney, journeySnapshot, registerAdapterPromise } from "../../group/journey";
+import { applyJourneyAction, getJourney, journeySnapshot, registerAdapterPromise } from "../../group/journey";
 import { lookup } from "../../group/knowledge";
 import { filterOutbound } from "../../group/outbound-filter";
 import {
@@ -183,7 +183,7 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
         ),
         payoutReceiptConfirmed: Boolean(journey?.events.some((e) => e.key === "receipt")),
         pendingWorkOrders: (jSnap?.workOrders ?? [])
-          .filter((item) => item.status !== "done")
+          .filter((item) => item.status === "active" || item.status === "waiting")
           .map((item) => ({
             id: item.key,
             role: item.owner,
@@ -218,6 +218,19 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
       if (!room) return { ok: false, detail: "案件专项群不存在" };
       if (room.caseId !== request.caseId) {
         return { ok: false, detail: "案件编号与专项群归属不一致" };
+      }
+      if (request.kind === "urge_work_order" && request.params.source === "sla_overdue") {
+        try {
+          applyJourneyAction(request.roomId, "adjuster", {
+            action: "noteWorkOrder",
+            requestId: crypto.randomUUID(),
+            key: request.params.key,
+            note: "顾问采纳三级熔断催办建议，请责任岗位核对卡点和预计完成时间。",
+          });
+          return { ok: true, detail: "已登记工单催办记录" };
+        } catch {
+          return { ok: false, skipped: true, detail: "工单未能登记催办，请刷新后核对" };
+        }
       }
       if (request.kind === "set_promise") {
         const journey = getJourney(request.roomId);
