@@ -32,6 +32,10 @@ export function openExperienceCase(roomId: string) {
   return scope && events ? { ...scope, events } : undefined;
 }
 
+export function experienceEvents(batch: string) {
+  return batch === enabledBatch && batch === process.env.CLAIM_V3_EXPERIENCE_BATCH ? events : undefined;
+}
+
 function write(scope: Scope, kind: Kind, reference: string, payload: object) {
   const id = createHash("sha256").update(JSON.stringify([scope.batch, scope.roomId, kind, reference])).digest("hex");
   events!.append({ eventId: id, caseId: scope.caseId, roomId: scope.roomId, type: `v3-experience.${kind}`,

@@ -10,6 +10,7 @@ import { resolveIdentity, validPlatformSession, type PlatformSession } from "./v
 import { v3Packs } from "./v3-packs";
 import { initV3Experience } from "./v3-experience-evidence";
 import { managerQuality } from "./v3-manager";
+import { scriptQuality } from "./v3-script-route";
 
 interface Seat { packId: string; customer: string; adjuster: string; simulate?: GroupRole }
 interface Config { batch: string; seats: Seat[]; session: PlatformSession }
@@ -141,6 +142,7 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   const qualityManager: express.RequestHandler = (req, res, next) => {
     const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
     if (query.size === 0 && req.method === "GET") return next();
+    if (query.size === 1 && query.get("view") === "script") return scriptQuality(req, res, config?.batch);
     if (query.size !== 1 || query.get("view") !== "manager") {
       return void res.status(400).json({ error: "无效的质量视图参数" });
     }

@@ -1,9 +1,9 @@
 // 仅供本机合成演练使用。平台校验使用临时监听，模型不发起任何网络请求。
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { fork } from "node:child_process";
+import { execFileSync, fork } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -25,17 +25,21 @@ if (process.send && process.argv[2] === "--fixture") {
   await import("../src/server.ts");
 }
 
-export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false } = {}) {
+export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false } = {}) {
   assert(Number.isInteger(port) && port >= 0 && port <= 65535);
   assert(!simulate || ["customer", "adjuster"].includes(simulate));
-  assert(!improvement || experience);
+  assert(!(improvement || scripts) || experience);
   const dir = mkdtempSync(join(tmpdir(), "v3-demo-"));
   const socketPath = process.platform === "win32" ? "\\\\.\\pipe\\v3-" + crypto.randomUUID() : join(dir, "id.sock");
   const platform = createServer((req, res) => {
-    const id = /^demoSeat=([ca](?:0[1-9]|10)|manager)$/.exec(req.headers.cookie || "")?.[1];
+    const id = /^demoSeat=([ca](?:0[1-9]|10)|manager|proposer|business|compliance|publisher|successor|other|simulator)$/.exec(req.headers.cookie || "")?.[1];
     if (!id) { res.writeHead(401).end(); return; }
     if (id === "manager" && !experience) { res.writeHead(401).end(); return; }
-    res.end(JSON.stringify({ success: true, data: { username: id, tokenType: "session", mustChangePassword: false } }));
+    if (id.length > 3 && id !== "manager" && !scripts) { res.writeHead(401).end(); return; }
+    const settled = id.length > 3 ? { id, organization: id === "other" ? "test-b" : "test-a",
+      branchScope: { defaultBranch: "fixture" } } : {};
+    res.end(JSON.stringify({ success: true, data: { username: id, tokenType: id === "simulator" ? "experience" : "session",
+      mustChangePassword: false, ...settled } }));
   });
   let worker;
   const stop = async () => {
@@ -60,6 +64,7 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
     }));
     const managerConfig = join(dir, "manager.json");
     const improvementConfig = join(dir, "improvement.json");
+    const scriptConfig = join(dir, "scripts.json");
     const hash = value => createHash("sha256").update(value).digest("hex");
     const managerAccess = names => writeFileSync(managerConfig, JSON.stringify({
       batch: "fixture", session: { socketPath, path: "/identity", cookie: "demoSeat" },
@@ -74,6 +79,29 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
         policyDigest: hash(policy), reviewedByHash: hash("reviewer"), reviewedAt: Date.now(), approvalRef: "fixture-grant",
       }), { mode: 0o600 });
     }
+    let activeScript;
+    const configureScripts = (generation, business = "business", options = {}) => {
+      const subject = id => hash(JSON.stringify(id));
+      const notBefore = Date.now() - 1500;
+      const policy = JSON.stringify({ generation, notBefore, expiresAt: options.expiresAt ?? Date.now() + 3_600_000,
+        batch: "fixture", disabled: options.disabled ?? false,
+        session: { socketPath, path: "/identity", cookie: "demoSeat" },
+        roles: { business: subject(business), compliance: subject("compliance"), publisher: subject("publisher") },
+        configuredBy: subject("configuration"), reviewer: subject("reviewer"),
+        cases: seats.map(id => ({ id, organization: subject(["fixture", options.organization?.[id] ?? (id === "10" ? "test-b" : "test-a")]),
+          proposer: subject(id === "10" ? "other" : "proposer"), seat: hash(options.seat?.[id] ?? "a" + (shared ? "01" : id)) })),
+      });
+      activeScript = [policy, JSON.stringify({
+        policyDigest: hash(policy), reviewedBy: subject("reviewer"), reviewedAt: Date.now(), approvalRef: "script-fixture",
+      })];
+      restoreScriptFiles();
+    };
+    const restoreScriptFiles = () => {
+      const [policy, review] = activeScript;
+      writeFileSync(scriptConfig, policy, { mode: 0o600 });
+      writeFileSync(scriptConfig + ".review.json", review, { mode: 0o600 });
+    };
+    if (scripts) configureScripts(1);
     platform.listen(socketPath);
     await once(platform, "listening");
     if (!port) {
@@ -83,22 +111,62 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
       await new Promise(resolve => probe.close(resolve));
     }
     const base = "http://127.0.0.1:" + port + "/demos/chat/";
-    worker = fork(fileURLToPath(import.meta.url), ["--fixture", dir], {
+    const start = () => fork(fileURLToPath(import.meta.url), ["--fixture", dir], {
       execArgv: ["--import", "tsx"],
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOST: "127.0.0.1", PORT: String(port),
-        DB_PATH: ":memory:", CLAIM_V3_CONFIG: join(dir, "seats.json"), CLAIM_KNOWLEDGE_MODEL: "fixture",
+        ...(scripts ? { BASE_PATH: "/demos/claimagent" } : {}),
+        DB_PATH: scripts ? join(dir, "data", "rehearsal.db") : ":memory:",
+        CLAIM_V3_CONFIG: join(dir, "seats.json"), CLAIM_KNOWLEDGE_MODEL: "fixture",
         CLAIM_KNOWLEDGE_BASE: "https://model.invalid", CLAIM_KNOWLEDGE_KEY_FILE: join(dir, "mock"),
         CLAIM_KNOWLEDGE_AUTO_TOPICS: "拍摄", ...(experience ? {
           CLAIM_V3_EXPERIENCE_BATCH: "fixture", CLAIM_V3_MANAGER_CONFIG: managerConfig,
-        } : {}), ...(improvement ? { CLAIM_V3_IMPROVEMENT_CONFIG: improvementConfig } : {}) },
+        } : {}), ...(improvement ? { CLAIM_V3_IMPROVEMENT_CONFIG: improvementConfig } : {}),
+        ...(scripts ? { CLAIM_V3_SCRIPT_CONFIG: scriptConfig } : {}) },
     });
-    for (let i = 0; i < 150 && worker.exitCode === null; i++) {
-      await wait(100);
-      const result = await fetch(base + "api/v3/rooms", { redirect: "error" }).catch(() => null);
-      if (result?.status === 401) return { base, stop, revokeManager: () => managerAccess([]),
-        revokeImprovement: () => writeFileSync(improvementConfig + ".review.json", "{}", { mode: 0o600 }) };
-    }
-    throw new Error("演练服务未就绪");
+    const ready = async () => {
+      for (let i = 0; i < 150 && worker.exitCode === null; i++) {
+        await wait(100);
+        const result = await fetch(base + "api/v3/rooms", { redirect: "error" }).catch(() => null);
+        if (result?.status === 401) return;
+      }
+      throw new Error("演练服务未就绪");
+    };
+    worker = start();
+    await ready();
+    return {
+      base, stop, revokeManager: () => managerAccess([]),
+      revokeImprovement: () => writeFileSync(improvementConfig + ".review.json", "{}", { mode: 0o600 }),
+      configureScripts, restoreScriptFiles,
+      holdScriptFiles: () => {
+        const current = activeScript;
+        return () => { activeScript = current; restoreScriptFiles(); };
+      },
+      recordScriptNotice: () => {
+        const [policy] = activeScript;
+        const { generation, roles } = JSON.parse(policy);
+        const people = join(dir, "people.json");
+        const output = join(dir, "script-notice-" + generation + ".md");
+        writeFileSync(people, JSON.stringify({
+          [roles.business]: "合成业务岗", [roles.compliance]: "合成合规岗", [roles.publisher]: "合成发布岗",
+        }), { mode: 0o600 });
+        const result = JSON.parse(execFileSync(process.execPath, ["--import", "tsx",
+          "scripts/prepare-script-assignment-notice.ts", "fixture", people, output], {
+          encoding: "utf8", env: { ...process.env, CLAIM_V3_SCRIPT_CONFIG: scriptConfig, CLAIM_ENV: "demo" },
+        }));
+        const announcement = readFileSync(output, "utf8");
+        assert.match(announcement, /合成业务岗/);
+        assert.equal(result.announcementDigest, hash(announcement));
+        writeFileSync(scriptConfig + ".notice.json", JSON.stringify({ ...result, receiptRef: "fixture-notice",
+          publishedAt: Date.now() }), { mode: 0o600 });
+      },
+      revokeScripts: () => writeFileSync(scriptConfig + ".review.json", "{}", { mode: 0o600 }),
+      restart: async () => {
+        worker.kill();
+        await once(worker, "exit");
+        worker = start();
+        await ready();
+      },
+    };
   } catch (error) {
     await stop();
     throw error;

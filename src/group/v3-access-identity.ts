@@ -9,7 +9,15 @@ export function validPlatformSession(config?: Partial<PlatformSession>): config 
     && typeof config.cookie === "string" && /^[A-Za-z0-9_-]+$/.test(config.cookie);
 }
 
-export function resolveIdentity(config: PlatformSession, cookies?: string, requireReady = false): Promise<string | null> {
+interface SessionIdentity {
+  username: string;
+  mustChangePassword?: unknown;
+  id?: unknown;
+  organization?: unknown;
+  branchScope?: { defaultBranch?: unknown };
+}
+
+function platformIdentity(config: PlatformSession, cookies?: string): Promise<SessionIdentity | null> {
   const session = cookies?.split(";").map((value) => value.trim())
     .find((value) => value.startsWith(config.cookie + "="));
   if (!session || session.length === config.cookie.length + 1) return Promise.resolve(null);
@@ -38,8 +46,7 @@ export function resolveIdentity(config: PlatformSession, cookies?: string, requi
         try {
           const { success, data } = JSON.parse(body);
           resolve(success === true && data?.tokenType === "session" && data.mustChangePassword !== true &&
-            (!requireReady || data.mustChangePassword === false) &&
-            typeof data.username === "string" && data.username ? data.username : null);
+            typeof data.username === "string" && data.username ? data : null);
         } catch {
           reject(new Error("平台会话响应无效"));
         }
@@ -47,4 +54,18 @@ export function resolveIdentity(config: PlatformSession, cookies?: string, requi
     });
     request.on("error", reject);
   });
+}
+
+export async function resolveIdentity(config: PlatformSession, cookies?: string, requireReady = false): Promise<string | null> {
+  const identity = await platformIdentity(config, cookies);
+  return identity && (!requireReady || identity.mustChangePassword === false) ? identity.username : null;
+}
+
+export async function resolveCaseIdentity(config: PlatformSession, cookies?: string) {
+  const identity = await platformIdentity(config, cookies);
+  const present = (value: unknown): value is string =>
+    typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= 128;
+  if (!identity || identity.mustChangePassword !== false || !present(identity.id) ||
+      !present(identity.organization) || !present(identity.branchScope?.defaultBranch)) return null;
+  return { subject: identity.id, organization: identity.organization, branch: identity.branchScope.defaultBranch };
 }
