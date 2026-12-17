@@ -96,10 +96,12 @@ it("零分母保持空值，离线入口可重复运行并且输出不含消息�
 it("看板复用同一十案报表，展示缺失状态及区分自评和触达后评分", () => {
   const preview = execFileSync(process.execPath, ["--import", "tsx", "scripts/reconcile-customer-experience.ts", "--html"], { encoding: "utf8" });
   expect((preview.match(/<details>/g) ?? []).length).toBe(10);
+  expect(preview).toContain("实时经理数据未接入");
   expect(preview).toContain("已触达，暂无关联评分");
   expect(preview).toContain("暂无逐条已读回执");
   expect(preview).toContain("另有 1 份自主评分");
   expect(preview).toContain("补传材料 · 3/8 · 37.5%");
+  expect(preview).toContain("合成发送-01 · 60 秒；客户已读 合成已读-01 · 60.001 秒");
   expect(preview).not.toContain("进度怎么样，还缺哪些资料？");
   const empty = reconcileCustomerExperience({ ...fixture, batch: '<img src="https://fixture.invalid">', cases: [], observations: [], receipts: [] });
   const page = renderCustomerExperience(empty);

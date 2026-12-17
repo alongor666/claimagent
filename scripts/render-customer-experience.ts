@@ -11,9 +11,10 @@ const labels: Record<CustomerNeed, string> = {
 };
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+const seconds = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
 const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escape = (value: string) => value.replace(/[&<>"']/g, character => entities[character]);
-const time = (at: number) => `${number.format(at / 1000)} 秒`;
+const time = (at: number) => `${seconds.format(at / 1000)} 秒`;
 const proof = ({ id, at }: { id: string; at: number }) => `${escape(id)} · ${time(at)}`;
 const list = (items: string[], empty: string) => items.length
   ? `<ul>${items.map(item => `<li>${item}</li>`).join("")}</ul>` : `<p class="muted">${empty}</p>`;
@@ -81,7 +82,8 @@ summary{cursor:pointer;overflow-wrap:anywhere}summary span{display:inline-block;
 .details-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem;margin-top:1rem}
 .details-grid section{border-top:1px solid #cadbd4;padding-top:.7rem;overflow-wrap:anywhere}.details-grid ul{padding-left:1.15rem;margin:.25rem 0 .65rem}
 </style></head><body><main>
-<header class="lead"><h1>理赔体验证据核对</h1><p class="muted">合成评审样本 · ${escape(report.batch)} · 截至批次开始后 ${time(report.asOf)} · ${cases.length} 个案件</p></header>
+<header class="lead"><h1>理赔体验证据核对</h1><p class="muted">合成评审样本 · ${escape(report.batch)} · 截至批次开始后 ${time(report.asOf)} · ${cases.length} 个案件</p>
+<p class="muted">实时经理数据未接入。逐案「暂无回执」指该合成案件在截止时缺少对应证据。</p></header>
 <section class="panel" aria-labelledby="overview"><h2 id="overview">指标与样本</h2><ul class="metrics">${metrics.map(([label, value]) => `<li>${label}<strong>${rate(value)}</strong></li>`).join("")}</ul>
 <ul class="scores">${totals.dimensions.map(item => `<li>${escape(item.label)} · ${item.valid} 份<strong>${item.mean === null ? "暂无评分" : `${number.format(item.mean)} / 5`}</strong></li>`).join("")}</ul>
 <p class="muted">另有 ${totals.unsolicitedRatings} 份自主评分，计入四项体验评分。</p></section>
