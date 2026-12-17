@@ -533,6 +533,7 @@ try {
     assert.deepEqual(requests, []);
     await silentWithoutTrack();
     await resumeLateTrack();
+    console.log("Chrome 1440×900、430×844 主持控件通过。选段、步进、重播、看板回到原字幕与音轨，且没有案件请求。");
   }
   assert.equal(await unauthorized.locator("body").evaluate(node => node.scrollWidth > innerWidth), false);
   await enterLive(unauthorized);
@@ -541,7 +542,6 @@ try {
   await Promise.all([manager.close(), unauthorized.close()]);
   if (process.env.V4_NATURAL === "1") await natural();
   assert.deepEqual(errors, []);
-  if (!liveOnly) console.log("Chrome 1440×900、430×844 主持控件通过。选段、步进、重播、看板回到原字幕与音轨，且没有案件请求。");
   console.log(liveOnly ? "Chrome V4 现场快捷入口、同案实操、权限及清屏通过。"
     : "Chrome V4 原速、选段、冷启动、同页实操、权限及清屏通过。");
 } finally {
