@@ -63,7 +63,8 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
     copyFileSync("data/seed.json", join(dir, "data/seed.json"));
     symlinkSync(resolve("web"), join(dir, "web"), "junction");
     writeFileSync(join(dir, "data/knowledge.local.json"), JSON.stringify({ version: "demo", topics: [{
-      title: "拍摄", terms: ["照片怎么拍"], refs: [{ ref: "S-1", kind: "handbook", summary: "演练拍照要点", approvedReply: sampleAnswer }],
+      title: "拍摄", terms: ["照片"], refs: [{ ref: "S-1", kind: "handbook",
+        summary: "合成查勘照片的取景顺序为先整体后局部，从车辆全景到受损位置近照。", approvedReply: sampleAnswer }],
     }] }));
     writeFileSync(join(dir, "mock"), "fixture");
     writeFileSync(join(dir, "seats.json"), JSON.stringify({

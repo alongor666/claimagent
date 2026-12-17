@@ -14,7 +14,7 @@ import { concreteUpdate, dueTime, remindOverdue, type ServicePromise } from "./v
 import { v3Packs } from "./v3-packs";
 import { customerExperienceTargets, experienceObservation, experienceRating, experienceTarget } from "./v3-experience-evidence";
 import { claimsReceipt, dueEscalations, hasArrangement, isBackend, simulatedStep, type Simulation, type Escalation } from "./v3-service";
-import { answerStats, photoQuestion, prepareAnswer, reviewHint } from "./knowledge-answer";
+import { answerStats, mentionsPhoto, photoQuestion, prepareAnswer, reviewHint } from "./knowledge-answer";
 import { reviewSyntheticPhoto, visionPrecheckEnabled, type VisionPrecheck } from "./vision-precheck";
 import { syntheticVisionPhoto } from "./vision-samples";
 import {
@@ -863,6 +863,26 @@ function applyWorkOrderAction(roomId: string, role: GroupRole, input: Record<str
 const caseProgressQuestion = /^(?:请问|请帮我|帮我)?(?:(?:查|查看|查询)(?:一下)?(?:我的|这个|这单的)?(?:案件(?:进度)?|理赔进度)|(?:我的案件|本案|这单|案件|理赔)(?:现在|目前)?(?:到哪一步了?|进度(?:怎么样|如何)?|怎么样了))(?:吗|呢)?$/;
 const serviceQuestion = /^(?:请问)?(?:我的案件|本案|这单|案件|理赔|赔款)?(?:现在|目前)?(?:(?:还)?(?:要|需要)?(?:再)?(?:等)?多久(?:能到账|到账|能办完|有进展)?(?:谁在跟进)?|谁(?:来|在)?(?:跟进|办理|核实责任)|何时到账|什么时候到账|下一步要做什么)(?:呢|吗)?$/;
 const materialsQuestion = /^(?:请问|请帮我|帮我)?(?:补传资料|补充材料|(?:我还|还)(?:需要|要)补(?:什么|哪些)(?:材料|资料)?|(?:我|本案)?(?:需要|要)补(?:什么|哪些)(?:材料|资料)?|(?:怎么|如何)(?:补传|补交|补充)(?:材料|资料)|(?:查|查看|查询)(?:本案|我的)?补件(?:状态|进度)?)(?:吗|呢)?$/;
+const photoCountQuestion = /^(?:请问)?(?:照片(?:需要|要)?拍|(?:本案|我)?(?:还)?(?:需要|要)?(?:再|补)?拍)(?:几|多少)张(?:照片|近照|车损照)?(?:吗|呢)?$/;
+const photoUploadQuestion = /^(?:请问)?(?:照片(?:要)?(?:怎么|如何|在哪里?)(?:上传|提交|补传)|(?:怎么|如何|在哪里?)(?:上传|提交|补传)(?:照片|近照|车损照))(?:吗|呢)?$/;
+
+const photoTaskCount: Partial<Record<Action, string>> = {
+  photo: "当前任务是先提交一张合成车损近照，查勘员会核对是否需要补拍。",
+  rephoto: "当前任务只需补拍一张清晰的受损部位近照，之前提交的照片会保留。",
+  clientSupply: "本轮补件清单要求提交一张合成现场照片。",
+};
+
+function photoTaskReply(run: Journey, asksCount: boolean): string {
+  const actions = allowed(run, "customer");
+  const upload = actions.find(action => Object.hasOwn(photoTaskCount, action));
+  if (asksCount) {
+    return (upload && photoTaskCount[upload]) ?? "当前没有已开放的照片任务，具体张数请由理赔顾问核实。";
+  }
+  const entry = "打开群底部的「补传资料」，";
+  if (upload) return entry + "按当前任务提交合成照片。";
+  if (actions.includes("clientClaim")) return entry + "先接收本轮补件清单，再按任务提示上传。";
+  return entry + "查看本案材料状态。当前暂未开放上传，开放后可在这里提交。";
+}
 
 function materialsReply(run: Journey): string {
   if (has(run, "returned") && !has(run, "approved")) {
@@ -990,6 +1010,13 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
       }
       return;
     }
+    const asksPhotoCount = photoCountQuestion.test(text);
+    if (asksPhotoCount || photoUploadQuestion.test(text)) {
+      if (post(room, "agent", photoTaskReply(run, asksPhotoCount))) {
+        recordRule(roomId, "本案照片任务查询", "客户询问照片张数或上传方式。", "已按本案当前可办理的照片任务答复。");
+      }
+      return;
+    }
     const job = prepareAnswer(roomId, reference.id, text, evidence);
     if (job) return { ...job, showReviewHint: Boolean(run.packId) };
     if (photoQuestion.test(text)) {
@@ -1001,14 +1028,14 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
       }
       return;
     }
-    if (/修复|换件|只给修|修换/.test(text) && room.agentMode === "active") {
+    if (!mentionsPhoto.test(text) && /修复|换件|只给修|修换/.test(text)) {
       const explanation = has(run, "plan")
         ? "定损员已核实示例前杠可修复，依据是裂纹范围与合成修复工艺清单。仍有异议可以点「申请修换复核」。"
         : "定损员还在核对修换依据，有正式结论后会在群里说明。";
       post(room, "agent", explanation);
       return;
     }
-    if (run.packId && !/^(谢谢(您)?|好的?|知道了|明白了|嗯+|收到)$/.test(text)) {
+    if ((run.packId || mentionsPhoto.test(text)) && !/^(谢谢(您)?|好的?|知道了|明白了|嗯+|收到)$/.test(text)) {
       if (post(room, "agent", reviewHint)) {
         recordRule(roomId, "待顾问核实", "当前问题未获得可自动发送的依据。", "已提示客户可以补充情况或请求人工，请顾问核实。");
       }

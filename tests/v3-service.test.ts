@@ -16,7 +16,7 @@ vi.mock("node:fs", async importActual => {
     if (path === "mock-key") return "synthetic";
     if (path.endsWith("knowledge.local.json")) return JSON.stringify({
       version: "test",
-      topics: [{ title: "示例拍照", terms: ["拍照"], refs: [
+      topics: [{ title: "示例拍照", terms: ["拍照", "照片"], refs: [
         { kind: "handbook", ref: "H-test", summary: "合成蓝卡四角都要拍到。", approvedReply: "请拍全蓝卡四角。" },
         { kind: "survey", ref: "S-test", summary: "仅供参考的调研。" },
       ] }],
@@ -386,7 +386,11 @@ describe("多群知识回复与可核对的耗时", () => {
     const id = startChat();
     talk(id, "我有其他业务疑问");
     expect(customer(id).at(-1)?.body).toBe(reviewHint);
-    const task = talk(id, "还要拍照和补其他材料吗")!;
+    expect(talk(id, "还要拍照和补其他材料吗")).toBeUndefined();
+    expect(customer(id).at(-1)?.body).toBe(reviewHint);
+    expect(fetch).not.toHaveBeenCalled();
+    vi.stubEnv("CLAIM_KNOWLEDGE_AUTO_TOPICS", "");
+    const task = talk(id, "怎么拍照")!;
     expect(task.automatic).toBe(false);
     const result = finishAnswer(task);
     vi.setSystemTime(Date.now() + 325);
@@ -399,6 +403,45 @@ describe("多群知识回复与可核对的耗时", () => {
     });
     expect(await finishAnswer(task)).toBe(false);
     expect(stats(id)?.samples).toHaveLength(1);
+  });
+
+  it("同案三问区分手册拍法、照片张数和上传步骤", async () => {
+    const id = startChat();
+    vi.stubEnv("CLAIM_KNOWLEDGE_AUTO_TOPICS", "");
+
+    const method = talk(id, "照片要怎么拍？");
+    expect(method).toMatchObject({ automatic: false });
+    await finishAnswer(method!);
+    expect(journeySnapshot(id, "adjuster").messages.at(-1)?.card).toMatchObject({
+      title: "AI 建议回复 · 仅顾问可见", subtitle: "请拍全蓝卡四角。",
+    });
+    expect(customer(id).at(-1)?.body).toBe(reviewHint);
+
+    expect(talk(id, "拍几张照片？")).toBeUndefined();
+    expect(customer(id).at(-1)?.body).toContain("张数请由理赔顾问核实");
+    expect(talk(id, "怎么上传照片")).toBeUndefined();
+    expect(customer(id).at(-1)?.body).toMatch(/补传资料.*暂未开放上传/);
+
+    act(id, "adjuster", "firstReply", "我来核对查勘安排。");
+    act(id, "customer", "self");
+    expect(talk(id, "拍几张照片？")).toBeUndefined();
+    expect(customer(id).at(-1)?.body).toContain("先提交一张合成车损近照");
+    expect(talk(id, "怎么上传照片")).toBeUndefined();
+    expect(customer(id).at(-1)?.body).toMatch(/补传资料.*提交合成照片/);
+    const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+    act(id, "customer", "photo", undefined, { photo });
+    expect(talk(id, "拍几张照片？")).toBeUndefined();
+    expect(customer(id).at(-1)?.body).toContain("只需补拍一张");
+    act(id, "customer", "rephoto", undefined, { photo });
+    expect(talk(id, "怎么上传照片")).toBeUndefined();
+    expect(customer(id).at(-1)?.body).toMatch(/补传资料.*暂未开放上传/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(stats(id)).toMatchObject({ draft: 1, delivered: 0, fallback: 0 });
+
+    act(id, "customer", "human");
+    expect(talk(id, "怎么上传照片")).toBeUndefined();
+    expect(customer(id).at(-1)?.senderRole).toBe("customer");
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("顾问内部提醒不打断对客答疑", async () => {
