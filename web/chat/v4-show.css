@@ -3,7 +3,13 @@
 #playback { padding-block: .3rem .5rem }
 .copy .v4-mission { font-size: clamp(15px,1.25vw,22px); color: var(--mint); border-left: 2px solid #3b8d86; padding-left: .75em; margin-top: 1em }
 #seek { flex: 1; min-width: 0 }
-.tools #status { margin-left: auto }
+.tools #status { display: inline; margin-left: auto }
+@media (max-width: 680px) {
+  .tools #status { flex-basis: 100%; margin: 0; font-size: 12px }
+  .presenter-tip {
+    position: static; width: auto; margin-top: .4rem; padding: .45rem .65rem;
+  }
+}
 .live-stage { max-width: 1440px; margin-inline: auto; padding: clamp(1rem, 3vw, 2.4rem) 0 }
 .live-heading,.live-choice,.live-meta { display: flex; align-items: center; gap: .85rem; flex-wrap: wrap }
 .live-heading,.live-meta { justify-content: space-between }
