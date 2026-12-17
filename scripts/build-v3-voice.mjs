@@ -6,11 +6,50 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { originalScenes, scenes } from "../web/chat/v3-show-scenes.js";
 import { recap, walkthrough } from "../web/chat/v3-show-extension.js";
+import { duration, recordedPauses, retainedPause, sourceDuration, tempo } from "../web/chat/v3-show-timing.js";
 
 const rate = 48000;
 const speed = 1.5;
 const readDuration = file => Number(execFileSync("ffprobe", ["-v", "error", "-show_entries",
   "format=duration", "-of", "csv=p=0", file]));
+
+if (process.argv[2] === "--compact") {
+  const source = process.argv[3] || "web/chat/v3-show-15.local.mp3";
+  const result = process.argv[4] || "web/chat/v3-show-10.local.mp3";
+  if (Math.abs(readDuration(source) - sourceDuration * speed) > .1) {
+    throw new Error("压缩版需要原十五分钟音轨");
+  }
+  const pcm = execFileSync("ffmpeg", ["-v","error","-nostdin","-i",source,
+    "-ar",String(rate),"-ac","1","-f","s16le","-"], {maxBuffer: sourceDuration * speed * rate * 2 + 10000});
+  const toSample = seconds => Math.round(seconds * speed * rate);
+  const edge = retainedPause / 2;
+  const segments = [];
+  let previous = 0;
+  for (const [start, end] of recordedPauses) {
+    // 只剪已确认的无声区间，给两端留呼吸余量。接点淡出淡入，避免伴奏出现爆音。
+    const left = toSample(start + edge);
+    const right = toSample(end - edge);
+    const fade = Math.round(rate * .012);
+    for (let i = 0; i < fade; i++) {
+      const before = (left - i - 1) * 2;
+      pcm.writeInt16LE(Math.round(pcm.readInt16LE(before) * i / fade), before);
+      if (right + i < pcm.length / 2) {
+        const after = (right + i) * 2;
+        pcm.writeInt16LE(Math.round(pcm.readInt16LE(after) * i / fade), after);
+      }
+    }
+    segments.push(pcm.subarray(previous * 2, left * 2));
+    previous = right;
+  }
+  segments.push(pcm.subarray(previous * 2));
+  execFileSync("ffmpeg", ["-v","error","-n","-ar",String(rate),"-ac","1","-f","s16le","-i","-",
+    "-af", "atempo=" + tempo + ",apad,atrim=end_sample=" + toSample(duration),
+    "-map_metadata","-1","-b:a","128k",result], {input: Buffer.concat(segments)});
+  const actual = readDuration(result) / speed;
+  if (Math.abs(actual - duration) > .03) throw new Error("十分钟音轨时长不符");
+  console.log(result, actual, createHash("sha256").update(readFileSync(result)).digest("hex"));
+  process.exit(0);
+}
 
 // 把原四声音轨、双端四段新解说和已定稿的五分钟音轨装到同一时钟。
 if (process.argv[2] === "--extend") {

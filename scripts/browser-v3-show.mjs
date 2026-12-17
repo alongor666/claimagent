@@ -1,7 +1,8 @@
-// 默认检查交互。V3_NATURAL=1 加跑一轮 900 秒自然播放。
+// 默认检查交互。V3_NATURAL=1 加跑一轮 600 秒自然播放。
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { scenes } from "../web/chat/v3-show-scenes.js";
+import { duration, toPlaybackTime, trackSpeed } from "../web/chat/v3-show-timing.js";
 
 const url = process.env.V3_SHOW_URL || "http://127.0.0.1:8790/demos/chat/v3-show.html";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -12,19 +13,20 @@ page.on("request", request => {
   if (request.method() !== "GET" || /\/api\/|\.mp4/i.test(request.url())) errors.push(request.url());
 });
 const live = new URL("v3.html", url).href;
-const duration = scenes.at(-1).start + scenes.at(-1).duration;
+const trackLength = duration * trackSpeed;
+const castStatus = "录制配音 · 10:00";
 const scene = () => page.locator("#stage").getAttribute("data-scene");
 const seek = t => page.locator("#seek").evaluate((node, time) => {
   node.value = String(time);
   node.dispatchEvent(new Event("input"));
-}, t);
+}, toPlaybackTime(t));
 const waitStage = async () => {
   await page.goto(url);
   await page.locator("#stage[data-scene='1']").waitFor();
   await page.waitForFunction(() => !document.getElementById("status").textContent.includes("加载"));
   if (process.env.V3_REQUIRE_CAST === "1") {
-    assert.equal(await page.locator("#status").textContent(), "录制配音 · 15:00");
-    assert.ok(await page.locator("#cast").evaluate(node => Math.abs(node.duration - 1350) < .15));
+    assert.equal(await page.locator("#status").textContent(), castStatus);
+    assert.ok(await page.locator("#cast").evaluate((node, length) => Math.abs(node.duration - length) < .15, trackLength));
   }
 };
 
@@ -39,15 +41,16 @@ try {
   await page.waitForTimeout(350);
   assert.equal(await page.locator("#seek").inputValue(), paused);
   await page.locator("#demo").click();
-  await page.waitForFunction(() => Number(document.getElementById("seek").value) > 180.3);
+  await page.waitForFunction(at => Number(document.getElementById("seek").value) > at + .3, toPlaybackTime(180));
   if (process.env.V3_REQUIRE_CAST === "1") {
-    assert.ok(await page.locator("#cast").evaluate(node => node.playbackRate === 1.5 && node.currentTime >= 270 && !node.paused));
+    assert.ok(await page.locator("#cast").evaluate((node, [rate, at]) => node.playbackRate === rate
+      && node.currentTime >= at * rate && !node.paused, [trackSpeed, toPlaybackTime(180)]));
   }
   await page.locator("#catalog").click();
   await page.locator("#chapters button").nth(8).click();
   assert.equal(await scene(), "9");
   await page.locator("#reset").click();
-  assert.equal(await page.locator("#elapsed").textContent(), "05:25");
+  assert.ok(Math.abs(Number(await page.locator("#seek").inputValue()) - toPlaybackTime(325)) < .001);
   await page.locator("#prev").click();
   assert.equal(await scene(), "8");
   await page.locator("#next").click();
@@ -62,14 +65,14 @@ try {
     const seek = document.getElementById("seek");
     let previous = "";
     const errors = [];
-    for (const [at, text] of cues) {
+    for (const [at, source, text] of cues) {
       seek.value = String(at);
       seek.dispatchEvent(new Event("input"));
-      if (document.getElementById("line").textContent !== text || (at < 600 && stage.innerHTML === previous)) errors.push(at);
+      if (document.getElementById("line").textContent !== text || (source < 600 && stage.innerHTML === previous)) errors.push(source);
       previous = stage.innerHTML;
     }
     return errors;
-  }, cues);
+  }, cues.map(([at, text]) => [toPlaybackTime(at), at, text]));
   assert.deepEqual(stale, [], "逐句核对字幕与画面变化");
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     await page.setViewportSize({ width, height });
@@ -120,7 +123,7 @@ try {
   await page.locator("#play").click();
   await page.locator("body.show-complete").waitFor({ timeout: 8000 });
   assert.equal(page.url(), url);
-  assert.equal(await page.locator("#elapsed").textContent(), "15:00");
+  assert.equal(await page.locator("#elapsed").textContent(), "10:00");
   assert.equal(await page.locator("#play").textContent(), "重播");
   await page.locator("#play").click();
   await page.waitForFunction(() => document.querySelector("#stage").dataset.scene === "1");
@@ -159,22 +162,22 @@ try {
     });
     const started = Date.now();
     await page.locator("#play").click();
-    await page.locator("body.show-complete").waitFor({ timeout: 920000 });
+    await page.locator("body.show-complete").waitFor({ timeout: (duration + 20) * 1000 });
     const elapsed = (Date.now() - started) / 1000;
     const { samples, lines, statuses } = await page.evaluate(() => window.showChecks);
     console.log("实播时长", elapsed, "秒，切段记录", samples);
     assert.deepEqual(lines.map(([text]) => text), cues.map(([, text]) => text));
-    const drift = Math.max(...lines.map(([, time], i) => Math.abs(time - cues[i][0])));
+    const drift = Math.max(...lines.map(([, time], i) => Math.abs(time - toPlaybackTime(cues[i][0]))));
     console.log("实播字幕条数", lines.length, "最大偏差（秒）", drift);
     assert.ok(drift < 2);
     assert.deepEqual(samples.map(sample => sample[0]), steps.map((_, i) => i + 1));
-    samples.forEach(([, time], i) => assert.ok(Math.abs(time - steps[i]) < 2));
+    samples.forEach(([, time], i) => assert.ok(Math.abs(time - toPlaybackTime(steps[i])) < 2));
     if (process.env.V3_REQUIRE_CAST === "1" && process.env.V3_SILENT !== "1") {
-      assert.ok(statuses.every(status => status === "录制配音 · 15:00"), "出现配音降级");
-      assert.ok(await page.locator("#cast").evaluate(node => node.currentTime > 1349.8), "录制配音未播放到结尾");
+      assert.ok(statuses.every(status => status === castStatus), "出现配音降级");
+      assert.ok(await page.locator("#cast").evaluate((node, length) => node.currentTime > length - .2, trackLength), "录制配音未播放到结尾");
     }
     assert.equal(page.url(), url);
-    assert.equal(await page.locator("#elapsed").textContent(), "15:00");
+    assert.equal(await page.locator("#elapsed").textContent(), "10:00");
     assert.ok(Math.abs(elapsed - duration) < 2);
     assert.deepEqual(errors, []);
   }

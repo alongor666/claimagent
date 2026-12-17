@@ -1,11 +1,10 @@
 import { el } from "./client.js";
-import { originalScenes, scenes } from "./v3-show-scenes.js";
+import { scenes } from "./v3-show-scenes.js";
 import { renderStage } from "./v3-show-stage.js";
 import { recap, walkthrough } from "./v3-show-extension.js";
+import { duration, sourceDuration, toPlaybackTime, toSourceTime, trackSpeed as speed } from "./v3-show-timing.js";
 
 const $ = id => document.getElementById(id);
-const speed = 1.5;
-const duration = scenes.at(-1).start + scenes.at(-1).duration;
 const chapterGroups = [
   ["project", scenes[0].start],
   ["demo", scenes[4].start],
@@ -22,7 +21,6 @@ const cast = $("cast");
 let audioContext;
 let castMissing = false;
 let castReady = false;
-let castEnd = duration;
 let usingCast = false;
 let voice = true;
 let keys = true;
@@ -59,7 +57,7 @@ function stopSpeech() {
 
 function narrate() {
   stopSpeech();
-  if (usingCast || !voice || !running || !cue || position - cue.at > .8) return;
+  if (usingCast || !voice || !running || !cue || position - toPlaybackTime(cue.at) > .8) return;
   const local = window.speechSynthesis?.getVoices().find(v => v.localService && /^zh[-_]CN/i.test(v.lang));
   if (!local) return;
   const utterance = new SpeechSynthesisUtterance(cue.text);
@@ -78,23 +76,24 @@ function soundStatus() {
   $("voice").textContent = voice ? "配音开" : "配音关";
   $("voice").setAttribute("aria-pressed", String(voice));
   $("status").textContent = !voice ? "仅字幕"
-    : castMissing || position >= castEnd ? "录制配音不可用 · 字幕演示"
+    : castMissing ? "录制配音不可用 · 字幕演示"
     : !castReady ? "正在加载配音…"
-    : castEnd === duration ? "录制配音 · 15:00" : "前八分钟四声配音 · 1.5×";
+    : "录制配音 · " + stamp(duration);
 }
 
 const chapters = scenes.map(({ title, start }, index) => {
   const item = el("button");
-  item.append(el("b", "", String(index + 1).padStart(2, "0")), el("span", "", title), el("small", "", stamp(start)));
+  item.append(el("b", "", String(index + 1).padStart(2, "0")), el("span", "", title), el("small", "", stamp(toPlaybackTime(start))));
   item.onclick = () => {
     $("directory").close();
-    move(start, true);
+    move(toPlaybackTime(start), true);
   };
   $("chapters").append(item);
   return item;
 });
 
-function paint(t) {
+function paint(playback) {
+  const t = Math.min(sourceDuration, toSourceTime(playback) + 1e-8);
   const index = scenes.findLastIndex(s => s.start <= t);
   if (scene !== index) {
     scene = index;
@@ -114,14 +113,15 @@ function paint(t) {
     $("line").textContent = cue.text;
   }
   const next = cues.find(c => c.at > t);
-  if (running && next && "cw".includes(next.role) && position < next.at - .3 && t >= next.at - .3) keyTap();
-  $("cueProgress").value = (t - cue.at) / ((next?.at ?? duration) - cue.at);
+  const nextTap = next ? toPlaybackTime(next.at) - .3 : Infinity;
+  if (running && next && "cw".includes(next.role) && position < nextTap && playback >= nextTap) keyTap();
+  $("cueProgress").value = (t - cue.at) / ((next?.at ?? sourceDuration) - cue.at);
   renderStage($("stage"), scene, cue, next, t, cues);
-  position = t;
+  position = playback;
   if (cueChanged) narrate();
-  $("elapsed").textContent = stamp(t);
-  $("seek").value = t.toFixed(1);
-  $("seek").setAttribute("aria-valuetext", stamp(t));
+  $("elapsed").textContent = stamp(playback);
+  $("seek").value = playback;
+  $("seek").setAttribute("aria-valuetext", stamp(playback));
 }
 
 function reveal() {
@@ -151,20 +151,13 @@ function tick() {
   if (!running) return;
   // 音轨装载中保留用户选择的起点，禁止回跳至第一段。
   const t = !usingCast ? (performance.now() - origin) / 1000
-    : !castReady || cast.seeking ? position : cast.currentTime / speed;
-  if (t >= duration || (usingCast && cast.ended && castEnd === duration)) {
+    : !castReady || cast.seeking ? position : Math.max(position, cast.currentTime / speed);
+  if (t >= duration || (usingCast && cast.ended)) {
     paint(duration);
     stop();
     return;
   }
-  if (usingCast && cast.ended && castEnd < duration) {
-    usingCast = false;
-    origin = performance.now() - castEnd * 1000;
-    paint(castEnd);
-    soundStatus();
-  } else {
-    paint(t);
-  }
+  paint(t);
   frame = requestAnimationFrame(tick);
 }
 
@@ -182,7 +175,7 @@ function fallback(id) {
 function play() {
   const id = ++epoch;
   running = true;
-  usingCast = !castMissing && position < castEnd;
+  usingCast = !castMissing;
   controls();
   if (window.AudioContext && keys) {
     try {
@@ -201,14 +194,6 @@ function play() {
     cast.onwaiting();
     const startTrack = () => {
       if (id !== epoch || !usingCast || !running) return;
-      if (position >= castEnd) {
-        usingCast = false;
-        clearTimeout(stallTimer);
-        origin = performance.now() - position * 1000;
-        soundStatus();
-        narrate();
-        return;
-      }
       cast.playbackRate = speed;
       cast.preservesPitch = true;
       cast.currentTime = position * speed;
@@ -236,18 +221,13 @@ function toggle() {
 // 一次装入整条音轨后再跳段，避免不支持 Range 的静态服务把音频重播到开头。
 async function preload() {
   try {
-    let response = await fetch("v3-show-15.local.mp3", { redirect: "error" });
-    if (response.status === 404) {
-      response = await fetch("v3-show.local.mp3", { redirect: "error" });
-      const last = originalScenes.at(-1);
-      castEnd = last.start + last.duration;
-    }
+    const response = await fetch("v3-show-10.local.mp3", { redirect: "error" });
     if (!response.ok) return fallback(epoch);
     const data = await response.blob();
     if (castMissing) return;
     cast.onerror = () => fallback(epoch);
     cast.onloadedmetadata = () => {
-      if (!Number.isFinite(cast.duration) || Math.abs(cast.duration / speed - castEnd) > .1) return fallback(epoch);
+      if (!Number.isFinite(cast.duration) || Math.abs(cast.duration / speed - duration) > .1) return fallback(epoch);
       castReady = true;
       soundStatus();
     };
@@ -256,12 +236,12 @@ async function preload() {
 }
 void preload();
 $("play").onclick = toggle;
-for (const [id, at] of chapterGroups) $(id).onclick = () => move(at, true);
+for (const [id, at] of chapterGroups) $(id).onclick = () => move(toPlaybackTime(at), true);
 $("seek").max = duration;
 $("total").textContent = stamp(duration);
-$("prev").onclick = () => move(scenes[scene - 1].start);
-$("next").onclick = () => move(scenes[scene + 1].start);
-$("reset").onclick = () => move(scenes[scene].start, false);
+$("prev").onclick = () => move(toPlaybackTime(scenes[scene - 1].start));
+$("next").onclick = () => move(toPlaybackTime(scenes[scene + 1].start));
+$("reset").onclick = () => move(toPlaybackTime(scenes[scene].start), false);
 $("seek").oninput = event => move(Number(event.target.value));
 $("keys").onclick = () => {
   keys = !keys;
