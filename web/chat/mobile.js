@@ -1026,9 +1026,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           send.disabled = true;
           const request = ++sequence;
           try {
-            const result = await api(endpoint + "/proposals/" + encodeURIComponent(proposal.id) + "/resolve", {
+            const result = await api(endpoint + "/actions", {
               method: "POST",
-              json: payload,
+              json: { action: "resolveProposal", proposalId: proposal.id, resolution: payload },
             });
             if (current !== generation) return;
             editingProposalId = null;
@@ -1195,9 +1195,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       const { requestId } = talkRequest;
       if (role === "adjuster" && editingProposalId && !talkRequest.first) {
         const pid = editingProposalId;
-        const result = await api(endpoint + "/proposals/" + encodeURIComponent(pid) + "/resolve", {
+        const result = await api(endpoint + "/actions", {
           method: "POST",
-          json: { action: "edit_and_send", editedBody: text, requestId },
+          json: { action: "resolveProposal", proposalId: pid, resolution: { action: "edit_send", editedBody: text, requestId } },
         });
         if (current !== generation) return;
         editingProposalId = null;
