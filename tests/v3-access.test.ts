@@ -53,17 +53,18 @@ function app(batch: string, seats: Seat[] | undefined) {
   return express().use(createGroupRouter(hub));
 }
 
-type Options = { token?: string; body?: object; status?: number; managerMode?: string };
+type Options = { token?: string; body?: object; status?: number; managerMode?: string; improvementAction?: boolean };
 type Call = (who: string, route: string, options?: Options) => Promise<any>;
 async function verify(batch: string, seats: Seat[] | undefined, work: (call: Call) => Promise<void>) {
   const server = app(batch, seats).listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/api/";
-  const call: Call = async (who, route, { token = "", body, status = 200, managerMode } = {}) => {
+  const call: Call = async (who, route, { token = "", body, status = 200, managerMode, improvementAction } = {}) => {
     const response = await fetch(base + route, {
       method: body ? "POST" : "GET",
       headers: { "X-Claim-Token": token, cookie: "example=" + who, "Content-Type": "application/json",
-        ...(managerMode ? { "X-Claim-Platform-Mode": managerMode } : {}) },
+        ...(managerMode ? { "X-Claim-Platform-Mode": managerMode } : {}),
+        ...(improvementAction ? { "X-Claim-Improvement": "1" } : {}) },
       body: JSON.stringify(body),
     });
     expect(response.status, route).toBe(status);
@@ -283,6 +284,145 @@ describe("实时管理视图", () => {
     batch, managerHashes: names.map(managerHash),
     session: { socketPath: join(dir, "platform.sock"), path: "/session", cookie: "example" },
   }), { mode: 0o600 });
+
+  it("仅签收的十群允许指定经理整改，本案顾问可回填，撤权和跨批阻断写入", async () => {
+    const batch = "improvement-pilot";
+    const policyPath = join(dir, "improvement.json");
+    const configurer = "configurer";
+    const auditor = "auditor";
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+    vi.stubEnv("CLAIM_V3_IMPROVEMENT_CONFIG", policyPath);
+    access(batch, [codename, "viewer", configurer]);
+    const approved = {
+      batch, managerHash: managerHash(codename), configuredByHash: managerHash(configurer),
+      reviewerHash: managerHash(auditor), expiresAt: Date.now() + 90 * 60_000,
+    };
+    const publish = (config = approved, sign = true) => {
+      const source = JSON.stringify(config);
+      writeFileSync(policyPath, source, { mode: 0o600 });
+      if (sign) writeFileSync(policyPath + ".review.json", JSON.stringify({
+        reviewedByHash: config.reviewerHash, approvalRef: "fixture-review",
+        reviewedAt: Date.now(), policyDigest: managerHash(source),
+      }), { mode: 0o600 });
+    };
+    publish();
+    try {
+      let proofId: string;
+      await verify(batch, demo, async call => {
+        const manager = () => call(codename, route, normal);
+        const dossier = (who: string) => call(who, route, normal);
+        expect((await manager()).improvements).toMatchObject({ canWrite: true, cases: Array(10).fill(expect.any(Object)) });
+        expect((await dossier("viewer")).improvements.canWrite).toBe(false);
+        const { rooms: [room] } = await call("c01", "v3/rooms");
+        const { rooms: [other] } = await call("a02", "v3/rooms");
+        const tokenFor = async (who: string, roomId: string) =>
+          (await call(who, "v3/rooms/" + roomId + "/session", { body: {} })).token;
+        const customer = await tokenFor("c01", room.roomId);
+        const advisor = await tokenFor("a01", room.roomId);
+        const another = await tokenFor("a02", other.roomId);
+        const journey = "journeys/" + room.roomId;
+        const act = (who: string, token: string, action: string, data = {}) => call(who, journey + "/actions", {
+          token, body: { action, requestId: crypto.randomUUID(), ...data },
+        });
+        await act("c01", customer, "contacted");
+        await act("a01", advisor, "groupCreated");
+        await act("c01", customer, "joined");
+        await act("a01", advisor, "firstReply", { note: "正在核查查勘进度，会告知下一步。" });
+        const send = async (seconds: number) => {
+          const snapshot = await act("a01", advisor, "promise", { seconds });
+          const dueAt = snapshot.promises.find((row: { sentAt?: number }) => row.sentAt === undefined).dueAt;
+          await act("a01", advisor, "fulfillPromise", { dueAt, message: "已核对查勘进度，下一步联系定损人员。" });
+        };
+        await send(60);
+        const [{ evidence: [before] }] = (await manager()).improvements.cases;
+        proofId = before.id;
+        const register = (category: string, baselineId = before.id) => ({
+          action: "register", requestId: crypto.randomUUID(), caseId: "01", category, evidenceId: before.id, baselineId, minutes: 10,
+        });
+        const change = (who: string, body: object, status = 200) =>
+          call(who, route, { ...normal, improvementAction: true, body, status });
+        const service = register("service");
+        await call(codename, route, { ...normal, body: service, status: 403 });
+        for (const actor of [configurer, auditor, "viewer", "c01", "a01"]) await change(actor, service, 403);
+        await change(codename, { ...service, caseId: "02" }, 404);
+        const pair = await Promise.all([change(codename, service), change(codename, service)]);
+        expect(pair[0].id).toBe(pair[1].id);
+        await change(codename, { ...service, minutes: 30 }, 409);
+        const authority = await change(codename, register("authority"));
+        const policy = await change(codename, register("policy"));
+        expect((await manager()).improvements.cases[0].records).toHaveLength(3);
+        const id = pair[0].id;
+        await change(codename, { action: "review", caseId: "01", id, requestId: crypto.randomUUID() }, 409);
+        const report = (id: string, evidenceId: string | null) => ({
+          action: "reportImprovement", id, requestId: crypto.randomUUID(), evidenceId,
+        });
+        await call("a02", "journeys/" + other.roomId + "/actions", { token: another, body: report(id, null), status: 404 });
+        await call("c01", journey + "/actions", { token: customer, body: report(id, null), status: 403 });
+        expect(await call("c01", journey, { token: customer })).not.toHaveProperty("improvements");
+        await call("a01", journey + "/actions", { token: advisor, body: report(id, before.id), status: 404 });
+        await send(120);
+        const second = (await call("a01", journey, { token: advisor })).improvements.evidence.at(-1);
+        await act("a01", advisor, "reportImprovement", { id: authority.id, evidenceId: second.id });
+        const review = (id: string) => change(codename, { action: "review", caseId: "01", id, requestId: crypto.randomUUID() });
+        await review(authority.id);
+        await act("a01", advisor, "reportImprovement", { id: policy.id, evidenceId: null });
+        await review(policy.id);
+        await send(60);
+        const third = (await call("a01", journey, { token: advisor })).improvements.evidence.at(-1);
+        await act("a01", advisor, "reportImprovement", { id, evidenceId: third.id });
+        await review(id);
+        const { records } = (await manager()).improvements.cases[0];
+        expect(records.map(({ assessment }: { assessment: { outcome: string } }) => assessment.outcome))
+          .toEqual(["已达标", "待取证", "待取证"]);
+        expect(records[0].assessment).toMatchObject({
+          deadlineMet: true,
+          baseline: { numerator: 1, denominator: 1, evidenceId: before.id },
+          followup: { numerator: 1, denominator: 1, evidenceId: third.id },
+        });
+        await act("a01", advisor, "reportImprovement", { id: authority.id, evidenceId: third.id });
+        await review(authority.id);
+        expect((await manager()).improvements.cases[0].records[1].assessment.outcome).toBe("跟进已核对，处置待核查");
+        expect(JSON.stringify(records)).not.toContain(approved.managerHash);
+        const late = await change(codename, register("service"));
+        const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+        try {
+          await send(60);
+          const recent = (await call("a01", journey, { token: advisor })).improvements.evidence.at(-1);
+          await act("a01", advisor, "reportImprovement", { id: late.id, evidenceId: recent.id });
+          await review(late.id);
+          expect((await manager()).improvements.cases[0].records.at(-1).assessment).toMatchObject({
+            outcome: "未达标", deadlineMet: false, followup: { numerator: 1, denominator: 1 },
+          });
+          publish({ ...approved, expiresAt: approved.expiresAt + 1 }, false);
+          expect(await manager()).not.toHaveProperty("improvements");
+          await change(codename, register("service"), 403);
+          publish({ ...approved, reviewerHash: approved.configuredByHash });
+          await change(codename, register("service"), 403);
+          publish({ ...approved, expiresAt: Date.now() - 1 });
+          await change(codename, register("service"), 403);
+          publish();
+          access(batch, ["viewer"]);
+          await change(codename, register("service"), 403);
+        } finally {
+          clock.mockRestore();
+        }
+      });
+      const next = "improvement-pilot-next";
+      vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", next);
+      access(next, [codename]);
+      await verify(next, demo, async call => {
+        expect(await call(codename, route, normal)).not.toHaveProperty("improvements");
+        publish({ ...approved, batch: next });
+        expect((await call(codename, route, normal)).improvements.cases[0].records).toEqual([]);
+        await call(codename, route, { ...normal, improvementAction: true, status: 404,
+          body: { action: "register", category: "service", caseId: "01", minutes: 10,
+            evidenceId: proofId, baselineId: null, requestId: crypto.randomUUID() } });
+      });
+    } finally {
+      vi.stubEnv("CLAIM_V3_IMPROVEMENT_CONFIG", undefined);
+    }
+  });
 
   it("仅在获准十群中核对脱敏需求和同案客户逐条回执，撤权及关闭后恢复原投影", async () => {
     const batch = "experience-evidence";

@@ -505,14 +505,16 @@ function applyPromise(roomId: string, role: GroupRole, input: Record<string, unk
       if (seconds !== 60 && seconds !== 120 && seconds !== 300) return reject(400, "请选择演练反馈时间");
       const dueAt = now + seconds * 1000;
       post(room, role, `我会在北京时间 ${dueTime(dueAt)} 前主动向您反馈进展，您不用反复询问。`, requestId);
-      promises.push({ dueAt });
+      promises.push({ dueAt, promisedAt: now });
     } else {
       if (!pending || pending.dueAt !== input.dueAt) return reject(409, "反馈约定已变化，请刷新");
       const message = typeof input.message === "string" ? input.message.trim() : "";
       if (message.length > 500 || !concreteUpdate(message)) return reject(400, "请写明具体跟进事项和当前进度，最多 500 字");
       post(room, role, "跟进反馈：" + message, requestId);
       const sent = findMessageByTransaction(roomId, role, requestId);
-      if (sent) experienceTarget(roomId, "feedback", sent.id);
+      if (sent) experienceTarget(roomId, "feedback", sent.id,
+        pending.promisedAt !== undefined && run.standIn !== "adjuster"
+          ? { promisedAt: pending.promisedAt, dueAt: pending.dueAt, sentAt: now } : undefined);
       pending.sentAt = now;
       remindOverdue(roomId, promises, now);
     }

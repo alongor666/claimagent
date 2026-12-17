@@ -3,6 +3,7 @@ import { appendMessage } from "./store";
 
 export interface ServicePromise {
   dueAt: number;
+  promisedAt?: number;
   sentAt?: number;
   remindedAt?: number;
 }
