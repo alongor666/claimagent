@@ -1,9 +1,7 @@
 [hidden] { display: none !important }
 #stage { height: 100% }
 #playback { padding-block: .3rem .5rem }
-.copy .v4-mission { font-size: clamp(15px,1.25vw,22px); color: var(--mint); border-left: 2px solid #3b8d86; padding-left: .75em; margin-top: 1em }
 #seek { flex: 1; min-width: 0 }
-.tools #status { margin-left: auto }
 .live-stage { max-width: 1440px; margin-inline: auto; padding: clamp(1rem, 3vw, 2.4rem) 0 }
 .live-heading,.live-choice,.live-meta { display: flex; align-items: center; gap: .85rem; flex-wrap: wrap }
 .live-heading,.live-meta { justify-content: space-between }
@@ -40,4 +38,24 @@
   header nav { order: 1; width: 100%; justify-content: space-between }
   header nav button { padding: .45rem; font-size: .85em }
   .live-grid { grid-template-columns: minmax(0,1fr) }
+}
+
+#story-stage, #recorded-stage { min-height: 100%; height: 100% }
+.v4-story { gap: clamp(8px, 1.8vh, 22px); padding-block: clamp(12px, 1.8vh, 24px) }
+.v4-story .show-card img { display: block; width: 100%; height: min(20vh, 180px); object-fit: cover; object-position: center 40%; margin-top: .65rem; border-radius: 8px }
+#chapters button { grid-template-columns: 1fr auto }
+#status { display: block; margin: .2em 0 0; font-size: .76rem }
+#host-options select { background: var(--band); color: var(--ink); font: inherit; border-color: var(--line); padding: .3em }
+.v4-notes { margin-top: 1em }
+.v4-notes a { color: var(--mint) }
+@media (max-width: 680px) {
+  header .brand { font-size: 1rem }
+  #captions { font-size: 14px; min-height: 3.5em }
+  .v4-story { align-content: start; gap: 10px; padding-block: 12px }
+  .v4-story h1 { font-size: clamp(24px, 6vw, 34px) }
+  .v4-story .show-cards { gap: 8px }
+  .v4-story .show-card { padding: 9px 11px; flex-basis: 100% }
+  .v4-story .show-card p { font-size: 14px }
+  .v4-story:has(img) .show-card { flex-basis: 0 }
+  .v4-story .show-card img { height: min(22vw, 120px) }
 }

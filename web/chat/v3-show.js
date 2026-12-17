@@ -1,3 +1,4 @@
+import { playKeyTap } from "./show-key-audio.js";
 import { el } from "./client.js";
 import { scenes } from "./v3-show-scenes.js";
 import { renderStage } from "./v3-show-stage.js";
@@ -112,20 +113,7 @@ function renderSummaryBoard(windowKey) {
 
 // 键音本地合成，手动拖动与跳段不补播。
 function keyTap() {
-  if (!keys || audioContext?.state !== "running") return;
-  const ctx = audioContext;
-  for (const [offset, hz] of [[0, 740], [.08, 930], [.17, 650]]) {
-    const t = ctx.currentTime + offset;
-    const sound = ctx.createOscillator();
-    sound.frequency.setValueAtTime(hz, t);
-    sound.frequency.exponentialRampToValueAtTime(220, t + .04);
-    const volume = ctx.createGain();
-    volume.gain.setValueAtTime(.026, t);
-    volume.gain.exponentialRampToValueAtTime(.0001, t + .05);
-    sound.connect(volume).connect(ctx.destination);
-    sound.start(t);
-    sound.stop(t + .05);
-  }
+  if (keys) playKeyTap(audioContext);
 }
 
 function stopSpeech() {

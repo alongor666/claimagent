@@ -34,6 +34,10 @@ try {
   await waitStage();
   assert.equal(await page.locator("#chapters button").count(), 20);
   assert.equal(await page.locator("video").count(), 0);
+  await page.locator("#fullscreen").click();
+  await page.waitForFunction(() => Boolean(document.fullscreenElement));
+  await page.locator("#fullscreen").click();
+  await page.waitForFunction(() => !document.fullscreenElement);
   await seek(237);
   await page.locator("#openRate").click();
   for (const [rate, time] of [["0.8","18:45"],["1.5","10:00"],["2","07:30"]]) {
@@ -80,6 +84,8 @@ try {
   assert.equal(await scene(), "9");
   await page.locator("#voice").click();
   await page.locator("#keys").click();
+  assert.equal(await page.locator("#cast").evaluate(audio => audio.muted), true);
+  assert.equal(await page.locator("#keys").getAttribute("aria-pressed"), "false");
   const steps = [0, 35, 85, 130, 180, 210, 250, 290, 325, 360, 405, 445, 480, 600, 655, 710, 761, 836, 896, 951];
   const cues = scenes.flatMap(scene => scene.lines.map(([at, , text]) => [scene.start + at, text]));
   assert.deepEqual(scenes.map(scene => scene.start), steps);

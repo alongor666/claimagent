@@ -17,13 +17,16 @@
   <nav aria-label="路演章节">
     <button type="button" id="project">开发过程</button>
     <button type="button" id="demo">理赔演练</button>
-    <button type="button" id="recap">开发复盘</button>
+    <button type="button" id="recap">项目复盘</button>
     <button type="button" id="bonus">制作彩蛋</button>
   </nav>
   <button type="button" id="catalog" aria-haspopup="dialog">选段</button>
 </header>
 <main id="show-main" aria-label="理赔服务管家路演">
-  <section id="stage" aria-label="合成演练画面"></section>
+  <section id="stage" aria-label="路演画面">
+    <div id="story-stage"></div>
+    <div id="recorded-stage" hidden></div>
+  </section>
   <section id="live-stage" class="live-stage" aria-labelledby="live-title" hidden>
     <div class="live-heading">
       <div>
@@ -87,15 +90,32 @@
     <button type="button" id="prev">上一段</button>
     <button type="button" id="play" class="primary" disabled>开始路演</button>
     <button type="button" id="next">下一段</button>
+    <button type="button" id="step" hidden>下一句</button>
+    <button type="button" id="host" aria-haspopup="dialog">主持控制</button>
     <button type="button" id="fullscreen" aria-label="全屏">全屏</button>
     <button type="button" id="open-live">进入现场互动</button>
-    <span id="status" role="status">正在加载原速配音…</span>
   </div>
+  <p id="status" role="status">正在加载原速配音…</p>
 </footer>
 <dialog id="directory" aria-labelledby="dirTitle">
   <div class="dialog-title"><h2 id="dirTitle">路演目录</h2><button id="close" type="button" aria-label="关闭目录">×</button></div>
   <div id="chapters"></div>
   <p>左右键切段，空格播放或暂停。</p>
+  <details class="v4-notes">
+    <summary>选讲资料</summary>
+    <p><a href="v3-show.html">V3 十分钟路演 · 团队协作和研发快照</a></p>
+  </details>
+</dialog>
+<dialog id="host-options" aria-labelledby="host-title">
+  <div class="dialog-title"><h2 id="host-title">主持控制</h2><button type="button" id="close-host" aria-label="关闭主持控制">×</button></div>
+  <div class="tools">
+    <label for="rate">倍速</label>
+    <select id="rate"><option value=".8">0.8×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+    <button type="button" id="voice" aria-pressed="true">配音开</button>
+    <button type="button" id="keys" aria-pressed="true">键音开</button>
+    <button type="button" id="step-mode" aria-pressed="false">步进</button>
+    <button type="button" id="reset">本段重播</button>
+  </div>
 </dialog>
 <audio id="cast" preload="auto"></audio>
 </body>

@@ -1,12 +1,15 @@
 import { el } from "./client.js";
-import { scenes } from "./v3-show-scenes.js";
-import { productionBonus, walkthrough } from "./v3-show-extension.js";
+import { chapters, cues } from "./v4-show-timeline.js";
+import { renderV4Story } from "./v4-show-stage.js";
+import { playKeyTap } from "./show-key-audio.js";
 import { renderStage } from "./v3-show-stage.js";
 import { mountLiveStage } from "./v4-live.js";
-import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "./v4-show-media.js";
+import { v4Anchors, v4AudioFile, v4Duration, v4SourceDuration } from "./v4-show-media.js";
 
 const byId = id => document.getElementById(id);
 const stage = byId("stage");
+const storyStage = byId("story-stage");
+const recordedStage = byId("recorded-stage");
 const cast = byId("cast");
 const seek = byId("seek");
 const play = byId("play");
@@ -14,19 +17,11 @@ const status = byId("status");
 const directory = byId("directory");
 const live = mountLiveStage(byId("live-stage"));
 const speakers = { n: "解说", c: "客户", a: "精灵 AI", w: "理赔顾问" };
-const compactSource = source => source < walkthrough.start ? source : source - walkthrough.duration;
-
-const chapters = scenes.flatMap((chapter, index) => chapter === walkthrough ? [] : [{
-  ...chapter, index, source: compactSource(chapter.start),
-}]);
-const cues = chapters.flatMap(({ start, lines }) => lines.map(([offset, role, text], index) => ({
-  at: start + offset, source: compactSource(start + offset), role, index, text: v4Narration.get(start + offset) ?? text,
-})));
 const marks = [
   ["project", chapters[0]],
   ["demo", chapters.find(chapter => chapter.start === 180)],
-  ["recap", chapters.find(chapter => chapter.start === 600)],
-  ["bonus", chapters.find(chapter => chapter.start === productionBonus.start)],
+  ["recap", chapters.find(chapter => chapter.group === "项目复盘")],
+  ["bonus", chapters.at(-1)],
 ];
 
 function stamp(seconds) {
@@ -52,11 +47,16 @@ let playAttempt;
 let showingLive = false;
 let liveReturnPosition = 0;
 let unusable = false;
+let stepMode = false;
+let keyboardSound = true;
+let keyAt = Infinity;
+let audioContext;
+const hostOptions = byId("host-options");
 
-const chapterButtons = chapters.map((chapter, i) => {
+const chapterButtons = chapters.map(chapter => {
   const button = el("button");
   button.type = "button";
-  button.append(el("b", "", String(i + 1).padStart(2, "0")), el("span", "", chapter.title),
+  button.append(el("span", "", chapter.title),
     el("small", "", stamp(toPlayback(chapter.source))));
   button.addEventListener("click", () => {
     directory.close();
@@ -74,7 +74,13 @@ function paint(seconds) {
   const next = cues.find(item => item.source > source + 1e-8);
   if (chapter !== currentChapter) {
     currentChapter = chapter;
-    stage.dataset.scene = String(chapter.index + 1);
+    stage.parentElement.scrollTop = 0;
+    storyStage.hidden = !chapter.group;
+    recordedStage.hidden = Boolean(chapter.group);
+    if (chapter.group) {
+      delete stage.dataset.scene;
+      renderV4Story(storyStage, chapter);
+    } else stage.dataset.scene = String(chapter.index + 1);
     byId("prev").disabled = chapter === chapters[0];
     byId("next").disabled = chapter === chapters.at(-1);
     chapterButtons.forEach((button, i) => button.setAttribute("aria-current", String(chapters[i] === chapter)));
@@ -83,13 +89,17 @@ function paint(seconds) {
   }
   if (cue !== currentCue) {
     currentCue = cue;
+    keyAt = next && "cw".includes(next.role) ? toPlayback(next.source) - .3 : Infinity;
     byId("speaker").textContent = speakers[cue.role];
     byId("speaker").dataset.role = cue.role;
     byId("line").textContent = cue.text;
   }
-  const originalSource = Math.min(v4SourceDuration, source) + (chapter.start >= walkthrough.start ? walkthrough.duration : 0);
+  byId("step").disabled = !next;
+  const originalSource = Math.min(v4SourceDuration, source);
   byId("cueProgress").value = (source - cue.source) / ((next?.source ?? v4SourceDuration) - cue.source);
-  renderStage(stage, chapter.index, cue, next, originalSource, cues, { v4: true });
+  if (!chapter.group) {
+    renderStage(recordedStage, chapter.index, cue, next, originalSource, cues, { v4: true, title: chapter.title });
+  }
   byId("elapsed").textContent = stamp(position);
   seek.value = position;
   seek.setAttribute("aria-valuetext", stamp(position));
@@ -108,6 +118,7 @@ function stop() {
 
 function frameUpdate() {
   if (!playAttempt || cast.paused) return;
+  if (keyboardSound && !cast.muted && position < keyAt && cast.currentTime >= keyAt) playKeyTap(audioContext);
   paint(cast.currentTime);
   frame = requestAnimationFrame(frameUpdate);
 }
@@ -141,14 +152,22 @@ function enterLive(returnPosition) {
 function finish() {
   if (!playAttempt || unusable || !castMatchesTimeline()) return;
   paint(v4Duration);
-  enterLive(0);
+  enterLive(toPlayback(chapters.at(-1).source));
+}
+
+function prepareKeySound() {
+  if (!window.AudioContext || !keyboardSound || cast.muted) return;
+  audioContext ??= new AudioContext();
+  void audioContext.resume().catch(() => {});
 }
 
 async function start() {
   if (unusable || showingLive || playAttempt) return;
   const attempt = {};
   playAttempt = attempt;
-  cast.playbackRate = 1;
+  setStepMode(false);
+  prepareKeySound();
+  cast.playbackRate = Number(byId("rate").value);
   setPlaying(true);
   try {
     await cast.play();
@@ -185,21 +204,71 @@ cast.addEventListener("loadedmetadata", () => {
   cast.currentTime = position;
 });
 cast.addEventListener("canplay", () => {
-  if (!unusable) status.textContent = "录制配音 · 1× 原速";
+  if (!unusable) soundStatus();
 });
 cast.addEventListener("waiting", () => {
   if (!unusable) status.textContent = "正在加载原速配音…";
 });
 cast.addEventListener("playing", () => {
-  if (!unusable) status.textContent = "录制配音 · 1× 原速";
+  if (!unusable) soundStatus();
 });
 cast.addEventListener("ended", finish);
 cast.addEventListener("error", () => fail("原速配音不可用，请核对本次发布产物。"));
 for (const [id, chapter] of marks) byId(id).addEventListener("click", () => moveToChapter(chapter));
-byId("open-live").addEventListener("click", () => enterLive(position));
+byId("open-live").addEventListener("click", () => enterLive(playAttempt ? cast.currentTime : position));
 byId("leave-live").addEventListener("click", leaveLive);
 byId("catalog").addEventListener("click", () => directory.showModal());
 byId("close").addEventListener("click", () => directory.close());
+byId("host").addEventListener("click", () => hostOptions.showModal());
+byId("close-host").addEventListener("click", () => hostOptions.close());
+byId("rate").addEventListener("change", event => {
+  cast.playbackRate = Number(event.target.value);
+  if (!unusable && cast.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) soundStatus();
+});
+
+function soundStatus() {
+  const rate = cast.playbackRate;
+  status.textContent = (cast.muted ? "配音已静音" : "录制配音") + " · " + rate + "×" + (rate === 1 ? " 原速" : "");
+}
+
+function toggleSound(id, label, enabled) {
+  byId(id).setAttribute("aria-pressed", String(enabled));
+  byId(id).textContent = label + (enabled ? "开" : "关");
+}
+
+byId("voice").addEventListener("click", () => {
+  cast.muted = !cast.muted;
+  toggleSound("voice", "配音", !cast.muted);
+  if (!unusable && cast.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) soundStatus();
+  prepareKeySound();
+});
+byId("keys").addEventListener("click", () => {
+  keyboardSound = !keyboardSound;
+  toggleSound("keys", "键音", keyboardSound);
+  prepareKeySound();
+});
+function setStepMode(enabled) {
+  stepMode = enabled;
+  byId("step-mode").setAttribute("aria-pressed", String(enabled));
+  byId("step-mode").textContent = enabled ? "退出步进" : "步进";
+  byId("step").hidden = !enabled;
+}
+byId("step-mode").addEventListener("click", () => {
+  setStepMode(!stepMode);
+  if (stepMode) stop();
+  hostOptions.close();
+  (stepMode && !byId("step").disabled ? byId("step") : play).focus();
+});
+byId("step").addEventListener("click", () => {
+  const next = cues.find(cue => cue.source > toSource(position) + 1e-8);
+  if (next) move(toPlayback(next.source));
+});
+byId("reset").addEventListener("click", () => {
+  stop();
+  move(toPlayback(currentChapter.source));
+  hostOptions.close();
+  play.focus();
+});
 byId("prev").addEventListener("click", () => moveRelative(-1));
 byId("next").addEventListener("click", () => moveRelative(1));
 byId("fullscreen").addEventListener("click", () => {
@@ -209,14 +278,16 @@ byId("fullscreen").addEventListener("click", () => {
 play.addEventListener("click", () => playAttempt ? stop() : void start());
 seek.addEventListener("input", () => move(seek.valueAsNumber));
 document.addEventListener("keydown", event => {
-  if (event.altKey || event.ctrlKey || event.metaKey || directory.open || showingLive ||
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || directory.open || hostOptions.open || showingLive ||
       event.target.closest("button,a,input,select,textarea,summary")) return;
+  if (event.code === "KeyF") byId("fullscreen").click();
   if (event.key === " ") {
     event.preventDefault();
     if (playAttempt) stop(); else void start();
   } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
     event.preventDefault();
-    moveRelative(event.key === "ArrowLeft" ? -1 : 1);
+    if (stepMode && event.key === "ArrowRight") byId("step").click();
+    else moveRelative(event.key === "ArrowLeft" ? -1 : 1);
   }
 });
 

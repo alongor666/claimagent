@@ -311,7 +311,7 @@ let lastIndex, lastCue, lastStep;
 const changes = [232, 269, 282, 346, 439, 454, 470];
 const v4Changes = [...changes, 283].sort((a, b) => a - b);
 const observe = new ResizeObserver(entries => entries.forEach(({ target }) => bottom(target)));
-export function renderStage(stage, index, cue, next, t, cues, { v4 = false } = {}) {
+export function renderStage(stage, index, cue, next, t, cues, { v4 = false, title } = {}) {
   const changed = index !== lastIndex;
   const step = (v4 ? v4Changes : changes).findLast(s => s <= t);
   if (index < 4) {
@@ -326,7 +326,7 @@ export function renderStage(stage, index, cue, next, t, cues, { v4 = false } = {
     }
     if (changed || cue !== lastCue || step !== lastStep) {
       stage.querySelector(".scene-heading .eyebrow").textContent = String(index + 1).padStart(2, "0") + "　/　" + (scenes.length - Number(v4));
-      stage.querySelector("h1").textContent = scenes[index].title;
+      stage.querySelector("h1").textContent = title ?? scenes[index].title;
       chatContent(stage, cues, t, v4);
       desk(stage.querySelector(".desk"), index, t, v4);
     }
