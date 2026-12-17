@@ -2,15 +2,17 @@ import http from "node:http";
 import express from "express";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createDemoCoreClaimPort } from "./adapters/demo/demo-ports";
 import { createProdAssembly } from "./adapters/prod/assembly";
 import { orchestrate } from "./agents/orchestrator";
 import { InputError, parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "./api-input";
+import { drainDueProactiveTriggers } from "./core/proactive-worker";
 import { resolveClaimEnv } from "./core/runtime";
 import { activeV3Batch } from "./group/v3-access";
 import { scanWorkOrders, scanV3Services } from "./group/journey";
 import { attachGroupRealtime } from "./group/realtime";
 import { createGroupRouter } from "./group/router";
-import { initGroupStore } from "./group/store";
+import { getRoomSnapshot, initGroupStore } from "./group/store";
 import { initPlanRouter } from "./plan";
 import {
   checkAssessmentLock,
@@ -19,7 +21,7 @@ import {
   fuseLevel,
   lowCarbonDecision,
 } from "./rules/engine";
-import { getCase, initStore, listCases } from "./store";
+import { getCase, getDb, initStore, listCases } from "./store";
 
 const PORT = Number(process.env.PORT ?? 8790);
 /** 部署在子路径时设置，例如 /demos/claimagent */
@@ -144,6 +146,44 @@ if (claimEnv !== "prod") {
     }
   }, 60_000).unref();
   server.on("close", () => clearInterval(workOrderScan));
+
+  // 后台事件驱动主动协同双时钟巡检（防重入 + 真实错误日志，仅演练态启用）
+  const demoCorePort = createDemoCoreClaimPort();
+  let proactiveDraining = false;
+  const proactiveScan = setInterval(() => {
+    if (proactiveDraining) return;
+    proactiveDraining = true;
+    try {
+      const db = getDb();
+      const now = Date.now();
+      const latestCustomerMsg = (roomId: string): string | null => {
+        const snap = getRoomSnapshot(roomId, "adjuster");
+        if (!snap) return null;
+        for (let i = snap.messages.length - 1; i >= 0; i -= 1) {
+          if (snap.messages[i].senderRole === "customer") return snap.messages[i].id;
+        }
+        return null;
+      };
+      for (const clockType of ["wall", "work_order"] as const) {
+        drainDueProactiveTriggers(db, {
+          clockType,
+          wallNow: now,
+          workOrderNow: now,
+          corePort: demoCorePort,
+          getLatestCustomerMessageId: latestCustomerMsg,
+          onProposalCreated: (roomId) => realtime.notifyRoom(roomId),
+        });
+      }
+    } catch (error) {
+      console.error(
+        "[proactive-worker] 后台主动巡检异常:",
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      proactiveDraining = false;
+    }
+  }, 5_000).unref();
+  server.on("close", () => clearInterval(proactiveScan));
 }
 
 const planBase = `${BASE}/plan`;

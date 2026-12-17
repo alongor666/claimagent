@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import express from "express";
+import { rankNbaQueue } from "../core/proactive-worker";
+import { listRoomProposals } from "../core/proposal-engine";
 import { getDb } from "../store";
 import { getJourney, journeyQualitySnapshot, journeySnapshot, setStandIn, startJourney } from "./journey";
 import { authenticateToken, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens } from "./store";
@@ -101,8 +103,34 @@ function overview({ room_id, role, pack_id }: Membership, actor: string) {
   const urgent = role === "adjuster" && ((handover && !events.some(e => e.key === "humanReply"))
     || Boolean(promises?.some(p => p.sentAt === undefined && p.dueAt <= Date.now()))
     || Boolean(workOrders?.some(order => order.level !== "none")));
+  const updatedAt = Math.max(room.updatedAt, events.at(-1)?.at ?? 0);
+  const now = Date.now();
+  let nba: ReturnType<typeof rankNbaQueue>[number] | undefined;
+  if (role === "adjuster") {
+    const humanEvent = events.find(e => e.key === "human");
+    const handoverWaiting = Boolean(handover && !events.some(e => e.key === "humanReply"));
+    const pendingPromise = promises?.find(p => p.sentAt === undefined);
+    const highestFuse = workOrders?.some(o => o.level === "L3") ? "L3"
+      : workOrders?.some(o => o.level === "L2") ? "L2"
+      : workOrders?.some(o => o.level === "L1") ? "L1" : "none";
+    const pendingProposals = listRoomProposals(getDb(), roomId, 20).filter(
+      (p) => p.status === "pending" || p.status === "awaiting_callback",
+    ).length;
+    nba = rankNbaQueue([{
+      roomId,
+      caseId,
+      title: v3Packs[pack_id].title,
+      handoverWaiting,
+      handoverElapsedSec: humanEvent ? Math.floor((now - humanEvent.at) / 1000) : null,
+      promiseRemainingSec: pendingPromise ? Math.floor((pendingPromise.dueAt - now) / 1000) : null,
+      fuseLevel: highestFuse,
+      pendingProposals,
+      unread,
+      updatedAt,
+    }])[0];
+  }
   return { roomId, role, packId: pack_id, caseId, title: v3Packs[pack_id].title, stage, joined, intake,
-    handover, assigned, unread, urgent, updatedAt: Math.max(room.updatedAt, events.at(-1)?.at ?? 0) };
+    handover, assigned, unread, urgent, updatedAt, ...(nba ? { nba } : {}) };
 }
 
 let activeBatch: string | undefined;
