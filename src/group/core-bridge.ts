@@ -19,9 +19,11 @@ import {
   appendAuditLog,
   appendMessage,
   findMessageByTransaction,
+  getLatestCustomerMessageId,
   getRoom,
   getRoomSnapshot,
 } from "./store";
+import type { GroupMessage } from "./types";
 
 export type ProposalResolutionAction =
   | "approve"
@@ -51,33 +53,19 @@ export interface ResolveProposalOutcome {
   skippedBundledActions?: string[];
 }
 
-function getLatestCustomerMessageId(roomId: string): string | null {
-  const snap = getRoomSnapshot(roomId, "adjuster");
-  if (!snap) return null;
-  for (let i = snap.messages.length - 1; i >= 0; i -= 1) {
-    if (snap.messages[i].senderRole === "customer") return snap.messages[i].id;
-  }
-  return null;
-}
-
 function makeCorePort() {
   return createDemoCoreClaimPort();
 }
 
 /** 客户在专项群发言后，在同一事务内原子写入领域事件并生成 L2 协同提案（失败一起回滚，重传不占坑也不刷废旧提案）。 */
-export function onCustomerMessageGenerateProposal(input: {
-  roomId: string;
-  messageId: string;
-  customerText: string;
-  occurredAt?: number;
-}): ProposalView | null {
+export function onCustomerMessageGenerateProposal(message: GroupMessage): ProposalView | null {
+  if (message.senderRole !== "customer" || message.recalledAt !== null || !message.body) return null;
   const db = getDb();
   const stores = openCoreStores(db);
-  const now = input.occurredAt ?? Date.now();
-  const idemKey = `customer-msg:${input.roomId}:${input.messageId}`;
+  const idemKey = `customer-msg:${message.roomId}:${message.id}`;
 
   return stores.withTransaction(() => {
-    const room = getRoom(input.roomId);
+    const room = getRoom(message.roomId);
     if (!room) return null;
 
     const existing = db
@@ -93,23 +81,25 @@ export function onCustomerMessageGenerateProposal(input: {
       roomId: room.id,
       type: "customer.message",
       source: "customer",
-      payloadJson: JSON.stringify({ messageId: input.messageId, text: input.customerText }),
+      payloadJson: JSON.stringify({ messageId: message.id, text: message.body }),
       idempotencyKey: idemKey,
-      occurredAt: now,
+      occurredAt: message.createdAt,
       traceId,
     });
     if (appendResult === "duplicate") return null;
+
+    // 重试可以补齐旧消息事件，但旧消息的提案已失去当前上下文。
+    if (getLatestCustomerMessageId(room.id) !== message.id) return null;
 
     return generateProposal(db, {
       caseId: room.caseId,
       roomId: room.id,
       triggerEventId: eventId,
-      latestCustomerMessageId: input.messageId,
-      customerText: input.customerText,
+      latestCustomerMessageId: message.id,
+      customerText: message.body,
       corePort: makeCorePort(),
       agentMode: room.agentMode,
       traceId,
-      now,
     });
   });
 }

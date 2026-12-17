@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   WELCOME_CAPABILITY_BOUNDARY,
   senseCustomerMessage,
@@ -156,7 +156,9 @@ describe("Phase 1 L2 提案流端到端 HTTP 闭环与主干 STRICT 表集成（
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     const addr = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${addr.port}/demos/chat`;
+  });
 
+  beforeEach(async () => {
     const startRes = await fetch(`${baseUrl}/api/journeys`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -197,6 +199,67 @@ describe("Phase 1 L2 提案流端到端 HTTP 闭环与主干 STRICT 表集成（
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server?.close(() => resolve()));
+  });
+
+  it("补记客户消息时以入库正文和时间为准，重复提交不再生成提案", async () => {
+    const { talkInJourney } = await import("../src/group/journey");
+    const { findMessageByTransaction } = await import("../src/group/store");
+    const { getDb } = await import("../src/store");
+    const requestId = crypto.randomUUID();
+    const text = "请问这单的查勘进度？";
+    // 模拟群消息已提交，但协同事件尚未记录。
+    talkInJourney(roomId, "customer", { requestId, text });
+    const original = findMessageByTransaction(roomId, "customer", requestId)!;
+
+    for (const retryText of ["可以推荐合作修理厂吗？", text]) {
+      const result = await fetch(`${baseUrl}/api/journeys/${roomId}/talk`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${customerToken}` },
+        body: JSON.stringify({ text: retryText, requestId }),
+      });
+      expect(result.status).toBe(200);
+    }
+    const events = getDb().prepare(
+      "SELECT payload_json, occurred_at FROM domain_events WHERE room_id = ? AND type = 'customer.message'",
+    ).all(roomId);
+    expect(events).toHaveLength(1);
+    expect(JSON.parse(String(events[0].payload_json))).toEqual({ messageId: original.id, text });
+    expect(events[0].occurred_at).toBe(original.createdAt);
+    const proposals = await fetch(`${baseUrl}/api/journeys/${roomId}/proposals`, {
+      headers: { authorization: `Bearer ${adjusterToken}` },
+    });
+    const result = (await proposals.json()) as { proposals: Array<{ category: string }> };
+    expect(result.proposals.map((proposal) => proposal.category)).toEqual(["progress"]);
+  });
+
+  it("同毫秒的较早消息补记后保留当前待批提案", async () => {
+    const { talkInJourney } = await import("../src/group/journey");
+    const { getDb } = await import("../src/store");
+    const old = { requestId: crypto.randomUUID(), text: "请问这单的查勘进度？" };
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      talkInJourney(roomId, "customer", old);
+      for (const message of [{ requestId: crypto.randomUUID(), text: "可以推荐合作修理厂吗？" }, old]) {
+        const response = await fetch(`${baseUrl}/api/journeys/${roomId}/talk`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${customerToken}` },
+          body: JSON.stringify(message),
+        });
+        expect(response.status).toBe(200);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+    const events = getDb().prepare(
+      "SELECT event_id FROM domain_events WHERE room_id = ? AND type = 'customer.message'",
+    ).all(roomId);
+    expect(events).toHaveLength(2);
+    const proposals = await fetch(`${baseUrl}/api/journeys/${roomId}/proposals`, {
+      headers: { authorization: `Bearer ${adjusterToken}` },
+    });
+    const result = (await proposals.json()) as { proposals: Array<{ category: string; status: string }> };
+    expect(result.proposals).toEqual([expect.objectContaining({ category: "repair_referral", status: "pending" })]);
   });
 
   it("完整走通欢迎语四件事、客户 403 隔离、409 乐观锁落盘、企微回填等待回调幂等与微调发送", async () => {
