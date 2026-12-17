@@ -19,6 +19,8 @@ const store = sessionStorage;
 let channel;
 let workbenchTimer;
 let activeResize;
+let activeExperienceObserver;
+let onExperienceSheetClose;
 let onVisible;
 let generation = 0;
 let pendingRefresh = false;
@@ -76,7 +78,13 @@ function restoreUrl(roomId, role) {
 function stop() {
   clearInterval(workbenchTimer);
   activeResize?.disconnect();
-  if (onVisible) document.removeEventListener("visibilitychange", onVisible);
+  activeExperienceObserver?.disconnect();
+  if (onExperienceSheetClose) sheet.removeEventListener("close", onExperienceSheetClose);
+  onExperienceSheetClose = undefined;
+  if (onVisible) {
+    document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("focus", onVisible);
+  }
   onVisible = undefined;
   channel?.close();
   channel = null;
@@ -455,6 +463,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const quickRequests = new Map();
   const workFilter = { value: "all" };
   const workCheckRequests = new Map();
+  const improvementRequests = new Map();
   let sending = false;
   const back = button(inDesk ? "‹ 服务群" : "‹ 案件", leave, "text");
   const more = button("接待详情", () => showGroupInfo(), "text");
@@ -472,6 +481,52 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const resize = new ResizeObserver(showLatest);
   resize.observe(stream);
   activeResize = resize;
+  const confirmedDisplays = new Set();
+  const pendingDisplays = new Map();
+  function reportExperienceDisplay(messageId) {
+    if (confirmedDisplays.has(messageId)) return Promise.resolve(true);
+    if (pendingDisplays.has(messageId)) return pendingDisplays.get(messageId);
+    const request = api(endpoint + "/actions", {
+      method: "POST", json: { action: "confirmExperienceDisplay", messageId },
+    }).then(() => {
+      confirmedDisplays.add(messageId);
+      return true;
+    }).catch(() => false).finally(() => pendingDisplays.delete(messageId));
+    pendingDisplays.set(messageId, request);
+    return request;
+  }
+  const displayObserver = inDesk && role === "customer" ? new IntersectionObserver(entries => {
+    if (current !== generation || document.hidden || !document.hasFocus() || sheet.open) return;
+    for (const entry of entries) {
+      const messageId = entry.target.dataset.experienceMessage;
+      if (!entry.isIntersecting || entry.intersectionRatio < 0.25 || !entry.target.isConnected ||
+          !messageId || confirmedDisplays.has(messageId)) continue;
+      void reportExperienceDisplay(messageId).then(accepted => { if (accepted) displayObserver.unobserve(entry.target); });
+    }
+  }, { threshold: 0.25 }) : null;
+  activeExperienceObserver = displayObserver;
+
+  function observeExperienceTargets() {
+    if (!displayObserver) return;
+    displayObserver.disconnect();
+    const targets = new Set((state?.experienceTargets ?? []).filter(item => !item.seen).map(item => item.messageId));
+    for (const row of messages.querySelectorAll("[data-experience-message]")) {
+      const id = row.dataset.experienceMessage;
+      if (targets.has(id) && !confirmedDisplays.has(id)) displayObserver.observe(row);
+    }
+  }
+  if (displayObserver) {
+    onExperienceSheetClose = () => { if (current === generation) observeExperienceTargets(); };
+    sheet.addEventListener("close", onExperienceSheetClose);
+  }
+
+  function openExperienceRating(invitationId) {
+    if (!state.actions.some(action => action.id === "good")) return;
+    openSheet("四项服务体验", desk.feedbackForm(async payload => {
+      await mutate("actions", invitationId ? { ...payload, invitationId } : payload);
+      if (current === generation) { sheet.close(); announce("谢谢您的反馈"); }
+    }));
+  }
 
   async function sendQuick(text) {
     if (sending) return;
@@ -527,8 +582,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (sheet.contains(content)) content.append(el("p", "muted", "二维码暂不可用，可打开上方链接。"));
     }
   }
-  function showOrders() {
-    openSheet("案件工单", serviceView("orders"), "orders");
+  async function showOrders() {
+    if (await reload() && current === generation) {
+      openSheet("案件工单", serviceView("orders"), "orders");
+    }
   }
 
   async function checkOrders(hours, trigger) {
@@ -568,7 +625,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   }
 
   function serviceView(view) {
-    if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter);
+    if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter, reportImprovement);
     if (view === "references") return renderEvidence(state, role);
     if (view === "materials") return materials(state, takeAction, sendQuick);
     if (view === "workbench") {
@@ -603,6 +660,24 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (state.bill) info.append(button("查看赔款明细", showBill, "secondary"));
     if (role === "customer") info.append(button("发送 · 我的案件到哪一步了？", () => sendQuick("我的案件到哪一步了？"), "secondary"));
     return info;
+  }
+
+  async function reportImprovement(id, evidenceId, trigger) {
+    const key = JSON.stringify([id, evidenceId]);
+    const request = improvementRequests.get(key) ?? { requestId: crypto.randomUUID(), sending: false };
+    if (request.sending) return;
+    improvementRequests.set(key, request);
+    request.sending = trigger.disabled = true;
+    try {
+      await mutate("actions", { action: "reportImprovement", id, evidenceId, requestId: request.requestId });
+      improvementRequests.delete(key);
+      if (current === generation) showOrders();
+    } catch (error) {
+      announce(error.message);
+      if (error.status >= 400 && error.status < 500) improvementRequests.delete(key);
+    } finally {
+      request.sending = trigger.disabled = false;
+    }
   }
 
   function showBill() {
@@ -743,6 +818,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   function messageView(item) {
     const mine = item.senderRole === role;
     const row = el("article", `message ${mine ? "mine" : "peer"} role-${item.senderRole}`);
+    if (displayObserver && !mine && !item.recalledAt) row.dataset.experienceMessage = item.id;
     const sender = item.visibility === "internal" ? "理赔岗参考 · 客户不可见"
       : item.senderRole === "agent" && item.senderName !== "AI 知识答复" ? "AI 理赔管家" : item.senderName;
     const name = el("span", "sender", sender);
@@ -751,6 +827,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     name.append(at);
     const bubble = el("div", "bubble");
     if (item.body) bubble.append(el("div", "", item.body));
+    if (displayObserver && state.experienceTargets?.some(target => target.kind === "invitation" && target.messageId === item.id)) {
+      bubble.append(button("通过此邀评评价", async () => {
+        await pendingDisplays.get(item.id);
+        if (current === generation) openExperienceRating(item.id);
+      }, "text"));
+    }
     if (item.card) {
       bubble.append(el("strong", "", item.card.title));
       if (item.card.subtitle) bubble.append(el("p", "", item.card.subtitle));
@@ -815,6 +897,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         if (!isReference(item)) messages.append(messageView(item));
       }
     }
+    observeExperienceTargets();
     suggestions.replaceChildren();
     if (role === "customer" && state.joined && !state.handover && state.messages.length === 1) {
       const choices = state.reportLine.includes("事故方数待补充")
@@ -834,10 +917,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       });
       if (follow) tasks.append(follow);
       if (state.actions.some(a=>a.id==="good")) {
-        tasks.append(button("评价本次服务", () => openSheet("四项服务体验", desk.feedbackForm(async payload=>{
-          await mutate("actions", payload);
-          if (current === generation) { sheet.close(); announce("谢谢您的反馈"); }
-        })), "secondary"));
+        tasks.append(button("评价本次服务", () => openExperienceRating(), "secondary"));
       }
     }
     if (!state.joined) {
@@ -914,10 +994,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     try {
       const next = await api(inDesk && document.hidden ? endpoint + "?peek=1" : endpoint);
       render(next, request);
+      return true;
     } catch (error) {
       if (current !== generation) return;
       announce(error.message);
       if (!state) tasks.append(button("重试加载", reload));
+      return false;
     }
   }
 
@@ -1029,8 +1111,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   }
 
   if (inDesk) {
-    onVisible = () => { if (!document.hidden && current === generation) void reload(); };
+    onVisible = () => {
+      if (!document.hidden && current === generation) { observeExperienceTargets(); void reload(); }
+    };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
   }
   await reload();
   if (current !== generation) return;
