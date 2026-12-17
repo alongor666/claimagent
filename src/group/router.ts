@@ -186,15 +186,11 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     if (!session) return;
     const reqBody = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
     const job = talkInJourney(session.roomId, session.role, reqBody);
-    if (session.role === "customer" && typeof reqBody.text === "string" && typeof reqBody.requestId === "string") {
+    if (session.role === "customer" && typeof reqBody.requestId === "string") {
       const saved = findMessageByTransaction(session.roomId, "customer", reqBody.requestId);
       if (saved) {
         try {
-          onCustomerMessageGenerateProposal({
-            roomId: session.roomId,
-            messageId: saved.id,
-            customerText: reqBody.text.trim(),
-          });
+          onCustomerMessageGenerateProposal(saved);
         } catch (error) {
           console.error(
             "[core-bridge] 生成协同提案失败:",
