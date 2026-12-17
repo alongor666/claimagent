@@ -1,5 +1,7 @@
+import { recap, walkthrough } from "./v3-show-extension.js";
+
 // 合成案例。start、duration、段内台词起点一律使用观众实际看到的秒数。
-export const scenes = [
+export const originalScenes = [
   { title: "客户在等什么", start: 0, duration: 35, lines: [
     [0, "n", "一次小刮擦，维修也许只要半天。可在等消息的工夫里，车主心里总悬着几件事。"],
     [9, "c", "照片我都传了，拍得够清楚吗？接下来谁联系我？明天还能开车送孩子上学吗？"],
@@ -83,3 +85,5 @@ export const scenes = [
     [28, "n", "请给 WorkBuddy 专家下个指令，让它操作客户和顾问两个窗口，看看精灵会怎么回答。"],
   ] },
 ];
+
+export const scenes = [...originalScenes, walkthrough, ...recap];

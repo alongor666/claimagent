@@ -1,10 +1,16 @@
 import { el } from "./client.js";
 import { scenes } from "./v3-show-scenes.js";
 import { renderStage } from "./v3-show-stage.js";
+import { recap, walkthrough } from "./v3-show-extension.js";
+import { duration, sourceDuration, toPlaybackTime, toSourceTime, trackSpeed as speed } from "./v3-show-timing.js";
 
 const $ = id => document.getElementById(id);
-const speed = 1.5;
-const duration = scenes.at(-1).start + scenes.at(-1).duration;
+const chapterGroups = [
+  ["project", scenes[0].start],
+  ["demo", scenes[4].start],
+  ["walkthrough", walkthrough.start],
+  ["recap", recap[0].start],
+];
 const names = { n: "解说", c: "客户", a: "精灵 AI", w: "理赔顾问" };
 const cues = scenes.flatMap(scene => scene.lines.map(([at, role, text], index) => ({
   at: scene.start + at, role, text, index,
@@ -12,9 +18,12 @@ const cues = scenes.flatMap(scene => scene.lines.map(([at, role, text], index) =
 const stamp = seconds => [Math.floor(seconds / 60), Math.floor(seconds % 60)]
   .map(n => String(n).padStart(2, "0")).join(":");
 const cast = $("cast");
+const trackLength = duration * speed;
+let playbackRate = speed;
 let audioContext;
 let castMissing = false;
 let castReady = false;
+let usingCast = false;
 let voice = true;
 let keys = true;
 let running = false;
@@ -81,7 +90,8 @@ const summaryFixtures = {
 };
 
 function renderPresenterTip(sceneIndex) {
-  const pair = presenterNotes[sceneIndex] ?? presenterNotes[0];
+  const chapter = scenes[sceneIndex];
+  const pair = presenterNotes[sceneIndex] ?? [chapter.lines[0][2], chapter.title];
   $("tipHeading").textContent = `讲解要点 · 第 ${String(sceneIndex + 1).padStart(2, "0")} 幕`;
   $("tipBody").textContent = pair[0];
   $("tipMetric").textContent = pair[1];
@@ -125,66 +135,94 @@ function stopSpeech() {
 
 function narrate() {
   stopSpeech();
-  if (!castMissing || !voice || !running || !cue || position - cue.at > .8) return;
+  if (usingCast || !voice || !running || !cue || position - toPlaybackTime(cue.at) > .8) return;
   const local = window.speechSynthesis?.getVoices().find(v => v.localService && /^zh[-_]CN/i.test(v.lang));
   if (!local) return;
   const utterance = new SpeechSynthesisUtterance(cue.text);
   utterance.voice = local;
   utterance.lang = "zh-CN";
-  utterance.rate = speed;
+  utterance.rate = playbackRate;
   utterance.onerror = () => {
-    if (!window.speechSynthesis.speaking && castMissing) $("status").textContent = "配音不可用 · 字幕演示";
+    if (!window.speechSynthesis.speaking && !usingCast) $("status").textContent = "配音不可用 · 字幕演示";
   };
   window.speechSynthesis.speak(utterance);
   speaking = true;
-  $("status").textContent = "本机中文语音 · 1.5×";
+  $("status").textContent = "本机中文语音 · " + rateLabel();
 }
+
+const displayedTime = playback => playback * speed / playbackRate;
+const baseTime = displayed => displayed * playbackRate / speed;
+const rateLabel = () => Number(playbackRate.toFixed(3)) + "×";
+const resetClock = () => { origin = performance.now() - displayedTime(position) * 1000; };
 
 function soundStatus() {
   $("voice").textContent = voice ? "配音开" : "配音关";
   $("voice").setAttribute("aria-pressed", String(voice));
-  $("status").textContent = !voice ? "仅字幕" : castMissing ? "四声未就绪 · 字幕演示" : castReady ? "四声配音 · 1.5×" : "正在加载四声配音…";
+  $("status").textContent = !voice ? "仅字幕"
+    : castMissing ? "录制配音不可用 · 字幕演示"
+    : !castReady ? "正在加载配音…"
+    : "录制配音 · " + stamp(displayedTime(duration));
 }
 
 const chapters = scenes.map(({ title, start }, index) => {
   const item = el("button");
-  item.append(el("b", "", String(index + 1).padStart(2, "0")), el("span", "", title), el("small", "", stamp(start)));
+  item.append(el("b", "", String(index + 1).padStart(2, "0")), el("span", "", title), el("small", "", stamp(displayedTime(toPlaybackTime(start)))));
   item.onclick = () => {
     $("directory").close();
-    move(start, true);
+    move(toPlaybackTime(start), true);
   };
   $("chapters").append(item);
   return item;
 });
 
-function paint(t) {
+function paint(playback) {
+  const t = Math.min(sourceDuration, toSourceTime(playback) + 1e-8);
   const index = scenes.findLastIndex(s => s.start <= t);
   if (scene !== index) {
     scene = index;
     $("prev").disabled = scene === 0;
     $("next").disabled = scene === scenes.length - 1;
     chapters.forEach((item, i) => item.setAttribute("aria-current", String(i === scene)));
-    $("project").setAttribute("aria-current", String(index < 4));
-    $("demo").setAttribute("aria-current", String(index >= 4));
+    const group = chapterGroups.findLastIndex(([, at]) => at <= t);
+    chapterGroups.forEach(([id], i) => $(id).setAttribute("aria-current", String(i === group)));
     $("stage").dataset.scene = String(index + 1);
     renderPresenterTip(index);
   }
   const current = cues.findLast(c => c.at <= t);
-  if (cue !== current) {
+  const cueChanged = cue !== current;
+  if (cueChanged) {
     cue = current;
     $("speaker").textContent = names[cue.role];
     $("speaker").dataset.role = cue.role;
     $("line").textContent = cue.text;
-    narrate();
   }
   const next = cues.find(c => c.at > t);
-  if (running && next && "cw".includes(next.role) && position < next.at - .3 && t >= next.at - .3) keyTap();
-  $("cueProgress").value = (t - cue.at) / ((next?.at ?? duration) - cue.at);
+  const nextTap = next ? toPlaybackTime(next.at) - .3 : Infinity;
+  if (running && next && "cw".includes(next.role) && position < nextTap && playback >= nextTap) keyTap();
+  $("cueProgress").value = (t - cue.at) / ((next?.at ?? sourceDuration) - cue.at);
   renderStage($("stage"), scene, cue, next, t, cues);
-  position = t;
-  $("elapsed").textContent = stamp(t);
-  $("seek").value = t.toFixed(1);
-  $("seek").setAttribute("aria-valuetext", stamp(t));
+  position = playback;
+  if (cueChanged) narrate();
+  const displayed = displayedTime(playback);
+  $("elapsed").textContent = stamp(displayed);
+  $("seek").value = displayed;
+  $("seek").setAttribute("aria-valuetext", stamp(displayed));
+}
+
+function updateRate() {
+  const automatic = $("rate").value === "auto";
+  $("targetLabel").hidden = !automatic;
+  const target = $("targetMinutes");
+  if (automatic && !target.reportValidity()) return;
+  playbackRate = automatic ? trackLength / (target.valueAsNumber * 60) : Number($("rate").value);
+  cast.playbackRate = playbackRate;
+  resetClock();
+  $("actualRate").textContent = automatic ? rateLabel() : "";
+  $("seek").max = displayedTime(duration);
+  $("total").textContent = stamp(displayedTime(duration));
+  chapters.forEach((item, i) => { item.lastChild.textContent = stamp(displayedTime(toPlaybackTime(scenes[i].start))); });
+  paint(position);
+  soundStatus();
 }
 
 function reveal() {
@@ -194,7 +232,8 @@ function reveal() {
 }
 function controls() {
   document.body.classList.toggle("running", running);
-  $("play").textContent = running ? "暂停" : !position ? "开始路演" : "继续";
+  document.body.classList.toggle("show-complete", position >= duration);
+  $("play").textContent = running ? "暂停" : position >= duration ? "重播" : !position ? "开始路演" : "继续";
   reveal();
 }
 function stop() {
@@ -208,14 +247,15 @@ function stop() {
   controls();
 }
 
-// 一条合成音轨对应十二段。没有配音时用单调时钟，切换章节永远不换源。
+// 录制音轨锁定演示时钟。字幕模式使用单调时钟。
 function tick() {
   if (!running) return;
   // 音轨装载中保留用户选择的起点，禁止回跳至第一段。
-  const t = castMissing ? (performance.now() - origin) / 1000 : !castReady || cast.seeking ? position : cast.currentTime / speed;
-  if (t >= duration || (!castMissing && cast.ended && t >= duration - .1)) {
+  const t = !usingCast ? baseTime((performance.now() - origin) / 1000)
+    : !castReady || cast.seeking ? position : Math.max(position, cast.currentTime / speed);
+  if (t >= duration || (usingCast && cast.ended)) {
+    paint(duration);
     stop();
-    location.assign($("live").href);
     return;
   }
   paint(t);
@@ -226,8 +266,9 @@ let stallTimer;
 function fallback(id) {
   if (id !== epoch || castMissing) return;
   castMissing = true;
+  usingCast = false;
   cast.pause();
-  origin = performance.now() - position * 1000;
+  resetClock();
   soundStatus();
   narrate();
 }
@@ -235,6 +276,7 @@ function fallback(id) {
 function play() {
   const id = ++epoch;
   running = true;
+  usingCast = !castMissing;
   controls();
   if (window.AudioContext && keys) {
     try {
@@ -242,8 +284,8 @@ function play() {
       audioContext.resume().catch(() => {});
     } catch { /* 键音不阻塞演示 */ }
   }
-  origin = performance.now() - position * 1000;
-  if (castMissing) narrate();
+  resetClock();
+  if (!usingCast) narrate();
   else {
     cast.onwaiting = () => {
       clearTimeout(stallTimer);
@@ -252,8 +294,8 @@ function play() {
     cast.onplaying = () => clearTimeout(stallTimer);
     cast.onwaiting();
     const startTrack = () => {
-      if (id !== epoch || castMissing || !running) return;
-      cast.playbackRate = speed;
+      if (id !== epoch || !usingCast || !running) return;
+      cast.playbackRate = playbackRate;
       cast.preservesPitch = true;
       cast.currentTime = position * speed;
       cast.play().catch(() => fallback(id));
@@ -267,6 +309,7 @@ function play() {
 function move(t, resume = running) {
   stop();
   paint(Math.max(0, Math.min(duration, t)));
+  soundStatus();
   if (resume) play();
   else controls();
 }
@@ -279,7 +322,7 @@ function toggle() {
 // 一次装入整条音轨后再跳段，避免不支持 Range 的静态服务把音频重播到开头。
 async function preload() {
   try {
-    const response = await fetch("v3-show.local.mp3", { redirect: "error" });
+    const response = await fetch("v3-show-10.local.mp3", { redirect: "error" });
     if (!response.ok) return fallback(epoch);
     const data = await response.blob();
     if (castMissing) return;
@@ -294,12 +337,13 @@ async function preload() {
 }
 void preload();
 $("play").onclick = toggle;
-$("project").onclick = () => move(0, true);
-$("demo").onclick = () => move(scenes[4].start, true);
-$("prev").onclick = () => move(scenes[scene - 1].start);
-$("next").onclick = () => move(scenes[scene + 1].start);
-$("reset").onclick = () => move(scenes[scene].start, false);
-$("seek").oninput = event => move(Number(event.target.value));
+for (const [id, at] of chapterGroups) $(id).onclick = () => move(toPlaybackTime(at), true);
+$("rate").onchange = updateRate;
+$("targetMinutes").onchange = updateRate;
+$("prev").onclick = () => move(toPlaybackTime(scenes[scene - 1].start));
+$("next").onclick = () => move(toPlaybackTime(scenes[scene + 1].start));
+$("reset").onclick = () => move(toPlaybackTime(scenes[scene].start), false);
+$("seek").oninput = event => move(baseTime(Number(event.target.value)));
 $("keys").onclick = () => {
   keys = !keys;
   $("keys").textContent = keys ? "键音开" : "键音关";
@@ -319,10 +363,12 @@ $("fullscreen").onclick = async () => {
 };
 $("catalog").onclick = () => $("directory").showModal();
 $("close").onclick = () => $("directory").close();
+$("openRate").onclick = () => $("rateOptions").showModal();
+$("closeRate").onclick = () => $("rateOptions").close();
 $("stepMode").onclick = () => {
   stepByStep = !stepByStep;
   $("stepMode").setAttribute("aria-pressed", String(stepByStep));
-  $("stepMode").textContent = stepByStep ? "退出步进" : "步进讲解";
+  $("stepMode").textContent = stepByStep ? "退出步进" : "步进";
   $("stepNext").hidden = !stepByStep;
   $("presenterTip").hidden = !stepByStep;
   if (stepByStep) {
@@ -331,8 +377,8 @@ $("stepMode").onclick = () => {
   }
 };
 $("stepNext").onclick = () => {
-  const nextCue = cues.find((c) => c.at > position + 0.05);
-  if (nextCue) move(nextCue.at, false);
+  const nextCue = cues.find(c => c.at > toSourceTime(position) + 1e-8);
+  if (nextCue) move(toPlaybackTime(nextCue.at), false);
   else $("summaryBoard").click();
 };
 $("summaryBoard").onclick = () => {
@@ -345,9 +391,10 @@ for (const btn of document.querySelectorAll(".summary-seg button")) {
   btn.onclick = () => renderSummaryBoard(btn.dataset.window);
 }
 document.addEventListener("keydown", event => {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || $("directory").open || $("summaryDialog").open) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing
+      || $("directory").open || $("rateOptions").open || $("summaryDialog").open) return;
   reveal();
-  if (event.target.tagName === "INPUT") return;
+  if (event.target.matches("input, select")) return;
   if (event.code === "Space" && !event.target.closest("a, button:focus-visible")) {
     event.preventDefault();
     toggle();
@@ -358,6 +405,5 @@ document.addEventListener("keydown", event => {
 });
 for (const type of ["pointermove", "pointerdown", "focusin"]) document.addEventListener(type, reveal);
 window.addEventListener("pagehide", stop);
-paint(0);
-soundStatus();
+updateRate();
 controls();
