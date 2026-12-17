@@ -42,7 +42,7 @@ afterAll(() => {
 });
 
 type Seat = typeof demo[number] & { simulate?: "adjuster" };
-function app(batch: string, seats: Seat[] | undefined) {
+function app(batch: string, seats: Seat[] | undefined, proposalEngineEnabled = true) {
   if (seats) {
     writeFileSync(path, JSON.stringify({ batch, seats, session: {
       socketPath: join(dir, "mock.sock"), path: "/session", cookie: "example",
@@ -50,13 +50,13 @@ function app(batch: string, seats: Seat[] | undefined) {
   }
   vi.stubEnv("CLAIM_V3_CONFIG", seats ? path : undefined);
   const hub = { issueTicket: () => "test-ticket", notifyRoom() {}, disconnectRole() {}, close() {} } satisfies GroupRealtimeHub;
-  return express().use(createGroupRouter(hub));
+  return express().use(createGroupRouter(hub, { proposalEngineEnabled }));
 }
 
 type Options = { token?: string; body?: object; status?: number; managerMode?: string; improvementAction?: boolean };
 type Call = (who: string, route: string, options?: Options) => Promise<any>;
-async function verify(batch: string, seats: Seat[] | undefined, work: (call: Call) => Promise<void>) {
-  const server = app(batch, seats).listen(0, "127.0.0.1");
+async function verify(batch: string, seats: Seat[] | undefined, work: (call: Call) => Promise<void>, proposalEngineEnabled = true) {
+  const server = app(batch, seats, proposalEngineEnabled).listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/api/";
   const call: Call = async (who, route, { token = "", body, status = 200, managerMode, improvementAction } = {}) => {
@@ -154,6 +154,52 @@ describe("V3 合成席位和旧群隔离", () => {
       expect(result).toMatchObject({ ok: true, snapshot: { roomId, role: "adjuster" }, sentMessageId: expect.any(String) });
       expect(result.proposal).toMatchObject({ id: proposalId, status: "edited_and_sent" });
     });
+  });
+
+  it("暂停提案后保留聊天、接管和消息留痕，既有提案不再发给客户", async () => {
+    let endpoint = "";
+    let roomId = "";
+    let client = "";
+    let staff = "";
+    let proposalId = "";
+    const batch = "proposal-pause";
+    await verify(batch, demo, async call => {
+      roomId = (await call("a01", "v3/rooms")).rooms[0].roomId;
+      endpoint = `journeys/${roomId}`;
+      const session = `v3/rooms/${roomId}/session`;
+      ({ token: staff } = await call("a01", session, { body: {} }));
+      ({ token: client } = await call("c01", session, { body: {} }));
+      for (const [who, token, action] of [["c01", client, "contacted"], ["a01", staff, "groupCreated"], ["c01", client, "joined"]]) {
+        await call(who, endpoint + "/actions", { token, body: { action, requestId: crypto.randomUUID() } });
+      }
+      await call("c01", endpoint + "/talk", {
+        token: client, body: { text: "请问我的案件进度？", requestId: crypto.randomUUID() },
+      });
+      const snapshot = await call("a01", endpoint, { token: staff });
+      proposalId = snapshot.proposals[0].id;
+    });
+
+    await verify(batch, demo, async call => {
+      const reply = await call("a01", endpoint + "/actions", {
+        token: staff, status: 409, body: { action: "resolveProposal", proposalId, resolution: { action: "approve" } },
+      });
+      expect(reply.code).toBe("PROPOSAL_ENGINE_PAUSED");
+      const request = { text: "请帮我转人工", requestId: crypto.randomUUID() };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await call("c01", endpoint + "/talk", { token: client, body: request });
+      }
+      await call("a01", endpoint + "/actions", { token: staff, body: { action: "humanClaim", requestId: crypto.randomUUID() } });
+      const manualReply = "您好，我已接手，马上核对查勘安排。";
+      await call("a01", endpoint + "/actions", { token: staff, body: {
+        action: "humanReply", note: manualReply, requestId: crypto.randomUUID(),
+      } });
+      const customerView = await call("c01", endpoint, { token: client });
+      expect(customerView.messages).toContainEqual(expect.objectContaining({ body: manualReply }));
+      const advisorView = await call("a01", endpoint, { token: staff });
+      expect(advisorView.proposals).toEqual([expect.objectContaining({ id: proposalId, status: "pending" })]);
+      const events = appStore.getDb().prepare("SELECT event_id FROM domain_events WHERE room_id = ? AND type = 'customer.message'").all(roomId);
+      expect(events).toHaveLength(2);
+    }, false);
   });
 
   it("十组独立，平台身份与角色双重校验，旧路径不泄漏或增发凭据", async () => {

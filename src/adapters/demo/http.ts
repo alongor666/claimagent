@@ -32,7 +32,7 @@ export function mountDemoHttp(
     chatMounts.map((mount) => `${mount}/ws`),
   );
   const runtime = createDemoAssembly({ onNotifyRoom: (roomId) => realtime.notifyRoom(roomId) });
-  const groupRouter = createGroupRouter(realtime);
+  const groupRouter = createGroupRouter(realtime, runtime.flags);
   const chatStatic = express.static(path.join(process.cwd(), "web", "chat"));
   // 共享内核前端组件（待办优先级收件箱、提案栏等）挂在 <mount>/core，缺失会让 v3 页面模块加载 404
   const coreStatic = express.static(path.join(process.cwd(), "web", "core"));
@@ -126,8 +126,8 @@ export function mountDemoHttp(
   }, 60_000).unref();
   server.on("close", () => clearInterval(workOrderScan));
 
-  // 后台事件驱动主动协同双时钟巡检（防重入 + 真实错误日志，仅演练态启用）
-  if (runtime.flags.proactiveWorkerEnabled) {
+  // 此巡检只生成提案。暂停时保留待执行触发器，普通工单与交接巡检继续运行。
+  if (runtime.flags.proactiveWorkerEnabled && runtime.flags.proposalEngineEnabled) {
     let proactiveDraining = false;
     const proactiveScan = setInterval(() => {
       if (proactiveDraining) return;
