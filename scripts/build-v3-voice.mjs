@@ -4,15 +4,59 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { scenes } from "../web/chat/v3-show-scenes.js";
+import { originalScenes, scenes } from "../web/chat/v3-show-scenes.js";
+import { recap, walkthrough } from "../web/chat/v3-show-extension.js";
 
 const rate = 48000;
 const speed = 1.5;
-const cues = scenes.flatMap(({ start, lines }) => lines.map(([at, role, text]) => ({
+const readDuration = file => Number(execFileSync("ffprobe", ["-v", "error", "-show_entries",
+  "format=duration", "-of", "csv=p=0", file]));
+
+// 把原四声音轨、双端四段新解说和已定稿的五分钟音轨装到同一时钟。
+if (process.argv[2] === "--extend") {
+  const [original, bridgeDir, ending] = process.argv.slice(3);
+  if (!original || !bridgeDir || !ending) {
+    throw new Error("用法：node scripts/build-v3-voice.mjs --extend <原四声音轨> <双端解说目录> <五分钟音轨>");
+  }
+  const endingLength = scenes.at(-1).start + scenes.at(-1).duration - recap[0].start;
+  const originalLength = walkthrough.start * speed;
+  if (Math.abs(readDuration(original) - originalLength) > .1 || Math.abs(readDuration(ending) - endingLength) > .1) {
+    throw new Error("原四声音轨或五分钟音轨的时长不符");
+  }
+  const bridge = Buffer.alloc(walkthrough.duration * rate * speed * 2);
+  for (const [i, [at]] of walkthrough.lines.entries()) {
+    const file = resolve(bridgeDir, "claimagent-v3-15-bridge-" + (i + 1) + ".mp3");
+    const slot = (walkthrough.lines[i + 1]?.[0] ?? walkthrough.duration) - at;
+    const fit = Math.max(1, readDuration(file) / (slot - 1));
+    if (fit > 1.25) throw new Error("双端台词过长：" + file);
+    const clip = execFileSync("ffmpeg", ["-v","error","-nostdin","-i",file,
+      "-af", "atempo=" + (fit / speed) + ",loudnorm=I=-17:TP=-2:LRA=9",
+      "-ar", String(rate), "-ac", "1", "-f", "s16le", "-"], {maxBuffer: 8000000});
+    if (clip.length > slot * rate * speed * 2 || !clip.some(value => value)) {
+      throw new Error("双端台词超过时段或为空：" + file);
+    }
+    clip.copy(bridge, at * rate * speed * 2);
+  }
+  const result = "web/chat/v3-show-15.local.mp3";
+  const mono = "aformat=sample_rates=" + rate + ":channel_layouts=mono";
+  execFileSync("ffmpeg", ["-v","error","-n","-i",original,
+    "-ar",String(rate),"-ac","1","-f","s16le","-i","-", "-i",ending,
+    "-filter_complex", "[0:a]" + mono + ",apad,atrim=duration=" + originalLength + "[original];[2:a]atempo="
+      + (1 / speed) + "," + mono + ",apad,atrim=duration=" + endingLength * speed
+      + "[ending];[original][1:a][ending]concat=n=3:v=0:a=1",
+    "-map_metadata","-1","-b:a","128k",result], {input: bridge});
+  const actual = readDuration(result) / speed;
+  const expected = walkthrough.start + walkthrough.duration + endingLength;
+  if (Math.abs(actual - expected) > .1) throw new Error("十五分钟音轨时长不符");
+  console.log(result, actual, createHash("sha256").update(readFileSync(result)).digest("hex"));
+  process.exit(0);
+}
+
+const cues = originalScenes.flatMap(({ start, lines }) => lines.map(([at, role, text]) => ({
   start: Math.round((at+start)*rate*speed), role,
   file: "v3clm_" + role + createHash("sha256").update(text).digest("hex").slice(0,10) + ".mp3",
 })));
-const total = rate*speed*480;
+const total = rate*speed*walkthrough.start;
 const audio = Buffer.alloc(total*2);
 const dir = process.argv[2] || ".local/v3-voices";
 const missing = cues.filter(cue => !existsSync(resolve(dir, cue.file)));
@@ -66,6 +110,6 @@ for (let i=0;i<total;i++) {
 const result = "web/chat/v3-show.local.mp3";
 execFileSync("ffmpeg", ["-v","error","-y","-ar",String(rate),"-ac","1","-f","s16le","-i","-",
   "-map_metadata","-1","-b:a","128k",result], {input: audio});
-const seconds = Number(execFileSync("ffprobe",["-v","error","-show_entries","format=duration","-of","csv=p=0",result]));
-if (Math.abs(seconds/speed - 480) > .1) throw new Error("整轨时长不符");
+const seconds = readDuration(result);
+if (Math.abs(seconds/speed - walkthrough.start) > .1) throw new Error("整轨时长不符");
 console.log(count, seconds, createHash("sha256").update(readFileSync(result)).digest("hex"));

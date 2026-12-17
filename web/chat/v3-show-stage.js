@@ -4,7 +4,8 @@ import { materials } from "./support.js";
 import { caseInfo } from "./case-info.js";
 import { renderEvidence } from "./evidence.js";
 import { workOrders } from "./work-orders.js";
-import { scenes } from "./v3-show-scenes.js";
+import { originalScenes, scenes } from "./v3-show-scenes.js";
+import { recap, walkthrough } from "./v3-show-extension.js";
 
 const intro = [
   ["服务愿景", "让客户感受到", "被关怀", "从事故现场到赔款到账，客户随时知道找谁、进度如何、下一步做什么。"],
@@ -240,10 +241,51 @@ function desk(panel, index, t) {
       caseId: "示例", title: "小额刮擦", reportLine: "单方事故" }, "customer");
     panel.append(el("h2", "", "合成到账回执已收到"), info.querySelector(".case-info__steps"));
   } else {
-    panel.append(el("h2", "", "下一环节 · 现场体验"), el("p", "", "请现场出题。由一位 WorkBuddy 专家交替操作客户和顾问两个窗口。"),
-      el("a", "live-link", "进入实时体验 ↗"));
+    panel.append(el("h2", "", "下一环节 · 双端演练"), el("p", "", "连播将展示两分钟合成双端操作。现场出题时，也可打开工作台，交由 WorkBuddy 专家操作。"),
+      el("a", "live-link", "打开实时工作台 ↗"));
     panel.lastChild.href = "v3.html";
+    panel.lastChild.target = "_blank";
+    panel.lastChild.rel = "noopener";
   }
+}
+
+const walkthroughSteps = [
+  ["添加顾问与入群", "打开企业微信顾问名片，接受进群邀请。", "确认服务对象，邀请客户与精灵进入服务群。"],
+  ["问拍照要求", "发出「现场照片怎么拍？」并查看材料指引。", "打开知识参考，核对依据与当前案情。"],
+  ["转人工与交接", "点击「转人工」，等待顾问告知处理安排。", "认领请求，核对问题摘要并回复具体安排。"],
+  ["约定时间并反馈", "查看下次反馈时间，收到复核进展。", "记录反馈承诺，复核完成后在同一群同步结果。"],
+];
+
+function walkthroughStage(line) {
+  const [title, customer, adjuster] = walkthroughSteps[line];
+  const panel = el("article", "show-panel");
+  panel.append(el("p", "eyebrow", "双端操作 · 合成演练"), el("h1", "", title));
+  const steps = el("ol", "show-steps");
+  for (const [i, [label]] of walkthroughSteps.entries()) {
+    const item = el("li", "", label);
+    if (i === line) item.setAttribute("aria-current", "step");
+    steps.append(item);
+  }
+  panel.append(steps, showCards([["客户窗口", customer], ["顾问工作台", adjuster]]));
+  return panel;
+}
+
+function showCards(cards) {
+  const grid = el("div", "show-cards");
+  for (const [title, detail] of cards) {
+    const card = el("section", "show-card");
+    card.append(el("h2", "", title));
+    if (detail) card.append(el("p", "", detail));
+    grid.append(card);
+  }
+  return grid;
+}
+
+function recapStage(chapter) {
+  const panel = el("article", "show-panel");
+  panel.append(el("p", "eyebrow", "AI 原生研发 · 五分钟复盘"),
+    el("h1", "", chapter.title), showCards(chapter.cards));
+  return panel;
 }
 
 let lastIndex, lastCue, lastStep;
@@ -257,18 +299,23 @@ export function renderStage(stage, index, cue, next, t, cues) {
       observe.disconnect();
       stage.replaceChildren(introduction(index, cue.index));
     }
-  } else {
-    if (lastIndex == null || lastIndex < 4) {
+  } else if (index < originalScenes.length) {
+    if (lastIndex == null || lastIndex < 4 || lastIndex >= originalScenes.length) {
       stage.replaceChildren(stageLayout());
       observe.observe(stage.querySelector(".stream"));
     }
     if (changed || cue !== lastCue || step !== lastStep) {
-      stage.querySelector(".scene-heading .eyebrow").textContent = String(index + 1).padStart(2, "0") + "　/　12";
+      stage.querySelector(".scene-heading .eyebrow").textContent = String(index + 1).padStart(2, "0") + "　/　" + scenes.length;
       stage.querySelector("h1").textContent = scenes[index].title;
       chatContent(stage, cues, t);
       desk(stage.querySelector(".desk"), index, t);
     }
     typing(stage, next, t);
+  } else if (changed || (scenes[index] === walkthrough && cue !== lastCue)) {
+    observe.disconnect();
+    stage.replaceChildren(scenes[index] === walkthrough
+      ? walkthroughStage(cue.index)
+      : recapStage(recap[index - originalScenes.length - 1]));
   }
   lastIndex = index;
   lastCue = cue;

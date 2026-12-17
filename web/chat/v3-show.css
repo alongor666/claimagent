@@ -126,11 +126,22 @@ main { min-height:0; min-width:0; overflow:auto; scrollbar-width:thin }
 .case-info__steps { list-style:none; padding:0; columns:2; font-size:.92em }
 .case-info__step { display:flex; justify-content:space-between; padding:.4em .58em; break-inside:avoid }
 .live-link { background:var(--mint); color:#0b2733; padding:.65em 1.1em; display:inline-block; margin-top:1em }
+.show-panel { display:grid; align-content:center; gap:clamp(12px,2.6vh,32px); min-height:100%; padding:clamp(16px,3vh,46px) 0; max-width:1440px; margin:auto }
+.show-panel h1 { font-size:clamp(30px,min(5vw,8vh),80px); line-height:1.18; letter-spacing:-.05em }
+.show-cards { display:flex; flex-wrap:wrap; gap:12px }
+.show-card { flex:1 1 14em; min-width:0; padding:clamp(14px,2vw,30px); border:1px solid #365766; border-radius:15px; background:#142e3e }
+.show-card h2 { color:var(--mint); font-size:clamp(17px,2vw,29px); line-height:1.33; text-wrap:balance }
+.show-card p { color:var(--muted); margin-top:.45em; font-size:clamp(15px,1.45vw,22px); line-height:1.55 }
+.show-steps { display:flex; flex-wrap:wrap; list-style:none; gap:6px; padding:0 }
+.show-steps li { border:1px solid var(--line); border-radius:8px; padding:.34em .7em; color:var(--muted) }
+.show-steps [aria-current=step] { color:var(--bg); background:var(--mint) }
 #cueProgress { display:block; appearance:none; width:100%; height:2px; border:none; color:var(--mint); background:var(--line) }
 #cueProgress::-webkit-progress-bar { background:var(--line) }
 #cueProgress::-webkit-progress-value { background:linear-gradient(90deg,#229b99,var(--mint)) }
 #cueProgress::-moz-progress-bar { background:var(--mint) }
 #captions { display:flex; align-items:baseline; gap:1em; min-height:3.9em; padding:.52em 0; font-size:clamp(18px,min(2vw,3.4vh),38px); line-height:1.42 }
+#line { min-width:0; overflow-wrap:anywhere }
+#stage[data-scene="13"] + footer #captions { font-size:clamp(15px,1.45vw,24px) }
 #speaker { color:var(--mint); white-space:nowrap; flex:none; font-size:.75em; padding-left:.45em; border-left:3px solid currentColor }
 #speaker[data-role=c] { color:#ffd486 }
 #speaker[data-role=w] { color:#a4ccff }

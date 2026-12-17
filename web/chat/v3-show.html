@@ -16,10 +16,12 @@
     <svg viewBox="0 0 42 42" aria-hidden="true"><path fill="#75efd2" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/><path fill="none" stroke="#0b2b37" stroke-width="4" d="m12 19 6 6 12-13"/></svg>
     ClaimAgent <small>V3</small>
   </a>
-  <nav aria-label="三个环节">
-    <button id="project">项目开发 <small>03′</small></button>
-    <button id="demo">理赔演示 <small>05′</small></button>
-    <a href="v3.html" id="live">现场体验 <small>02′ ↗</small></a>
+  <nav aria-label="路演环节">
+    <button id="project">项目 <small>03′</small></button>
+    <button id="demo">理赔 <small>05′</small></button>
+    <button id="walkthrough">双端 <small>02′</small></button>
+    <button id="recap">复盘 <small>05′</small></button>
+    <a href="v3.html" id="live" target="_blank" rel="noopener" aria-label="在新标签打开实时工作台">实操 ↗</a>
   </nav>
   <button id="catalog" aria-haspopup="dialog">☰ <span>选段</span></button>
 </header>
@@ -30,8 +32,8 @@
   <div id="controls">
     <div class="rail">
       <output id="elapsed" for="seek">00:00</output>
-      <input id="seek" type="range" min="0" max="480" step="0.1" aria-label="路演进度">
-      <span>08:00</span>
+      <input id="seek" type="range" min="0" max="900" step="0.1" aria-label="路演进度">
+      <span id="total">15:00</span>
     </div>
     <div class="tools">
       <button id="prev" aria-label="上一段" title="上一段（←）"><svg viewBox="0 0 24 24"><path d="M5 4h2v16H5Zm14 0v16L8 12Z"/></svg></button>

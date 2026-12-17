@@ -1,4 +1,4 @@
-// 默认仅验证合成网页与现场入口边界。V3_NATURAL=1 加跑一轮 480 秒自然播放。
+// 默认检查交互。V3_NATURAL=1 加跑一轮 900 秒自然播放。
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { scenes } from "../web/chat/v3-show-scenes.js";
@@ -12,8 +12,7 @@ page.on("request", request => {
   if (request.method() !== "GET" || /\/api\/|\.mp4/i.test(request.url())) errors.push(request.url());
 });
 const live = new URL("v3.html", url).href;
-// 在现场入口边界截停，避免静态演示测试进入真正的工作台。
-await page.route(live, route => route.fulfill({ status: 200, body: "<p>已进入现场体验</p>", contentType: "text/html" }));
+const duration = scenes.at(-1).start + scenes.at(-1).duration;
 const scene = () => page.locator("#stage").getAttribute("data-scene");
 const seek = t => page.locator("#seek").evaluate((node, time) => {
   node.value = String(time);
@@ -24,14 +23,14 @@ const waitStage = async () => {
   await page.locator("#stage[data-scene='1']").waitFor();
   await page.waitForFunction(() => !document.getElementById("status").textContent.includes("加载"));
   if (process.env.V3_REQUIRE_CAST === "1") {
-    assert.equal(await page.locator("#status").textContent(), "四声配音 · 1.5×");
-    assert.ok(await page.locator("#cast").evaluate(node => Math.abs(node.duration - 720) < .15));
+    assert.equal(await page.locator("#status").textContent(), "录制配音 · 15:00");
+    assert.ok(await page.locator("#cast").evaluate(node => Math.abs(node.duration - 1350) < .15));
   }
 };
 
 try {
   await waitStage();
-  assert.equal(await page.locator("#chapters button").count(), 12);
+  assert.equal(await page.locator("#chapters button").count(), 18);
   assert.equal(await page.locator("video").count(), 0);
   await page.locator("#play").click();
   await page.waitForFunction(() => Number(document.querySelector("#seek").value) > .3);
@@ -55,7 +54,7 @@ try {
   assert.equal(await scene(), "9");
   await page.locator("#voice").click();
   await page.locator("#keys").click();
-  const steps = [0, 35, 85, 130, 180, 210, 250, 290, 325, 360, 405, 445];
+  const steps = [0, 35, 85, 130, 180, 210, 250, 290, 325, 360, 405, 445, 480, 600, 655, 710, 785, 845];
   const cues = scenes.flatMap(scene => scene.lines.map(([at, , text]) => [scene.start + at, text]));
   assert.deepEqual(scenes.map(scene => scene.start), steps);
   const stale = await page.evaluate(cues => {
@@ -66,7 +65,7 @@ try {
     for (const [at, text] of cues) {
       seek.value = String(at);
       seek.dispatchEvent(new Event("input"));
-      if (document.getElementById("line").textContent !== text || stage.innerHTML === previous) errors.push(at);
+      if (document.getElementById("line").textContent !== text || (at < 600 && stage.innerHTML === previous)) errors.push(at);
       previous = stage.innerHTML;
     }
     return errors;
@@ -106,41 +105,63 @@ try {
     assert.equal(await page.locator(".message.a").count(), aiAtHandoff, "接手后数字客服不再对客发言");
     await seek(474);
     assert.equal(await page.locator(".live-link").getAttribute("href"), "v3.html");
+    assert.equal(await page.locator("#live").evaluate(node => node.href), live);
+    assert.equal(await page.locator("#live").getAttribute("target"), "_blank");
+    await seek(510);
+    assert.equal(await page.locator(".show-steps [aria-current]").textContent(), "问拍照要求");
+    await seek(570);
+    assert.equal(await page.locator(".show-steps [aria-current]").textContent(), "约定时间并反馈");
+    await seek(600);
+    assert.equal(await page.locator("#recap").getAttribute("aria-current"), "true");
+    await seek(350);
+    assert.equal(await page.locator(".contact span").textContent(), "顾问接手", "从复盘回跳时重建双屏");
   }
-  await seek(479.7);
+  await seek(899.7);
   await page.locator("#play").click();
-  await page.waitForURL(live, { timeout: 8000 });
+  await page.locator("body.show-complete").waitFor({ timeout: 8000 });
+  assert.equal(page.url(), url);
+  assert.equal(await page.locator("#elapsed").textContent(), "15:00");
+  assert.equal(await page.locator("#play").textContent(), "重播");
+  await page.locator("#play").click();
+  await page.waitForFunction(() => document.querySelector("#stage").dataset.scene === "1");
   assert.deepEqual(errors, []);
-  console.log("Chrome 已验证十二段、选段、暂停、回看、接管、三级工单、手机布局及现场入口");
+  console.log("Chrome 已验证十八段、暂停、回看、接管、三级工单、双端切换、收官、重播与手机布局");
   if (process.env.V3_NATURAL === "1") {
     await page.setViewportSize({ width: 1440, height: 900 });
     await waitStage();
+    page.on("console", message => {
+      if (message.text().startsWith("实播进度")) console.log(message.text());
+    });
     if (process.env.V3_SILENT === "1") await page.locator("#voice").click();
     await page.evaluate(() => {
       const samples = [];
       const lines = [];
-      const start = performance.now();
       const node = document.getElementById("stage");
+      const status = document.getElementById("status");
+      const statuses = [status.textContent];
+      let start;
       function sample() {
-        samples.push([Number(node.dataset.scene), (performance.now() - start) / 1000, document.getElementById("status").textContent]);
-        sessionStorage.setItem("showChecks", JSON.stringify(samples));
+        samples.push([Number(node.dataset.scene), start ? (performance.now() - start) / 1000 : 0, status.textContent]);
+        console.info("实播进度", document.getElementById("elapsed").textContent,
+          node.querySelector("h1")?.textContent, status.textContent);
       }
       const caption = document.getElementById("line");
       function readLine() {
-        lines.push([caption.textContent, (performance.now() - start) / 1000]);
-        sessionStorage.setItem("showLines", JSON.stringify(lines));
+        lines.push([caption.textContent, start ? (performance.now() - start) / 1000 : 0]);
       }
+      document.getElementById("play").addEventListener("click", () => { start = performance.now(); }, { once: true });
       sample();
       readLine();
       new MutationObserver(readLine).observe(caption, { childList: true });
       new MutationObserver(sample).observe(node, { attributes: true, attributeFilter: ["data-scene"] });
+      new MutationObserver(() => statuses.push(status.textContent)).observe(status, { childList: true });
+      window.showChecks = { samples, lines, statuses };
     });
     const started = Date.now();
     await page.locator("#play").click();
-    await page.waitForURL(live, { timeout: 496000 });
+    await page.locator("body.show-complete").waitFor({ timeout: 920000 });
     const elapsed = (Date.now() - started) / 1000;
-    const samples = await page.evaluate(() => JSON.parse(sessionStorage.getItem("showChecks")));
-    const lines = await page.evaluate(() => JSON.parse(sessionStorage.getItem("showLines")));
+    const { samples, lines, statuses } = await page.evaluate(() => window.showChecks);
     console.log("实播时长", elapsed, "秒，切段记录", samples);
     assert.deepEqual(lines.map(([text]) => text), cues.map(([, text]) => text));
     const drift = Math.max(...lines.map(([, time], i) => Math.abs(time - cues[i][0])));
@@ -149,9 +170,12 @@ try {
     assert.deepEqual(samples.map(sample => sample[0]), steps.map((_, i) => i + 1));
     samples.forEach(([, time], i) => assert.ok(Math.abs(time - steps[i]) < 2));
     if (process.env.V3_REQUIRE_CAST === "1" && process.env.V3_SILENT !== "1") {
-      assert.ok(samples.every(([, , status]) => status === "四声配音 · 1.5×"), "出现配音降级");
+      assert.ok(statuses.every(status => status === "录制配音 · 15:00"), "出现配音降级");
+      assert.ok(await page.locator("#cast").evaluate(node => node.currentTime > 1349.8), "录制配音未播放到结尾");
     }
-    assert.ok(Math.abs(elapsed - 480) < 2);
+    assert.equal(page.url(), url);
+    assert.equal(await page.locator("#elapsed").textContent(), "15:00");
+    assert.ok(Math.abs(elapsed - duration) < 2);
     assert.deepEqual(errors, []);
   }
 } finally {
