@@ -221,10 +221,12 @@ export function drainDueProactiveTriggers(
   db: DatabaseSync,
   input: {
     clockType: TriggerClockType;
-    /** 双时钟端口（ADR 0016 / #79）：墙钟用于租约/审计时间，工单钟用于到期比较；传入时优先于下方数值字段。 */
+    /** 墙钟用于租约和审计，工单时钟用于比较到期时间。显式时间优先。 */
     clock?: Pick<ClockPort, "wallNow" | "workOrderNow">;
     wallNow?: number;
     workOrderNow?: number;
+    /** 演练案件独立推进的工单时钟偏移，单位为毫秒。 */
+    workOrderOffsets?: ReadonlyMap<string, number>;
     leaseMilliseconds?: number;
     limit?: number;
     corePort: CoreClaimPort;
@@ -235,9 +237,12 @@ export function drainDueProactiveTriggers(
   const stores = openCoreStores(db);
   const wallNow = input.wallNow ?? input.clock?.wallNow();
   if (wallNow === undefined) throw new Error("主动巡检缺少墙钟时间：请传入 clock 或 wallNow");
-  const dueNow = input.clockType === "wall"
+  const baseDueNow = input.clockType === "wall"
     ? wallNow
     : (input.workOrderNow ?? input.clock?.workOrderNow() ?? wallNow);
+  const offsets = input.clockType === "work_order" && input.workOrderOffsets
+    ? Object.fromEntries(input.workOrderOffsets)
+    : {};
   const leaseMilliseconds = Math.max(1000, Math.floor(input.leaseMilliseconds ?? 30_000));
   const limit = Math.max(1, Math.min(200, Math.floor(input.limit ?? 50)));
 
@@ -246,38 +251,36 @@ export function drainDueProactiveTriggers(
   const scanLimit = Math.min(1000, Math.max(limit, limit * 10));
   const scopes = db
     .prepare(
-      `SELECT case_id AS caseId, room_id AS roomId
+      `SELECT candidate.case_id AS caseId, candidate.room_id AS roomId,
+              :baseDueNow + COALESCE(room_clock.value, 0) AS dueNow
        FROM scheduled_triggers AS candidate
-       WHERE candidate.clock_type = ? AND candidate.due_at <= ?
-         AND (candidate.status = 'pending' OR (candidate.status = 'leased' AND candidate.lease_until <= ?))
+       LEFT JOIN json_each(:offsets) AS room_clock ON room_clock.key = candidate.room_id
+       WHERE candidate.clock_type = :clockType
+         AND candidate.due_at <= :baseDueNow + COALESCE(room_clock.value, 0)
+         AND (candidate.status = 'pending' OR (candidate.status = 'leased' AND candidate.lease_until <= :wallNow))
          AND NOT EXISTS (
            SELECT 1 FROM scheduled_triggers AS active
            WHERE active.case_id = candidate.case_id
              AND active.status = 'leased'
-             AND active.lease_until > ?
+             AND active.lease_until > :wallNow
          )
-       GROUP BY case_id, room_id
-       ORDER BY MIN(due_at) ASC, MIN(trigger_id) ASC
-       LIMIT ?`,
+       GROUP BY candidate.case_id, candidate.room_id
+       ORDER BY MIN(candidate.due_at) ASC, MIN(candidate.trigger_id) ASC
+       LIMIT :scanLimit`,
     )
-    .all(input.clockType, dueNow, wallNow, wallNow, scanLimit) as Array<{
+    .all({ clockType: input.clockType, baseDueNow, offsets: JSON.stringify(offsets), wallNow, scanLimit }) as Array<{
       caseId: string;
       roomId: string;
+      dueNow: number;
     }>;
 
   const results: Array<{ trigger: ScheduledTrigger; proposal: ProposalView }> = [];
-  const claimTime =
-    input.clockType === "wall"
-      ? { clockType: "wall" as const, wallNow: wallNow, leaseMilliseconds }
-      : {
-          clockType: "work_order" as const,
-          wallNow: wallNow,
-          workOrderNow: dueNow,
-          leaseMilliseconds,
-        };
-
   let processed = 0;
   for (const scope of scopes) {
+    const { dueNow } = scope;
+    const claimTime = input.clockType === "wall"
+      ? { clockType: "wall" as const, wallNow, leaseMilliseconds }
+      : { clockType: "work_order" as const, wallNow, workOrderNow: dueNow, leaseMilliseconds };
     while (processed < limit) {
       const lease = stores.scheduledTriggers.claimDue(scope, claimTime);
       if (!lease) break;

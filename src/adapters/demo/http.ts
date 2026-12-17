@@ -128,24 +128,17 @@ export function mountDemoHttp(
 
   // 后台事件驱动主动协同双时钟巡检（防重入 + 真实错误日志，仅演练态启用）
   if (runtime.flags.proactiveWorkerEnabled) {
-    let syncedWorkClockMs = 0;
     let proactiveDraining = false;
     const proactiveScan = setInterval(() => {
       if (proactiveDraining) return;
       proactiveDraining = true;
       try {
         const db = getDb();
-        // 演练工单快进（run.workClock）只推进工单时钟端口，绝不污染墙钟（ADR 0016 / #79）
-        const maxWorkClock = Number((db.prepare(
-          "SELECT COALESCE(MAX(json_extract(state_json,'$.workClock')),0) AS maxClock FROM group_journeys",
-        ).get() as { maxClock: number } | undefined)?.maxClock ?? 0);
-        if (maxWorkClock > syncedWorkClockMs && runtime.clock.canAdvanceWorkOrderClock) {
-          runtime.clock.advanceWorkOrderMs?.(maxWorkClock - syncedWorkClockMs);
-          syncedWorkClockMs = maxWorkClock;
-        }
-        reconcileProactiveTriggers(db, {
-          wallNow: runtime.clock.wallNow(),
-          workOrderNow: runtime.clock.workOrderNow(),
+        const wallNow = runtime.clock.wallNow();
+        const workOrderNow = runtime.clock.workOrderNow();
+        const { workOrderOffsets } = reconcileProactiveTriggers(db, {
+          wallNow,
+          workOrderNow,
           leadSeconds: runtime.flags.preAlertLeadSeconds,
         });
         const latestCustomerMsg = (roomId: string): string | null => {
@@ -159,7 +152,9 @@ export function mountDemoHttp(
         for (const clockType of ["wall", "work_order"] as const) {
           drainDueProactiveTriggers(db, {
             clockType,
-            clock: runtime.clock,
+            wallNow,
+            workOrderNow,
+            workOrderOffsets,
             corePort: runtime.coreClaim!,
             getLatestCustomerMessageId: latestCustomerMsg,
             onProposalCreated: (roomId) => realtime.notifyRoom(roomId),

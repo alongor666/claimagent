@@ -26,6 +26,7 @@ interface SnapshotLike {
 export interface ProactiveReconcileSummary {
   rooms: number;
   scheduled: Partial<Record<ProactiveTriggerKind, number>>;
+  workOrderOffsets: ReadonlyMap<string, number>;
 }
 
 /**
@@ -38,13 +39,19 @@ export function reconcileProactiveTriggers(
   db: DatabaseSync,
   input: { wallNow: number; workOrderNow: number; leadSeconds?: number },
 ): ProactiveReconcileSummary {
-  const summary: ProactiveReconcileSummary = { rooms: 0, scheduled: {} };
+  const workOrderOffsets = new Map<string, number>();
+  const summary: ProactiveReconcileSummary = { rooms: 0, scheduled: {}, workOrderOffsets };
   const bump = (kind: ProactiveTriggerKind) => {
     summary.scheduled[kind] = (summary.scheduled[kind] ?? 0) + 1;
   };
 
-  const rooms = db.prepare("SELECT room_id AS roomId FROM group_journeys").all() as Array<{ roomId: string }>;
-  for (const { roomId } of rooms) {
+  const rooms = db.prepare(`
+    SELECT room_id AS roomId, json_extract(state_json, '$.workClock') AS workOffset
+    FROM group_journeys
+  `).all() as Array<{ roomId: string; workOffset: number | null }>;
+  for (const { roomId, workOffset } of rooms) {
+    const offset = workOffset ?? 0;
+    if (offset > 0) workOrderOffsets.set(roomId, offset);
     let snap: SnapshotLike;
     try {
       snap = journeySnapshot(roomId, "adjuster", true) as unknown as SnapshotLike;
@@ -107,7 +114,7 @@ export function reconcileProactiveTriggers(
           deadline: { unit: "hour", amount: THRESHOLDS.l3Hours },
         },
         events: { nodeStarted: order.startedAt },
-        asOf: input.workOrderNow,
+        asOf: input.workOrderNow + offset,
       });
       if (evaluated.scheduledKind && evaluated.status === "scheduled") bump(evaluated.scheduledKind);
     }

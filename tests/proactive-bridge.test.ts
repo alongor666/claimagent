@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createDemoCoreClaimPort } from "../src/adapters/demo/demo-ports";
+import { drainDueProactiveTriggers } from "../src/core/proactive-worker";
 import { getDb, initStore } from "../src/store";
 import { initGroupStore } from "../src/group/store";
 import { applyJourneyAction, startJourney } from "../src/group/journey";
@@ -17,12 +19,12 @@ function act(roomId: string, role: "customer" | "adjuster", action: string, fiel
 
 function triggers() {
   return getDb()
-    .prepare("SELECT kind, clock_type AS clockType, due_at AS dueAt, status FROM scheduled_triggers ORDER BY kind, due_at")
-    .all() as Array<{ kind: string; clockType: string; dueAt: number; status: string }>;
+    .prepare("SELECT room_id AS roomId, kind, clock_type AS clockType, due_at AS dueAt, status FROM scheduled_triggers ORDER BY kind, due_at")
+    .all() as Array<{ roomId: string; kind: string; clockType: string; dueAt: number; status: string }>;
 }
 
 describe("主动协同调度接线（#89 / ADR 0016）", () => {
-  it("把案件状态对齐到约定前置提醒、沉默空档与在办工单 SLA，重复巡检不重复登记", () => {
+  it("幂等登记触发器，快进只影响本群工单时钟", () => {
     vi.useFakeTimers();
     const base = Date.UTC(2026, 0, 1, 2, 0, 0);
     vi.setSystemTime(base);
@@ -63,14 +65,33 @@ describe("主动协同调度接线（#89 / ADR 0016）", () => {
     const again = reconcileProactiveTriggers(db, { wallNow: Date.now(), workOrderNow: Date.now() });
     expect(again.scheduled).toEqual({});
 
-    // 工单时钟快进 4 小时后，在办工单进入 3 小时预警线，登记 sla_warning 触发器
-    const advanced = reconcileProactiveTriggers(db, {
-      wallNow: base + 4 * 3_600_000,
-      workOrderNow: base + 4 * 3_600_000,
+    const { roomId: otherRoomId } = startJourney({
+      scenario: "quick",
+      requestId: crypto.randomUUID(),
+      collision: pack.collision,
+      safe: true,
+      injury: false,
+      drivable: true,
+      rescue: false,
     });
-    const slaKinds = Object.keys(advanced.scheduled).filter((kind) => kind.startsWith("sla_"));
-    expect(slaKinds.length).toBeGreaterThan(0);
-    const sla = triggers().find((row) => row.kind === slaKinds[0]);
-    expect(sla?.clockType).toBe("work_order");
+    act(otherRoomId, "customer", "contacted");
+    for (let hour = 0; hour < 4; hour += 1) {
+      act(roomId, "adjuster", "checkWorkOrders", { hours: 1 });
+    }
+
+    const times = { wallNow: base, workOrderNow: base };
+    const advanced = reconcileProactiveTriggers(db, times);
+    expect([...advanced.workOrderOffsets]).toEqual([[roomId, 4 * 3_600_000]]);
+    const sla = triggers().filter((row) => row.kind.startsWith("sla_"));
+    expect(sla.length).toBeGreaterThan(0);
+    expect(sla.every((row) => row.roomId === roomId && row.clockType === "work_order")).toBe(true);
+
+    const input = { ...times, workOrderOffsets: advanced.workOrderOffsets, corePort: createDemoCoreClaimPort() };
+    drainDueProactiveTriggers(db, { ...input, clockType: "wall" });
+    drainDueProactiveTriggers(db, { ...input, clockType: "work_order" });
+    const rows = triggers();
+    expect(rows.find((row) => row.kind === "promise_pre_alert")?.status).toBe("pending");
+    expect(rows.find((row) => row.roomId === roomId && row.kind === "silent_gap")?.status).toBe("completed");
+    expect(rows.find((row) => row.roomId === otherRoomId && row.kind === "silent_gap")?.status).toBe("pending");
   });
 });
