@@ -485,7 +485,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   function reportExperienceDisplay(messageId) {
     if (confirmedDisplays.has(messageId)) return Promise.resolve(true);
     if (pendingDisplays.has(messageId)) return pendingDisplays.get(messageId);
-    const request = api(endpoint + "/experience-display", { method: "POST", json: { messageId } }).then(() => {
+    const request = api(endpoint + "/actions", {
+      method: "POST", json: { action: "confirmExperienceDisplay", messageId },
+    }).then(() => {
       confirmedDisplays.add(messageId);
       return true;
     }).catch(() => false).finally(() => pendingDisplays.delete(messageId));

@@ -44,6 +44,10 @@ try {
 
   const client = await customerBrowser.newPage({ viewport: { width: 390, height: 844 } });
   await client.context().addCookies([{ name: "demoSeat", value: "c01", url: f.base }]);
+  // 演练席位只能访问受平台支持的办理路径。
+  await client.route(url => url.pathname.includes("/api/journeys/"), route =>
+    /\/api\/journeys\/RM-[A-F0-9]{8}(?:\/(?:talk|actions))?$/.test(new URL(route.request().url()).pathname)
+      ? route.continue() : route.fulfill({ status: 403 }));
   await client.goto(f.base + "v3.html");
   await client.bringToFront();
   await client.getByRole("button", { name: "查看我的案件", exact: true }).click();
@@ -52,7 +56,8 @@ try {
   await get(journey + "?peek=1", "c01", undefined, customer);
   await client.getByText("跟进反馈：已核对查勘进度，下一步联系定损人员。", { exact: true }).waitFor({ state: "attached" });
   await metric.getByText("0 / 1", { exact: true }).waitFor();
-  const receipt = client.waitForResponse(response => response.url().endsWith("/experience-display") && response.ok(), { timeout: 8000 });
+  const receipt = client.waitForResponse(response => response.url().endsWith("/actions") && response.ok() &&
+    response.request().postDataJSON()?.action === "confirmExperienceDisplay", { timeout: 8000 });
   await client.getByRole("button", { name: "关闭", exact: true }).click();
   await receipt;
   const confirmedAt = performance.now();

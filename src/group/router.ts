@@ -120,8 +120,20 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   });
 
   router.post("/api/journeys/:roomId/actions", (req, res) => {
-    const session = requireSession(req, res, { roomId: req.params.roomId });
+    const confirmDisplay = req.body?.action === "confirmExperienceDisplay";
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: confirmDisplay ? "customer" : undefined });
     if (!session) return;
+    if (confirmDisplay) {
+      if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
+      const messageId: unknown = req.body?.messageId;
+      if (typeof messageId !== "string" || !/^MSG-[a-f0-9-]{36}$/i.test(messageId)) {
+        return void res.status(400).json({ error: "消息编号无效" });
+      }
+      const accepted = inGroupTransaction(() => getJourney(session.roomId)?.standIn !== "customer" &&
+        confirmExperienceDisplay(session.roomId, messageId));
+      if (!accepted) return void res.status(404).json({ error: "未找到本案可确认的消息" });
+      return void res.json({ ok: true });
+    }
     applyJourneyAction(session.roomId, session.role, req.body ?? {});
     realtime.notifyRoom(session.roomId);
     res.json(journeySnapshot(session.roomId, session.role));
@@ -136,20 +148,6 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     if (job) void finishAnswer(job).then(changed => {
       if (changed) realtime.notifyRoom(session.roomId);
     }).catch(() => console.error("演练知识答复写入失败"));
-  });
-
-  router.post("/api/journeys/:roomId/experience-display", (req, res) => {
-    const session = requireSession(req, res, { roomId: req.params.roomId, role: "customer" });
-    if (!session) return;
-    if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
-    const messageId: unknown = req.body?.messageId;
-    if (typeof messageId !== "string" || !/^MSG-[a-f0-9-]{36}$/i.test(messageId)) {
-      return void res.status(400).json({ error: "消息编号无效" });
-    }
-    const accepted = inGroupTransaction(() => getJourney(session.roomId)?.standIn !== "customer" &&
-      confirmExperienceDisplay(session.roomId, messageId));
-    if (!accepted) return void res.status(404).json({ error: "未找到本案可确认的消息" });
-    res.json({ ok: true });
   });
 
   router.use("/api/rooms/:roomId", (req, res, next) => {
