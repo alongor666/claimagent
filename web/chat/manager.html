@@ -18,6 +18,16 @@
     <p><time id="observed"></time></p>
   </header>
 
+  <section id="script-panel" class="panel" aria-labelledby="script-title" hidden>
+    <h2 id="script-title">合成话术工作台</h2>
+    <label class="script-field" for="script-case">合成案件
+      <select id="script-case"></select>
+    </label>
+    <p id="script-status" role="status"></p>
+    <p id="script-notice" hidden></p>
+    <div id="script-detail"></div>
+  </section>
+
   <div id="live" hidden>
     <section aria-labelledby="queue-title">
       <h2 id="queue-title">待办与时限</h2>

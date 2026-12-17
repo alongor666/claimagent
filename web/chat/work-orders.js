@@ -24,6 +24,25 @@ export function workOrders(state, check, addNote, button, selected, reportImprov
   actions.append(button("检查并执行督办", e => check(0, e.currentTarget), "primary"),
     button("模拟过去 1 小时", e => check(1, e.currentTarget), "secondary"));
   panel.append(actions);
+  if (state.scriptDesk && /^(0[1-9]|10)$/.test(state.scriptDesk)) {
+    const url = new URL("manager.html?scriptCase=" + state.scriptDesk + "#script-panel", location.href).href;
+    const status = el("p", "muted", "请在已登录普通平台账号的浏览器窗口打开此入口。");
+    status.setAttribute("role", "status");
+    panel.append(button("复制本案话术入口", async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        status.textContent = "已复制。在普通平台账号窗口打开即可。";
+      } catch {
+        const field = el("input");
+        field.readOnly = true;
+        field.setAttribute("aria-label", "本案话术入口地址");
+        field.value = url;
+        status.replaceChildren(field);
+        field.focus();
+        field.select();
+      }
+    }, "secondary"), status);
+  }
   const improvement = state.improvements;
   if (reportImprovement && improvement?.records.length) {
     panel.append(el("h3", "", "本案整改工单"));
