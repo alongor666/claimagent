@@ -1,4 +1,4 @@
-import { mobileCoordination } from "./v3-show-extension.js";
+import { mobileCoordination, productionBonus } from "./v3-show-extension.js";
 
 // 停顿由已验收的十五分钟母带测得。
 const masterPauses = [
@@ -28,7 +28,7 @@ const masterPauses = [
 ];
 
 export const masterDuration = 900;
-export const sourceDuration = masterDuration + mobileCoordination.duration;
+export const sourceDuration = productionBonus.start + productionBonus.duration;
 export const duration = 600;
 export const trackSpeed = 1.5;
 export const retainedPause = .30;

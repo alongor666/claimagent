@@ -22,6 +22,23 @@ export const mobileCoordination = {
   ],
 };
 
+export const productionBonus = {
+  title: "彩蛋 · 这场演示是怎么做出来的",
+  eyebrow: "制作花絮",
+  start: 900 + mobileCoordination.duration,
+  duration: 30,
+  lines: [
+    [0, "n", "最后看制作台。Antigravity 整理复盘稿，Codex 把脚本做成网页分镜、动效和字幕。"],
+    [9.4, "n", "Cola 给四个角色配音，原版有五十八条台词。FFmpeg 剪停顿、合音轨，网页按时间轴切换字幕。"],
+    [20.8, "n", "画面取自一件合成理赔和三张示意照片。研发数字来自本机和 iMac 的项目日志。"],
+  ],
+  cards: [
+    ["脚本和画面", "Antigravity 整理复盘稿，Codex 把稿件落实成网页分镜、动效与字幕。"],
+    ["配音和剪辑", "Cola 合成四个角色的配音，原版共 58 条台词。FFmpeg 拼接音轨与处理停顿。"],
+    ["演示数据", "1 件合成理赔、3 张浏览器生成的示意照片。研发量化材料来自双机项目日志。"],
+  ],
+};
+
 export const recap = [
   {
     title: "从一线痛点到产品原型", start: 600, duration: 55,
@@ -69,4 +86,5 @@ export const recap = [
     cards: [["假如人人都擅长用 AI、拥抱 AI，会怎样？"],
       ["如果最懂公司、客户和一线问题的人，能把洞察做成可运行的系统，会怎样？"]],
   },
+  productionBonus,
 ];

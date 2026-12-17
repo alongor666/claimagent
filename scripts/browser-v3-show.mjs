@@ -32,7 +32,7 @@ const waitStage = async () => {
 
 try {
   await waitStage();
-  assert.equal(await page.locator("#chapters button").count(), 19);
+  assert.equal(await page.locator("#chapters button").count(), 20);
   assert.equal(await page.locator("video").count(), 0);
   await seek(237);
   await page.locator("#openRate").click();
@@ -80,7 +80,7 @@ try {
   assert.equal(await scene(), "9");
   await page.locator("#voice").click();
   await page.locator("#keys").click();
-  const steps = [0, 35, 85, 130, 180, 210, 250, 290, 325, 360, 405, 445, 480, 600, 655, 710, 761, 836, 896];
+  const steps = [0, 35, 85, 130, 180, 210, 250, 290, 325, 360, 405, 445, 480, 600, 655, 710, 761, 836, 896, 951];
   const cues = scenes.flatMap(scene => scene.lines.map(([at, , text]) => [scene.start + at, text]));
   assert.deepEqual(scenes.map(scene => scene.start), steps);
   const stale = await page.evaluate(cues => {
@@ -146,6 +146,9 @@ try {
     }
     await seek(747);
     assert.match(await page.locator("#line").textContent(), /代码版本、测试结果或发布回执/);
+    await seek(951);
+    assert.match(await page.locator("#stage h1").textContent(), /彩蛋/);
+    assert.match(await page.locator("#stage").textContent(), /58 条台词/);
     await seek(350);
     assert.equal(await page.locator(".contact span").textContent(), "顾问接手", "从复盘回跳时重建双屏");
   }
@@ -158,7 +161,7 @@ try {
   await page.locator("#play").click();
   await page.waitForFunction(() => document.querySelector("#stage").dataset.scene === "1");
   assert.deepEqual(errors, []);
-  console.log("Chrome 已验证十九段、移动协作、暂停、回看、接管、三级工单、双端切换、收官、重播与手机布局");
+  console.log("Chrome 已验证二十段、移动协作、倍速、暂停、回看、接管、三级工单、双端切换、彩蛋、重播与手机布局");
   if (process.env.V3_NATURAL === "1") {
     await page.setViewportSize({ width: 1440, height: 900 });
     await waitStage();
