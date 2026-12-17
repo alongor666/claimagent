@@ -106,7 +106,8 @@ describe("独立正式构件", () => {
           assert.deepEqual(await healthy.json(), { ok: true, environment: "prod" });
           for (const route of ["/", "/plan", "/data/seed.json", "/demos/chat/v3.html",
               "/demos/claimagent/chat/v3.html", "/demos/chat/api/journeys",
-              "/demos/claimagent/chat/api/journeys"]) {
+              "/demos/claimagent/chat/api/journeys", "/demos/chat/v4-show.html",
+              "/demos/claimagent/chat/v4-show.html"]) {
             const response = await fetch(base + route);
             assert.equal(response.status, 404, route);
           }

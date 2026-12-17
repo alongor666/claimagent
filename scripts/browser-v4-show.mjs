@@ -1,0 +1,339 @@
+// 本机合成授权、三个独立会话与真实项目服务。不会调用生产或外部业务系统。
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { fixture } from "./v3-fixture.mjs";
+import { scenes } from "../web/chat/v3-show-scenes.js";
+import { walkthrough } from "../web/chat/v3-show-extension.js";
+import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "../web/chat/v4-show-media.js";
+
+const app = await fixture({ experience: true });
+let browser;
+const path = app.base + "v4-show.html";
+const isQuality = url => url.pathname.endsWith("/api/v3/quality") && url.search === "?view=manager";
+const errors = [];
+const viewport = { width: 430, height: 844 };
+const result = page => page.locator(".live-result");
+const notice = page => page.locator(".live-status");
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const waitText = (locator, expected) => locator.getByText(expected, { exact: true }).waitFor({ timeout: 8000 });
+const headings = ["开发过程", "理赔演练", "开发复盘", "制作彩蛋"];
+
+async function open(who, size) {
+  const page = await browser.newPage({ viewport: size ?? { width: 1440, height: 900 } });
+  page.setDefaultTimeout(12_000);
+  page.on("pageerror", error => errors.push(error.message));
+  if (who) await page.context().addCookies([{ name: "demoSeat", value: who, url: app.base }]);
+  return page;
+}
+const move = (page, seconds) => page.locator("#seek").evaluate((node, value) => {
+  node.value = String(value);
+  node.dispatchEvent(new Event("input"));
+}, seconds);
+const assetWait = page => page.waitForFunction(() => (
+  document.querySelector("#status").textContent === "录制配音 · 1× 原速"
+));
+const choose = async (page, group = "02") => {
+  assert.equal(await page.locator("#live-group").inputValue(), "");
+  await page.locator("#live-group").selectOption(group);
+  await button(page, "确认同案并展示").click();
+};
+const expectCleared = async (page, text) => {
+  await waitText(page.locator("#live-stage"), text);
+  assert.equal(await result(page).isVisible(), false);
+  assert.equal(await result(page).locator("li,time[datetime]").count(), 0);
+  assert.equal(await page.locator("#live-group").inputValue(), "");
+};
+const proxyHeaders = route => ({ ...route.request().headers(), "x-claim-platform-mode": "regular" });
+const withProxy = route => route.continue({ headers: proxyHeaders(route) });
+
+async function enterLive(page) {
+  if (await button(page, "暂停").isVisible()) await button(page, "暂停").click();
+  await move(page, v4Duration - .6);
+  assert.equal(await page.locator("#live-stage").isVisible(), false);
+  await button(page, "继续").click();
+  await page.getByRole("heading", { name: "双端现场互动" }).waitFor({ timeout: 8000 });
+  await waitText(page.locator("#live-stage"), "未接入公司业务系统，案情、资料与回执均为合成。影像提交以手机上的上传凭证为准。");
+  assert.equal(page.url(), path);
+  assert.equal(await page.locator("iframe").count(), 0);
+  assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
+}
+
+async function playback(page) {
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  await page.route(url => url.pathname.endsWith("/" + v4AudioFile), async route => {
+    await hold;
+    await route.continue();
+  });
+  try {
+    await page.goto(path, { waitUntil: "domcontentloaded" });
+    assert.deepEqual(await page.locator("nav button").allTextContents(), headings);
+    assert.equal(await page.locator("#chapters button").count(), 19);
+    assert.equal(await page.locator("#live-stage").isVisible(), false);
+    await button(page, "开始路演").click();
+    await page.waitForTimeout(4400);
+    assert.equal(await page.locator("#status").textContent(), "正在加载原速配音…");
+    assert.equal(await page.locator("#elapsed").textContent(), "00:00");
+  } finally { release(); }
+  await assetWait(page);
+  await page.waitForFunction(() => document.querySelector("#cast").currentTime > .2);
+  assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
+  await button(page, "暂停").click();
+  await button(page, "选段").click();
+  await page.getByRole("button", { name: /从需求走到可操作的原型/ }).click();
+  assert.equal(await page.locator("#line").textContent(), v4Narration.get(130));
+  const photoScene = (await page.locator("#chapters button").allTextContents()).findIndex(text => text.includes(scenes[6].title));
+  assert.ok(photoScene >= 0);
+  await button(page, "选段").click();
+  await page.locator("#chapters button").nth(photoScene).click();
+  await waitText(page.locator("#stage"), "未接入公司业务系统，案情、资料与回执均为合成。");
+  const point = (source) => {
+    const right = v4Anchors.findIndex(anchor => anchor[0] > source);
+    const [from, to] = v4Anchors.slice(right - 1, right + 1);
+    return from[1] + (source - from[0]) * (to[1] - from[1]) / (to[0] - from[0]);
+  };
+  await move(page, point(270));
+  await waitText(page.locator("#stage"), "合成全景示意 · 未实际提交");
+  await move(page, point(284));
+  await waitText(page.locator("#stage"), "后台模拟查勘确认，继续核对维修项目。");
+  await button(page, "制作彩蛋").click();
+  await page.getByRole("heading", { name: /这场演示是怎么做出来的/ }).waitFor();
+  assert.equal(await page.locator("#line").textContent(), v4Narration.get(951));
+  assert.equal(await page.locator("#live-stage").isVisible(), false);
+  await enterLive(page);
+}
+
+async function act(page, action, note) {
+  const control = page.locator('[data-action="' + action + '"]').first();
+  const response = page.waitForResponse(reply => reply.url().endsWith("/actions") && reply.ok() &&
+    reply.request().postDataJSON()?.action === action);
+  await control.click();
+  if (note) {
+    await page.locator("dialog textarea").fill(note);
+    await button(page, "提交").click();
+  }
+  await response;
+  const serverAccepted = performance.now();
+  await control.waitFor({ state: "hidden" });
+  return serverAccepted;
+}
+
+async function pairedPhones(manager) {
+  const [customer, advisor] = await Promise.all([open("c02", viewport), open("a02", viewport)]);
+  for (const page of [customer, advisor]) await page.goto(app.base + "v3.html");
+  const actualRooms = await Promise.all([customer, advisor].map(async page => {
+    const response = await page.request.get(app.base + "api/v3/rooms");
+    assert.equal(response.status(), 200);
+    return (await response.json()).rooms[0];
+  }));
+  assert.equal(actualRooms[0].caseId, actualRooms[1].caseId);
+  assert.equal(actualRooms[0].roomId, actualRooms[1].roomId);
+  assert.deepEqual(actualRooms.map(room => [room.role, room.packId]), [["customer", "02"], ["adjuster", "02"]]);
+
+  await act(customer, "contacted");
+  await act(advisor, "groupCreated");
+  await act(customer, "joined");
+  await act(advisor, "firstReply", "我来核对查勘安排。");
+  await act(customer, "self");
+
+  // 等一轮查询刚结束，再发动作，覆盖接近完整五秒周期的刷新。
+  await manager.waitForResponse(response => isQuality(new URL(response.url())) && response.ok());
+  const accepted = await act(customer, "photo");
+  await manager.locator(".live-customer [data-event=photoCheck]").waitFor({ timeout: 6000 });
+  const elapsed = Math.round(performance.now() - accepted);
+  assert.ok(elapsed <= 6000, "真实合成事件在六秒内显示，实际 " + elapsed + " ms");
+  await customer.getByText(/示例预检发现这张车损照片反光/).waitFor();
+  await act(customer, "rephoto");
+  await manager.locator(".live-customer [data-event=rephoto]").waitFor();
+  const survey = manager.locator(".live-desk [data-event=photoConfirmed]");
+  await waitText(survey, "演练岗位 · 后台模拟");
+  await customer.getByText(/后台模拟.*查勘员已确认材料齐全/).waitFor();
+  await button(customer, "转人工").click();
+  await act(advisor, "humanClaim");
+  await act(advisor, "humanReply", "我已接手，下一步核对查勘进度。");
+  await button(advisor, "约定下次反馈").click();
+  await button(advisor, "发送反馈约定").click();
+  await customer.getByText("下次反馈约定", { exact: false }).first().waitFor();
+  await waitText(manager.locator(".live-promises"), "等待反馈");
+  const followup = "我已核对本次合成近照，查勘已确认材料齐全，下一步联系定损人员。";
+  await advisor.getByRole("button", { name: /^反馈进展/ }).click();
+  await advisor.locator("dialog textarea").fill(followup);
+  await button(advisor, "发送跟进结果").click();
+  await customer.getByText("跟进反馈：" + followup, { exact: true }).waitFor();
+  await manager.getByText(/^按约发送 /).waitFor();
+  assert.doesNotMatch(await result(manager).innerText(), /我已核对|RM-|fixture/);
+  assert.equal(await result(manager).locator("img").count(), 0);
+  await Promise.all([customer.close(), advisor.close()]);
+  console.log("Chrome 三会话同案补拍、查勘、人工接手和反馈通过。提交至大屏 " + elapsed + " ms");
+}
+
+async function natural() {
+  const page = await open();
+  await page.goto(path, { waitUntil: "domcontentloaded" });
+  await assetWait(page);
+  await page.locator("#line").evaluate(node => {
+    const cast = document.getElementById("cast");
+    const read = () => ({ text: node.textContent, at: cast.currentTime, rate: cast.playbackRate });
+    window.v4PlaybackProof = [read()];
+    const watch = new MutationObserver(() => window.v4PlaybackProof.push(read()));
+    watch.observe(node, { childList: true });
+  });
+  await button(page, "开始路演").click();
+  await page.getByRole("heading", { name: "双端现场互动" }).waitFor({ timeout: (v4Duration + 45) * 1000 });
+  assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
+  assert.equal(await page.locator("#cast").evaluate(audio => audio.ended), true);
+  assert.equal(page.url(), path);
+  const proof = await page.evaluate(() => window.v4PlaybackProof);
+  const cues = scenes.filter(scene => scene !== walkthrough).flatMap(({ start, lines }) =>
+    lines.map(([offset, , text]) => {
+      const raw = start + offset;
+      const source = raw < walkthrough.start ? raw : raw - walkthrough.duration;
+      const i = v4Anchors.findLastIndex(([logical]) => logical <= source);
+      const [[a, startAt], [b, stopAt]] = v4Anchors.slice(i, i + 2);
+      const at = startAt + (source - a) * (stopAt - startAt) / (b - a);
+      return { at, text: v4Narration.get(raw) ?? text };
+    }));
+  assert.deepEqual(proof.map(cue => cue.text), cues.map(cue => cue.text));
+  assert.ok(proof.every(cue => cue.rate === 1));
+  const drift = Math.max(...proof.map((cue, i) => Math.abs(cue.at - cues[i].at)));
+  assert.ok(drift < 2, "原速字幕最大偏差 " + drift + " 秒");
+  await page.close();
+  console.log("完整原速实播与彩蛋后同页切换通过。字幕 " + cues.length + " 条，最大偏差 " + drift.toFixed(3) + " 秒。");
+}
+
+try {
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+  assert.deepEqual(v4Anchors[0], [0, 0]);
+  assert.deepEqual(v4Anchors.at(-1), [v4SourceDuration, v4Duration]);
+  assert.ok(v4Anchors.every(([source, media], i) => i === 0 ||
+    (source > v4Anchors[i - 1][0] && media > v4Anchors[i - 1][1])));
+  const bonusLength = v4Duration - v4Anchors.find(([source]) => source === v4SourceDuration - 30)[1];
+  assert.ok(Math.abs(bonusLength - 30) < 2);
+
+  const manager = await open("manager");
+  const outbound = [];
+  manager.on("request", request => {
+    const url = new URL(request.url());
+    if (url.origin !== new URL(app.base).origin) errors.push("发现外部请求");
+    if (url.pathname.includes("/api/")) outbound.push(request);
+  });
+
+  // 默认转发到真实本机项目，只在特定失配、迟到和失败用例中改变传输响应。
+  let intercept;
+  await manager.route(isQuality, route => intercept?.(route) ?? withProxy(route));
+  await playback(manager);
+  assert.equal(outbound.length, 0);
+  assert.equal(await result(manager).isVisible(), false);
+
+  let frozenSnapshot;
+  intercept = async route => {
+    if (!frozenSnapshot) {
+      const response = await route.fetch({ headers: proxyHeaders(route) });
+      frozenSnapshot = await response.json();
+    }
+    await route.fulfill({ status: 200, json: frozenSnapshot });
+  };
+  await choose(manager);
+  await waitText(result(manager), "合成演练 · 02 组");
+  await expectCleared(manager, "实时记录未更新，请重新核对并选择。");
+  intercept = undefined;
+
+  await choose(manager);
+  await waitText(result(manager), "合成演练 · 02 组");
+  await pairedPhones(manager);
+
+  intercept = async route => {
+    const response = await route.fetch({ headers: proxyHeaders(route) });
+    const payload = await response.json();
+    payload.cases.find(row => row.id === "02").events[0].at--;
+    await route.fulfill({ response, json: payload });
+  };
+  await expectCleared(manager, "同案记录无法核对，请核对两部手机后重新选择。");
+  intercept = undefined;
+  await choose(manager);
+  await waitText(result(manager), "合成演练 · 02 组");
+
+  let requested;
+  let release;
+  const pending = new Promise(resolve => { requested = resolve; });
+  const hold = new Promise(resolve => { release = resolve; });
+  intercept = async route => {
+    const response = await route.fetch({ headers: proxyHeaders(route) });
+    requested();
+    await hold;
+    await route.fulfill({ response }).catch(() => {});
+  };
+  try {
+    await pending;
+    await button(manager, "返回路演").click();
+    assert.equal(await manager.locator("#live-stage").isVisible(), false);
+    assert.equal(await result(manager).locator("li").count(), 0);
+  } finally { release(); }
+  intercept = undefined;
+  await enterLive(manager);
+  assert.equal(await result(manager).isVisible(), false);
+  await choose(manager);
+  await waitText(result(manager), "合成演练 · 02 组");
+
+  await manager.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expectCleared(manager, "已暂停读取，请重新核对并选择。");
+  await manager.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await choose(manager);
+  await waitText(result(manager), "合成演练 · 02 组");
+
+  intercept = route => route.fulfill({ status: 503, json: { error: "合成不可用" } });
+  await expectCleared(manager, "实时数据暂不可用，请重新核对并选择。");
+
+  let releaseTimeout;
+  const stalled = new Promise(resolve => { releaseTimeout = resolve; });
+  intercept = async route => {
+    await stalled;
+    await route.abort().catch(() => {});
+  };
+  try {
+    await choose(manager);
+    await expectCleared(manager, "实时读取已中断，请重新核对并选择。");
+  } finally { releaseTimeout(); }
+  intercept = undefined;
+  await choose(manager);
+  await waitText(result(manager), "合成演练 · 02 组");
+
+  intercept = async route => {
+    const response = await route.fetch({ headers: proxyHeaders(route) });
+    const payload = await response.json();
+    await route.fulfill({ response, json: { ...payload, cases: payload.cases.filter(row => row.id !== "02") } });
+  };
+  await expectCleared(manager, "同案记录无法核对，请核对两部手机后重新选择。");
+  intercept = undefined;
+  await choose(manager);
+  await waitText(result(manager), "合成演练 · 02 组");
+
+  app.revokeManager();
+  await expectCleared(manager, "当前会话无法查看实时演练，请核对只读授权。");
+  assert.ok(outbound.every(request => request.method() === "GET" && isQuality(new URL(request.url()))));
+
+  const unauthorized = await open("c02", viewport);
+  await unauthorized.route(isQuality, withProxy);
+  await unauthorized.goto(path, { waitUntil: "domcontentloaded" });
+  await assetWait(unauthorized);
+  assert.equal(await unauthorized.locator("body").evaluate(node => node.scrollWidth > innerWidth), false);
+  await enterLive(unauthorized);
+  await choose(unauthorized);
+  await expectCleared(unauthorized, "当前会话无法查看实时演练，请核对只读授权。");
+  await Promise.all([manager.close(), unauthorized.close()]);
+  if (process.env.V4_NATURAL === "1") await natural();
+  assert.deepEqual(errors, []);
+  console.log("Chrome V4 原速、选段、冷启动、同页实操、权限及清屏通过。");
+} finally {
+  try {
+    await browser?.close();
+  } finally {
+    await app.stop();
+  }
+}
