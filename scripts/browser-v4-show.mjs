@@ -7,6 +7,7 @@ import { walkthrough } from "../web/chat/v3-show-extension.js";
 import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "../web/chat/v4-show-media.js";
 
 const app = await fixture({ experience: true });
+const liveOnly = process.env.V4_LIVE_ONLY === "1";
 let browser;
 const path = app.base + "v4-show.html";
 const isQuality = url => url.pathname.endsWith("/api/v3/quality") && url.search === "?view=manager";
@@ -47,6 +48,11 @@ const proxyHeaders = route => ({ ...route.request().headers(), "x-claim-platform
 const withProxy = route => route.continue({ headers: proxyHeaders(route) });
 
 async function enterLive(page) {
+  if (liveOnly) {
+    await button(page, "进入现场互动").click();
+    await page.getByRole("heading", { name: "双端现场互动" }).waitFor();
+    return;
+  }
   if (await button(page, "暂停").isVisible()) await button(page, "暂停").click();
   await move(page, v4Duration - .6);
   assert.equal(await page.locator("#live-stage").isVisible(), false);
@@ -136,6 +142,7 @@ async function pairedPhones(manager) {
   await act(advisor, "firstReply", "我来核对查勘安排。");
   await act(customer, "self");
 
+  const exerciseStarted = performance.now();
   // 等一轮查询刚结束，再发动作，覆盖接近完整五秒周期的刷新。
   await manager.waitForResponse(response => isQuality(new URL(response.url())) && response.ok());
   const accepted = await act(customer, "photo");
@@ -143,25 +150,44 @@ async function pairedPhones(manager) {
   const elapsed = Math.round(performance.now() - accepted);
   assert.ok(elapsed <= 6000, "真实合成事件在六秒内显示，实际 " + elapsed + " ms");
   await customer.getByText(/示例预检发现这张车损照片反光/).waitFor();
+  assert.equal(await customer.locator('[data-action="rephoto"]').count(), 1);
+  const openPhotoOrder = async () => {
+    await advisor.getByRole("button", { name: /^案件工单/ }).click();
+    return advisor.getByRole("dialog", { name: "案件工单" }).locator('[data-order="photos"]');
+  };
+  await waitText(await openPhotoOrder(), "等待前置动作");
+  await button(advisor, "关闭").click();
   await act(customer, "rephoto");
   await manager.locator(".live-customer [data-event=rephoto]").waitFor();
+  await waitText(manager.locator(".live-desk [data-event=rephoto]"), "收到合成补拍材料");
+  await waitText(await openPhotoOrder(), "已完成");
+  await button(advisor, "关闭").click();
   const survey = manager.locator(".live-desk [data-event=photoConfirmed]");
   await waitText(survey, "演练岗位 · 后台模拟");
   await customer.getByText(/后台模拟.*查勘员已确认材料齐全/).waitFor();
   await button(customer, "转人工").click();
   await act(advisor, "humanClaim");
-  await act(advisor, "humanReply", "我已接手，下一步核对查勘进度。");
+  const nextStep = "我已接手，下一步核对查勘进度。";
+  await act(advisor, "humanReply", nextStep);
+  await customer.getByText(nextStep, { exact: true }).waitFor();
   await button(advisor, "约定下次反馈").click();
   await button(advisor, "发送反馈约定").click();
   await customer.getByText("下次反馈约定", { exact: false }).first().waitFor();
   await waitText(manager.locator(".live-promises"), "等待反馈");
+  await waitText(manager.locator(".live-desk [data-event=humanClaim]"), "认领人工接手");
+  await waitText(manager.locator(".live-desk [data-event=humanReply]"), "发送处理安排");
+  assert.match(await manager.locator(".live-desk [data-event=humanClaim] time").textContent(), /^\d\d:\d\d:\d\d$/);
+  assert.match(await manager.locator(".live-promises li").first().textContent(), /\d\d:\d\d:\d\d 前反馈/);
+  assert.ok(performance.now() - exerciseStarted < 240_000, "两段必演操作未在四分钟内完成");
+  console.log("Chrome 两段必演：顾问工单从待补拍更新为已完成；客户收到人工回应与约定，经理同案可见。自动走查 " +
+    Math.round((performance.now() - exerciseStarted) / 1000) + " 秒。");
   const followup = "我已核对本次合成近照，查勘已确认材料齐全，下一步联系定损人员。";
   await advisor.getByRole("button", { name: /^反馈进展/ }).click();
   await advisor.locator("dialog textarea").fill(followup);
   await button(advisor, "发送跟进结果").click();
   await customer.getByText("跟进反馈：" + followup, { exact: true }).waitFor();
   await manager.getByText(/^按约发送 /).waitFor();
-  assert.doesNotMatch(await result(manager).innerText(), /我已核对|RM-|fixture/);
+  assert.doesNotMatch(await result(manager).innerText(), /我已接手|我已核对|RM-|fixture/);
   assert.equal(await result(manager).locator("img").count(), 0);
   await Promise.all([customer.close(), advisor.close()]);
   console.log("Chrome 三会话同案补拍、查勘、人工接手和反馈通过。提交至大屏 " + elapsed + " ms");
@@ -221,7 +247,17 @@ try {
   // 默认转发到真实本机项目，只在特定失配、迟到和失败用例中改变传输响应。
   let intercept;
   await manager.route(isQuality, route => intercept?.(route) ?? withProxy(route));
-  await playback(manager);
+  if (liveOnly) {
+    await manager.goto(path);
+    assert.equal(await manager.locator("#live-stage").isVisible(), false);
+    await move(manager, 120);
+    await enterLive(manager);
+    await button(manager, "返回路演").click();
+    assert.equal(await manager.locator("#elapsed").textContent(), "02:00");
+    await enterLive(manager);
+  } else {
+    await playback(manager);
+  }
   assert.equal(outbound.length, 0);
   assert.equal(await result(manager).isVisible(), false);
 
@@ -321,7 +357,7 @@ try {
   const unauthorized = await open("c02", viewport);
   await unauthorized.route(isQuality, withProxy);
   await unauthorized.goto(path, { waitUntil: "domcontentloaded" });
-  await assetWait(unauthorized);
+  if (!liveOnly) await assetWait(unauthorized);
   assert.equal(await unauthorized.locator("body").evaluate(node => node.scrollWidth > innerWidth), false);
   await enterLive(unauthorized);
   await choose(unauthorized);
@@ -329,7 +365,8 @@ try {
   await Promise.all([manager.close(), unauthorized.close()]);
   if (process.env.V4_NATURAL === "1") await natural();
   assert.deepEqual(errors, []);
-  console.log("Chrome V4 原速、选段、冷启动、同页实操、权限及清屏通过。");
+  console.log(liveOnly ? "Chrome V4 现场快捷入口、同案实操、权限及清屏通过。"
+    : "Chrome V4 原速、选段、冷启动、同页实操、权限及清屏通过。");
 } finally {
   try {
     await browser?.close();
