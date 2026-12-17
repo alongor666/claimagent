@@ -36,7 +36,7 @@ export interface ProactiveReconcileSummary {
  */
 export function reconcileProactiveTriggers(
   db: DatabaseSync,
-  input: { wallNow: number; workOrderNow: number },
+  input: { wallNow: number; workOrderNow: number; leadSeconds?: number },
 ): ProactiveReconcileSummary {
   const summary: ProactiveReconcileSummary = { rooms: 0, scheduled: {} };
   const bump = (kind: ProactiveTriggerKind) => {
@@ -61,7 +61,7 @@ export function reconcileProactiveTriggers(
         caseId,
         roomId,
         promiseDueAt: promise.dueAt,
-        leadSeconds: PROMISE_LEAD_SECONDS,
+        leadSeconds: input.leadSeconds ?? PROMISE_LEAD_SECONDS,
       });
       if (registered.status === "scheduled") bump("promise_pre_alert");
     }

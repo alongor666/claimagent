@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { types } from "node:util";
 import { openAgentProposals } from "./agent-proposals";
 import { openDomainEvents } from "./domain-events";
 import { openScheduledTriggers } from "./scheduled-triggers";
@@ -158,15 +159,22 @@ export function openCoreStores(db: DatabaseSync) {
     agentProposals,
     scheduledTriggers,
     withTransaction<T>(fn: () => T): T {
+      if (types.isAsyncFunction(fn)) throw new TypeError("事务回调必须同步完成");
       const nested = savepointDepth > 0 || Boolean((db as { isTransaction?: boolean }).isTransaction);
-      const spName = `core_sp_${++savepointDepth}`;
+      const spName = `core_sp_${savepointDepth + 1}`;
       if (nested) {
         db.exec(`SAVEPOINT ${spName}`);
       } else {
         db.exec("BEGIN IMMEDIATE");
       }
+      savepointDepth += 1;
       try {
         const result = fn();
+        if (result !== null && (typeof result === "object" || typeof result === "function") &&
+            "then" in result && typeof result.then === "function") {
+          if (types.isPromise(result)) void result.catch(() => undefined);
+          throw new TypeError("事务回调必须同步完成");
+        }
         if (nested) {
           db.exec(`RELEASE SAVEPOINT ${spName}`);
         } else {
@@ -186,7 +194,7 @@ export function openCoreStores(db: DatabaseSync) {
         }
         throw error;
       } finally {
-        savepointDepth = Math.max(0, savepointDepth - 1);
+        savepointDepth -= 1;
       }
     },
   };

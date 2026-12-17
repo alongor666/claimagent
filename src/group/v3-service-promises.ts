@@ -6,6 +6,7 @@ export interface ServicePromise {
   promisedAt?: number;
   sentAt?: number;
   remindedAt?: number;
+  adapterRequest?: { id: string; fingerprint: string };
 }
 
 export function dueTime(dueAt: number) {

@@ -489,8 +489,12 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
   return performAction(roomId, role, input);
 }
 
+export function registerAdapterPromise(roomId: string, requestId: string, seconds: 60 | 120 | 300, fingerprint: string) {
+  return applyPromise(roomId, "adjuster", { action: "promise", requestId, seconds }, fingerprint);
+}
+
 // 主动反馈独立于流程节点，不能代替首回、推进后台或重置交接计时。
-function applyPromise(roomId: string, role: GroupRole, input: Record<string, unknown>) {
+function applyPromise(roomId: string, role: GroupRole, input: Record<string, unknown>, adapterFingerprint?: string) {
   if (role !== "adjuster") return reject(403, "仅顾问可办理主动反馈");
   const requestId = input.requestId;
   if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) return reject(400, "反馈请求无效");
@@ -498,7 +502,17 @@ function applyPromise(roomId: string, role: GroupRole, input: Record<string, unk
     const run = getJourney(roomId);
     const room = getRoom(roomId);
     if (!room || !run?.packId) return reject(403, "仅适用于多群演练");
-    if (findMessageByTransaction(roomId, role, requestId)) return;
+    const recorded = adapterFingerprint === undefined ? undefined :
+      run.promises?.find(promise => promise.adapterRequest?.id === requestId);
+    const existing = findMessageByTransaction(roomId, role, requestId);
+    if (existing) {
+      if (adapterFingerprint === undefined) return;
+      if (recorded?.adapterRequest?.fingerprint === adapterFingerprint) return recorded.dueAt;
+      return reject(409, "请求编号已用于其他操作或参数");
+    }
+    if (adapterFingerprint !== undefined && (recorded || run.events.some(event => event.requestId === requestId))) {
+      return reject(409, "请求编号已用于其他操作");
+    }
     if (!has(run, "joined") || !has(run, "firstReply") || (has(run, "human") && !has(run, "humanReply"))) {
       return reject(409, "请先完成入群和首次有效回复");
     }
@@ -512,7 +526,19 @@ function applyPromise(roomId: string, role: GroupRole, input: Record<string, unk
       if (seconds !== 60 && seconds !== 120 && seconds !== 300) return reject(400, "请选择演练反馈时间");
       const dueAt = now + seconds * 1000;
       post(room, role, `我会在北京时间 ${dueTime(dueAt)} 前主动向您反馈进展，您不用反复询问。`, requestId);
-      promises.push({ dueAt, promisedAt: now });
+      promises.push({
+        dueAt,
+        promisedAt: now,
+        ...(adapterFingerprint === undefined ? {} : { adapterRequest: { id: requestId, fingerprint: adapterFingerprint } }),
+      });
+      save(roomId, run);
+      if (adapterFingerprint !== undefined &&
+          (!findMessageByTransaction(roomId, role, requestId) || !getJourney(roomId)?.promises?.some(promise =>
+            promise.adapterRequest?.id === requestId && promise.adapterRequest.fingerprint === adapterFingerprint &&
+            promise.dueAt === dueAt))) {
+        return reject(503, "主动反馈约定缺少落库回执");
+      }
+      return dueAt;
     } else {
       if (!pending || pending.dueAt !== input.dueAt) return reject(409, "反馈约定已变化，请刷新");
       const message = typeof input.message === "string" ? input.message.trim() : "";
@@ -1085,7 +1111,8 @@ export function journeyManagerSnapshot(roomId: string, packId: string, asOf: num
     }));
   return {
     events: timeline, standIn: run.standIn, escalations: run.escalations ?? [],
-    promises: run.promises ?? [], ratings: readRatings(roomId),
+    promises: (run.promises ?? []).map(({ adapterRequest: _adapterRequest, ...promise }) => promise),
+    ratings: readRatings(roomId),
     feedback: feedbackStatus(run), workOrders,
   };
 }
