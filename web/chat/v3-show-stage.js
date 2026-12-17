@@ -73,7 +73,7 @@ function introduction(index, line, v4) {
 }
 
 const speakers = { c: "客户", w: "理赔顾问", a: "精灵 AI" };
-function stageLayout() {
+function stageLayout(v4) {
   const stage = el("div", "simulation");
   const title = el("div", "scene-heading");
   title.append(el("span", "eyebrow"), el("h1"), el("small", "", "合成演练"));
@@ -91,6 +91,7 @@ function stageLayout() {
   chat.append(bar, stream, actions, compose);
   pair.append(chat, el("aside", "desk"));
   stage.append(title, pair);
+  if (v4) stage.append(el("p", "v4-rehearsal-boundary", "未接入公司业务系统，案情、资料与回执均为合成。"));
   return stage;
 }
 
@@ -100,17 +101,17 @@ function bottom(box) {
 
 // 与资料包一致的现场、反光和清晰视图，只在浏览器生成。
 const photos = new Map();
-function imageReceipt(view) {
+function imageReceipt(view, label = view) {
   const node = el("div", "thumbnail");
   const img = el("img");
   img.alt = "合成示意 · " + view;
   if (!photos.has(view)) photos.set(view, generateSyntheticClaimPhoto({ view }).catch(() => null));
   photos.get(view).then(data => { if (data) img.src = data; });
-  node.append(img, el("small", "", view));
+  node.append(img, el("small", "", label));
   return node;
 }
 
-function chatContent(stage, cues, t) {
+function chatContent(stage, cues, t, v4) {
   const group = t >= 236;
   const stream = stage.querySelector(".stream");
   stage.querySelector(".contact b").textContent = group ? "专属理赔服务群 · 3 人" : t >= 210 ? "联系理赔顾问" : "电话报案 · 通话摘录";
@@ -142,7 +143,7 @@ function chatContent(stage, cues, t) {
   for (const { role, text, action, photos } of log.slice(stream.childElementCount)) {
     if (photos) {
       const receipt = el("div", "receipt");
-      receipt.append(...photos.map(imageReceipt));
+      receipt.append(...photos.map(view => imageReceipt(view, v4 && view === "现场全景" ? "合成全景示意 · 未实际提交" : view)));
       stream.append(receipt);
     } else if (action) {
       const card = el("div", "invitation");
@@ -177,7 +178,7 @@ function rows(panel, title, details) {
   panel.append(list);
 }
 
-function orders(panel, t) {
+function orders(panel, t, v4) {
   const time = Date.UTC(2026, 0, 1, 2);
   const head = t >= 430 ? 3 : t >= 422 ? 2 : t >= 414 ? 1 : 0;
   const complete = t >= 439;
@@ -197,7 +198,7 @@ function orders(panel, t) {
     rows(panel, "演练时钟 · 独立推演", [["满 3 小时", "责任岗位", head === 1 ? "orange" : ""],
       ["满 18 小时", "机构理赔经理", head === 2 ? "red" : ""], ["超过 24 小时", "分公司管理岗", head === 3 ? "black" : ""]]);
   } else if (t >= 369 && t < 378) {
-    rows(panel, "已办凭证", [["查勘", "照片已确认"], ["核损", "09:55 维修清单已通过"]]);
+    rows(panel, "已办凭证", [["查勘", v4 ? "后台模拟查勘确认" : "照片已确认"], ["核损", "09:55 维修清单已通过"]]);
   } else {
     rows(panel, "动作与完成", [["内部协调", t >= 387 ? "已联系理算岗" : "顾问跟进中"],
       ["完成条件", complete ? "已回填复核结果" : t >= 395 ? "仅有联系记录 · 尚待凭证" : "等待复核结果"]]);
@@ -225,8 +226,11 @@ function desk(panel, index, t, v4) {
     if (t >= 282) keys.push("rephoto");
     if (t >= 283) keys.push("photoConfirmed");
     const checklist = materials({ role: "adjuster", events: keys.map(key => ({ key })), actions: [] });
-    panel.append(el("h2", "", "影像检查 · 全景已保留"), checklist.querySelector(".material-checks"),
-      el("p", "footnote", t < 283 ? "已提交的照片保留，只需要补齐缺项。" : "照片已经核实，继续核对维修项目。"));
+    const note = t < 283
+      ? (v4 ? "全景为合成示意。现场操作以实际上传凭证为准。" : "已提交的照片保留，只需要补齐缺项。")
+      : (v4 ? "后台模拟查勘确认，继续核对维修项目。" : "照片已经核实，继续核对维修项目。");
+    panel.append(el("h2", "", v4 ? "影像预检 · 合成示意" : "影像检查 · 全景已保留"),
+      checklist.querySelector(".material-checks"), el("p", "footnote", note));
   } else if (index === 6) {
     rows(panel, "自助查勘 · 材料清单", [["查勘方式", t < 257 ? "自助或到场，可选" : "客户选择自助"],
       ["车辆全景", "待拍摄"], ["受损近照", "待拍摄"], ["查勘员核实", "等待材料", "em"]]);
@@ -239,7 +243,7 @@ function desk(panel, index, t, v4) {
       ["首次有效回复", t >= 350 ? "核对扣减，群内反馈" : "等待处理安排"]]);
     panel.append(el("p", "footnote", "演练规则 · 30 秒未认领提醒替班，60 秒未有效回复升级主管，120 秒继续上报。"));
   } else if (index < 11) {
-    orders(panel, t);
+    orders(panel, t, v4);
   } else if (t < 466) {
     rows(panel, "核赔与支付分离", [["复核说明", "顾问已回复"], ["客户确认", t >= 453 ? "已确认" : "待确认"],
       ["付款状态", t >= 459 ? "已发起 · 待回执" : "待办理"]]);
@@ -305,10 +309,11 @@ function recapStage(chapter, v4) {
 
 let lastIndex, lastCue, lastStep;
 const changes = [232, 269, 282, 346, 439, 454, 470];
+const v4Changes = [...changes, 283].sort((a, b) => a - b);
 const observe = new ResizeObserver(entries => entries.forEach(({ target }) => bottom(target)));
 export function renderStage(stage, index, cue, next, t, cues, { v4 = false } = {}) {
   const changed = index !== lastIndex;
-  const step = changes.findLast(s => s <= t);
+  const step = (v4 ? v4Changes : changes).findLast(s => s <= t);
   if (index < 4) {
     if (changed || lastCue !== cue) {
       observe.disconnect();
@@ -316,13 +321,13 @@ export function renderStage(stage, index, cue, next, t, cues, { v4 = false } = {
     }
   } else if (index < originalScenes.length) {
     if (lastIndex == null || lastIndex < 4 || lastIndex >= originalScenes.length) {
-      stage.replaceChildren(stageLayout());
+      stage.replaceChildren(stageLayout(v4));
       observe.observe(stage.querySelector(".stream"));
     }
     if (changed || cue !== lastCue || step !== lastStep) {
       stage.querySelector(".scene-heading .eyebrow").textContent = String(index + 1).padStart(2, "0") + "　/　" + (scenes.length - Number(v4));
       stage.querySelector("h1").textContent = scenes[index].title;
-      chatContent(stage, cues, t);
+      chatContent(stage, cues, t, v4);
       desk(stage.querySelector(".desk"), index, t, v4);
     }
     typing(stage, next, t);

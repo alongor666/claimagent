@@ -52,6 +52,7 @@ async function enterLive(page) {
   assert.equal(await page.locator("#live-stage").isVisible(), false);
   await button(page, "继续").click();
   await page.getByRole("heading", { name: "双端现场互动" }).waitFor({ timeout: 8000 });
+  await waitText(page.locator("#live-stage"), "未接入公司业务系统，案情、资料与回执均为合成。影像提交以手机上的上传凭证为准。");
   assert.equal(page.url(), path);
   assert.equal(await page.locator("iframe").count(), 0);
   assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
@@ -81,6 +82,20 @@ async function playback(page) {
   await button(page, "选段").click();
   await page.getByRole("button", { name: /从需求走到可操作的原型/ }).click();
   assert.equal(await page.locator("#line").textContent(), v4Narration.get(130));
+  const photoScene = (await page.locator("#chapters button").allTextContents()).findIndex(text => text.includes(scenes[6].title));
+  assert.ok(photoScene >= 0);
+  await button(page, "选段").click();
+  await page.locator("#chapters button").nth(photoScene).click();
+  await waitText(page.locator("#stage"), "未接入公司业务系统，案情、资料与回执均为合成。");
+  const point = (source) => {
+    const right = v4Anchors.findIndex(anchor => anchor[0] > source);
+    const [from, to] = v4Anchors.slice(right - 1, right + 1);
+    return from[1] + (source - from[0]) * (to[1] - from[1]) / (to[0] - from[0]);
+  };
+  await move(page, point(270));
+  await waitText(page.locator("#stage"), "合成全景示意 · 未实际提交");
+  await move(page, point(284));
+  await waitText(page.locator("#stage"), "后台模拟查勘确认，继续核对维修项目。");
   await button(page, "制作彩蛋").click();
   await page.getByRole("heading", { name: /这场演示是怎么做出来的/ }).waitFor();
   assert.equal(await page.locator("#line").textContent(), v4Narration.get(951));
@@ -209,6 +224,20 @@ try {
   await playback(manager);
   assert.equal(outbound.length, 0);
   assert.equal(await result(manager).isVisible(), false);
+
+  let frozenSnapshot;
+  intercept = async route => {
+    if (!frozenSnapshot) {
+      const response = await route.fetch({ headers: proxyHeaders(route) });
+      frozenSnapshot = await response.json();
+    }
+    await route.fulfill({ status: 200, json: frozenSnapshot });
+  };
+  await choose(manager);
+  await waitText(result(manager), "合成演练 · 02 组");
+  await expectCleared(manager, "实时记录未更新，请重新核对并选择。");
+  intercept = undefined;
+
   await choose(manager);
   await waitText(result(manager), "合成演练 · 02 组");
   await pairedPhones(manager);

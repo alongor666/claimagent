@@ -11,6 +11,8 @@
 .live-heading h1:focus { outline: none }
 #leave-live { color: var(--mint); border: 1px solid var(--line) }
 .live-intro,.live-guide,.live-status,.live-meta time { color: var(--muted) }
+.simulation { grid-template-rows: auto minmax(0,1fr) auto }
+.v4-rehearsal-boundary { color: var(--mint); font-size: .9em; margin-top: .45em }
 .live-guide { margin-block: .75rem 1.25rem }
 .live-guide summary { cursor: pointer; color: var(--mint) }
 .live-guide ol { margin-top: .5rem; padding-left: 1.5rem }

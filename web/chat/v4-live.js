@@ -22,7 +22,7 @@ const customerEvents = {
 const deskEvents = {
   groupCreated: "发出入群邀请",
   firstReply: "发送首次人工回应",
-  photoCheck: "执行合成影像预检",
+  photoCheck: "记录预设影像预检结果",
   rephoto: "收到合成补拍材料",
   onsite: "演练岗位确认查勘",
   photoConfirmed: "确认照片材料齐全",
@@ -149,8 +149,11 @@ export function mountLiveStage(section) {
       const payload = await response.json();
       if (pending !== request || !active || document.hidden) return;
       const snapshot = caseSnapshot(payload, selection);
-      if (!snapshot || (signature !== undefined && (snapshot.signature !== signature || snapshot.asOf < asOf))) {
+      if (!snapshot || (signature !== undefined && snapshot.signature !== signature)) {
         return clear("同案记录无法核对，请核对两部手机后重新选择。");
+      }
+      if (asOf !== undefined && snapshot.asOf <= asOf) {
+        return clear("实时记录未更新，请重新核对并选择。");
       }
       signature = snapshot.signature;
       asOf = snapshot.asOf;
