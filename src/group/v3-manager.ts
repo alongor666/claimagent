@@ -7,6 +7,7 @@ import { journeyManagerSnapshot } from "./journey";
 import { reconcileClaims } from "./manager-evidence";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { v3Packs } from "./v3-packs";
+import { managerExperience } from "./v3-experience-evidence";
 
 interface Access {
   batch: string;
@@ -56,6 +57,7 @@ function snapshot(batch: string) {
     return { id: pack_id, batch, title: v3Packs[pack_id].title, ...detail };
   });
   const report = reconcileClaims({ synthetic: true, batch, asOf, cases });
+  const experience = managerExperience(batch, rooms, asOf);
   const needs = knownNeeds.map(kind => {
     const groups = cases.flatMap(({ id, events }) => {
       const start = events.findIndex(event => event.key === kind.start);
@@ -70,6 +72,7 @@ function snapshot(batch: string) {
   });
   return {
     asOf, totals: report.totals, needs, notReady: report.notReady,
+    ...(experience ? { experience } : {}),
     cases: report.cases.map((row, index) => {
       const { title, events, workOrders, feedback } = cases[index];
       return { ...row, title, events, workOrders, feedback };

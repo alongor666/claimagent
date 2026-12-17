@@ -8,6 +8,7 @@ import { authenticateToken, getRoom, inGroupTransaction, issueRoleToken, revokeR
 import type { AuthSession, GroupRole } from "./types";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { v3Packs } from "./v3-packs";
+import { initV3Experience } from "./v3-experience-evidence";
 import { managerQuality } from "./v3-manager";
 
 interface Seat { packId: string; customer: string; adjuster: string; simulate?: GroupRole }
@@ -114,6 +115,7 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   const config = path ? loadConfig(path) : null;
   provision(config);
   activeBatch = config?.batch;
+  initV3Experience(activeBatch);
 
   // 旧群保留原会话。新群的每次访问（含图片和实时票据）同时验证平台身份与角色。
   const identify: express.RequestHandler = async (req, res, next) => {

@@ -5,6 +5,7 @@ import { v3Packs } from "../src/group/v3-packs";
 import { getDb, initStore } from "../src/store";
 import { initGroupStore, revokeRoleTokens } from "../src/group/store";
 import { applyJourneyAction, getJourney, journeyQualitySnapshot, journeySnapshot, scanV3Services, setStandIn, startJourney, talkInJourney } from "../src/group/journey";
+import { confirmExperienceDisplay, initV3Experience, managerExperience } from "../src/group/v3-experience-evidence";
 
 vi.hoisted(() => { process.env.DB_PATH = ":memory:"; });
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
@@ -55,6 +56,38 @@ function advance(ms: number, batch: string) {
   scanV3Services(notify, batch);
   return notify;
 }
+
+it.each(["invited", "independent", "unverified", "simulated"] as const)("结案后按独立邀评回执记录 %s 评分归属", linkage => {
+  const batch = crypto.randomUUID();
+  vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+  initV3Experience(batch);
+  const id = launch("01", batch);
+  setStandIn(id, "customer");
+  advance(4000, batch);
+  act(id, "adjuster", "groupCreated");
+  advance(4000, batch);
+  act(id, "adjuster", "firstReply", "我在核对查勘安排。");
+  for (let step = 0; step < 16; step++) advance(12_000, batch);
+  act(id, "adjuster", "closed");
+  expect(journeySnapshot(id, "customer").experienceTargets).toBeUndefined();
+  if (linkage !== "simulated") setStandIn(id, null);
+  const report = () => managerExperience(batch, [{ room_id: id, pack_id: "01" }], Date.now())!;
+  expect(report().totals.invitationDelivery).toEqual({ numerator: 0, denominator: 1 });
+  if (linkage === "simulated") {
+    advance(4000, batch);
+    expect(report().cases[0].rating).toBeNull();
+    return;
+  }
+  const invitation = journeySnapshot(id, "customer").experienceTargets![0];
+  expect(invitation).toMatchObject({ kind: "invitation", seen: false });
+  if (linkage === "invited") expect(confirmExperienceDisplay(id, invitation.messageId)).toBe(true);
+  const extra = linkage === "independent" ? {} : { invitationId: invitation.messageId };
+  act(id, "customer", "good", "", { ratings: [5, 4, 5, 4], ...extra });
+  const result = report();
+  expect(result.cases[0].rating?.linkage).toBe(linkage);
+  expect(result.totals.invitedRating).toEqual(linkage === "invited" ? { numerator: 1, denominator: 1 } : { numerator: 0, denominator: 0 });
+  expect(result.totals.independentRatings).toBe(linkage === "independent" ? 1 : 0);
+});
 
 describe("V3 主动反馈", () => {
   const register = (id: string, seconds = 60, requestId = crypto.randomUUID()) =>
