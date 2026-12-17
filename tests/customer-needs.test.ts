@@ -87,4 +87,19 @@ describe("合成客户需求", () => {
     });
     expect(output).not.toContain("赔款什么时候到账");
   });
+
+  it("独立复跑合成诊断并输出可对账的识别偏差", () => {
+    const output = execFileSync(process.execPath, ["--import", "tsx", "scripts/evaluate-customer-needs.ts", "--diagnostic"], { encoding: "utf8" });
+    const report = JSON.parse(output);
+    expect(report).toMatchObject({
+      dataset: "合成口语与否定诊断",
+      samples: 12,
+      exactMatches: { denominator: 12 },
+      riskRecall: { denominator: 5 },
+    });
+    expect(report.exactMatches.numerator + report.mismatches.length).toBe(12);
+    expect(report.riskRecall.numerator + report.riskMisses.length).toBe(5);
+    expect(report).not.toHaveProperty("sampleProjection");
+    expect(output).not.toContain("给我接个活人");
+  });
 });
