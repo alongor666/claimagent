@@ -34,5 +34,12 @@ dd { margin:0 0 10px; color:var(--quiet); }
 #needs { padding-inline-start:20px; }
 #detail { margin-top:16px; }
 #detail summary { cursor:pointer; padding:8px 0; }
+#improvement-panel { border-top:1px solid var(--line); margin-top:18px; padding-top:15px; }
+#improvement-panel form { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
+#improvement-panel label { display:grid; align-content:start; gap:4px; min-width:0; }
+#improvement-panel select { width:100%; font:inherit; padding:6px; background:#172f46; color:inherit; }
+#improvement-panel form :is(p,button) { grid-column:1/-1; }
+#improvement-panel form button { justify-self:start; }
+.improvement-record { border-top:1px solid var(--line); padding-top:10px; margin-top:12px; }
 #queue[hidden], #live[hidden] { display:none; }
 @media (max-width:450px) { #live .measures { grid-template-columns:1fr; } }

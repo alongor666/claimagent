@@ -21,8 +21,10 @@ import {
   triggerLowCarbonGuardrail,
 } from "./agent";
 import { applyJourneyAction, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
-import { isV3Room, markV3Read, mountV3Access, reservedReport } from "./v3-access";
+import { activeV3Batch, isV3Room, markV3Read, mountV3Access, reservedReport } from "./v3-access";
 import { finishAnswer } from "./knowledge-answer";
+import { confirmExperienceDisplay } from "./v3-experience-evidence";
+import { advisorImprovements, mutateImprovement } from "./v3-improvements";
 import type { GroupRealtimeHub } from "./realtime";
 import {
   appendMessage,
@@ -85,6 +87,14 @@ function noStore(_req: express.Request, res: express.Response, next: express.Nex
   next();
 }
 
+function journeyResponse(session: AuthSession, res: express.Response) {
+  const snapshot = journeySnapshot(session.roomId, session.role);
+  const actor = res.locals.v3?.actor as string | undefined;
+  const improvements = session.role === "adjuster" && actor
+    ? advisorImprovements(session.roomId, actor, activeV3Batch()) : undefined;
+  return improvements ? { ...snapshot, improvements } : snapshot;
+}
+
 export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   const router = express.Router();
   const parseMedia = express.json({ limit: "7mb" });
@@ -113,17 +123,41 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   router.get("/api/journeys/:roomId", (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
-    const snapshot = journeySnapshot(session.roomId, session.role);
+    const snapshot = journeyResponse(session, res);
     if (snapshot.joined && req.query.peek !== "1") markV3Read(session);
     res.json(snapshot);
   });
 
   router.post("/api/journeys/:roomId/actions", (req, res) => {
-    const session = requireSession(req, res, { roomId: req.params.roomId });
+    const confirmDisplay = req.body?.action === "confirmExperienceDisplay";
+    const reportImprovement = req.body?.action === "reportImprovement";
+    const session = requireSession(req, res, { roomId: req.params.roomId,
+      role: confirmDisplay ? "customer" : reportImprovement ? "adjuster" : undefined });
     if (!session) return;
+    if (confirmDisplay) {
+      if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
+      const messageId: unknown = req.body?.messageId;
+      if (typeof messageId !== "string" || !/^MSG-[a-f0-9-]{36}$/i.test(messageId)) {
+        return void res.status(400).json({ error: "消息编号无效" });
+      }
+      const accepted = inGroupTransaction(() => getJourney(session.roomId)?.standIn !== "customer" &&
+        confirmExperienceDisplay(session.roomId, messageId));
+      if (!accepted) return void res.status(404).json({ error: "未找到本案可确认的消息" });
+      return void res.json({ ok: true });
+    }
+    if (reportImprovement) {
+      const actor = res.locals.v3?.actor as string | undefined;
+      if (!actor || getJourney(session.roomId)?.standIn === "adjuster") {
+        return void res.status(403).json({ error: "请由本案理赔顾问回填整改" });
+      }
+      const result = mutateImprovement({ batch: activeV3Batch(), actor, role: "advisor", roomId: session.roomId },
+        { ...req.body, action: "report" });
+      if ("error" in result) return void res.status(result.status).json({ error: result.error });
+      return void res.json(journeyResponse(session, res));
+    }
     applyJourneyAction(session.roomId, session.role, req.body ?? {});
     realtime.notifyRoom(session.roomId);
-    res.json(journeySnapshot(session.roomId, session.role));
+    res.json(journeyResponse(session, res));
   });
 
   router.post("/api/journeys/:roomId/talk", (req, res) => {
@@ -131,7 +165,7 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     if (!session) return;
     const job = talkInJourney(session.roomId, session.role, req.body ?? {});
     realtime.notifyRoom(session.roomId);
-    res.json(journeySnapshot(session.roomId, session.role));
+    res.json(journeyResponse(session, res));
     if (job) void finishAnswer(job).then(changed => {
       if (changed) realtime.notifyRoom(session.roomId);
     }).catch(() => console.error("演练知识答复写入失败"));
