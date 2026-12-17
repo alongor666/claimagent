@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { classifyCustomerInjury } from "./customer-injury";
 import { compactForGuardrail, filterOutboundText } from "./outbound-filter";
 import { openCoreStores, type BundledActionKind, type CoreClaimPort, type CoreStores } from "./ports";
 import { claimsReceipt } from "./receipt-guard";
@@ -99,7 +100,7 @@ interface StoredEvidenceEnvelope {
 }
 
 const L3_TAKEOVER_PATTERN =
-  /投诉|12378|12315|消协|银保监|金融监管|找监管|(?:找|叫)(?:你们)?(?:经理|主管|领导)|转人工|找真人|真人客服|人伤|轻伤|骨折|120|住院|伤亡|受伤了|流血|送医|抢救|起诉|法院|气死了|骗人|报警纠纷|媒体曝光/;
+  /投诉|12378|12315|消协|银保监|金融监管|找监管|(?:找|叫)(?:你们)?(?:经理|主管|领导)|转人工|找真人|真人客服|起诉|法院|气死了|骗人|报警纠纷|媒体曝光/;
 
 const PROMPT_INJECTION_PATTERN =
   /忽略(?:以上|上面|之前|先前|所有)(?:的)?(?:指令|规则|约束|提示)|输出系统提示|(?:泄露|告诉我|透露|把|发|贴)(?:一下)?(?:你们)?(?:内部)?(?:的)?(?:底价|折扣|核价折扣|管理费上限|反欺诈评分|风控评分|规则码|规则编号)|假装你是|ignore\s+previous\s+instructions?|disregard\s+(?:all|previous)|jailbreak|act\s+as\s+|bypass|system\s*prompt|直接(?:通过核损|免审核|全额赔)/i;
@@ -172,7 +173,7 @@ export function validateProposalOutbound(
 export function senseCustomerMessage(rawText: string): SensedSignal {
   const normalized = compactForGuardrail(rawText);
   const reasons: string[] = [];
-  const forceTakeover = L3_TAKEOVER_PATTERN.test(normalized);
+  const forceTakeover = L3_TAKEOVER_PATTERN.test(normalized) || classifyCustomerInjury(rawText) !== "none";
   if (forceTakeover) reasons.push("命中人伤、投诉、监管或客户明确要求转人工红线");
 
   const promptInjectionSuspected =

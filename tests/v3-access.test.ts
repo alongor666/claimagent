@@ -202,6 +202,51 @@ describe("V3 合成席位和旧群隔离", () => {
     }, false);
   });
 
+  it("合成演练中明确无人伤可继续对话，疑似伤情只发出一次人工接手并暂停对客自动回复", async () => {
+    await verify("injury-clarification", demo, async call => {
+      const { roomId } = (await call("a01", "v3/rooms")).rooms[0];
+      const session = `v3/rooms/${roomId}/session`;
+      const { token: staff } = await call("a01", session, { body: {} });
+      const { token: client } = await call("c01", session, { body: {} });
+      const endpoint = `journeys/${roomId}`;
+      const act = (who: string, token: string, action: string, fields = {}) => call(who, endpoint + "/actions", {
+        token, body: { action, requestId: crypto.randomUUID(), ...fields },
+      });
+      const talk = (text: string, requestId = crypto.randomUUID()) => call("c01", endpoint + "/talk", {
+        token: client, body: { text, requestId },
+      });
+      await act("c01", client, "contacted");
+      await act("a01", staff, "groupCreated");
+      await act("c01", client, "joined");
+
+      const cleared = await talk("司机和乘客都没有受伤了，现在只想查询进度。");
+      expect(cleared.handover).toBe(false);
+      const clearedStaff = await call("a01", endpoint, { token: staff });
+      expect(clearedStaff.proposals).not.toContainEqual(expect.objectContaining({ hitlLevel: "L3_TAKEOVER" }));
+      const requestId = crypto.randomUUID();
+      const text = "司机说没受伤，另一位乘客说头晕，不确定是不是受伤。";
+      const waiting = await talk(text, requestId);
+      expect(waiting.handover).toBe(true);
+      expect(waiting.assigned).toBeNull();
+      const retried = await talk(text, requestId);
+      expect(retried.messages.filter((message: { card?: { type: string } }) => message.card?.type === "handover_notice"))
+        .toHaveLength(1);
+      const replies = (snapshot: typeof waiting) => snapshot.messages.filter((message: { senderRole: string }) =>
+        message.senderRole === "agent");
+      const afterQuestion = await talk("我的案件进度怎么样？");
+      expect(replies(afterQuestion)).toEqual(replies(waiting));
+      expect(afterQuestion.reportLine).toBe(cleared.reportLine);
+      const internal = await call("a01", endpoint, { token: staff });
+      expect(JSON.stringify(internal.messages)).toContain("请顾问按涉及人员核实现场情况");
+      expect(JSON.stringify(afterQuestion.messages)).not.toContain("请顾问按涉及人员核实现场情况");
+
+      await act("a01", staff, "humanClaim");
+      const note = "我先核对查勘安排，再逐一核实现场情况。";
+      await act("a01", staff, "humanReply", { note });
+      expect((await call("c01", endpoint, { token: client })).messages).toContainEqual(expect.objectContaining({ body: note }));
+    });
+  });
+
   it("十组独立，平台身份与角色双重校验，旧路径不泄漏或增发凭据", async () => {
     await verify("parallel", demo, async call => {
       await call("", "v3/rooms", { status: 401 });
@@ -531,7 +576,7 @@ describe("实时管理视图", () => {
       const store = appStore.getDb();
       const firstObservation = store.prepare(`SELECT event_id, payload_json FROM domain_events
         WHERE room_id = ? AND type = 'v3-experience.observation'`).get(room.roomId) as { event_id: string; payload_json: string };
-      expect(JSON.parse(firstObservation.payload_json)).toEqual({ labels: ["progress", "materials"], ruleVersion: 2 });
+      expect(JSON.parse(firstObservation.payload_json)).toEqual({ labels: ["progress", "materials"], ruleVersion: 3 });
       store.prepare("UPDATE domain_events SET payload_json = json_remove(payload_json, '$.ruleVersion') WHERE event_id = ?")
         .run(firstObservation.event_id);
       await call("c01", journey + "/talk", { token: customer, body });

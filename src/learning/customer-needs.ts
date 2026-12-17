@@ -1,3 +1,5 @@
+import { classifyCustomerInjury } from "../core/customer-injury";
+
 const servicePatterns = {
   progress: /进[度展]|办到哪|走到哪|到哪一步|处理到哪|案件状态/,
   materials: /补[传交拍]|上传|拍照|(?:缺|少|要|需|提交|提供|准备).{0,8}(?:资料|材料|证件|发票|照片)|(?:资料|材料|证件|发票|照片).{0,8}(?:提交|提供|补)/,
@@ -9,22 +11,21 @@ const servicePatterns = {
 
 const riskPatterns = {
   complaint: /投诉|举报|监管介入|(?:向|找|联系)(?:金融|保险)?监管(?:部门|机构|机关)(?:申诉|反映)/g,
-  injury: /人伤|受(?:了)?伤|伤者|伤亡|救护车|流血|撞到人|撞了人|出血|住院|(?:头部?|额头|脑袋)(?:被)?(?:撞|磕)破/g,
   handoff: /转(?:接)?人工|找人工|人工(?:客服|坐席|处理|服务)|(?:接(?:通)?|转(?:接)?|换(?:成)?|找)(?:一?个)?(?:活人|真人)|真人客服|找顾问|找理赔员|找经理|让.{0,5}(顾问|理赔员).{0,5}(联系|回电)/g,
 };
 
-type Risk = keyof typeof riskPatterns;
+const riskOrder = ["complaint", "injury", "handoff"] as const;
+type Risk = typeof riskOrder[number];
 export type CustomerNeed = keyof typeof servicePatterns | Risk;
-export const customerNeedsRuleVersion = 2;
+export const customerNeedsRuleVersion = 3;
 
 export const customerNeeds = [
-  ...Object.keys(servicePatterns), ...Object.keys(riskPatterns),
+  ...Object.keys(servicePatterns), ...riskOrder,
 ] as CustomerNeed[];
 
 const request = /[?？]|请|麻烦|帮我|想问|想查|想知道|查一下|怎么|如何|何时|什么时候|多久|能否|能不能|可不可以|为什么|哪|几天|还没|没收到|等了|等到现在|吗|要[交补办换]/;
 const riskDenial = /(?:不是要|不用|别|没人|无人|无|(?:不|没(?:有)?|并未|未)(?:打算|准备|考虑|需要|想|要|会)?)(?:再)?(?:去)?(?:找|转(?:接)?)?(?:发现|发生|出现)?(?:任何|一(?:名|个)?)?(?:有人|人员|人)?$/;
 const doubleNegation = /(?:不是|并非|不能|不得)$/;
-const ambulanceDidNotCome = /^(?:并)?(?:没有|没|未)(?:来|到|出车|过来)(?:了)?$/;
 const complaintReferral = /(?:保险监管部门|管[^，,。！？!?]{0,8}保险的部门)[^，,。！？!?]{0,10}(?:电话|联系方式)[^。！？!?；;\n]{0,18}我(?:们)?(?:想|要|准备)(?:向.{0,6})?反映/;
 
 function hasAffirmedRisk(clause: string, pattern: RegExp): boolean {
@@ -33,8 +34,6 @@ function hasAffirmedRisk(clause: string, pattern: RegExp): boolean {
     const before = clause.slice(0, match.index).trimEnd();
     const denial = riskDenial.exec(before);
     if (denial && !doubleNegation.test(before.slice(0, denial.index))) continue;
-    const after = clause.slice(match.index + match[0].length).trimStart();
-    if (match[0] === "救护车" && ambulanceDidNotCome.test(after)) continue;
     return true;
   }
   return false;
@@ -43,15 +42,16 @@ function hasAffirmedRisk(clause: string, pattern: RegExp): boolean {
 export function identifyCustomerNeeds(text: string): { labels: CustomerNeed[]; risks: Risk[]; reviewRequired: boolean } {
   const normalized = text.normalize("NFKC");
   const clauses = normalized.split(/[，,。！!；;\n]+|但(?:是)?|不过|然而/).map(value => value.trim());
-  const risks = (Object.keys(riskPatterns) as Risk[]).filter(risk =>
-    clauses.some(clause => hasAffirmedRisk(clause, riskPatterns[risk]))
-      || (risk === "complaint" && complaintReferral.test(normalized)),
-  );
+  const injury = classifyCustomerInjury(normalized);
+  const risks = riskOrder.filter(risk => risk === "injury"
+    ? injury === "affirmed"
+    : clauses.some(clause => hasAffirmedRisk(clause, riskPatterns[risk]))
+      || (risk === "complaint" && complaintReferral.test(normalized)));
   const requestedText = clauses.filter(clause => request.test(clause));
   const labels = (Object.keys(servicePatterns) as (keyof typeof servicePatterns)[]).filter(label =>
     requestedText.some(clause => servicePatterns[label].test(clause)),
   );
-  return { labels: [...labels, ...risks], risks, reviewRequired: risks.length > 0 };
+  return { labels: [...labels, ...risks], risks, reviewRequired: risks.length > 0 || injury === "possible" };
 }
 
 interface EventScope {

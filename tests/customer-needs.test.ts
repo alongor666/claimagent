@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { classifyCustomerInjury } from "../src/core/customer-injury";
 import { identifyCustomerNeeds, projectCustomerNeeds, type NeedObservation } from "../src/learning/customer-needs";
 
 const first: NeedObservation = {
@@ -50,6 +51,23 @@ describe("合成客户需求", () => {
       .toEqual({ labels: ["inspection"], risks: [], reviewRequired: false });
     expect(identifyCustomerNeeds("勘查人员什么时候到现场？").labels).toEqual(["inspection"]);
     expect(identifyCustomerNeeds("到现在还没有收到那笔钱，能催办吗？").labels).toEqual(["payment", "follow_up"]);
+  });
+
+  it.each([
+    ["没有人流血，但另一个人说手指被玻璃割开了。", "affirmed"],
+    ["司机没伤乘客的额头磕破了。", "affirmed"],
+    ["没有司机和乘客受伤，车辆外壳破了。", "none"],
+    ["我不确定乘客是否受伤，司机说自己没事。", "possible"],
+    ["副驾驶说没事，另一位乘员说胸闷。", "possible"],
+    ["已经有乘客被送上救护车。", "affirmed"],
+    ["不用叫救护车，人员已确认平安。", "none"],
+  ])("按人物范围区分伤情线索：%s", (message, expected) => {
+    expect(classifyCustomerInjury(message)).toBe(expected);
+  });
+
+  it("疑似伤情进入人工核实，且分类结果区分伤情自述与主动转人工", () => {
+    expect(identifyCustomerNeeds("不清楚有没有乘客受伤。"))
+      .toEqual({ labels: [], risks: [], reviewRequired: true });
   });
 
   it("按案与意图去重，追问独立计数，未分类病例进入可观测分母", () => {
