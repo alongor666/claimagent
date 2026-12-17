@@ -215,7 +215,7 @@ async function resumeLateTrack() {
   });
   const resumedAt = await soundPosition(page);
   assert.ok(resumedAt >= mutedAt - .05 && resumedAt < mutedAt + .8, "启用配音时不会回跳或跳过当前字幕");
-  assert.equal(await page.locator("#line").textContent(), v4Narration.get(140));
+  assert.equal(await page.locator("#line").textContent(), v4Narration.get(140) ?? scenes[3].lines[1][2]);
   await page.close();
 }
 
