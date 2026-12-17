@@ -31,8 +31,11 @@ export function renderProposalBar(container, options) {
     proposal,
     deliveryMode = "direct",
     allowSimulatedCallback = false,
+    busy: externalBusy = false,
+    editing = false,
     onResolve,
     onEditLoad,
+    onCancelEdit,
     onStatus,
   } = options;
 
@@ -80,7 +83,8 @@ export function renderProposalBar(container, options) {
     const list = node("ul");
     for (const item of proposal.evidence) {
       const li = node("li");
-      li.append(node("strong", "", `${item.title} [${item.ref}]`), node("span", "", item.excerpt));
+      const title = item.ref ? `${item.title} [${item.ref}]` : String(item.title ?? "依据");
+      li.append(node("strong", "", title), node("span", "", item.excerpt));
       list.append(li);
     }
     details.append(list);
@@ -91,7 +95,7 @@ export function renderProposalBar(container, options) {
   const statusLine = node("small", "proposal-bar__status");
   statusLine.setAttribute("role", "status");
 
-  let busy = false;
+  let busy = Boolean(externalBusy);
   async function runAction(payload, triggerBtn) {
     if (busy) return;
     busy = true;
@@ -134,7 +138,13 @@ export function renderProposalBar(container, options) {
     controls.append(approveBtn);
   }
 
-  if (typeof onEditLoad === "function" && proposal.status === "pending") {
+  if (editing && typeof onCancelEdit === "function") {
+    const cancelBtn = node("button", "proposal-btn proposal-btn--secondary", "退出微调");
+    cancelBtn.type = "button";
+    cancelBtn.dataset.proposalAction = "cancel-edit";
+    cancelBtn.onclick = () => onCancelEdit();
+    controls.append(cancelBtn);
+  } else if (typeof onEditLoad === "function" && proposal.status === "pending") {
     const editBtn = node("button", "proposal-btn proposal-btn--secondary", "载入微调");
     editBtn.type = "button";
     editBtn.dataset.proposalAction = "edit";
@@ -147,6 +157,11 @@ export function renderProposalBar(container, options) {
   rejectBtn.dataset.proposalAction = "reject";
   rejectBtn.onclick = () => runAction({ action: "reject", rejectReason: "policy_mismatch", requestId: crypto.randomUUID() }, rejectBtn);
   controls.append(rejectBtn);
+
+  if (busy) {
+    for (const btn of controls.querySelectorAll("button")) btn.disabled = true;
+    statusLine.textContent = "正在提交…";
+  }
 
   card.append(controls, statusLine);
   container.append(card);

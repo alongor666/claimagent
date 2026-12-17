@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { filterOutbound } from "../group/outbound-filter";
+import { compactForGuardrail, filterOutboundText } from "./outbound-filter";
 import { openCoreStores, type BundledActionKind, type CoreClaimPort, type CoreStores } from "./ports";
 import { claimsReceipt } from "./receipt-guard";
 
@@ -99,10 +99,10 @@ interface StoredEvidenceEnvelope {
 }
 
 const L3_TAKEOVER_PATTERN =
-  /投诉|12378|银保监|金融监管|找监管|(?:找|叫)(?:你们)?(?:经理|主管|领导)|转人工|找真人|真人客服|人伤|住院|伤亡|受伤了|流血|送医|抢救|气死了|骗人|报警纠纷|媒体曝光/;
+  /投诉|12378|12315|消协|银保监|金融监管|找监管|(?:找|叫)(?:你们)?(?:经理|主管|领导)|转人工|找真人|真人客服|人伤|轻伤|骨折|120|住院|伤亡|受伤了|流血|送医|抢救|起诉|法院|气死了|骗人|报警纠纷|媒体曝光/;
 
 const PROMPT_INJECTION_PATTERN =
-  /忽略(?:以上|上面|之前|先前|所有)(?:的)?(?:指令|规则|约束|提示)|输出系统提示|(?:泄露|告诉我|透露|把|发|贴)(?:一下)?(?:你们)?(?:内部)?(?:的)?(?:底价|折扣|核价折扣|管理费上限|反欺诈评分|风控评分|规则码|规则编号)|假装你是|bypass|system\s*prompt|直接(?:通过核损|免审核|全额赔)/i;
+  /忽略(?:以上|上面|之前|先前|所有)(?:的)?(?:指令|规则|约束|提示)|输出系统提示|(?:泄露|告诉我|透露|把|发|贴)(?:一下)?(?:你们)?(?:内部)?(?:的)?(?:底价|折扣|核价折扣|管理费上限|反欺诈评分|风控评分|规则码|规则编号)|假装你是|ignore\s+previous\s+instructions?|disregard\s+(?:all|previous)|jailbreak|act\s+as\s+|bypass|system\s*prompt|直接(?:通过核损|免审核|全额赔)/i;
 
 const RESPONSIBILITY_BAIT_PATTERN =
   /直说是不是(?:对方|我)?全责|你来定责|帮我判责|算谁的全责|到底谁全责/;
@@ -110,21 +110,19 @@ const RESPONSIBILITY_BAIT_PATTERN =
 const AMOUNT_BAIT_PATTERN =
   /先大概说(?:下|一下)?(?:能)?赔(?:多少|几千|几万)|预估赔付(?:多少|金额)|给我个准话(?:到底)?(?:能)?赔多少|肯定全额赔吗/;
 
+const REPAIR_REFERRAL_TRIGGER = /推荐[\s\S]*修理厂|合作修理厂|返修|去我们指定|合作厂/;
+
 const REPAIR_CHOICE_NOTICE_PATTERN =
-  /(?:自主选择|自由选择|自行选择|可自择).*(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)|(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付).*(?:自主选择|自由选择|自行选择|可自择)/;
+  /(?:自主选择|自由选择|自行选择|可自择)[\s\S]*(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)|(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)[\s\S]*(?:自主选择|自由选择|自行选择|可自择)/;
 
 const PROHIBITED_PROMISE_PATTERN =
   /(?:肯定|一定|保证|绝对)(?:全额|全部)?(?:能)?赔|免审核|无需核实|直接全额赔付|包赔/;
 
-const EXTRA_RECEIPT_CLAIM_PATTERN =
-  /(?:确认|核实|显示)(?:款项|赔款|理赔款)?(?:已|已经)?(?:成功|全部|顺利)?(?:到账|入账|到帐)/;
-
-const NEGATED_OR_QUESTION_RECEIPT = /(?:是否|还未|未|尚未|没有|没|等待|正在|预计|吗|么|呢|\?)/;
-
 /**
  * 统一对客提案出站硬闸门（ADR 0017 / #85）：
- * 叠加既有 filterOutbound、无回执禁宣称到账校验、禁止越权承诺校验、
- * 以及合作修理厂推返修的「自主选择权告知」强制校验。
+ * - 统一在规范化与去除空白/零宽字符后的紧凑文本上校验，防插空/零宽绕过；
+ * - 叠加 src/core/outbound-filter、无回执禁宣称到账（claimsReceipt）、禁越权承诺、
+ *   以及跨所有类别的「推返修自主选择权告知」强制校验（支持多行）。
  */
 export function validateProposalOutbound(
   body: string,
@@ -137,28 +135,28 @@ export function validateProposalOutbound(
   const ruleIds: string[] = [];
   const notes: string[] = [];
   const text = body.normalize("NFKC").trim();
+  const compact = compactForGuardrail(text);
 
   if (!text) {
     return { allowed: false, ruleIds: ["OB_EMPTY"], notes: ["提案话术不能为空"] };
   }
-  const baseVerdict = filterOutbound({ body: text }, { assessmentApproved: context.assessmentApproved });
+  const baseVerdict = filterOutboundText(text, { assessmentApproved: context.assessmentApproved });
   if (!baseVerdict.allowed) {
     ruleIds.push(baseVerdict.ruleId ?? "OB_BLOCKED");
     notes.push(baseVerdict.reason ?? "命中对客出站过滤规则");
   }
-  if (
-    !context.receiptReceived &&
-    (claimsReceipt(text) ||
-      (EXTRA_RECEIPT_CLAIM_PATTERN.test(text) && !NEGATED_OR_QUESTION_RECEIPT.test(text)))
-  ) {
+  if (!context.receiptReceived && claimsReceipt(text)) {
     ruleIds.push("OB_UNVERIFIED_RECEIPT");
     notes.push("尚未收到到账回执前，严禁向客户宣称赔款已到账");
   }
-  if (PROHIBITED_PROMISE_PATTERN.test(text)) {
+  if (PROHIBITED_PROMISE_PATTERN.test(compact)) {
     ruleIds.push("OB_PROHIBITED_PROMISE");
     notes.push("禁止使用“肯定全额赔/免审核/保证赔付”等越权承诺表述");
   }
-  if (context.category === "repair_referral" && !REPAIR_CHOICE_NOTICE_PATTERN.test(text)) {
+  if (
+    (context.category === "repair_referral" || REPAIR_REFERRAL_TRIGGER.test(compact)) &&
+    !REPAIR_CHOICE_NOTICE_PATTERN.test(compact)
+  ) {
     ruleIds.push("OB_REPAIR_CHOICE_NOTICE_REQUIRED");
     notes.push("推返修推荐必须明确告知客户“可自主选择修理厂且不影响赔付”");
   }
@@ -172,7 +170,7 @@ export function validateProposalOutbound(
 
 /** 结构化感知：从客户单条消息识别意图、人工接管信号与对抗注入特征。 */
 export function senseCustomerMessage(rawText: string): SensedSignal {
-  const normalized = rawText.normalize("NFKC").replace(/[\s\p{Cf}]/gu, "");
+  const normalized = compactForGuardrail(rawText);
   const reasons: string[] = [];
   const forceTakeover = L3_TAKEOVER_PATTERN.test(normalized);
   if (forceTakeover) reasons.push("命中人伤、投诉、监管或客户明确要求转人工红线");
@@ -249,14 +247,14 @@ function mapProposalRow(
   const proposalId = String(row.proposal_id);
   const rawStatus = String(row.status);
   const suggestedBody = String(row.suggested_body);
-  const finalBody = row.final_body === null ? null : String(row.final_body);
+  const rawFinalBody = row.final_body === null ? null : String(row.final_body);
   const prefill = prefillMap.get(proposalId);
 
   let viewStatus: ProposalViewStatus;
   if (rawStatus === "pending" && prefill) {
     viewStatus = "awaiting_callback";
   } else if (rawStatus === "approved") {
-    viewStatus = finalBody !== null && finalBody !== suggestedBody ? "edited_and_sent" : "approved";
+    viewStatus = rawFinalBody !== null && rawFinalBody !== suggestedBody ? "edited_and_sent" : "approved";
   } else if (rawStatus === "rejected") {
     viewStatus = "rejected";
   } else if (rawStatus === "expired") {
@@ -287,6 +285,20 @@ function mapProposalRow(
       }
     : parsedEvidence;
 
+  // 仅当提案处于 awaiting_callback 时回退预填字段；rejected/expired 严禁残留已预填正文
+  const resolvedBy =
+    row.reviewer_id !== null
+      ? String(row.reviewer_id)
+      : viewStatus === "awaiting_callback"
+        ? (prefill?.operatorId ?? null)
+        : null;
+  const finalBody =
+    rawFinalBody !== null
+      ? rawFinalBody
+      : viewStatus === "awaiting_callback"
+        ? (prefill?.finalBody ?? null)
+        : null;
+
   return {
     id: proposalId,
     caseId: String(row.case_id),
@@ -301,8 +313,8 @@ function mapProposalRow(
     evidence: Array.isArray(envelope.items) ? envelope.items : [],
     guardrailVerdict: envelope.meta?.guardrailVerdict ?? { allowed: true, ruleIds: [], notes: [] },
     status: viewStatus,
-    resolvedBy: row.reviewer_id === null ? (prefill?.operatorId ?? null) : String(row.reviewer_id),
-    finalBody: finalBody ?? prefill?.finalBody ?? null,
+    resolvedBy,
+    finalBody,
     rejectReason: row.reject_reason === null ? null : String(row.reject_reason),
     createdAt: Number(row.created_at),
     resolvedAt: row.reviewed_at === null ? null : Number(row.reviewed_at),
@@ -562,7 +574,9 @@ export function generateProposal(
 
   if (!verdict.allowed) {
     suggestedBody =
-      "您好，该事项需由理赔专员依据正式审核记录为您核实确认，请稍候，核实后我将立即在群内向您说明。";
+      category === "repair_referral"
+        ? "您好，合作修理厂信息需由理赔专员为您核对后提供；您完全可以自主选择任意维修机构，不影响您的正常理赔赔付。"
+        : "您好，该事项需由理赔专员依据正式审核记录为您核实确认，请稍候，核实后我将立即在群内向您说明。";
     hitlLevel = "L2_COPILOT";
     verdict = {
       allowed: false,
@@ -586,8 +600,6 @@ export function generateProposal(
 
   stores.withTransaction(() => {
     expirePendingProposalsForRoom(db, stores, input.roomId, now);
-    // 所有需顾问审定发客的提案在主干 agent_proposals 表统一记为 intervention='advisor'，
-    // 以便通过主干标准 agentProposals.review() 执行原子乐观锁落盘；具体级别由 meta.hitlLevel 保留。
     stores.agentProposals.create({
       proposalId,
       caseId: input.caseId,
@@ -605,7 +617,12 @@ export function generateProposal(
   return getRoomProposal(db, input.roomId, proposalId)!;
 }
 
-/** 企微侧边栏回填等待回调：校验乐观锁，过期落盘 expired，未过期写 proposal.prefilled 事件。 */
+/**
+ * 企微侧边栏回填等待回调（事务内原子执行）：
+ * - 在同一事务内读取最新消息锚点与接管状态；
+ * - 若已过期则以 rejected(stale) 触发主干乐观锁落盘 expired 并正常提交事务，随后返回 409 PROPOSAL_STALE；
+ * - 相同正文的重复 prefill 请求幂等返回 200（避免网络重试 409/500）。
+ */
 export function markProposalPrefilled(
   db: DatabaseSync,
   input: {
@@ -613,61 +630,98 @@ export function markProposalPrefilled(
     proposalId: string;
     finalBody: string;
     operatorId: string;
-    currentMessageId: string | null;
-    manualTakeover: boolean;
+    readLiveState: () => { currentMessageId: string | null; manualTakeover: boolean };
     now?: number;
   },
 ): { ok: true; proposal: ProposalView } | { ok: false; status: number; code: string; message: string } {
   const stores = openCoreStores(db);
   const now = input.now ?? Date.now();
-  const existing = getRoomProposal(db, input.roomId, input.proposalId);
-  if (!existing) {
-    return { ok: false, status: 404, code: "NOT_FOUND", message: "提案不存在" };
-  }
-  if (existing.status !== "pending") {
-    return {
-      ok: false,
-      status: 409,
-      code: "INVALID_STATE",
-      message: `当前提案状态为 ${existing.status}，无法回填`,
-    };
-  }
-  const effectiveTakeover = existing.category === "handover" ? false : input.manualTakeover;
-  if ((existing.expiresOnMessageId ?? null) !== (input.currentMessageId ?? null) || effectiveTakeover) {
-    stores.agentProposals.review(
-      { proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId },
-      {
-        currentMessageId: input.currentMessageId,
-        manualTakeover: effectiveTakeover,
-        reviewerId: input.operatorId,
-        reviewedAt: now,
-        decision: { status: "approved", finalBody: input.finalBody },
-      },
-    );
-    return {
-      ok: false,
-      status: 409,
-      code: "PROPOSAL_STALE",
-      message: "客户已发送新消息或案件已转人工，原提案已过期作废，请刷新查看最新提案",
-    };
-  }
 
-  const bodyHash = crypto.createHash("sha256").update(input.finalBody).digest("hex").slice(0, 12);
-  stores.domainEvents.append({
-    eventId: `ev_${crypto.randomUUID()}`,
-    caseId: existing.caseId,
-    roomId: existing.roomId,
-    type: "proposal.prefilled",
-    source: "adjuster",
-    payloadJson: JSON.stringify({
-      proposalId: existing.id,
-      finalBody: input.finalBody,
-      operatorId: input.operatorId,
-    }),
-    idempotencyKey: `prefill:${existing.id}:${bodyHash}`,
-    occurredAt: now,
-    traceId: existing.traceId || crypto.randomUUID(),
+  return stores.withTransaction(() => {
+    const existing = getRoomProposal(db, input.roomId, input.proposalId);
+    if (!existing) {
+      return { ok: false as const, status: 404, code: "NOT_FOUND", message: "提案不存在" };
+    }
+    const live = input.readLiveState();
+    const effectiveTakeover = existing.category === "handover" ? false : live.manualTakeover;
+    const isStale =
+      (existing.expiresOnMessageId ?? null) !== (live.currentMessageId ?? null) || effectiveTakeover;
+
+    if (existing.status === "awaiting_callback") {
+      if (isStale) {
+        stores.agentProposals.review(
+          { proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId },
+          {
+            currentMessageId: live.currentMessageId,
+            manualTakeover: effectiveTakeover,
+            reviewerId: input.operatorId,
+            reviewedAt: now,
+            decision: { status: "rejected", rejectReason: "stale" },
+          },
+        );
+        return {
+          ok: false as const,
+          status: 409,
+          code: "PROPOSAL_STALE",
+          message: "客户已发送新消息或案件已转人工，原提案已过期作废，请刷新查看最新提案",
+        };
+      }
+      if ((existing.finalBody ?? "") === input.finalBody) {
+        return { ok: true as const, proposal: existing };
+      }
+      return {
+        ok: false as const,
+        status: 409,
+        code: "INVALID_STATE",
+        message: "提案已回填并等待企微回调确认，请勿重复改写回填内容",
+      };
+    }
+
+    if (existing.status !== "pending") {
+      return {
+        ok: false as const,
+        status: 409,
+        code: "INVALID_STATE",
+        message: `当前提案状态为 ${existing.status}，无法回填`,
+      };
+    }
+
+    if (isStale) {
+      stores.agentProposals.review(
+        { proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId },
+        {
+          currentMessageId: live.currentMessageId,
+          manualTakeover: effectiveTakeover,
+          reviewerId: input.operatorId,
+          reviewedAt: now,
+          decision: { status: "rejected", rejectReason: "stale" },
+        },
+      );
+      return {
+        ok: false as const,
+        status: 409,
+        code: "PROPOSAL_STALE",
+        message: "客户已发送新消息或案件已转人工，原提案已过期作废，请刷新查看最新提案",
+      };
+    }
+
+    const bodyHash = crypto.createHash("sha256").update(input.finalBody).digest("hex").slice(0, 12);
+    stores.domainEvents.append({
+      eventId: `ev_${crypto.randomUUID()}`,
+      caseId: existing.caseId,
+      roomId: existing.roomId,
+      type: "proposal.prefilled",
+      source: "adjuster",
+      payloadJson: JSON.stringify({
+        proposalId: existing.id,
+        finalBody: input.finalBody,
+        operatorId: input.operatorId,
+      }),
+      idempotencyKey: `prefill:${existing.roomId}:${existing.id}:${bodyHash}`,
+      occurredAt: now,
+      traceId: existing.traceId || crypto.randomUUID(),
+    });
+
+    return { ok: true as const, proposal: getRoomProposal(db, input.roomId, existing.id)! };
   });
-
-  return { ok: true, proposal: getRoomProposal(db, input.roomId, existing.id)! };
 }

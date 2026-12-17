@@ -442,6 +442,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const proposalSlot = el("section", "proposal-slot");
   proposalSlot.hidden = true;
   let editingProposalId = null;
+  let proposalBusy = false;
   const overview = el("aside", "overview scroll");
   overview.setAttribute("aria-label", "案件信息");
   overview.hidden = true;
@@ -937,25 +938,54 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       }
       renderProposalBar(proposalSlot, {
         proposal: activeProposal,
+        busy: proposalBusy || sending,
+        editing: Boolean(activeProposal && editingProposalId === activeProposal.id),
         onResolve: async (proposal, payload) => {
+          if (proposalBusy || sending) return;
+          proposalBusy = true;
+          send.disabled = true;
           const request = ++sequence;
-          const result = await api(endpoint + "/proposals/" + encodeURIComponent(proposal.id) + "/resolve", {
-            method: "POST",
-            json: payload,
-          });
-          editingProposalId = null;
-          if (result?.snapshot) render(result.snapshot, request);
-          else await reload();
-          announce(payload.action === "reject" ? "已驳回该提案" : "提案已采纳并发送");
-          showLatest();
+          try {
+            const result = await api(endpoint + "/proposals/" + encodeURIComponent(proposal.id) + "/resolve", {
+              method: "POST",
+              json: payload,
+            });
+            if (current !== generation) return;
+            editingProposalId = null;
+            if (result?.snapshot) render(result.snapshot, request);
+            else await reload();
+            if (current !== generation) return;
+            const toastText = payload.action === "reject"
+              ? "已驳回该提案"
+              : payload.action === "prefill"
+                ? "已回填至输入框，等待回调确认"
+                : payload.action === "confirm_callback"
+                  ? "已确认企微入群回调并同步记录"
+                  : "提案已采纳并发送";
+            announce(toastText);
+            showLatest();
+          } finally {
+            proposalBusy = false;
+            if (current === generation && state) {
+              const isWaiting = role === "adjuster" && state.handover && !state.assigned;
+              send.disabled = isWaiting || sending;
+            }
+          }
         },
         onEditLoad: (proposal) => {
           editingProposalId = proposal.id;
           input.value = proposal.suggestedBody;
           input.focus();
-          announce("已载入提案正文，微调后点击发送将记录改写差异");
+          render(state, sequence);
+          announce("已载入提案正文，微调后点击发送将记录改写差异；也可点击“退出微调”恢复普通发言");
+        },
+        onCancelEdit: () => {
+          editingProposalId = null;
+          render(state, sequence);
+          announce("已退出提案微调，恢复普通发送");
         },
         onStatus: (msg, meta) => {
+          if (current !== generation) return;
           announce(msg);
           if (meta?.stale || meta?.status === 409) {
             editingProposalId = null;
@@ -970,7 +1000,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     stream.hidden = !state.joined;
     const waiting = role === "adjuster" && state.handover && !state.assigned;
-    send.disabled = waiting || sending;
+    send.disabled = waiting || sending || proposalBusy;
     input.placeholder = waiting ? "请先接手群聊，可先输入草稿" :
       state.actions.some(item => item.id === "humanReply") ? "写明下一步后点上方记录，回车仅发消息" : "在专属群里留言";
     if (changed || prior?.stage !== state.stage) showLatest();
@@ -1069,7 +1099,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   async function sendMessage(first) {
     const text = input.value.trim();
-    if (!text || send.disabled) return;
+    if (!text || send.disabled || proposalBusy) return;
     if (talkRequest?.text === text && talkRequest.first !== first) {
       announce("上次发送结果未确认，请核对群消息。若未送达，请按原方式重试：" +
         (talkRequest.first ? "发送并记录首次有效回应" : "普通发送"));
@@ -1078,6 +1108,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     if (talkRequest?.text !== text) talkRequest = { requestId: crypto.randomUUID(), text, first };
     sending = send.disabled = true;
+    const request = ++sequence;
     try {
       const { requestId } = talkRequest;
       if (role === "adjuster" && editingProposalId && !talkRequest.first) {
@@ -1086,22 +1117,27 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           method: "POST",
           json: { action: "edit_and_send", editedBody: text, requestId },
         });
+        if (current !== generation) return;
         editingProposalId = null;
-        if (result?.snapshot) render(result.snapshot, ++sequence);
+        if (result?.snapshot) render(result.snapshot, request);
         else await reload();
       } else if (talkRequest.first) await mutate("actions", { action: "humanReply", requestId, note: text });
       else await mutate("talk", { text, requestId });
+      if (current !== generation) return;
       if (input.value.trim() === text) input.value = "";
       talkRequest = undefined;
       showLatest();
     } catch (error) {
+      if (current !== generation) return;
       announce(error.message);
       if (error.status === 404 || error.status === 409) editingProposalId = null;
       if (error.status >= 400 && error.status < 500) talkRequest = undefined;
       if (error.status === 409) await reload();
     } finally {
       sending = false;
-      send.disabled = role === "adjuster" && state.handover && !state.assigned;
+      if (current === generation && state) {
+        send.disabled = proposalBusy || (role === "adjuster" && state.handover && !state.assigned);
+      }
     }
   }
 

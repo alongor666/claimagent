@@ -534,9 +534,31 @@ export function redeemJoinCode(
 
 // 配置演练席位时，创建案件和绑定成员一起提交，任一子操作失败则回滚整批。
 let inTransaction = false;
+let groupSavepointSeq = 0;
 export function inGroupTransaction<T>(work: () => T): T {
-  if (inTransaction) return work();
   const db = getDb();
+  const alreadyInDbTx = Boolean((db as { isTransaction?: boolean }).isTransaction);
+  if (inTransaction) return work();
+  if (alreadyInDbTx) {
+    const sp = `grp_sp_${++groupSavepointSeq}`;
+    db.exec(`SAVEPOINT ${sp}`);
+    inTransaction = true;
+    try {
+      const result = work();
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+      return result;
+    } catch (err) {
+      try {
+        db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+        db.exec(`RELEASE SAVEPOINT ${sp}`);
+      } catch {
+        // 已回滚时静默忽略
+      }
+      throw err;
+    } finally {
+      inTransaction = false;
+    }
+  }
   db.exec("BEGIN IMMEDIATE");
   inTransaction = true;
   try {

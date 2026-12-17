@@ -844,9 +844,6 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     res.json(review);
   };
 
-  router.get("/api/rooms/:roomId/proposals", handleGetProposals);
-  router.post("/api/rooms/:roomId/proposals/:proposalId/resolve", handleResolveProposal);
-  router.get("/api/rooms/:roomId/quality-review", handleQualityReview);
   router.get("/api/journeys/:roomId/proposals", handleGetProposals);
   router.post("/api/journeys/:roomId/proposals/:proposalId/resolve", handleResolveProposal);
   router.get("/api/journeys/:roomId/quality-review", handleQualityReview);

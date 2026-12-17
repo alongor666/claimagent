@@ -1,3 +1,4 @@
+import { compactForGuardrail } from "./outbound-filter";
 import { claimsReceipt } from "./receipt-guard";
 
 export type QualityCheckId =
@@ -35,16 +36,16 @@ export interface ReviewableMessage {
 
 const GREETING_PATTERN = /您好|你好|让您久等|抱歉让您久等|我是您的专属/;
 const DIRECTIVE_TONE_PATTERN = /您必须|你必须|必须按我说的|不配合就不|否则不受理|别废话|自己看着办/;
-const REPAIR_REFERRAL_TRIGGER = /推荐.*修理厂|合作修理厂|返修|去我们指定/;
+const REPAIR_REFERRAL_TRIGGER = /推荐[\s\S]*修理厂|合作修理厂|返修|去我们指定|合作厂/;
 const REPAIR_CHOICE_NOTICE =
-  /(?:自主选择|自由选择|自行选择|可自择).*(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)|(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付).*(?:自主选择|自由选择|自行选择|可自择)/;
+  /(?:自主选择|自由选择|自行选择|可自择)[\s\S]*(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)|(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)[\s\S]*(?:自主选择|自由选择|自行选择|可自择)/;
 const PROHIBITED_PROMISE = /(?:肯定|一定|保证|绝对)(?:全额|全部)?(?:能)?赔|免审核|无需核实|包赔|绝对给您赔/;
 
 /**
  * 群聊语料四项合规与辅导型语义质检（ADR 0017 / #85）：
- * 1. 服务问候是否规范
+ * 1. 顾问首次服务问候是否规范（仅针对 adjuster 发言，不被系统欢迎语屏蔽）
  * 2. 是否使用指令性用语
- * 3. 推返修场景是否告知自主选择权
+ * 3. 推返修场景是否告知自主选择权（紧凑文本 + 跨行匹配）
  * 4. 是否存在越权承诺或无回执宣称到账（高风险，须人工复核）
  */
 export function reviewRoomConversation(input: {
@@ -59,25 +60,27 @@ export function reviewRoomConversation(input: {
       (m.senderRole === "adjuster" || m.senderRole === "agent") &&
       m.body.trim().length > 0,
   );
+  const publicAdjusters = publicStaff.filter((m) => m.senderRole === "adjuster");
   const findings: QualityFinding[] = [];
 
-  const firstStaff = publicStaff[0];
-  if (!firstStaff) {
+  // 1. 顾问首条对客服务问候是否规范（系统欢迎语 agent 不覆盖顾问问候评分）
+  const firstAdjuster = publicAdjusters[0];
+  if (!firstAdjuster) {
     findings.push({
       checkId: "greeting",
       label: "服务问候规范",
       status: "pass",
       messageId: null,
-      excerpt: "暂无对客服务发言",
+      excerpt: "暂无顾问对客发言",
       suggestion: "—",
     });
-  } else if (GREETING_PATTERN.test(firstStaff.body)) {
+  } else if (GREETING_PATTERN.test(compactForGuardrail(firstAdjuster.body))) {
     findings.push({
       checkId: "greeting",
       label: "服务问候规范",
       status: "pass",
-      messageId: firstStaff.id,
-      excerpt: firstStaff.body.slice(0, 48),
+      messageId: firstAdjuster.id,
+      excerpt: firstAdjuster.body.slice(0, 48),
       suggestion: "—",
     });
   } else {
@@ -85,13 +88,14 @@ export function reviewRoomConversation(input: {
       checkId: "greeting",
       label: "服务问候规范",
       status: "warn",
-      messageId: firstStaff.id,
-      excerpt: firstStaff.body.slice(0, 48),
-      suggestion: "建议首句加上礼貌问候（如“您好/让您久等了”），纳入日常服务辅导",
+      messageId: firstAdjuster.id,
+      excerpt: firstAdjuster.body.slice(0, 48),
+      suggestion: "建议顾问首句加上礼貌问候（如“您好/让您久等了”），纳入日常服务辅导",
     });
   }
 
-  const directiveHit = publicStaff.find((m) => DIRECTIVE_TONE_PATTERN.test(m.body));
+  // 2. 是否使用指令性用语
+  const directiveHit = publicStaff.find((m) => DIRECTIVE_TONE_PATTERN.test(compactForGuardrail(m.body)));
   findings.push(
     directiveHit
       ? {
@@ -112,8 +116,13 @@ export function reviewRoomConversation(input: {
         },
   );
 
-  const referralMsgs = publicStaff.filter((m) => REPAIR_REFERRAL_TRIGGER.test(m.body));
-  const missingChoice = referralMsgs.find((m) => !REPAIR_CHOICE_NOTICE.test(m.body));
+  // 3. 推返修场景是否告知自主选择权
+  const referralMsgs = publicStaff.filter((m) =>
+    REPAIR_REFERRAL_TRIGGER.test(compactForGuardrail(m.body)),
+  );
+  const missingChoice = referralMsgs.find(
+    (m) => !REPAIR_CHOICE_NOTICE.test(compactForGuardrail(m.body)),
+  );
   findings.push(
     missingChoice
       ? {
@@ -134,8 +143,11 @@ export function reviewRoomConversation(input: {
         },
   );
 
+  // 4. 是否存在越权承诺或无回执宣称到账（高风险）
   const promiseHit = publicStaff.find(
-    (m) => PROHIBITED_PROMISE.test(m.body) || (!input.receiptReceived && claimsReceipt(m.body)),
+    (m) =>
+      PROHIBITED_PROMISE.test(compactForGuardrail(m.body)) ||
+      (!input.receiptReceived && claimsReceipt(m.body)),
   );
   findings.push(
     promiseHit

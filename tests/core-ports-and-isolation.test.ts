@@ -99,8 +99,8 @@ describe("Phase 0.5 静态架构门禁与内核存储复用（#79）", () => {
     for (const [entry, closure] of closures) {
       for (const dep of closure) {
         const rel = path.relative(root, dep).replaceAll(path.sep, "/");
-        expect(rel, `${path.relative(root, entry)} 不应直接或间接依赖演练模块 ${rel}`).not.toMatch(
-          /^src\/adapters\/demo\/|^src\/group\/(journey|v3-service|v3-packs|router)\.ts$/,
+        expect(rel, `${path.relative(root, entry)} 不应直接或间接依赖演练或专项群模块 ${rel}`).not.toMatch(
+          /^src\/adapters\/demo\/|^src\/group\//,
         );
         const content = fs.readFileSync(dep, "utf8");
         expect(content, `${rel} 不应引用演练字段 packId`).not.toMatch(/\bpackId\b/);
