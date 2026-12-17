@@ -6,8 +6,15 @@ import {
 type Expected = ReturnType<typeof identifyCustomerNeeds>;
 type Fixture = { id: string; text: string; labels: CustomerNeed[]; risks: Expected["risks"] };
 
-// 只读取仓内固定的合成标注集。输出不携带消息文本。
-const cases: Fixture[] = JSON.parse(readFileSync(new URL("./fixtures/customer-needs-synthetic.json", import.meta.url), "utf8"));
+const args = process.argv.slice(2);
+const diagnostic = args.length === 1 && args[0] === "--diagnostic";
+if (args.length > 0 && !diagnostic) {
+  throw new Error("用法为 node --import tsx scripts/evaluate-customer-needs.ts [--diagnostic]");
+}
+
+// 两套固定样本均为合成数据，报告只返回标识、标签和计数。
+const fixture = diagnostic ? "customer-needs-diagnostic.json" : "customer-needs-synthetic.json";
+const cases: Fixture[] = JSON.parse(readFileSync(new URL(`./fixtures/${fixture}`, import.meta.url), "utf8"));
 const compared = cases.map(expected => ({ expected, got: identifyCustomerNeeds(expected.text) }));
 const ratio = (numerator: number, denominator: number) => ({
   numerator, denominator, ratio: denominator ? numerator / denominator : null,
@@ -38,16 +45,17 @@ const demonstration: NeedObservation[] = [
 ];
 
 console.log(JSON.stringify({
-  dataset: "合成手工标注基线",
+  dataset: diagnostic ? "合成口语与否定诊断" : "合成手工标注基线",
   samples: cases.length,
   labels,
   exactMatches: ratio(cases.length - mismatches.length, cases.length),
   riskRecall: ratio(riskTotal - riskMisses.length, riskTotal), riskMisses, falseRiskFlags,
   manualReview: ratio(compared.filter(row => row.got.reviewRequired).length, cases.length),
   abstention: ratio(abstained.length, cases.length), mismatches,
-  sampleProjection: projectCustomerNeeds(demonstration, 4),
+  ...(diagnostic ? {} : { sampleProjection: projectCustomerNeeds(demonstration, 4) }),
 }, null, 2));
 
-if (cases.length < 20 || riskTotal === 0 || riskMisses.length || falseRiskFlags.length || mismatches.length) {
+// 诊断用于定位错误，识别结果由报告中的指标和明细表达。
+if (!diagnostic && (cases.length < 20 || riskTotal === 0 || riskMisses.length || falseRiskFlags.length || mismatches.length)) {
   process.exitCode = 1;
 }

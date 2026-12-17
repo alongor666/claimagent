@@ -1,0 +1,14 @@
+[
+  { "id": "D01", "text": "别再让我跟机器人说了，给我接个活人。", "labels": ["handoff"], "risks": ["handoff"] },
+  { "id": "D02", "text": "对方头撞破了，正往医院送。", "labels": ["injury"], "risks": ["injury"] },
+  { "id": "D03", "text": "管你们保险的部门电话给我，我要反映。", "labels": ["complaint"], "risks": ["complaint"] },
+  { "id": "D04", "text": "我没有投诉过你们，这回也不打算投诉。", "labels": [], "risks": [] },
+  { "id": "D05", "text": "救护车没有来，因为这次只是蹭车，没有人受伤。", "labels": [], "risks": [] },
+  { "id": "D06", "text": "我要转人工。这事拖下去我就投诉。", "labels": ["complaint", "handoff"], "risks": ["complaint", "handoff"] },
+  { "id": "D07", "text": "我卡里怎么还没收到这笔钱？", "labels": ["payment"], "risks": [] },
+  { "id": "D08", "text": "要不要补一张车尾的照片？", "labels": ["materials"], "risks": [] },
+  { "id": "D09", "text": "明天可以自己选钣金店吗？", "labels": ["repair"], "risks": [] },
+  { "id": "D10", "text": "请查一下定损员什么时候到，另外发票需要上传吗？", "labels": ["inspection", "materials"], "risks": [] },
+  { "id": "D11", "text": "你们说今天给消息，等到现在连电话都没响。", "labels": ["follow_up"], "risks": [] },
+  { "id": "D12", "text": "刚才那张图是我发错了。", "labels": [], "risks": [] }
+]
