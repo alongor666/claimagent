@@ -23,6 +23,25 @@ describe("合成客户需求", () => {
     expect(identifyCustomerNeeds("资料已经发了，谢谢")).toEqual({ labels: [], risks: [], reviewRequired: false });
   });
 
+  it.each([
+    ["目前没有发现人员受伤但帮我换个真人。", ["handoff"]],
+    ["没有投诉过也没有人员受伤，刚才司机额头磕破了。", ["injury"]],
+    ["我不是不想去投诉，也不用找真人。", ["complaint"]],
+    ["救护车还没到，对方在流血。", ["injury"]],
+    ["给我监管部门的电话，我想咨询流程。", []],
+    ["给我保险监管部门的联系方式，我准备反映处理问题。", ["complaint"]],
+    ["我没有投诉可每次拖这么久我就要投诉。", ["complaint"]],
+    ["我没打算投诉，也没想找真人。", []],
+  ])("按表达范围识别风险：%s", (message, risks) => {
+    expect(identifyCustomerNeeds(message)).toEqual({ labels: risks, risks, reviewRequired: risks.length > 0 });
+  });
+
+  it("窄化新增服务表达以排除无关的短信和电话陈述", () => {
+    expect(identifyCustomerNeeds("怎么还没收到短信？等到现在也没看见他。").labels).toEqual([]);
+    expect(identifyCustomerNeeds("明天可以自己选钣金厂吗？").labels).toEqual(["repair"]);
+    expect(identifyCustomerNeeds("我怎么还没收到那笔钱？").labels).toEqual(["payment"]);
+  });
+
   it("按案与意图去重，追问独立计数，未分类病例进入可观测分母", () => {
     const other: NeedObservation = { ...first, caseId: "示例案件二", text: "明白了，谢谢" };
     const summary = projectCustomerNeeds([other, repeated, first, { ...first }], 11);
@@ -94,11 +113,10 @@ describe("合成客户需求", () => {
     expect(report).toMatchObject({
       dataset: "合成口语与否定诊断",
       samples: 12,
-      exactMatches: { denominator: 12 },
-      riskRecall: { denominator: 5 },
+      exactMatches: { numerator: 12, denominator: 12 },
+      riskRecall: { numerator: 5, denominator: 5 },
+      riskMisses: [], falseRiskFlags: [], mismatches: [],
     });
-    expect(report.exactMatches.numerator + report.mismatches.length).toBe(12);
-    expect(report.riskRecall.numerator + report.riskMisses.length).toBe(5);
     expect(report).not.toHaveProperty("sampleProjection");
     expect(output).not.toContain("给我接个活人");
   });

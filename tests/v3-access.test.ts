@@ -528,8 +528,16 @@ describe("实时管理视图", () => {
       const publicOnly = "进度怎么样，还缺哪些资料？合成私聊校验句";
       const body = { requestId: crypto.randomUUID(), text: publicOnly };
       await call("c01", journey + "/talk", { token: customer, body });
+      const store = appStore.getDb();
+      const firstObservation = store.prepare(`SELECT event_id, payload_json FROM domain_events
+        WHERE room_id = ? AND type = 'v3-experience.observation'`).get(room.roomId) as { event_id: string; payload_json: string };
+      expect(JSON.parse(firstObservation.payload_json)).toEqual({ labels: ["progress", "materials"], ruleVersion: 2 });
+      store.prepare("UPDATE domain_events SET payload_json = json_remove(payload_json, '$.ruleVersion') WHERE event_id = ?")
+        .run(firstObservation.event_id);
       await call("c01", journey + "/talk", { token: customer, body });
       await call("c01", journey + "/talk", { token: customer, body: { requestId: crypto.randomUUID(), text: "还缺哪些资料？" } });
+      const payment = "我卡里怎么还没收到这笔钱？";
+      await call("c01", journey + "/talk", { token: customer, body: { requestId: crypto.randomUUID(), text: payment } });
       act("adjuster", "promise", { seconds: 60 });
       const state = await call("c01", journey, { token: customer });
       act("adjuster", "fulfillPromise", { dueAt: state.promises[0].dueAt, message: "已核对查勘进度，下一步联系定损人员。" });
@@ -541,7 +549,9 @@ describe("实时管理视图", () => {
       expect(initial.experience.totals).toMatchObject({ observationCoverage: { numerator: 1, denominator: 10 },
         feedbackRead: { numerator: 0, denominator: 1 } });
       expect(initial.experience.cases[0].needs).toContainEqual(expect.objectContaining({ label: "补传材料", followUps: 1 }));
+      expect(initial.experience.cases[0].needs).toContainEqual(expect.objectContaining({ label: "赔款与账单", followUps: 0 }));
       expect(JSON.stringify(initial.experience)).not.toContain(publicOnly);
+      expect(JSON.stringify(initial.experience)).not.toContain(payment);
       expect(JSON.stringify(initial.experience)).not.toContain(messageId);
       expect(JSON.stringify(initial.experience)).not.toContain(room.roomId);
       const display = journey + "/actions";
@@ -567,7 +577,7 @@ describe("实时管理视图", () => {
         await call(group.customer, `journeys/${seat.roomId}/talk`, { token, body: { requestId: crypto.randomUUID(), text } });
       }
       const tenCases = (await report()).experience;
-      expect(tenCases.cases.map((row: { observed: number }) => row.observed)).toEqual([2, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
+      expect(tenCases.cases.map((row: { observed: number }) => row.observed)).toEqual([3, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
       expect(tenCases.totals.observationCoverage).toEqual({ numerator: 8, denominator: 10 });
       expect(tenCases.totals.needs).toContainEqual({ label: "补传材料", numerator: 3, denominator: 8 });
       access(batch, []);
