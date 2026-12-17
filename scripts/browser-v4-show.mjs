@@ -289,11 +289,6 @@ async function natural() {
 }
 
 try {
-  if (!liveOnly) {
-    assert.equal(createHash("sha256").update(JSON.stringify(cues)).digest("hex"), v4ScriptSha256, "口播稿变更后须重新生成音轨和时间轴");
-    const audio = readFileSync(new URL("../web/chat/" + v4AudioFile, import.meta.url));
-    assert.equal(createHash("sha256").update(audio).digest("hex"), v4AudioSha256, "音轨须与本次生成的时轴配套");
-  }
   browser = await chromium.launch({ channel: "chrome", headless: true });
   assert.deepEqual(v4Anchors[0], [0, 0]);
   assert.deepEqual(v4Anchors.at(-1), [v4SourceDuration, v4Duration]);
@@ -301,6 +296,12 @@ try {
     (source > v4Anchors[i - 1][0] && media > v4Anchors[i - 1][1])));
   const bonusLength = v4Duration - v4Anchors.find(([source]) => source === v4SourceDuration - 30)[1];
   assert.ok(Math.abs(bonusLength - 30) < 4);
+
+  if (!liveOnly) {
+    assert.equal(createHash("sha256").update(JSON.stringify(cues)).digest("hex"), v4ScriptSha256, "口播稿变更后须重新生成音轨和时间轴");
+    const audio = readFileSync(new URL("../web/chat/" + v4AudioFile, import.meta.url));
+    assert.equal(createHash("sha256").update(audio).digest("hex"), v4AudioSha256, "音轨须与本次生成的时轴配套");
+  }
 
   const manager = await open("manager");
   const outbound = [];
