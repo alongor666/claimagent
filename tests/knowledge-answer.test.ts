@@ -171,19 +171,26 @@ describe("实时演练的异步问答（合成）", () => {
     const { message } = store.appendMessage({ roomId, senderRole: "agent", senderName: "合成", visibility: "internal" });
     return prepareAnswer(roomId, message.id, text, evidence)!;
   }
-  it("常规问题才自动发言，涉及理赔争议只能产生草稿", async () => {
+  it("常规拍法才使用拍照手册，不能用它回答数量、上传或理赔争议", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => response("请拍全蓝卡四角。")));
-    for (const [text, automatic] of [["怎么拍照", true], ["拍照有要求吗？", true], ["照片要怎么拍？", true], [question, false], ["拍照后赔多少", false]] as const) {
+    for (const text of ["怎么拍照", "拍照有要求吗？", "照片要怎么拍？"]) {
       const job = start(text);
-      expect(job.automatic).toBe(automatic);
+      expect(job.automatic).toBe(true);
       expect(await finishAnswer(job)).toBe(true);
       const customer = journey.journeySnapshot(job.roomId, "customer").messages;
       const staff = journey.journeySnapshot(job.roomId, "adjuster").messages;
-      expect(customer.some(m => m.body?.includes("蓝卡"))).toBe(automatic);
+      expect(customer.some(m => m.body?.includes("蓝卡"))).toBe(true);
       expect(JSON.stringify(customer)).not.toContain("H-example");
       expect(staff.at(-1)?.card?.note).toContain("H-example");
       expect(await finishAnswer(job)).toBe(false);
     }
+    for (const text of ["拍几张照片？", "怎么上传照片", "拍照后赔多少", "照片怎么拍和上传？"]) {
+      expect(prepareAnswer("room", "ref", text, evidence)).toBeUndefined();
+    }
+    expect(prepareAnswer("room", "ref", "照片怎么拍？", {
+      ...evidence, summary: "合成照片上传后由顾问复核。",
+    })).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
   it.each(["明天就能拿到赔款", "责任由您承担"])("不向客户发送未经批准的话术“%s”", async text => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(text)));

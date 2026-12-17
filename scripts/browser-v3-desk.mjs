@@ -67,9 +67,21 @@ async function shared() {
     await act(customer,"contacted");
     await act(advisor,"groupCreated");
     await act(customer,"joined");
-    await customer.locator(".composer-input").fill("照片怎么拍");
-    await customer.locator(".send").click();
+    const ask = async text => {
+      await customer.locator(".composer-input").fill(text);
+      await customer.locator(".send").click();
+    };
+    await ask("照片要怎么拍？");
     await visible(customer,sampleAnswer);
+    await ask("拍几张照片？");
+    await visible(customer,"张数请由理赔顾问核实");
+    await ask("怎么上传照片");
+    await visible(customer,"当前暂未开放上传");
+    const photoQuality = await advisor.request.get(f.base+"api/v3/quality");
+    assert.equal(photoQuality.status(),200);
+    const {cases:photoCases} = await photoQuality.json();
+    assert.equal(photoCases.find(entry=>entry.packId==="08").answerStats.generated,1);
+    console.log("Chrome 同案三问通过：拍法生成一次知识答复，张数待核实，上传按案件状态提示");
     await button(advisor,"知识参考与规则").click();
     await visible(advisor,"仅理赔岗可见");
     await button(advisor,"关闭").click();
