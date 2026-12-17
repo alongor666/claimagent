@@ -292,12 +292,12 @@ function play() {
       stallTimer = setTimeout(() => fallback(id), 4000);
     };
     cast.onplaying = () => clearTimeout(stallTimer);
-    cast.onwaiting();
     const startTrack = () => {
       if (id !== epoch || !usingCast || !running) return;
       cast.playbackRate = playbackRate;
       cast.preservesPitch = true;
       cast.currentTime = position * speed;
+      cast.onwaiting();
       cast.play().catch(() => fallback(id));
     };
     if (castReady) startTrack();

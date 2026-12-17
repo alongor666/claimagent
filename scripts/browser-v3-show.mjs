@@ -174,6 +174,33 @@ try {
   await page.waitForFunction(() => document.querySelector("#stage").dataset.scene === "1");
   assert.deepEqual(errors, []);
   console.log("Chrome 已验证二十段、移动协作、倍速、暂停、回看、接管、三级工单、双端切换、彩蛋、重播与手机布局");
+  if (process.env.V3_REQUIRE_CAST === "1") {
+    const slow = await browser.newPage();
+    let releaseTrack;
+    const download = new Promise(resolve => { releaseTrack = resolve; });
+    await slow.route("**/v3-show-10.local.mp3", async route => {
+      await download;
+      await route.continue();
+    });
+    try {
+      await slow.goto(url);
+      await slow.locator("#play").click();
+      // 下载等待超过播放器对媒体卡顿的四秒容限。
+      await slow.waitForTimeout(4500);
+      assert.equal(await slow.locator("#status").textContent(), "正在加载配音…");
+      assert.equal(await slow.locator("#elapsed").textContent(), "00:00");
+      releaseTrack();
+      await slow.waitForFunction(() => {
+        const audio = document.getElementById("cast");
+        return !audio.paused && audio.currentTime > .2;
+      }, undefined, { timeout: 120_000 });
+      assert.equal(await slow.locator("#status").textContent(), castStatus);
+      console.log("Chrome 已验证冷启动下载超过四秒仍使用录制配音");
+    } finally {
+      releaseTrack();
+      await slow.close();
+    }
+  }
   if (process.env.V3_NATURAL === "1") {
     await page.setViewportSize({ width: 1440, height: 900 });
     await waitStage();
