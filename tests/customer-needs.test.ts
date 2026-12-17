@@ -32,6 +32,10 @@ describe("合成客户需求", () => {
     ["给我保险监管部门的联系方式，我准备反映处理问题。", ["complaint"]],
     ["我没有投诉可每次拖这么久我就要投诉。", ["complaint"]],
     ["我没打算投诉，也没想找真人。", []],
+    ["我要找金融监管部门申诉这次理赔。", ["complaint"]],
+    ["我暂不考虑向金融监管机关申诉。", []],
+    ["我只想向金融监管部门咨询手续。", []],
+    ["现场没有一人受伤，只是保险杠擦了。", []],
   ])("按表达范围识别风险：%s", (message, risks) => {
     expect(identifyCustomerNeeds(message)).toEqual({ labels: risks, risks, reviewRequired: risks.length > 0 });
   });
@@ -40,6 +44,12 @@ describe("合成客户需求", () => {
     expect(identifyCustomerNeeds("怎么还没收到短信？等到现在也没看见他。").labels).toEqual([]);
     expect(identifyCustomerNeeds("明天可以自己选钣金厂吗？").labels).toEqual(["repair"]);
     expect(identifyCustomerNeeds("我怎么还没收到那笔钱？").labels).toEqual(["payment"]);
+    expect(identifyCustomerNeeds("先别转人工，我只想问这笔钱为什么还没到账。"))
+      .toEqual({ labels: ["payment"], risks: [], reviewRequired: false });
+    expect(identifyCustomerNeeds("我不考虑投诉，想问一下定损结果。"))
+      .toEqual({ labels: ["inspection"], risks: [], reviewRequired: false });
+    expect(identifyCustomerNeeds("勘查人员什么时候到现场？").labels).toEqual(["inspection"]);
+    expect(identifyCustomerNeeds("到现在还没有收到那笔钱，能催办吗？").labels).toEqual(["payment", "follow_up"]);
   });
 
   it("按案与意图去重，追问独立计数，未分类病例进入可观测分母", () => {
