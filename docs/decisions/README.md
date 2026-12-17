@@ -28,6 +28,7 @@
 | [0019](0019-live-synthetic-experience-evidence.md) | 活动合成批次的经理派生指标和逐条回执 | accepted |
 | [0020](0020-claim-access-management-proposal.md) | 理赔权限与管理改进动作 | proposed |
 | [0021](0021-ten-group-improvement-pilot.md) | 十组合成整改试点权限 | accepted |
+| [0022](0022-ten-group-script-permissions.md) | 十组合成话术岗位权限与版本流转 | proposed |
 
 ## 规则
 
