@@ -6,7 +6,8 @@ import { scenes } from "../web/chat/v3-show-scenes.js";
 import { walkthrough } from "../web/chat/v3-show-extension.js";
 import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "../web/chat/v4-show-media.js";
 
-const app = await fixture({ experience: true });
+const vision = process.env.V4_VISION_DEMO === "1";
+const app = await fixture({ experience: true, vision });
 const liveOnly = process.env.V4_LIVE_ONLY === "1";
 let browser;
 const path = app.base + "v4-show.html";
@@ -149,7 +150,8 @@ async function pairedPhones(manager) {
   await manager.locator(".live-customer [data-event=photoCheck]").waitFor({ timeout: 6000 });
   const elapsed = Math.round(performance.now() - accepted);
   assert.ok(elapsed <= 6000, "真实合成事件在六秒内显示，实际 " + elapsed + " ms");
-  await customer.getByText(/示例预检发现这张车损照片反光/).waitFor();
+  await customer.getByText(vision ? /DeepSeek Flash 预检发现受损近照有明显反光/ : /示例预检发现这张车损照片反光/).waitFor();
+  if (vision) await waitText(manager.locator('[data-event="photoCheck"]').first(), "DeepSeek Flash 影像预检：近照反光，仅补一张");
   assert.equal(await customer.locator('[data-action="rephoto"]').count(), 1);
   const openPhotoOrder = async () => {
     await advisor.getByRole("button", { name: /^案件工单/ }).click();

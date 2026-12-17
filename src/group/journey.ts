@@ -15,7 +15,10 @@ import { v3Packs } from "./v3-packs";
 import { customerExperienceTargets, experienceObservation, experienceRating, experienceTarget } from "./v3-experience-evidence";
 import { claimsReceipt, dueEscalations, hasArrangement, isBackend, simulatedStep, type Simulation, type Escalation } from "./v3-service";
 import { answerStats, photoQuestion, prepareAnswer, reviewHint } from "./knowledge-answer";
+import { reviewSyntheticPhoto, visionPrecheckEnabled, type VisionPrecheck } from "./vision-precheck";
+import { syntheticVisionPhoto } from "./vision-samples";
 import {
+  appendAuditLog,
   appendMessage,
   createRoom,
   findMessageByTransaction,
@@ -54,6 +57,7 @@ type Event = {
 
 interface Journey {
   packId?: string;
+  visionPrecheck?: VisionPrecheck;
   standIn?: GroupRole | null;
   escalations?: Escalation[];
   promises?: ServicePromise[];
@@ -305,6 +309,7 @@ export function setStandIn(roomId: string, role: GroupRole | null) {
 }
 
 function needsRephoto(run: Journey) {
+  if (run.visionPrecheck) return run.visionPrecheck.result === "glare";
   return run.packId ? v3Packs[run.packId].rephoto : true;
 }
 
@@ -489,6 +494,31 @@ export function applyJourneyAction(roomId: string, role: GroupRole, input: Recor
   return performAction(roomId, role, input);
 }
 
+const visionInFlight = new Set<string>();
+
+export async function applyJourneyHttpAction(roomId: string, role: GroupRole, input: Record<string, unknown>) {
+  if (role !== "customer" || input.action !== "photo" ||
+      typeof input.requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(input.requestId)) {
+    return applyJourneyAction(roomId, role, input);
+  }
+
+  const run = getJourney(roomId);
+  if (!run || !visionPrecheckEnabled(run.packId) || !allowed(run, role).includes("photo")) {
+    return applyJourneyAction(roomId, role, input);
+  }
+  if (visionInFlight.has(roomId)) return reject(409, "首张照片正在预检，请稍后刷新");
+  visionInFlight.add(roomId);
+  try {
+    const active = run.standIn !== "customer" && getRoom(roomId)?.agentMode === "active";
+    const sample = input.photo === undefined ? input.visionSample : undefined;
+    const photo = syntheticVisionPhoto(sample);
+    const review = await reviewSyntheticPhoto(active ? sample : undefined);
+    return performAction(roomId, role, photo ? { ...input, photo } : input, undefined, review);
+  } finally {
+    visionInFlight.delete(roomId);
+  }
+}
+
 export function registerAdapterPromise(roomId: string, requestId: string, seconds: 60 | 120 | 300, fingerprint: string) {
   return applyPromise(roomId, "adjuster", { action: "promise", requestId, seconds }, fingerprint);
 }
@@ -556,7 +586,7 @@ function applyPromise(roomId: string, role: GroupRole, input: Record<string, unk
 }
 
 // 代演身份由服务端挑选，任何客户端字段均不可指定。
-function performAction(roomId: string, role: GroupRole, input: Record<string, unknown>, source?: Simulation) {
+function performAction(roomId: string, role: GroupRole, input: Record<string, unknown>, source?: Simulation, review?: VisionPrecheck) {
   if (input.action === "checkWorkOrders" || input.action === "noteWorkOrder") return applyWorkOrderAction(roomId, role, input);
   const action = input.action as Action;
   const requestId = input.requestId;
@@ -641,6 +671,27 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         updateRoom(roomId, { stage: "assessment" });
         break;
       case "photo":
+        if (review) {
+          const active = room.agentMode === "active";
+          const outcome = active ? review : { ...review, result: "manual" as const };
+          run.visionPrecheck = outcome;
+          addPhoto(room, input.photo, "上传了合成车损照", source);
+          appendAuditLog({
+            roomId, category: "route", ruleId: "DEMO_VISION_PRECHECK", effect: outcome.result,
+            summary: "合成照片视觉预检", detail: { source: review.source, elapsedMs: review.elapsedMs, handover: !active },
+          });
+          if (!active) break;
+          if (review.result === "glare") {
+            if (post(room, "agent", "DeepSeek Flash 预检发现受损近照有明显反光。请只补一张清晰近照，原照会保留。")) {
+              record(run, "photoCheck", "agent");
+            }
+          } else if (review.result === "clear") {
+            post(room, "agent", "DeepSeek Flash 预检未发现明显反光，照片已交查勘员核对。");
+          } else {
+            post(room, "system", "照片已收集，视觉预检暂无明确结果，请等待查勘员核对。");
+          }
+          break;
+        }
         if (!needsRephoto(run)) {
           addPhoto(room, input.photo, mark + "上传了合成车损照（清晰）", source);
           post(room, "system", "已收到合成照片，等待查勘员核对，暂不需要补拍。");
@@ -820,6 +871,7 @@ function materialsReply(run: Journey): string {
     return "本轮核损需要您补一张现场照片。您可以在群内任务中查看补件清单并上传。";
   }
   if (has(run, "photo") && !has(run, "photoConfirmed")) {
+    if (run.visionPrecheck?.result === "manual") return "已收到照片，视觉预检暂无明确结果，请等待查勘员核对。";
     if (!needsRephoto(run)) return "已收到照片，等待查勘员核对，暂不需要补拍。";
     return has(run, "rephoto") ? "已收到您补拍的近照，等待查勘员核对。"
       : "还需要补一张清晰的受损部位近照，请按群内任务补拍。";
@@ -1014,7 +1066,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
   return {
     roomId, caseId: room.caseId, role,
     title: run.packId ? v3Packs[run.packId].title : journeyScenarios[run.scenario].title,
-    ...(run.packId ? { packId: run.packId, standIn: run.standIn ?? null, ratings: summary ? null : readRatings(roomId), needsRephoto: needsRephoto(run) } : {}),
+    ...(run.packId ? { packId: run.packId, standIn: run.standIn ?? null, ratings: summary ? null : readRatings(roomId), needsRephoto: needsRephoto(run), ...(visionPrecheckEnabled(run.packId) ? { visionDemo: true } : {}) } : {}),
     ...(experienceTargets ? { experienceTargets } : {}),
     ...(run.packId && role === "customer" && run.escalations?.length && !has(run, "humanReply")
       ? { assistanceRequested: true } : {}),
@@ -1102,7 +1154,9 @@ export function journeyManagerSnapshot(roomId: string, packId: string, asOf: num
         (round !== undefined && !Number.isSafeInteger(round))) {
       throw new Error("演练事件待核对");
     }
-    return { key, at, role, simulatedBy, round, label: events[key as EventKey] };
+    const label = key === "photoCheck" && run.visionPrecheck?.source === "deepseek-flash"
+      ? "DeepSeek Flash 影像预检：近照反光，仅补一张" : events[key as EventKey];
+    return { key, at, role, simulatedBy, round, label };
   });
   const workOrders = projectWorkOrders(run, asOf)
     .filter(node => node.startedAt !== null || node.completedAt !== null)

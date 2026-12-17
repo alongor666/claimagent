@@ -76,8 +76,13 @@ export interface ChatChannel {
   signal?: AbortSignal;
 }
 
+export type ChatContent = string | [
+  { type: "text"; text: string },
+  { type: "image_url"; image_url: { url: string } },
+];
+
 export async function callChat(
-  { baseUrl, apiKey, model, jsonAnswer, signal }: ChatChannel, systemPrompt: string, userPrompt: string,
+  { baseUrl, apiKey, model, jsonAnswer, signal }: ChatChannel, systemPrompt: string, userPrompt: ChatContent,
 ): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
   try {
     const res = await fetch(`${baseUrl}/chat/completions`, {

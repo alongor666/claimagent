@@ -27,7 +27,7 @@ import {
   resolveJourneyProposal,
   type ProposalResolutionAction,
 } from "./core-bridge";
-import { applyJourneyAction, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
+import { applyJourneyHttpAction, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
 import { activeV3Batch, isV3Room, markV3Read, mountV3Access, reservedReport } from "./v3-access";
 import { finishAnswer } from "./knowledge-answer";
 import { confirmExperienceDisplay } from "./v3-experience-evidence";
@@ -142,7 +142,7 @@ export function createGroupRouter(
     res.json(snapshot);
   });
 
-  router.post("/api/journeys/:roomId/actions", (req, res) => {
+  router.post("/api/journeys/:roomId/actions", (req, res, next) => {
     const confirmDisplay = req.body?.action === "confirmExperienceDisplay";
     const reportImprovement = req.body?.action === "reportImprovement";
     const resolveProposal = req.body?.action === "resolveProposal";
@@ -179,9 +179,10 @@ export function createGroupRouter(
       if ("error" in result) return void res.status(result.status).json({ error: result.error });
       return void res.json(journeyResponse(session, res));
     }
-    applyJourneyAction(session.roomId, session.role, req.body ?? {});
-    realtime.notifyRoom(session.roomId);
-    res.json(journeyResponse(session, res));
+    void applyJourneyHttpAction(session.roomId, session.role, req.body ?? {}).then(() => {
+      realtime.notifyRoom(session.roomId);
+      res.json(journeyResponse(session, res));
+    }).catch(next);
   });
 
   router.post("/api/journeys/:roomId/talk", (req, res) => {

@@ -1120,7 +1120,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         let payload = retries.get(item.id);
         if (!payload || payload.note !== note || payload.round !== item.round) {
           payload = { requestId: crypto.randomUUID(), action: item.id, note, round: item.round };
-          if (["photo", "rephoto", "clientSupply"].includes(item.id)) {
+          if (item.id === "photo" && state.visionDemo) {
+            payload.visionSample = state.needsRephoto ? "glare" : "clear";
+          } else if (["photo", "rephoto", "clientSupply"].includes(item.id)) {
             payload.photo = await generateSyntheticClaimPhoto({
               label: item.id === "photo" && state.needsRephoto !== false ? "合成近照 · 模拟反光" : "合成清晰近照",
               view: !state.packId ? undefined : item.id === "clientSupply" ? "现场全景" :
