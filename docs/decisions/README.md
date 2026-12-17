@@ -25,6 +25,10 @@
 | [0016](0016-unified-event-and-proposal-contract.md) | 统一领域事件、人机协同提案与持久化调度契约（承接 0009、0012） | accepted |
 | [0017](0017-proactive-worker-and-llm-boundary.md) | 后台事件驱动主动协同与大模型受控工作边界（取代 0009 相应演练边界，承接 0011） | accepted |
 | [0018](0018-single-core-dual-shell-ui.md) | 同核异壳适配架构、生产端企微侧边栏形态与演示页收拢 | accepted |
+| [0019](0019-live-synthetic-experience-evidence.md) | 活动合成批次的经理派生指标和逐条回执 | accepted |
+| [0020](0020-claim-access-management-proposal.md) | 理赔权限与管理改进动作 | proposed |
+| [0021](0021-ten-group-improvement-pilot.md) | 十组合成整改试点权限 | accepted |
+| [0022](0022-ten-group-script-permissions.md) | 十组合成话术岗位权限与版本流转 | accepted |
 
 ## 规则
 

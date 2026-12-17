@@ -12,7 +12,7 @@ function elapsed(value) {
   return mins < 1 ? Math.floor(value / 1000) + " 秒" : Math.floor(mins / 60) + " 小时 " + mins % 60 + " 分";
 }
 
-export function workOrders(state, check, addNote, button, selected) {
+export function workOrders(state, check, addNote, button, selected, reportImprovement) {
   const panel = el("section", "sheet-content work-orders");
   const rows = state.workOrders ?? [];
   const active = rows.filter(row => row.status === "active");
@@ -24,6 +24,30 @@ export function workOrders(state, check, addNote, button, selected) {
   actions.append(button("检查并执行督办", e => check(0, e.currentTarget), "primary"),
     button("模拟过去 1 小时", e => check(1, e.currentTarget), "secondary"));
   panel.append(actions);
+  const improvement = state.improvements;
+  if (reportImprovement && improvement?.records.length) {
+    panel.append(el("h3", "", "本案整改工单"));
+    for (const record of improvement.records) {
+      const item = el("article", "work-order");
+      const category = improvement.categories[record.category];
+      item.append(el("h4", "", category.label + "整改"), el("p", "", category.action),
+        el("p", "muted", "到期 " + formatTime(record.dueAt)));
+      if (record.state === "assigned" || record.assessment?.outcome === "待取证") {
+        const evidence = el("select");
+        evidence.setAttribute("aria-label", "整改回填证据");
+        for (const [id, label] of [["", "暂无发送证据"], ...improvement.evidence.filter(proof =>
+          proof.timing.promisedAt >= record.createdAt && proof.id !== record.baselineId)
+          .map(proof => [proof.id, "反馈发送 · " + formatTime(proof.at)])]) {
+          const option = el("option", "", label);
+          option.value = id;
+          evidence.append(option);
+        }
+        item.append(evidence, button("提交整改回填", e =>
+          reportImprovement(record.id, evidence.value || null, e.currentTarget), "secondary"));
+      } else item.append(el("p", "", record.assessment ? "跟进反馈复验 · " + record.assessment.outcome : "已回填，待经理复验"));
+      panel.append(item);
+    }
+  }
   const filter = el("select");
   filter.setAttribute("aria-label", "筛选工单");
   for (const [value, label] of [["all", "全生命周期"], ["active", "待岗位办理"], ["alerts", "需要督办"], ["done", "已完成"]]) {
