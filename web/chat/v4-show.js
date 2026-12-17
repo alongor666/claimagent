@@ -50,6 +50,7 @@ let currentCue;
 let frame;
 let playAttempt;
 let showingLive = false;
+let liveReturnPosition = 0;
 let unusable = false;
 
 const chapterButtons = chapters.map((chapter, i) => {
@@ -124,18 +125,23 @@ function leaveLive() {
   showingLive = false;
   byId("playback").hidden = false;
   stage.hidden = false;
-  move(0);
-  play.focus();
+  move(liveReturnPosition);
+  byId("open-live").focus();
 }
 
-function finish() {
-  if (!playAttempt || unusable || !castMatchesTimeline()) return;
+function enterLive(returnPosition) {
+  liveReturnPosition = returnPosition;
   stop();
-  paint(v4Duration);
   showingLive = true;
   stage.hidden = true;
   byId("playback").hidden = true;
   live.enter();
+}
+
+function finish() {
+  if (!playAttempt || unusable || !castMatchesTimeline()) return;
+  paint(v4Duration);
+  enterLive(0);
 }
 
 async function start() {
@@ -190,6 +196,7 @@ cast.addEventListener("playing", () => {
 cast.addEventListener("ended", finish);
 cast.addEventListener("error", () => fail("原速配音不可用，请核对本次发布产物。"));
 for (const [id, chapter] of marks) byId(id).addEventListener("click", () => moveToChapter(chapter));
+byId("open-live").addEventListener("click", () => enterLive(position));
 byId("leave-live").addEventListener("click", leaveLive);
 byId("catalog").addEventListener("click", () => directory.showModal());
 byId("close").addEventListener("click", () => directory.close());
