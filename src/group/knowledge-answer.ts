@@ -8,7 +8,7 @@ import { getDb } from "../store";
 import { appendAuditLog, appendMessage, getRoom, inGroupTransaction, isLatestMessage } from "./store";
 
 // 专项群通道独立开启，不能让旧版聊天自动获得新通道的凭据。
-function channel(): ChatChannel | null {
+export function knowledgeChannel(): ChatChannel | null {
   const keyFile = process.env.CLAIM_KNOWLEDGE_KEY_FILE;
   const baseUrl = process.env.CLAIM_KNOWLEDGE_BASE?.trim().replace(/\/+$/, "");
   const model = process.env.CLAIM_KNOWLEDGE_MODEL?.trim();
@@ -36,7 +36,7 @@ export const photoQuestion = /^(?:请问)?(?:现场|查勘|理赔|报案)?(?:照
 const simpleMaterialsQuestion = /^(?:请问)?(?:现场|查勘|理赔|报案)?(?:需要(?:哪些|什么)材料|材料(?:清单|有哪些))(?:吗|呢)?$/;
 
 export function prepareAnswer(roomId: string, referenceId: string, text: string, evidence?: AnswerEvidence): AnswerJob | undefined {
-  if (!channel() || !evidence) return;
+  if (!knowledgeChannel() || !evidence) return;
   // 除部署端明确批准的主题外，一律由理赔岗复核。多意图问题从严处理。
   const allow = process.env.CLAIM_KNOWLEDGE_AUTO_TOPICS?.split("|") ?? [];
   const question = text.normalize("NFKC").replace(/[\s\p{P}]/gu, "");
@@ -94,7 +94,7 @@ const failed = "暂时无法生成有依据的答复，请理赔顾问核实。"
 // 不跨网络等待持有数据库事务。新消息、人工接手均使迟到的结果失效。
 export async function finishAnswer(job: AnswerJob): Promise<boolean> {
   const { roomId, referenceId, evidence } = job;
-  const config = channel();
+  const config = knowledgeChannel();
   if (!isLatestMessage(roomId, referenceId)) return false;
   const startedAt = Date.now();
   const answer = !config ? null : await schedule(roomId, async signal => {

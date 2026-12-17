@@ -17,7 +17,15 @@ if (process.send && process.argv[2] === "--fixture") {
   process.chdir(process.argv[3]);
   globalThis.fetch = async (url, init) => {
     assert.equal(url, "https://model.invalid/chat/completions");
-    const { candidate } = JSON.parse(JSON.parse(init.body).messages[1].content);
+    const content = JSON.parse(init.body).messages[1].content;
+    if (Array.isArray(content)) {
+      const image = content[1].image_url.url;
+      const { syntheticVisionPhoto } = await import("../src/group/vision-samples.ts");
+      const result = image === syntheticVisionPhoto("glare") ? "glare"
+        : image === syntheticVisionPhoto("clear") ? "clear" : "uncertain";
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ result }) } }] });
+    }
+    const { candidate } = JSON.parse(content);
     await wait(90, undefined, { signal: init.signal });
     return Response.json({ choices: [{ message: { content: JSON.stringify({ answer: candidate || sampleAnswer }) } }] });
   };
@@ -25,7 +33,7 @@ if (process.send && process.argv[2] === "--fixture") {
   await import("../src/server.ts");
 }
 
-export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false } = {}) {
+export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false, vision = false } = {}) {
   assert(Number.isInteger(port) && port >= 0 && port <= 65535);
   assert(!simulate || ["customer", "adjuster"].includes(simulate));
   assert(!(improvement || scripts) || experience);
@@ -116,7 +124,8 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOST: "127.0.0.1", PORT: String(port),
         ...(scripts ? { BASE_PATH: "/demos/claimagent" } : {}),
         DB_PATH: scripts ? join(dir, "data", "rehearsal.db") : ":memory:",
-        CLAIM_V3_CONFIG: join(dir, "seats.json"), CLAIM_KNOWLEDGE_MODEL: "fixture",
+        CLAIM_V3_CONFIG: join(dir, "seats.json"), CLAIM_KNOWLEDGE_MODEL: vision ? "deepseek-flash" : "fixture",
+        ...(vision ? { CLAIM_VISION_DEMO: "1" } : {}),
         CLAIM_KNOWLEDGE_BASE: "https://model.invalid", CLAIM_KNOWLEDGE_KEY_FILE: join(dir, "mock"),
         CLAIM_KNOWLEDGE_AUTO_TOPICS: "拍摄", ...(experience ? {
           CLAIM_V3_EXPERIENCE_BATCH: "fixture", CLAIM_V3_MANAGER_CONFIG: managerConfig,

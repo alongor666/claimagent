@@ -64,7 +64,9 @@ function eventRows(items, names) {
     const source = [role, standIn].filter(Boolean).join(" · ");
     const row = el("li");
     row.dataset.event = event.key;
-    row.append(el("time", "", time.format(event.at)), el("div", "", names[event.key]), el("small", "", source));
+    const name = event.key === "photoCheck" && event.label === "DeepSeek Flash 影像预检：近照反光，仅补一张"
+      ? event.label : names[event.key];
+    row.append(el("time", "", time.format(event.at)), el("div", "", name), el("small", "", source));
     return row;
   });
 }
