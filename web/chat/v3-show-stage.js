@@ -283,7 +283,7 @@ function showCards(cards) {
 
 function recapStage(chapter) {
   const panel = el("article", "show-panel");
-  panel.append(el("p", "eyebrow", "AI 原生研发 · 五分钟复盘"),
+  panel.append(el("p", "eyebrow", "AI 原生研发复盘"),
     el("h1", "", chapter.title), showCards(chapter.cards));
   return panel;
 }

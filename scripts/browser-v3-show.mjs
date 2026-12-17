@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { scenes } from "../web/chat/v3-show-scenes.js";
-import { duration, toPlaybackTime, trackSpeed } from "../web/chat/v3-show-timing.js";
+import { duration, sourceDuration, toPlaybackTime, trackSpeed } from "../web/chat/v3-show-timing.js";
 
 const url = process.env.V3_SHOW_URL || "http://127.0.0.1:8790/demos/chat/v3-show.html";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -32,10 +32,33 @@ const waitStage = async () => {
 
 try {
   await waitStage();
-  assert.equal(await page.locator("#chapters button").count(), 18);
+  assert.equal(await page.locator("#chapters button").count(), 19);
   assert.equal(await page.locator("video").count(), 0);
+  await seek(237);
+  await page.locator("#openRate").click();
+  for (const [rate, time] of [["0.8","18:45"],["1.5","10:00"],["2","07:30"]]) {
+    await page.locator("#rate").selectOption(rate);
+    assert.equal(await page.locator("#total").textContent(), time);
+    assert.equal(await page.locator(".message.a").count(), 1, "变速保持内容位置");
+    assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), Number(rate));
+  }
+  await page.locator("#rate").selectOption("auto");
+  await page.locator("#targetMinutes").fill("12");
+  await page.locator("#targetMinutes").press("Tab");
+  assert.equal(await page.locator("#total").textContent(), "12:00");
+  assert.equal(await page.locator("#actualRate").textContent(), "1.25×");
+  await page.locator("#targetMinutes").fill("10");
+  await page.locator("#targetMinutes").press("Tab");
+  assert.equal(await page.locator("#total").textContent(), "10:00");
+  await page.locator("#closeRate").click();
+  await seek(0);
   await page.locator("#play").click();
   await page.waitForFunction(() => Number(document.querySelector("#seek").value) > .3);
+  await page.locator("#openRate").click();
+  await page.locator("#rate").selectOption("2");
+  await page.waitForFunction(() => document.getElementById("cast").playbackRate === 2);
+  await page.locator("#rate").selectOption("auto");
+  await page.locator("#closeRate").click();
   await page.locator("#play").click();
   const paused = await page.locator("#seek").inputValue();
   await page.waitForTimeout(350);
@@ -57,7 +80,7 @@ try {
   assert.equal(await scene(), "9");
   await page.locator("#voice").click();
   await page.locator("#keys").click();
-  const steps = [0, 35, 85, 130, 180, 210, 250, 290, 325, 360, 405, 445, 480, 600, 655, 710, 785, 845];
+  const steps = [0, 35, 85, 130, 180, 210, 250, 290, 325, 360, 405, 445, 480, 600, 655, 710, 761, 836, 896];
   const cues = scenes.flatMap(scene => scene.lines.map(([at, , text]) => [scene.start + at, text]));
   assert.deepEqual(scenes.map(scene => scene.start), steps);
   const stale = await page.evaluate(cues => {
@@ -116,10 +139,17 @@ try {
     assert.equal(await page.locator(".show-steps [aria-current]").textContent(), "约定时间并反馈");
     await seek(600);
     assert.equal(await page.locator("#recap").getAttribute("aria-current"), "true");
+    await seek(710);
+    assert.equal(await page.locator("#stage h1").textContent(), "手机和平板如何调度多台电脑");
+    for (const tool of ["Orca", "WorkBuddy", "UUYC", "Tailscale", "iMac", "Air", "HA-Windows", "Mini", "VPS"]) {
+      assert.ok((await page.locator("#stage").textContent()).includes(tool));
+    }
+    await seek(747);
+    assert.match(await page.locator("#line").textContent(), /代码版本、测试结果或发布回执/);
     await seek(350);
     assert.equal(await page.locator(".contact span").textContent(), "顾问接手", "从复盘回跳时重建双屏");
   }
-  await seek(899.7);
+  await seek(sourceDuration - .3);
   await page.locator("#play").click();
   await page.locator("body.show-complete").waitFor({ timeout: 8000 });
   assert.equal(page.url(), url);
@@ -128,7 +158,7 @@ try {
   await page.locator("#play").click();
   await page.waitForFunction(() => document.querySelector("#stage").dataset.scene === "1");
   assert.deepEqual(errors, []);
-  console.log("Chrome 已验证十八段、暂停、回看、接管、三级工单、双端切换、收官、重播与手机布局");
+  console.log("Chrome 已验证十九段、移动协作、暂停、回看、接管、三级工单、双端切换、收官、重播与手机布局");
   if (process.env.V3_NATURAL === "1") {
     await page.setViewportSize({ width: 1440, height: 900 });
     await waitStage();

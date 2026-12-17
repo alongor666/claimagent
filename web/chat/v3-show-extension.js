@@ -8,6 +8,20 @@ export const walkthrough = {
   ],
 };
 
+export const mobileCoordination = {
+  title: "手机和平板如何调度多台电脑", start: 710, duration: 51,
+  lines: [
+    [0, "n", "手机和平板是随身的派工台。用 Orca 给开发会话下任务、看进度，用 WorkBuddy 应用或小程序收需求、跑访谈。需要亲手点界面时，就用 UUYC 远程接管。"],
+    [18, "n", "Tailscale 把已授权的设备连起来。iMac 和 Air 负责开发、评审与走查，HA-Windows 验证企微和 Windows 场景。Mini 执行获准的发布任务，VPS 承载线上服务。"],
+    [37, "n", "手机派任务时写清目标机器、操作边界和验收条件。各端交回代码版本、测试结果或发布回执，接棒的人就在同一条任务记录里继续。"],
+  ],
+  cards: [
+    ["手机和平板", "Orca 派工和续办 · WorkBuddy App／小程序收需求 · UUYC 远程操作 · Tailscale 连接已授权设备"],
+    ["执行机器", "iMac、Air 开发评审与走查 · HA-Windows 验证企微与 Windows · Mini 执行获准发布 · VPS 托管服务"],
+    ["任务交接", "目标机器、操作边界、验收条件随任务发出。版本、测试结果和发布回执回到同一条任务记录。"],
+  ],
+};
+
 export const recap = [
   {
     title: "从一线痛点到产品原型", start: 600, duration: 55,
@@ -27,8 +41,9 @@ export const recap = [
       ["模型与用途", "GPT6.3-Astra 规划 · Gemini Neon 探索与文案 · GPT6.2-sol 开发评审 · Hy-Flash 日常执行 · Cola 配音 · DeepSeek 业务推理。"],
       ["版本与协作", "任务卡 · 独立分支和工作树 · 拉取请求与合并门禁。"]],
   },
+  mobileCoordination,
   {
-    title: "把质量要求写进工程流程", start: 710, duration: 75,
+    title: "把质量要求写进工程流程", start: 710 + mobileCoordination.duration, duration: 75,
     lines: [[0, "n", "类型检查、单元测试、浏览器试跑和决策记录一起约束改动。"],
       [24, "n", "知识可追溯，库内有必过题，公开仓使用合成案例并过脱敏扫描。"],
       [54, "n", "从企微侧边栏起步，分阶段验证理赔核心、录音与财务回执。"]],
@@ -38,7 +53,7 @@ export const recap = [
       ["系统接入", "企微侧边栏、核心理赔、录音和财务回执分阶段验证。"]],
   },
   {
-    title: "研发节奏与模型用量", start: 785, duration: 60,
+    title: "研发节奏与模型用量", start: 785 + mobileCoordination.duration, duration: 60,
     lines: [[0, "n", "建仓到快照约七十九小时，首个可运行骨架用时五十七分钟。"],
       [23, "n", "双机可核验的项目和配套技能日志合计十七点六五亿词元，九成以上为缓存读取。"],
       [39, "n", "约八千七百场十人一小时会议的阅读与生成量折算。"]],
@@ -47,7 +62,7 @@ export const recap = [
       ["17.65 亿词元", "Air 与 iMac 的 Codex、DSH 项目及配套技能日志去重合计。98.6% 为缓存读取。"]],
   },
   {
-    title: "当最懂业务的人也能做系统", start: 845, duration: 55,
+    title: "当最懂业务的人也能做系统", start: 845 + mobileCoordination.duration, duration: 55,
     lines: [[0, "n", "假如人人都擅长用 AI、拥抱 AI，会怎样？"],
       [17, "n", "如果最懂公司、客户和一线问题的人，能把洞察做成可运行的系统，会怎样？"],
       [38, "n", "让现场经验可以交接、验证和持续改进。"]],

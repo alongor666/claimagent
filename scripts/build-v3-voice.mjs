@@ -4,9 +4,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { originalScenes, scenes } from "../web/chat/v3-show-scenes.js";
-import { recap, walkthrough } from "../web/chat/v3-show-extension.js";
-import { duration, recordedPauses, retainedPause, sourceDuration, tempo } from "../web/chat/v3-show-timing.js";
+import { originalScenes } from "../web/chat/v3-show-scenes.js";
+import { mobileCoordination, recap, walkthrough } from "../web/chat/v3-show-extension.js";
+import { duration, masterDuration, recordedPauses, retainedPause, sourceDuration, tempo } from "../web/chat/v3-show-timing.js";
 
 const rate = 48000;
 const speed = 1.5;
@@ -14,14 +14,34 @@ const readDuration = file => Number(execFileSync("ffprobe", ["-v", "error", "-sh
   "format=duration", "-of", "csv=p=0", file]));
 
 if (process.argv[2] === "--compact") {
-  const source = process.argv[3] || "web/chat/v3-show-15.local.mp3";
-  const result = process.argv[4] || "web/chat/v3-show-10.local.mp3";
-  if (Math.abs(readDuration(source) - sourceDuration * speed) > .1) {
+  const voiceDir = process.argv[3] || ".local/v3-mobile-voices";
+  const source = process.argv[4] || "web/chat/v3-show-15.local.mp3";
+  const result = process.argv[5] || "web/chat/v3-show-10.local.mp3";
+  if (Math.abs(readDuration(source) - masterDuration * speed) > .1) {
     throw new Error("压缩版需要原十五分钟音轨");
   }
-  const pcm = execFileSync("ffmpeg", ["-v","error","-nostdin","-i",source,
-    "-ar",String(rate),"-ac","1","-f","s16le","-"], {maxBuffer: sourceDuration * speed * rate * 2 + 10000});
   const toSample = seconds => Math.round(seconds * speed * rate);
+  const master = execFileSync("ffmpeg", ["-v","error","-nostdin","-i",source,
+    "-ar",String(rate),"-ac","1","-f","s16le","-"], {maxBuffer: toSample(masterDuration) * 2 + 10000});
+  const mobileTrack = Buffer.alloc(toSample(mobileCoordination.duration) * 2);
+  for (const [i, [at]] of mobileCoordination.lines.entries()) {
+    const file = resolve(voiceDir, "claimagent-v3-mobile-" + String(i + 1).padStart(2, "0") + ".mp3");
+    const slot = (mobileCoordination.lines[i + 1]?.[0] ?? mobileCoordination.duration) - at;
+    const fit = Math.max(1, readDuration(file) / (slot - .6));
+    if (fit > 1.25) throw new Error("移动协作台词超出时段：" + file);
+    const clip = execFileSync("ffmpeg", ["-v","error","-nostdin","-i",file,
+      "-af","atempo=" + (fit / speed) + ",loudnorm=I=-17:TP=-2:LRA=9",
+      "-ar",String(rate),"-ac","1","-f","s16le","-"], {maxBuffer:8000000});
+    if (clip.length > toSample(slot) * 2 || !clip.some(value => value)) {
+      throw new Error("移动协作音频超出时段或为空：" + file);
+    }
+    clip.copy(mobileTrack, toSample(at) * 2);
+  }
+  const insertion = toSample(mobileCoordination.start) * 2;
+  const pcm = Buffer.concat([master.subarray(0, insertion), mobileTrack, master.subarray(insertion)]);
+  if (Math.abs(pcm.length / 2 - toSample(sourceDuration)) > .1 * rate) {
+    throw new Error("新版母带时长不符");
+  }
   const edge = retainedPause / 2;
   const segments = [];
   let previous = 0;
@@ -57,7 +77,7 @@ if (process.argv[2] === "--extend") {
   if (!original || !bridgeDir || !ending) {
     throw new Error("用法：node scripts/build-v3-voice.mjs --extend <原四声音轨> <双端解说目录> <五分钟音轨>");
   }
-  const endingLength = scenes.at(-1).start + scenes.at(-1).duration - recap[0].start;
+  const endingLength = masterDuration - recap[0].start;
   const originalLength = walkthrough.start * speed;
   if (Math.abs(readDuration(original) - originalLength) > .1 || Math.abs(readDuration(ending) - endingLength) > .1) {
     throw new Error("原四声音轨或五分钟音轨的时长不符");

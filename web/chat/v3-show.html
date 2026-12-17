@@ -40,6 +40,7 @@
       <button id="play" class="primary">开始路演</button>
       <button id="next" aria-label="下一段" title="下一段（→）"><svg viewBox="0 0 24 24"><path d="M17 4h2v16h-2ZM5 4l11 8-11 8Z"/></svg></button>
       <span id="status" role="status"></span>
+      <button id="openRate" type="button" aria-haspopup="dialog">倍速</button>
       <button id="keys" aria-pressed="true">键音开</button>
       <button id="voice" aria-pressed="true">配音开</button>
       <button id="reset" aria-label="重置本段" title="重置本段">↺ <span>本段</span></button>
@@ -47,6 +48,21 @@
     </div>
   </div>
 </footer>
+<dialog id="rateOptions" aria-labelledby="rateTitle">
+  <div class="dialog-title"><h2 id="rateTitle">播放速度</h2><button id="closeRate" type="button" aria-label="关闭倍速设置">×</button></div>
+  <div class="rate-controls">
+    <label>倍速
+      <select id="rate">
+        <option value="auto" selected>按分钟自动</option>
+        <option value="0.8">0.8×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2×</option>
+      </select>
+    </label>
+    <label id="targetLabel">目标 <input id="targetMinutes" type="number" value="10" min="3.75" max="60" step="any" inputmode="decimal" required> 分钟</label>
+    <output id="actualRate" aria-live="polite"></output>
+  </div>
+</dialog>
 <dialog id="directory" aria-labelledby="dirTitle">
   <div class="dialog-title"><h2 id="dirTitle">路演目录</h2><button id="close" aria-label="关闭目录">×</button></div>
   <div id="chapters"></div>

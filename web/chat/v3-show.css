@@ -127,7 +127,7 @@ main { min-height:0; min-width:0; overflow:auto; scrollbar-width:thin }
 .case-info__step { display:flex; justify-content:space-between; padding:.4em .58em; break-inside:avoid }
 .live-link { background:var(--mint); color:#0b2733; padding:.65em 1.1em; display:inline-block; margin-top:1em }
 .show-panel { display:grid; align-content:center; gap:clamp(12px,2.6vh,32px); min-height:100%; padding:clamp(16px,3vh,46px) 0; max-width:1440px; margin:auto }
-.show-panel h1 { font-size:clamp(30px,min(5vw,8vh),80px); line-height:1.18; letter-spacing:-.05em }
+.show-panel h1 { font-size:clamp(30px,min(5vw,8vh),80px); line-height:1.18; letter-spacing:-.05em; text-wrap:balance }
 .show-cards { display:flex; flex-wrap:wrap; gap:12px }
 .show-card { flex:1 1 14em; min-width:0; padding:clamp(14px,2vw,30px); border:1px solid #365766; border-radius:15px; background:#142e3e }
 .show-card h2 { color:var(--mint); font-size:clamp(17px,2vw,29px); line-height:1.33; text-wrap:balance }
@@ -146,6 +146,12 @@ main { min-height:0; min-width:0; overflow:auto; scrollbar-width:thin }
 #speaker[data-role=c] { color:#ffd486 }
 #speaker[data-role=w] { color:#a4ccff }
 #controls { transition:opacity .23s }
+.rate-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.4em .9em; font-size:14px; color:var(--muted); margin:4px 0 }
+.rate-controls label { display:inline-flex; gap:.35em; align-items:center }
+.rate-controls label[hidden] { display:none }
+.rate-controls select,.rate-controls input { font:inherit; color:var(--ink); background:var(--band); border:1px solid var(--line); border-radius:6px; padding:3px 6px }
+.rate-controls input { width:5em; cursor:text }
+.rate-controls output { font-variant-numeric:tabular-nums }
 .idle #controls:not(:hover):not(:has(:focus-visible)) { opacity:0 }
 .rail { font-size:14px; font-variant-numeric:tabular-nums; color:var(--muted) }
 input { width:100%; accent-color:var(--mint); cursor:pointer }
@@ -208,6 +214,7 @@ dialog::backdrop { background:#06101ccc; backdrop-filter:blur(7px) }
   .desk .footnote { margin-top:3px }
   #captions { font-size:16px; gap:8px; line-height:1.4; min-height:5em }
   #controls { font-size:13px }
+  .rate-controls { font-size:12px }
   .tools { justify-content:space-between }
   .tools .primary { min-width:5em }
   .tools button { padding:5px 7px }

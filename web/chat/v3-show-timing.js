@@ -1,5 +1,7 @@
-// 停顿由已验收音轨的无伴奏原版及后七分钟录音测得。坐标为原十五分钟播放秒数。
-export const recordedPauses = [
+import { mobileCoordination } from "./v3-show-extension.js";
+
+// 停顿由已验收的十五分钟母带测得。
+const masterPauses = [
   [5.212903, 9.133041], [13.407431, 17.151945], [22.810583, 26.149431],
   [31.445861, 35.126278], [40.802903, 44.116486], [50.22, 53.148222],
   [58.060555, 61.125528], [67.119458, 70.131291], [75.430972, 78.156014],
@@ -25,10 +27,14 @@ export const recordedPauses = [
   [890.532083, 900.0],
 ];
 
-export const sourceDuration = 900;
+export const masterDuration = 900;
+export const sourceDuration = masterDuration + mobileCoordination.duration;
 export const duration = 600;
 export const trackSpeed = 1.5;
 export const retainedPause = .30;
+export const recordedPauses = masterPauses.map(([start, end]) => start < mobileCoordination.start
+  ? [start, Math.min(end, mobileCoordination.start)]
+  : [start + mobileCoordination.duration, end + mobileCoordination.duration]);
 const removed = recordedPauses.reduce((sum, [start, end]) => sum + end - start - retainedPause, 0);
 export const tempo = (sourceDuration - removed) / duration;
 
