@@ -15,7 +15,8 @@ try {
       body: payload && JSON.stringify(payload),
     });
     const data = await response.json();
-    assert.equal(response.status, status, JSON.stringify(data));
+    if (Array.isArray(status)) assert.ok(status.includes(response.status), JSON.stringify(data));
+    else assert.equal(response.status, status, JSON.stringify(data));
     assert.equal(response.headers.get("cache-control"), "no-store");
     return data;
   };
@@ -123,7 +124,10 @@ try {
   await tool("compliance", payload("compliance", await current("compliance"), second));
   const competingRevision = await current("publisher");
   const turn = payload("publish", competingRevision, second);
-  await tool("publisher", turn);
+  const race = await Promise.all([tool("publisher", turn, { status: [200, 409] }),
+    tool("publisher", payload("publish", competingRevision, second), { status: [200, 409] })]);
+  assert.equal(race.filter(result => result.id === second).length, 1);
+  assert.equal(race.filter(result => result.error).length, 1);
   await tool("publisher", payload("withdraw", competingRevision, first), { status: 409 });
   await tool("publisher", payload("withdraw", await current("publisher"), second));
   assert.equal((await caseFor("proposer")).suggestion, null);
