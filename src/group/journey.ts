@@ -6,6 +6,7 @@ import { lookup } from "./knowledge";
 import { readRatings, saveRatings } from "./v3-quality";
 import { concreteUpdate, dueTime, remindOverdue, type ServicePromise } from "./v3-service-promises";
 import { v3Packs } from "./v3-packs";
+import { customerExperienceTargets, experienceObservation, experienceRating, experienceTarget } from "./v3-experience-evidence";
 import { claimsReceipt, dueEscalations, hasArrangement, isBackend, simulatedStep, type Simulation, type Escalation } from "./v3-service";
 import { answerStats, photoQuestion, prepareAnswer, reviewHint } from "./knowledge-answer";
 import {
@@ -510,6 +511,8 @@ function applyPromise(roomId: string, role: GroupRole, input: Record<string, unk
       const message = typeof input.message === "string" ? input.message.trim() : "";
       if (message.length > 500 || !concreteUpdate(message)) return reject(400, "请写明具体跟进事项和当前进度，最多 500 字");
       post(room, role, "跟进反馈：" + message, requestId);
+      const sent = findMessageByTransaction(roomId, role, requestId);
+      if (sent) experienceTarget(roomId, "feedback", sent.id);
       pending.sentAt = now;
       remindOverdue(roomId, promises, now);
     }
@@ -544,6 +547,7 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     }
     if (run.packId && (action === "good" || action === "low") && input.ratings !== undefined) {
       saveRatings(roomId, input.ratings, action);
+      if (!source) experienceRating(roomId, requestId, input.invitationId);
     }
 
     const initial = run.events.length;
@@ -556,7 +560,7 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     }
     record(run, action, role, requestId);
     const body = publicMessages[action];
-    if (body) post(room, role === "customer" ? role : "system", mark + body);
+    if (body) post(room, role === "customer" ? role : "system", mark + body, action === "closed" ? requestId : undefined);
 
     switch (action) {
       case "joined": {
@@ -644,6 +648,10 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         break;
       case "closed":
         updateRoom(roomId, { stage: "settled", payoutSent: true });
+        if (run.packId && !source) {
+          const invitation = findMessageByTransaction(roomId, "system", requestId);
+          if (invitation) experienceTarget(roomId, "invitation", invitation.id);
+        }
         break;
     }
 
@@ -840,6 +848,7 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
     }
     dispatchWorkOrders(run);
     post(room, role, body, txn);
+    if (role === "customer" && run.standIn !== "customer") experienceObservation(roomId, txn, body);
     save(roomId, run);
     // 普通聊天不计入有效回应。顾问通过 humanReply 明确记录处理安排。
     if (role !== "customer") return;
@@ -961,6 +970,8 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
   const room = summary ? getRoom(roomId) : getRoomSnapshot(roomId, role);
   if (!run || !room) return reject(404, "演练案件不存在");
   const visible = run.events.filter(event => role === "adjuster" || event.public);
+  const experienceTargets = !summary && role === "customer" && run.packId && run.standIn !== "customer"
+    ? customerExperienceTargets(roomId) : undefined;
   const intake = has(run, "joined") ? "joined" : has(run, "groupCreated") ? "invited"
     : has(run, "contacted") ? "contacted" : "contact";
   const progress = (["closed", "approved", "assessment", "photoConfirmed", "firstReply"] as const)
@@ -969,6 +980,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
     roomId, caseId: room.caseId, role,
     title: run.packId ? v3Packs[run.packId].title : journeyScenarios[run.scenario].title,
     ...(run.packId ? { packId: run.packId, standIn: run.standIn ?? null, ratings: summary ? null : readRatings(roomId), needsRephoto: needsRephoto(run) } : {}),
+    ...(experienceTargets ? { experienceTargets } : {}),
     ...(run.packId && role === "customer" && run.escalations?.length && !has(run, "humanReply")
       ? { assistanceRequested: true } : {}),
     ...(run.packId ? { promises: (run.promises ?? []).map(({ dueAt, sentAt, remindedAt }) => ({
