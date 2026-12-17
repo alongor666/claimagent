@@ -70,11 +70,11 @@
 
 ## 本地复验
 
-使用 Node 22.5 以上、Chrome 和仓库依赖。以下脚本都只用合成资料。独立对练和一对多的持续测试分别运行隔离服务，各自十群共享该进程的一套服务能力。测试身份和模型均由本机模拟，仅验证程序负荷与隔离。生产账号登录、外部模型容量和 WorkBuddy 实际接管须分开验证。
+使用 Node 22.5 以上、Bun 1.3 以上、Chrome 和仓库依赖。以下脚本都只用合成资料。独立对练和一对多的持续测试分别运行隔离服务，各自十群共享该进程的一套服务能力。测试身份和模型均由本机模拟，仅验证程序负荷与隔离。生产账号登录、外部模型容量和 WorkBuddy 实际接管须分开验证。
 
 ```bash
-npm ci
-npm run check
+bun install --frozen-lockfile
+bun run check
 node scripts/browser-v3-desk.mjs --pair
 node scripts/browser-v3-desk.mjs
 node scripts/browser-v3-desk.mjs --offline

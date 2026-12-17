@@ -25,25 +25,25 @@
 - **先删后加**：新增模块/脚本前先 grep 既有实现，并在 PR 写明为何不够用；一次性脚本随任务同一个 PR 删除。
 - 小步提交；范围过大先拆，避免把独立问题混成一个难以验证的改动。
 - 保留无关改动，不擅自回滚或清理他人的工作。
-- 包管理器统一 `npm`；Node ≥ 22.5（`node:sqlite`）。
+- 包管理器统一 `bun`（`bun install` / `bun run`，锁文件 `bun.lock`）；运行引擎保持 Node ≥ 22.5（`node:sqlite` 依赖，Bun 运行时暂不支持）。
 - 不提交：`private/`、`.env`、`data/*.db`、`dist/`、真实客户数据、内部名单与地址。
 - 演示与测试数据一律合成，并在文中标注「示例/合成」。
 
 ## 4. 验证原则
 
 - 先执行验证，再声称完成；给出**可复现命令 + 真实输出**。
-- 声称「已完成」至少满足：`npm run check` 通过 + CI 绿 + 可预览。
-- 前端改动至少 `npm run typecheck` 并打开页面走一遍。
+- 声称「已完成」至少满足：`bun run check` 通过 + CI 绿 + 可预览。
+- 前端改动至少 `bun run typecheck` 并打开页面走一遍。
 - 禁止把「应该能过」「看着对」当证据；未运行项要说明原因。
 
 ## 5. 常用命令
 
 ```bash
-npm install          # 安装依赖（本地缓存冲突时加 --cache ./.npm-cache）
-npm run dev          # 启动开发服务 http://127.0.0.1:8790
-npm run typecheck    # 类型检查
-npm test             # 单元测试
-npm run check        # typecheck + test
+bun install          # 安装依赖（本地缓存冲突时加 --cache-dir ./.bun-cache）
+bun run dev          # 启动开发服务 http://127.0.0.1:8790
+bun run typecheck    # 类型检查
+bun run test         # 单元测试（不要用内置 bun test）
+bun run check        # typecheck + test
 python3 scripts/check-sanitization.py   # 脱敏门禁；Windows 用 python
 python3 scripts/check-governance.py     # 治理门禁；Windows 用 python
 ```

@@ -176,7 +176,7 @@ flowchart TD
 
 ### 运行时配置
 
-默认使用规则引擎中的示例值。要在本地加载 YAML，可运行 `CLAIMAGENT_CONFIG=config/claimagent.example.yaml npm start`。本地覆盖文件用 `config/claimagent.local.yaml`，修改后重启。未指定的参数沿用默认值，文件不可读、已支持字段类型或边界错误会阻止启动。只使用合成示例，不得把本地配置提交到仓库。
+默认使用规则引擎中的示例值。要在本地加载 YAML，可运行 `CLAIMAGENT_CONFIG=config/claimagent.example.yaml bun run start`。本地覆盖文件用 `config/claimagent.local.yaml`，修改后重启。未指定的参数沿用默认值，文件不可读、已支持字段类型或边界错误会阻止启动。只使用合成示例，不得把本地配置提交到仓库。
 
 - 分流读取 `routing.self_service.window` 的整点起止值、`max_estimated_amount` 和 `routing.major_case` 的两项金额。日间左闭右开，小额上限包含等号，重案优先。时区继续由 `BUSINESS_TIMEZONE` 控制。
 - 读取 `sla.fuse` 中的三级小时数，以及护栏 R3 现场验收金额、R8 位置偏差、R9 保险杠开裂长度。其余配置项为设计示例，包括未实现的开关，不能用来关闭护栏。
@@ -257,17 +257,17 @@ claimagent/
 
 ## 快速开始
 
-> 前置：Node ≥ 22.5、Python ≥ 3.10。macOS/Linux 用 `python3`；Windows 用 `python`（`python3` 可能是 Microsoft Store 的空壳）。测试默认 Windows 用 `python`、其他平台用 `python3`，可用 `PYTHON` 环境变量指定解释器。
+> 前置：Node ≥ 22.5、Bun ≥ 1.3（包管理器与脚本命令）、Python ≥ 3.10。macOS/Linux 用 `python3`；Windows 用 `python`（`python3` 可能是 Microsoft Store 的空壳）。测试默认 Windows 用 `python`、其他平台用 `python3`，可用 `PYTHON` 环境变量指定解释器。
 
 ```bash
 # 1. 克隆
 git clone https://github.com/<your-org>/claimagent.git
 cd claimagent
 
-# 2. 启动骨架（Node >= 22.5）
-npm install
-npm run dev          # http://127.0.0.1:8790
-npm run check        # 类型检查 + 单元测试
+# 2. 启动骨架（Node >= 22.5，Bun >= 1.3）
+bun install
+bun run dev          # http://127.0.0.1:8790
+bun run check        # 类型检查 + 单元测试
 
 # 3. 提交前脱敏门禁（0 命中才允许推送）
 # macOS/Linux:
@@ -276,7 +276,7 @@ python3 scripts/check-sanitization.py
 python scripts/check-sanitization.py
 
 # 4. 子路径部署（挂到 /demos/claimagent/）
-BASE_PATH=/demos/claimagent npm start
+BASE_PATH=/demos/claimagent bun run start
 # 或
 docker build -t claimagent . && docker run --rm -p 8790:8790 claimagent
 ```

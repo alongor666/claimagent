@@ -141,5 +141,5 @@ node scripts/build-studio.mjs --preview
 
 ```bash
 node scripts/browser-roadshow.mjs
-CLAIM_SERIES_NATURAL=1 npm run test:browser:journey
+CLAIM_SERIES_NATURAL=1 bun run test:browser:journey
 ```

@@ -7,13 +7,14 @@
   "engines": {
     "node": ">=22.5"
   },
+  "packageManager": "bun@1.3.14",
   "scripts": {
     "pr:verify": "node scripts/verify-pr.mjs",
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run test",
+    "check": "bun run typecheck && bun run test",
     "status": "node scripts/update-status.mjs",
     "test:browser": "node scripts/browser-smoke.mjs",
     "test:browser:chat": "node scripts/browser-chat-smoke.mjs",
