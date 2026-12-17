@@ -34,6 +34,8 @@ export function mountDemoHttp(
   const runtime = createDemoAssembly({ onNotifyRoom: (roomId) => realtime.notifyRoom(roomId) });
   const groupRouter = createGroupRouter(realtime);
   const chatStatic = express.static(path.join(process.cwd(), "web", "chat"));
+  // 共享内核前端组件（待办优先级收件箱、提案栏等）挂在 <mount>/core，缺失会让 v3 页面模块加载 404
+  const coreStatic = express.static(path.join(process.cwd(), "web", "core"));
 
   for (const mount of chatMounts) {
     app.use((req, res, next) => {
@@ -44,6 +46,7 @@ export function mountDemoHttp(
       }
       next();
     });
+    app.use(`${mount}/core`, coreStatic);
     app.use(mount, groupRouter);
     app.use(mount, chatStatic);
   }
