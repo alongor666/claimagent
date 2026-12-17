@@ -149,6 +149,18 @@ try {
     await seek(951);
     assert.match(await page.locator("#stage h1").textContent(), /彩蛋/);
     assert.match(await page.locator("#stage").textContent(), /58 条台词/);
+    await page.locator("#stepMode").click();
+    assert.match(await page.locator("#tipBody").textContent(), /Antigravity/);
+    await page.locator("#stepNext").click();
+    assert.match(await page.locator("#line").textContent(), /Cola 给四个角色配音/);
+    await page.locator("#stepNext").click();
+    assert.match(await page.locator("#line").textContent(), /三张示意照片/);
+    await page.locator("#stepNext").click();
+    assert.ok(await page.locator("#summaryDialog").isVisible());
+    await page.locator('#summaryDialog [data-window="week"]').click();
+    assert.match(await page.locator("#summaryKpis").textContent(), /68 件/);
+    await page.locator("#closeSummary").click();
+    await page.locator("#stepMode").click();
     await seek(350);
     assert.equal(await page.locator(".contact span").textContent(), "顾问接手", "从复盘回跳时重建双屏");
   }

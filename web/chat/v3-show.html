@@ -43,6 +43,9 @@
       <button id="openRate" type="button" aria-haspopup="dialog">倍速</button>
       <button id="keys" aria-pressed="true">键音开</button>
       <button id="voice" aria-pressed="true">配音开</button>
+      <button id="stepMode" aria-pressed="false" title="切换手动步进讲解">步进</button>
+      <button id="stepNext" hidden>下一句 ▶</button>
+      <button id="summaryBoard" aria-haspopup="dialog" title="管理者全局看板">看板</button>
       <button id="reset" aria-label="重置本段" title="重置本段">↺ <span>本段</span></button>
       <button id="fullscreen" title="全屏（F）" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M3 3h7v2H5v5H3Zm11 0h7v7h-2V5h-5Zm5 11h2v7h-7v-2h5ZM3 14h2v5h5v2H3Z"/></svg></button>
     </div>
@@ -63,10 +66,26 @@
     <output id="actualRate" aria-live="polite"></output>
   </div>
 </dialog>
+<aside id="presenterTip" class="presenter-tip" hidden aria-label="讲解要点与业务价值">
+  <strong id="tipHeading">讲解要点</strong>
+  <p id="tipBody"></p>
+  <span id="tipMetric" class="tip-metric"></span>
+</aside>
 <dialog id="directory" aria-labelledby="dirTitle">
   <div class="dialog-title"><h2 id="dirTitle">路演目录</h2><button id="close" aria-label="关闭目录">×</button></div>
   <div id="chapters"></div>
   <p>合成演练 · 选择一段后从该段继续，左右键切段，空格播放或暂停。</p>
+</dialog>
+<dialog id="summaryDialog" aria-labelledby="summaryTitle">
+  <div class="dialog-title"><h2 id="summaryTitle">管理者全局看板收口（合成演示数据）</h2><button id="closeSummary" aria-label="关闭看板">×</button></div>
+  <div class="summary-seg" role="group" aria-label="统计周期">
+    <button type="button" data-window="today" aria-pressed="true">今日</button>
+    <button type="button" data-window="week" aria-pressed="false">近 7 日</button>
+    <button type="button" data-window="month" aria-pressed="false">本月</button>
+  </div>
+  <div id="summaryKpis" class="summary-kpis"></div>
+  <div id="summaryActions" class="summary-actions"></div>
+  <p class="summary-foot">口径说明：全部为合成演示数据，用于展示“服务时效 + 二级提案采纳 + 推返修触达 + 语料质检”与管理动作的一一映射，正式上线以核心理赔系统与企微后台实绩为准。</p>
 </dialog>
 <audio id="cast" preload="auto"></audio>
 </body>

@@ -4,11 +4,13 @@ import path from "node:path";
 import { orchestrate } from "../../agents/orchestrator";
 import { parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "../../api-input";
 import { openCoreStores } from "../../core/ports";
+import { drainDueProactiveTriggers } from "../../core/proactive-worker";
 import { activeV3Batch } from "../../group/v3-access";
+import { isActiveJourneyTrigger, reconcileProactiveTriggers } from "../../group/proactive-bridge";
 import { scanWorkOrders, scanV3Services } from "../../group/journey";
 import { attachGroupRealtime } from "../../group/realtime";
 import { createGroupRouter } from "../../group/router";
-import { initGroupStore } from "../../group/store";
+import { getRoomSnapshot, initGroupStore } from "../../group/store";
 import { checkAssessmentLock, checkAcceptance, checkPhoto, fuseLevel, lowCarbonDecision } from "../../rules/engine";
 import { getCase, getDb, initStore, listCases } from "../../store";
 import { createDemoAssembly } from "./assembly";
@@ -32,6 +34,8 @@ export function mountDemoHttp(
   const runtime = createDemoAssembly({ onNotifyRoom: (roomId) => realtime.notifyRoom(roomId) });
   const groupRouter = createGroupRouter(realtime);
   const chatStatic = express.static(path.join(process.cwd(), "web", "chat"));
+  // 共享内核前端组件（待办优先级收件箱、提案栏等）挂在 <mount>/core，缺失会让 v3 页面模块加载 404
+  const coreStatic = express.static(path.join(process.cwd(), "web", "core"));
 
   for (const mount of chatMounts) {
     app.use((req, res, next) => {
@@ -42,6 +46,7 @@ export function mountDemoHttp(
       }
       next();
     });
+    app.use(`${mount}/core`, coreStatic);
     app.use(mount, groupRouter);
     app.use(mount, chatStatic);
   }
@@ -120,6 +125,56 @@ export function mountDemoHttp(
     }
   }, 60_000).unref();
   server.on("close", () => clearInterval(workOrderScan));
+
+  // 后台事件驱动主动协同双时钟巡检（防重入 + 真实错误日志，仅演练态启用）
+  if (runtime.flags.proactiveWorkerEnabled) {
+    let proactiveDraining = false;
+    const proactiveScan = setInterval(() => {
+      if (proactiveDraining) return;
+      proactiveDraining = true;
+      try {
+        const db = getDb();
+        const wallNow = runtime.clock.wallNow();
+        const workOrderNow = runtime.clock.workOrderNow();
+        const { workOrderOffsets, activeTriggerIds, slaWorkOrderIds } = reconcileProactiveTriggers(db, {
+          wallNow,
+          workOrderNow,
+          leadSeconds: runtime.flags.preAlertLeadSeconds,
+        });
+        const latestCustomerMsg = (roomId: string): string | null => {
+          const snap = getRoomSnapshot(roomId, "adjuster");
+          if (!snap) return null;
+          for (let i = snap.messages.length - 1; i >= 0; i -= 1) {
+            if (snap.messages[i].senderRole === "customer") return snap.messages[i].id;
+          }
+          return null;
+        };
+        for (const clockType of ["wall", "work_order"] as const) {
+          drainDueProactiveTriggers(db, {
+            clockType,
+            wallNow,
+            workOrderNow,
+            workOrderOffsets,
+            activeTriggerIds,
+            slaWorkOrderIds,
+            validateTrigger: isActiveJourneyTrigger,
+            corePort: runtime.coreClaim!,
+            getLatestCustomerMessageId: latestCustomerMsg,
+            onProposalCreated: (roomId) => realtime.notifyRoom(roomId),
+          });
+        }
+      } catch (error) {
+        console.error(
+          "[proactive-worker] 后台主动巡检异常:",
+          error instanceof Error ? error.message : String(error),
+        );
+      } finally {
+        proactiveDraining = false;
+      }
+    }, 5_000).unref();
+    server.on("close", () => clearInterval(proactiveScan));
+  }
+
   return runtime;
 }
 

@@ -155,8 +155,9 @@ main { min-height:0; min-width:0; overflow:auto; scrollbar-width:thin }
 .idle #controls:not(:hover):not(:has(:focus-visible)) { opacity:0 }
 .rail { font-size:14px; font-variant-numeric:tabular-nums; color:var(--muted) }
 input { width:100%; accent-color:var(--mint); cursor:pointer }
-.tools { justify-content:flex-start; margin-top:5px; gap:4px }
+.tools { justify-content:flex-start; flex-wrap:wrap; margin-top:5px; gap:4px }
 .tools button { display:inline-flex; align-items:center; justify-content:center; padding:8px 12px }
+.tools button[hidden] { display:none }
 .tools svg { width:22px; height:22px; fill:currentColor }
 .tools .primary { color:#0a2530; background:var(--mint); min-width:7em; font-weight:600 }
 .tools .primary:hover,.live-link:hover { background:#b0ffe7 }
@@ -225,7 +226,7 @@ dialog::backdrop { background:#06101ccc; backdrop-filter:blur(7px) }
   .brand { font-size:0 }
   .brand svg { width:30px; height:30px }
   .scene-heading small { white-space:nowrap }
-  .tools button { padding:6px }
+  .tools button { padding:6px 4px }
   .tools svg { width:18px; height:18px }
   .desk .eyebrow { float:right }
   .desk:has(.work-order) .eyebrow { display:none }
@@ -235,3 +236,38 @@ dialog::backdrop { background:#06101ccc; backdrop-filter:blur(7px) }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { animation:none!important; transition:none!important }
 }
+.presenter-tip {
+  position:fixed; right:18px; top:72px; width:min(320px, calc(100vw - 36px));
+  background:rgba(9, 25, 36, 0.92); color:#ecf7fa; border:1px solid rgba(117, 239, 210, 0.45);
+  border-radius:14px; padding:12px 14px; z-index:20; display:grid; gap:6px;
+  box-shadow:0 10px 28px rgba(0, 0, 0, 0.35); font-size:13px; line-height:1.5;
+}
+.presenter-tip[hidden] { display:none }
+.presenter-tip strong { color:#75efd2; font-size:12px; letter-spacing:.04em }
+.presenter-tip p { margin:0 }
+.tip-metric {
+  display:inline-block; background:rgba(117, 239, 210, 0.14); color:#9ef5df;
+  border-radius:999px; padding:3px 10px; font-size:11.5px; justify-self:start;
+}
+#summaryDialog {
+  width:min(760px, calc(100vw - 28px)); background:#0c1f2c; color:#ecf7fa;
+  border:1px solid rgba(117, 239, 210, 0.35); border-radius:18px; padding:18px 20px;
+}
+#summaryDialog::backdrop { background:rgba(4, 12, 18, 0.72) }
+.summary-seg { display:flex; gap:8px; margin:12px 0 }
+.summary-seg button {
+  padding:6px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.22);
+  background:transparent; color:#cde5ec; cursor:pointer; font-size:13px;
+}
+.summary-seg button[aria-pressed="true"] { background:#75efd2; color:#09212c; border-color:#75efd2; font-weight:600 }
+.summary-kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(155px, 1fr)); gap:10px; margin-bottom:14px }
+.summary-kpi {
+  background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12);
+  border-radius:12px; padding:12px; display:grid; gap:4px;
+}
+.summary-kpi small { color:#9ec2cf; font-size:12px }
+.summary-kpi strong { color:#75efd2; font-size:22px }
+.summary-kpi span { color:#c7dde4; font-size:11.5px; line-height:1.4 }
+.summary-actions { display:grid; gap:6px; margin-bottom:12px; font-size:13px; color:#e6f4f8 }
+.summary-actions p { margin:0 }
+.summary-foot { margin:0; font-size:11.5px; color:#8eb0bd; line-height:1.5 }

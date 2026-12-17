@@ -42,18 +42,7 @@ export function hasArrangement(note: string) {
     /(?:安排|核对|确认|复核|检查|查看|查询|联系|跟进|处理|提交|更新|反馈|回复|补充|通知|说明|调取|核实|核查|查阅|调度|转交|查验|协调|派遣|预约|上报|指引|前往|到场|上传|受理|发起|接收|发送|引导|跟踪|完成|回电|办理|启动|协助|解释)/.test(content);
 }
 
-// 到账只能以回执为准。逐句处理，询问、否定、条件句不视为已到账声明。
-export function claimsReceipt(message: string) {
-  return message.normalize("NFKC").replace(/[\s\p{Cf}]/gu, "").replace(/帐/g, "账")
-    .split(/[。.,!;]|但是|不过|但|其实/u).some(part => {
-      if (/(?:吗|么|呢|\?)$/.test(part)) return false;
-      const text = part.replace(/\p{P}/gu, "");
-      const claim = /(?:已(?:经)?(?:成功|全部|顺利|实际)?|确认|核实|显示)(?:款项|赔款|理赔款)?(?:到账|入账)|(?:到账|入账)(?:了|成功|完毕)|(?:收到|取得|拿到)(?:了)?(?:银行|本次)?(?:的)?到账回执|(?:款项|赔款|理赔款)(?:到账|入账)$/.exec(text);
-      if (!claim) return false;
-      const prefix = text.slice(0, claim.index);
-      return !/(?:是否|有无|如果|假如|若|如|还未|未|尚未|没有|没|不能|无法|请您?|需要|等待|正在|再|待|尚不|何时|什么时候|预计|并非|不是)(?:核实|核对|确认|确定|查询|收到|看到|说明|代表|您|您的|款项|赔款|理赔款|银行|回执|的)*$/.test(prefix);
-    });
-}
+export { claimsReceipt } from "../core/receipt-guard";
 
 // 演练后台只能沿已开放的业务路径推进，不能提交顾问或客户的动作。
 const backend = new Set([

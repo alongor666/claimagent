@@ -1,0 +1,608 @@
+import crypto from "node:crypto";
+import { createDemoCoreClaimPort } from "../adapters/demo/demo-ports";
+import { openCoreStores } from "../core/ports";
+import {
+  generateProposal,
+  getProposalStats,
+  getRoomProposal,
+  listRoomProposals,
+  markProposalPrefilled,
+  validateProposalOutbound,
+  type ProposalStatsSummary,
+  type ProposalView,
+} from "../core/proposal-engine";
+import { reviewRoomConversation, type QualityReviewSummary } from "../core/quality-judge";
+import { getDb } from "../store";
+import { getJourney } from "./journey";
+import { isActiveJourneyTrigger } from "./proactive-bridge";
+import {
+  appendAuditLog,
+  appendMessage,
+  findMessageByTransaction,
+  getRoom,
+  getRoomSnapshot,
+} from "./store";
+
+export type ProposalResolutionAction =
+  | "approve"
+  | "edit_send"
+  | "reject"
+  | "prefill"
+  | "confirm_callback";
+
+export interface ResolveProposalInput {
+  roomId: string;
+  proposalId: string;
+  action: ProposalResolutionAction;
+  operatorId: string;
+  editedBody?: string;
+  rejectReason?: string;
+  externalMessageId?: string;
+}
+
+export interface ResolveProposalOutcome {
+  ok: boolean;
+  status: number;
+  code?: string;
+  message?: string;
+  proposal?: ProposalView;
+  sentMessageId?: string;
+  executedBundledActions?: string[];
+  skippedBundledActions?: string[];
+}
+
+function getLatestCustomerMessageId(roomId: string): string | null {
+  const snap = getRoomSnapshot(roomId, "adjuster");
+  if (!snap) return null;
+  for (let i = snap.messages.length - 1; i >= 0; i -= 1) {
+    if (snap.messages[i].senderRole === "customer") return snap.messages[i].id;
+  }
+  return null;
+}
+
+function makeCorePort() {
+  return createDemoCoreClaimPort();
+}
+
+/** 客户在专项群发言后，在同一事务内原子写入领域事件并生成 L2 协同提案（失败一起回滚，重传不占坑也不刷废旧提案）。 */
+export function onCustomerMessageGenerateProposal(input: {
+  roomId: string;
+  messageId: string;
+  customerText: string;
+  occurredAt?: number;
+}): ProposalView | null {
+  const db = getDb();
+  const stores = openCoreStores(db);
+  const now = input.occurredAt ?? Date.now();
+  const idemKey = `customer-msg:${input.roomId}:${input.messageId}`;
+
+  return stores.withTransaction(() => {
+    const room = getRoom(input.roomId);
+    if (!room) return null;
+
+    const existing = db
+      .prepare("SELECT event_id FROM domain_events WHERE idempotency_key = ?")
+      .get(idemKey) as { event_id: string } | undefined;
+    if (existing) return null;
+
+    const eventId = `ev_${crypto.randomUUID()}`;
+    const traceId = crypto.randomUUID();
+    const appendResult = stores.domainEvents.append({
+      eventId,
+      caseId: room.caseId,
+      roomId: room.id,
+      type: "customer.message",
+      source: "customer",
+      payloadJson: JSON.stringify({ messageId: input.messageId, text: input.customerText }),
+      idempotencyKey: idemKey,
+      occurredAt: now,
+      traceId,
+    });
+    if (appendResult === "duplicate") return null;
+
+    return generateProposal(db, {
+      caseId: room.caseId,
+      roomId: room.id,
+      triggerEventId: eventId,
+      latestCustomerMessageId: input.messageId,
+      customerText: input.customerText,
+      corePort: makeCorePort(),
+      agentMode: room.agentMode,
+      traceId,
+      now,
+    });
+  });
+}
+
+function checkJourneyPreconditions(roomId: string): { ok: true } | { ok: false; status: number; code: string; message: string } {
+  const journey = getJourney(roomId);
+  if (!journey) return { ok: true };
+  const hasJoined = journey.events.some((e) => e.key === "joined");
+  if (!hasJoined) {
+    return { ok: false, status: 409, code: "NOT_JOINED", message: "请先接受入群邀请" };
+  }
+  const hasHuman = journey.events.some((e) => e.key === "human");
+  const hasClaim = journey.events.some((e) => e.key === "humanClaim");
+  if (hasHuman && !hasClaim) {
+    return {
+      ok: false,
+      status: 409,
+      code: "HUMAN_CLAIM_REQUIRED",
+      message: "请先接手群聊，再回复客户",
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * 顾问对 L2 提案执行审定（一键采纳 / 微调发送 / 驳回 / 企微回填 / 企微入群回调确认）：
+ * - 全量读写放入同一事务，事务内实时读取最新客户消息锚点与接管状态；
+ * - 乐观锁判定过期时正常提交事务落盘 expired，再返回 409 PROPOSAL_STALE；
+ * - 出站硬门禁拦截在事务外补记审计日志并返回 422；
+ * - 企微回调采用 `cb:${roomId}:${proposalId}:${externalMessageId}` 精确幂等键，防止重复回调 409、跨提案谎报或跨群冲突。
+ */
+export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProposalOutcome {
+  const db = getDb();
+  const stores = openCoreStores(db);
+  const now = Date.now();
+
+  const blockedAuditRef: {
+    value: {
+      roomId: string;
+      ruleId: string;
+      summary: string;
+      detail: Record<string, unknown>;
+    } | null;
+  } = { value: null };
+
+  const result = stores.withTransaction<ResolveProposalOutcome>(() => {
+    const room = getRoom(input.roomId);
+    if (!room) {
+      return { ok: false, status: 404, code: "ROOM_NOT_FOUND", message: "专项群不存在" };
+    }
+    const existing = getRoomProposal(db, input.roomId, input.proposalId);
+    if (!existing) {
+      return { ok: false, status: 404, code: "PROPOSAL_NOT_FOUND", message: "协同提案不存在" };
+    }
+
+    const currentMessageId = getLatestCustomerMessageId(input.roomId);
+    const journey = getJourney(input.roomId);
+    const receiptReceived = Boolean(journey?.events.some((e) => e.key === "receipt"));
+    const manualTakeover = room.agentMode === "human_takeover";
+    const effectiveTakeover = existing.category === "handover" ? false : manualTakeover;
+
+    // 1. 驳回（严格受乐观锁保护，若本已过期则落盘 expired 不误计入 rejected）
+    if (input.action === "reject") {
+      if (existing.status !== "pending" && existing.status !== "awaiting_callback") {
+        return {
+          ok: false,
+          status: 409,
+          code: "INVALID_STATE",
+          message: `当前提案状态为 ${existing.status}，无法驳回`,
+        };
+      }
+      const reason = (input.rejectReason ?? "顾问驳回").trim() || "顾问驳回";
+      const status = stores.agentProposals.review(
+        { proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId },
+        {
+          currentMessageId,
+          manualTakeover: effectiveTakeover,
+          reviewerId: input.operatorId,
+          reviewedAt: now,
+          decision: { status: "rejected", rejectReason: reason },
+        },
+      );
+      if (status === "expired") {
+        return {
+          ok: false,
+          status: 409,
+          code: "PROPOSAL_STALE",
+          message: "客户已发送新消息或案件已转人工，原提案已过期作废",
+          proposal: getRoomProposal(db, input.roomId, existing.id)!,
+        };
+      }
+      if (status !== "rejected") {
+        return { ok: false, status: 409, code: "INVALID_STATE", message: "提案状态已变更，请刷新" };
+      }
+      appendAuditLog({
+        roomId: input.roomId,
+        category: "hitl",
+        ruleId: "PROPOSAL_REJECTED",
+        effect: "rejected",
+        summary: `顾问驳回提案（${reason}）`,
+        detail: { proposalId: existing.id, operatorId: input.operatorId, rejectReason: reason },
+      });
+      return { ok: true, status: 200, proposal: getRoomProposal(db, input.roomId, existing.id)! };
+    }
+
+    if (existing.status === "pending" || existing.status === "awaiting_callback") {
+      const trigger = db.prepare(`
+        SELECT payload_json AS payload FROM domain_events
+        WHERE event_id = ? AND room_id = ? AND source = 'timer' AND type LIKE 'trigger.%'
+      `).get(existing.triggerEventId, input.roomId) as { payload: string } | undefined;
+      if (trigger) {
+        const source = JSON.parse(trigger.payload) as { kind: string; dedupeKey?: string; workOrderId?: string };
+        if (!source.dedupeKey || !isActiveJourneyTrigger({ roomId: input.roomId, ...source, dedupeKey: source.dedupeKey })) {
+          stores.agentProposals.review(
+            { proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId },
+            {
+              currentMessageId: `__trigger_stale__:${existing.triggerEventId}`,
+              manualTakeover: false,
+              reviewerId: input.operatorId,
+              reviewedAt: now,
+              decision: { status: "rejected", rejectReason: "trigger_stale" },
+            },
+          );
+          return {
+            ok: false, status: 409, code: "PROPOSAL_STALE",
+            message: "案件进展已变化，原提案已失效，请刷新查看最新建议。",
+            proposal: getRoomProposal(db, input.roomId, existing.id)!,
+          };
+        }
+      }
+    }
+
+    // 发客类动作先校验入群与转人工接手前置
+    const pre = checkJourneyPreconditions(input.roomId);
+    if (!pre.ok) {
+      return { ok: false, status: pre.status, code: pre.code, message: pre.message };
+    }
+
+    // 2. 企微侧边栏回填等待回调
+    if (input.action === "prefill") {
+      const hasExplicitEdit = input.editedBody !== undefined;
+      const bodyToPrefill = hasExplicitEdit ? input.editedBody!.trim() : existing.suggestedBody.trim();
+      const verdict = validateProposalOutbound(bodyToPrefill, {
+        assessmentApproved: room.assessmentApproved,
+        receiptReceived,
+        category: existing.category,
+      });
+      if (!verdict.allowed) {
+        blockedAuditRef.value = {
+          roomId: input.roomId,
+          ruleId: verdict.ruleIds[0] ?? "PROPOSAL_OUTBOUND_BLOCKED",
+          summary: verdict.notes.join("；"),
+          detail: { proposalId: existing.id, action: "prefill", ruleIds: verdict.ruleIds },
+        };
+        return {
+          ok: false,
+          status: 422,
+          code: verdict.ruleIds[0] ?? "OUTBOUND_BLOCKED",
+          message: verdict.notes.join("；"),
+        };
+      }
+
+      const res = markProposalPrefilled(db, {
+        roomId: input.roomId,
+        proposalId: existing.id,
+        finalBody: bodyToPrefill,
+        operatorId: input.operatorId,
+        readLiveState: () => ({ currentMessageId, manualTakeover }),
+        now,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          code: res.code,
+          message: res.message,
+          proposal: getRoomProposal(db, input.roomId, existing.id) ?? undefined,
+        };
+      }
+      return { ok: true, status: 200, proposal: res.proposal };
+    }
+
+    // 3. 企微入群回调确认（强幂等 + 跨提案防碰撞 + 强制复验出站硬门禁）
+    if (input.action === "confirm_callback") {
+      const extId = (input.externalMessageId ?? "").trim();
+      if (!extId) {
+        return {
+          ok: false,
+          status: 400,
+          code: "MISSING_EXTERNAL_MESSAGE_ID",
+          message: "缺少企微入群回调外部消息编号 externalMessageId",
+        };
+      }
+      const cbKey = `cb:${input.roomId}:${existing.id}:${extId}`;
+
+      // 优先检查本提案是否已由同一 externalMessageId 完成回调（重复重投严格幂等返回 200）
+      if (existing.status === "approved" || existing.status === "edited_and_sent") {
+        const doneEvent = db
+          .prepare("SELECT event_id FROM domain_events WHERE idempotency_key = ?")
+          .get(cbKey) as { event_id: string } | undefined;
+        if (doneEvent) {
+          const syncedMsg = findMessageByTransaction(input.roomId, "adjuster", cbKey);
+          return {
+            ok: true,
+            status: 200,
+            proposal: existing,
+            sentMessageId: syncedMsg?.id,
+          };
+        }
+        return {
+          ok: false,
+          status: 409,
+          code: "INVALID_STATE",
+          message: `当前提案已完成（${existing.status}），无法重复确认不同外部消息编号`,
+        };
+      }
+
+      if (existing.status !== "awaiting_callback") {
+        return {
+          ok: false,
+          status: 409,
+          code: "INVALID_STATE",
+          message: "仅处于等待企微入群回调状态的提案允许回调确认",
+        };
+      }
+
+      // 防止同一 externalMessageId 被同群其他提案冒用
+      const otherUsed = db
+        .prepare(
+          `SELECT json_extract(payload_json, '$.proposalId') AS pid
+           FROM domain_events
+           WHERE room_id = ? AND type = 'proposal.callback_confirmed'
+             AND json_extract(payload_json, '$.externalMessageId') = ?`,
+        )
+        .get(input.roomId, extId) as { pid?: string } | undefined;
+      if (otherUsed?.pid && otherUsed.pid !== existing.id) {
+        return {
+          ok: false,
+          status: 409,
+          code: "DUPLICATE_EXTERNAL_MESSAGE_ID",
+          message: "该外部消息编号已用于确认其他提案，禁止跨提案复用",
+        };
+      }
+
+      const finalBody = (existing.finalBody ?? existing.suggestedBody).trim();
+      const verdict = validateProposalOutbound(finalBody, {
+        assessmentApproved: room.assessmentApproved,
+        receiptReceived,
+        category: existing.category,
+      });
+      if (!verdict.allowed) {
+        blockedAuditRef.value = {
+          roomId: input.roomId,
+          ruleId: verdict.ruleIds[0] ?? "PROPOSAL_OUTBOUND_BLOCKED",
+          summary: verdict.notes.join("；"),
+          detail: { proposalId: existing.id, action: "confirm_callback", ruleIds: verdict.ruleIds },
+        };
+        return {
+          ok: false,
+          status: 422,
+          code: verdict.ruleIds[0] ?? "OUTBOUND_BLOCKED",
+          message: verdict.notes.join("；"),
+        };
+      }
+
+      const reviewStatus = stores.agentProposals.review(
+        { proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId },
+        {
+          currentMessageId,
+          manualTakeover: effectiveTakeover,
+          reviewerId: input.operatorId,
+          reviewedAt: now,
+          decision: { status: "approved", finalBody },
+        },
+      );
+      if (reviewStatus === "expired") {
+        return {
+          ok: false,
+          status: 409,
+          code: "PROPOSAL_STALE",
+          message: "回调确认前客户已发送新消息或案件状态变化，原提案已过期作废",
+          proposal: getRoomProposal(db, input.roomId, existing.id)!,
+        };
+      }
+      if (reviewStatus !== "approved") {
+        return { ok: false, status: 409, code: "INVALID_STATE", message: "提案状态已变更" };
+      }
+
+      stores.domainEvents.append({
+        eventId: `ev_${crypto.randomUUID()}`,
+        caseId: existing.caseId,
+        roomId: existing.roomId,
+        type: "proposal.callback_confirmed",
+        source: "channel_callback",
+        payloadJson: JSON.stringify({ proposalId: existing.id, externalMessageId: extId }),
+        idempotencyKey: cbKey,
+        occurredAt: now,
+        traceId: existing.traceId || crypto.randomUUID(),
+      });
+
+      const { message: synced } = appendMessage({
+        roomId: input.roomId,
+        clientTxnId: cbKey,
+        senderRole: "adjuster",
+        senderName: input.operatorId || "专属理赔顾问",
+        visibility: "all",
+        body: finalBody,
+      });
+
+      const executed: string[] = [];
+      const skipped: string[] = [];
+      runBundledActions(existing, input.operatorId, executed, skipped);
+      appendAuditLog({
+        roomId: input.roomId,
+        category: "hitl",
+        ruleId: "PROPOSAL_CALLBACK_CONFIRMED",
+        effect: "approved",
+        summary: "企微入群回调确认提案并完成原子同步",
+        detail: {
+          proposalId: existing.id,
+          externalMessageId: extId,
+          executedBundledActions: executed,
+          skippedBundledActions: skipped,
+        },
+      });
+      return {
+        ok: true,
+        status: 200,
+        proposal: getRoomProposal(db, input.roomId, existing.id)!,
+        sentMessageId: synced.id,
+        executedBundledActions: executed,
+        skippedBundledActions: skipped,
+      };
+    }
+
+    // 4. approve（严格发送原建议正文） / edit_send（严格校验非空微调正文）
+    if (existing.status !== "pending") {
+      return {
+        ok: false,
+        status: 409,
+        code: "INVALID_STATE",
+        message: `当前提案状态为 ${existing.status}，无法直接发送`,
+      };
+    }
+    const finalBody =
+      input.action === "edit_send"
+        ? (input.editedBody ?? "").trim()
+        : existing.suggestedBody.trim();
+
+    const verdict = validateProposalOutbound(finalBody, {
+      assessmentApproved: room.assessmentApproved,
+      receiptReceived,
+      category: existing.category,
+    });
+    if (!verdict.allowed) {
+      blockedAuditRef.value = {
+        roomId: input.roomId,
+        ruleId: verdict.ruleIds[0] ?? "PROPOSAL_OUTBOUND_BLOCKED",
+        summary: verdict.notes.join("；"),
+        detail: { proposalId: existing.id, action: input.action, ruleIds: verdict.ruleIds },
+      };
+      return {
+        ok: false,
+        status: 422,
+        code: verdict.ruleIds[0] ?? "OUTBOUND_BLOCKED",
+        message: verdict.notes.join("；"),
+      };
+    }
+
+    const reviewStatus = stores.agentProposals.review(
+      { proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId },
+      {
+        currentMessageId,
+        manualTakeover: effectiveTakeover,
+        reviewerId: input.operatorId,
+        reviewedAt: now,
+        decision: { status: "approved", finalBody },
+      },
+    );
+    if (reviewStatus === "expired") {
+      return {
+        ok: false,
+        status: 409,
+        code: "PROPOSAL_STALE",
+        message: "客户已发送新消息或案件已转人工，原提案已过期作废，请刷新查看最新建议",
+        proposal: getRoomProposal(db, input.roomId, existing.id)!,
+      };
+    }
+    if (reviewStatus !== "approved") {
+      return { ok: false, status: 409, code: "INVALID_STATE", message: "提案已被处理，请刷新" };
+    }
+
+    const { message: sent } = appendMessage({
+      roomId: input.roomId,
+      clientTxnId: `prop-send:${existing.id}`,
+      senderRole: "adjuster",
+      senderName: input.operatorId || "专属理赔顾问",
+      visibility: "all",
+      body: finalBody,
+    });
+
+    const executed: string[] = [];
+    const skipped: string[] = [];
+    runBundledActions(existing, input.operatorId, executed, skipped);
+
+    const edited = finalBody !== existing.suggestedBody;
+    appendAuditLog({
+      roomId: input.roomId,
+      category: "hitl",
+      ruleId: edited ? "PROPOSAL_EDITED_AND_SENT" : "PROPOSAL_APPROVED",
+      effect: edited ? "edited_and_sent" : "approved",
+      summary: edited ? "顾问微调后发送提案" : "顾问一键采纳提案并发送",
+      detail: {
+        proposalId: existing.id,
+        sentMessageId: sent.id,
+        executedBundledActions: executed,
+        skippedBundledActions: skipped,
+      },
+    });
+
+    return {
+      ok: true,
+      status: 200,
+      proposal: getRoomProposal(db, input.roomId, existing.id)!,
+      sentMessageId: sent.id,
+      executedBundledActions: executed,
+      skippedBundledActions: skipped,
+    };
+  });
+
+  if (blockedAuditRef.value) {
+    appendAuditLog({
+      roomId: blockedAuditRef.value.roomId,
+      category: "outbound_filter",
+      ruleId: blockedAuditRef.value.ruleId,
+      effect: "blocked",
+      summary: blockedAuditRef.value.summary,
+      detail: blockedAuditRef.value.detail,
+    });
+  }
+
+  return result;
+}
+
+function runBundledActions(
+  proposal: ProposalView,
+  operatorId: string,
+  executed: string[],
+  skipped: string[],
+): void {
+  const corePort = makeCorePort();
+  for (const action of proposal.bundledActions) {
+    const receipt = corePort.executeAction({
+      roomId: proposal.roomId,
+      caseId: proposal.caseId,
+      kind: action.type,
+      operatorId,
+      params: action.params,
+    });
+    if (receipt.ok && !receipt.skipped) {
+      executed.push(`${action.type}: ${receipt.detail}`);
+    } else {
+      skipped.push(`${action.type}: ${receipt.detail}`);
+    }
+  }
+}
+
+export function getAdjusterProposalsPayload(roomId: string): {
+  proposals: ProposalView[];
+  activeProposal: ProposalView | null;
+  proposalStats: ProposalStatsSummary;
+} {
+  const db = getDb();
+  const proposals = listRoomProposals(db, roomId, 20);
+  const activeProposal =
+    proposals.find((p) => p.status === "pending" || p.status === "awaiting_callback") ?? null;
+  const proposalStats = getProposalStats(db, roomId);
+  return { proposals, activeProposal, proposalStats };
+}
+
+export function buildJourneyQualityReview(roomId: string): QualityReviewSummary | null {
+  const snap = getRoomSnapshot(roomId, "adjuster");
+  if (!snap) return null;
+  const journey = getJourney(roomId);
+  const receiptReceived = Boolean(journey?.events.some((e) => e.key === "receipt"));
+  return reviewRoomConversation({
+    roomId,
+    messages: snap.messages.map((m) => ({
+      id: m.id,
+      senderRole: m.senderRole,
+      visibility: m.visibility,
+      body: m.body,
+    })),
+    receiptReceived,
+  });
+}
