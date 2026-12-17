@@ -703,7 +703,7 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
   });
 }
 
-function projectWorkOrders(run: Journey, observedAt = Date.now()) {
+export function projectWorkOrders(run: Journey, observedAt = Date.now()) {
   // 督办演练推进独立时钟，原有节点业务时间不因演练被篡改。
   const clockOffset = run.workClock ?? 0;
   const times = run.events.map(event => ({ ...event, simulatedAt: event.simulatedAt + (event.workOffset ?? 0) }));
@@ -1043,7 +1043,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
             })
           : null,
       } : {}),
-      workOrders: projectWorkOrders(run),
+      workOrders: projectWorkOrders(run).map(({ workStartedAt: _workStartedAt, ...order }) => order),
       workHours: (run.workClock ?? 0) / 3600000,
       workNotices: (run.workNotices ?? []).map(notice => ({ ...notice, recipient: noticeTargets[notice.level] })),
       workNotes: (run.workNotes ?? []).map(({ key, note, at }) => ({ key, note, at })),

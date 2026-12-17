@@ -6,7 +6,7 @@ import { parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "..
 import { openCoreStores } from "../../core/ports";
 import { drainDueProactiveTriggers } from "../../core/proactive-worker";
 import { activeV3Batch } from "../../group/v3-access";
-import { reconcileProactiveTriggers } from "../../group/proactive-bridge";
+import { isActiveJourneyTrigger, reconcileProactiveTriggers } from "../../group/proactive-bridge";
 import { scanWorkOrders, scanV3Services } from "../../group/journey";
 import { attachGroupRealtime } from "../../group/realtime";
 import { createGroupRouter } from "../../group/router";
@@ -136,7 +136,7 @@ export function mountDemoHttp(
         const db = getDb();
         const wallNow = runtime.clock.wallNow();
         const workOrderNow = runtime.clock.workOrderNow();
-        const { workOrderOffsets } = reconcileProactiveTriggers(db, {
+        const { workOrderOffsets, activeTriggerIds, slaWorkOrderIds } = reconcileProactiveTriggers(db, {
           wallNow,
           workOrderNow,
           leadSeconds: runtime.flags.preAlertLeadSeconds,
@@ -155,6 +155,9 @@ export function mountDemoHttp(
             wallNow,
             workOrderNow,
             workOrderOffsets,
+            activeTriggerIds,
+            slaWorkOrderIds,
+            validateTrigger: isActiveJourneyTrigger,
             corePort: runtime.coreClaim!,
             getLatestCustomerMessageId: latestCustomerMsg,
             onProposalCreated: (roomId) => realtime.notifyRoom(roomId),

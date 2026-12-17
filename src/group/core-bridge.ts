@@ -14,6 +14,7 @@ import {
 import { reviewRoomConversation, type QualityReviewSummary } from "../core/quality-judge";
 import { getDb } from "../store";
 import { getJourney } from "./journey";
+import { isActiveJourneyTrigger } from "./proactive-bridge";
 import {
   appendAuditLog,
   appendMessage,
@@ -212,6 +213,33 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
         detail: { proposalId: existing.id, operatorId: input.operatorId, rejectReason: reason },
       });
       return { ok: true, status: 200, proposal: getRoomProposal(db, input.roomId, existing.id)! };
+    }
+
+    if (existing.status === "pending" || existing.status === "awaiting_callback") {
+      const trigger = db.prepare(`
+        SELECT payload_json AS payload FROM domain_events
+        WHERE event_id = ? AND room_id = ? AND source = 'timer' AND type LIKE 'trigger.%'
+      `).get(existing.triggerEventId, input.roomId) as { payload: string } | undefined;
+      if (trigger) {
+        const source = JSON.parse(trigger.payload) as { kind: string; dedupeKey?: string; workOrderId?: string };
+        if (!source.dedupeKey || !isActiveJourneyTrigger({ roomId: input.roomId, ...source, dedupeKey: source.dedupeKey })) {
+          stores.agentProposals.review(
+            { proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId },
+            {
+              currentMessageId: `__trigger_stale__:${existing.triggerEventId}`,
+              manualTakeover: false,
+              reviewerId: input.operatorId,
+              reviewedAt: now,
+              decision: { status: "rejected", rejectReason: "trigger_stale" },
+            },
+          );
+          return {
+            ok: false, status: 409, code: "PROPOSAL_STALE",
+            message: "案件进展已变化，原提案已失效，请刷新查看最新建议。",
+            proposal: getRoomProposal(db, input.roomId, existing.id)!,
+          };
+        }
+      }
     }
 
     // 发客类动作先校验入群与转人工接手前置

@@ -7,7 +7,7 @@ import {
   type ProactiveTriggerKind,
 } from "../core/proactive-worker";
 import { THRESHOLDS } from "../rules/engine";
-import { journeySnapshot } from "./journey";
+import { getJourney, projectWorkOrders } from "./journey";
 
 /** 服务约定反馈的前置提醒提前量（秒）。 */
 const PROMISE_LEAD_SECONDS = 60;
@@ -16,17 +16,47 @@ const REFERRAL_DELAY_MS = 5 * 60_000;
 /** 沉默空档阈值（毫秒，按工单时钟计）。 */
 const SILENT_GAP_MS = 30 * 60_000;
 
-interface SnapshotLike {
-  caseId: string;
-  promises?: Array<{ dueAt: number; sentAt?: number }>;
-  events: Array<{ key: string; at: number }>;
-  workOrders?: Array<{ key: string; status: string; startedAt: number | null }>;
+function silentGap(run: NonNullable<ReturnType<typeof getJourney>>) {
+  const event = run.events.at(-1);
+  if (!event || run.events.some((item) => item.key === "closed")) return null;
+  const workAt = event.simulatedAt + (event.workOffset ?? 0);
+  return { dueAt: workAt + SILENT_GAP_MS, gapKey: `${event.key}:${workAt}:${run.events.length}` };
+}
+
+/** 起草及顾问发送前，按本案当前事件和原触发来源复核。 */
+export function isActiveJourneyTrigger(input: {
+  roomId: string;
+  kind: string;
+  dedupeKey: string;
+  workOrderId?: string;
+}): boolean {
+  const { roomId, kind, dedupeKey, workOrderId } = input;
+  const run = getJourney(roomId);
+  if (!run) return false;
+  const prefix = `${kind}:${roomId}:`;
+  if (kind === "promise_pre_alert") {
+    return (run.promises ?? []).some((promise) =>
+      promise.sentAt === undefined && dedupeKey.startsWith(`${prefix}${promise.dueAt}:`),
+    );
+  }
+  if (kind === "silent_gap") {
+    const gap = silentGap(run);
+    return gap !== null && dedupeKey === prefix + gap.gapKey;
+  }
+  if (kind === "repair_referral") {
+    const approved = run.events.find((event) => event.key === "approved");
+    return Boolean(approved && dedupeKey === prefix + approved.at && !run.events.some((event) => event.key === "closed"));
+  }
+  const order = projectWorkOrders(run).find((item) => item.key === workOrderId && item.status === "active");
+  return Boolean(order && dedupeKey === `${prefix}${order.key}:${order.workStartedAt}`);
 }
 
 export interface ProactiveReconcileSummary {
   rooms: number;
   scheduled: Partial<Record<ProactiveTriggerKind, number>>;
   workOrderOffsets: ReadonlyMap<string, number>;
+  activeTriggerIds: ReadonlySet<string>;
+  slaWorkOrderIds: ReadonlyMap<string, string>;
 }
 
 /**
@@ -40,29 +70,31 @@ export function reconcileProactiveTriggers(
   input: { wallNow: number; workOrderNow: number; leadSeconds?: number },
 ): ProactiveReconcileSummary {
   const workOrderOffsets = new Map<string, number>();
-  const summary: ProactiveReconcileSummary = { rooms: 0, scheduled: {}, workOrderOffsets };
+  const activeTriggerIds = new Set<string>();
+  const slaWorkOrderIds = new Map<string, string>();
+  const summary: ProactiveReconcileSummary = { rooms: 0, scheduled: {}, workOrderOffsets, activeTriggerIds, slaWorkOrderIds };
   const bump = (kind: ProactiveTriggerKind) => {
     summary.scheduled[kind] = (summary.scheduled[kind] ?? 0) + 1;
   };
 
   const rooms = db.prepare(`
-    SELECT room_id AS roomId, json_extract(state_json, '$.workClock') AS workOffset
-    FROM group_journeys
-  `).all() as Array<{ roomId: string; workOffset: number | null }>;
-  for (const { roomId, workOffset } of rooms) {
-    const offset = workOffset ?? 0;
-    if (offset > 0) workOrderOffsets.set(roomId, offset);
-    let snap: SnapshotLike;
+    SELECT rooms.id AS roomId, rooms.case_id AS caseId
+    FROM group_journeys AS journeys JOIN group_rooms AS rooms ON rooms.id = journeys.room_id
+  `).all() as Array<{ roomId: string; caseId: string }>;
+  for (const { roomId, caseId } of rooms) {
+    let run: ReturnType<typeof getJourney>;
     try {
-      snap = journeySnapshot(roomId, "adjuster", true) as unknown as SnapshotLike;
+      run = getJourney(roomId);
     } catch {
-      continue; // 群已删除或状态不可读，本轮跳过，不影响其他案件
+      continue;
     }
+    if (!run) continue;
+    const offset = run.clockOffset + (run.workClock ?? 0);
+    if (offset > 0) workOrderOffsets.set(roomId, offset);
     summary.rooms += 1;
-    const caseId = String(snap.caseId ?? roomId);
 
     // 1. 服务约定前置提醒：未兑现的约定按到期时间登记（用户说得清、触发器可重算）
-    for (const promise of snap.promises ?? []) {
+    for (const promise of run.promises ?? []) {
       if (promise.sentAt !== undefined) continue;
       const registered = schedulePromisePreAlert(db, {
         caseId,
@@ -70,38 +102,39 @@ export function reconcileProactiveTriggers(
         promiseDueAt: promise.dueAt,
         leadSeconds: input.leadSeconds ?? PROMISE_LEAD_SECONDS,
       });
+      activeTriggerIds.add(registered.triggerId);
       if (registered.status === "scheduled") bump("promise_pre_alert");
     }
 
     // 2. 定损核准后的合作修理厂推返修建议（延迟登记，仍只产出 L2 待批提案）
-    const approved = snap.events.find((event) => event.key === "approved");
-    if (approved) {
+    const closed = run.events.some((event) => event.key === "closed");
+    const approved = run.events.find((event) => event.key === "approved");
+    if (!closed && approved) {
       const registered = scheduleRepairReferralProposal(db, {
         caseId,
         roomId,
         approvedAt: approved.at,
         delayMs: REFERRAL_DELAY_MS,
       });
+      activeTriggerIds.add(registered.triggerId);
       if (registered.status === "scheduled") bump("repair_referral");
     }
 
-    // 3. 沉默空档守护（工单时钟）：到期时间由最近一次案件事件锛点确定性推导，
-    //    既保证重复巡检撞去重键时不漂移，又使工单时钟快进后旧案件立即到期。
-    const closed = snap.events.some((event) => event.key === "closed");
-    const lastEvent = snap.events.at(-1);
-    if (!closed && lastEvent) {
+    // 3. 沉默空档从最近事件发生时的工单时钟开始计时。
+    const gap = silentGap(run);
+    if (gap) {
       const registered = scheduleSilentGapGuard(db, {
         caseId,
         roomId,
-        dueAt: lastEvent.at + SILENT_GAP_MS,
-        gapKey: `${lastEvent.key}:${lastEvent.at}:${snap.events.length}`,
+        ...gap,
       });
+      activeTriggerIds.add(registered.triggerId);
       if (registered.status === "scheduled") bump("silent_gap");
     }
 
     // 4. 在办工单的三级时效：复用 node-timing 与引擎同一套 3h / 18h / 24h 阈值口径
-    for (const order of snap.workOrders ?? []) {
-      if (order.status !== "active" || order.startedAt === null) continue;
+    for (const order of projectWorkOrders(run, input.workOrderNow)) {
+      if (order.status !== "active" || order.workStartedAt === null) continue;
       const evaluated = evaluateWorkOrderSlaTrigger(db, {
         caseId,
         roomId,
@@ -113,9 +146,13 @@ export function reconcileProactiveTriggers(
           escalation: { unit: "hour", amount: THRESHOLDS.l2Hours },
           deadline: { unit: "hour", amount: THRESHOLDS.l3Hours },
         },
-        events: { nodeStarted: order.startedAt },
+        events: { nodeStarted: order.workStartedAt },
         asOf: input.workOrderNow + offset,
       });
+      if (evaluated.triggerId) {
+        activeTriggerIds.add(evaluated.triggerId);
+        slaWorkOrderIds.set(evaluated.triggerId, order.key);
+      }
       if (evaluated.scheduledKind && evaluated.status === "scheduled") bump(evaluated.scheduledKind);
     }
   }

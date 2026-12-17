@@ -166,7 +166,7 @@ export function evaluateWorkOrderSlaTrigger(
     asOf: number;
     calendar?: WorkCalendar;
   },
-): { timing: TimingResult; scheduledKind: ProactiveTriggerKind | null; status?: "scheduled" | "duplicate" } {
+): { timing: TimingResult; scheduledKind: ProactiveTriggerKind | null; status?: "scheduled" | "duplicate"; triggerId?: string } {
   const timing = evaluateTimingNode(input.node, input.events, input.asOf, input.calendar);
   if (timing.state !== "warning" && timing.state !== "escalated" && timing.state !== "overdue") {
     return { timing, scheduledKind: null };
@@ -195,7 +195,7 @@ export function evaluateWorkOrderSlaTrigger(
     dueAt,
     dedupeKey,
   });
-  return { timing, scheduledKind: kind, status };
+  return { timing, scheduledKind: kind, status, triggerId };
 }
 
 const PROMPT_BY_KIND: Record<string, string> = {
@@ -227,6 +227,10 @@ export function drainDueProactiveTriggers(
     workOrderNow?: number;
     /** 演练案件独立推进的工单时钟偏移，单位为毫秒。 */
     workOrderOffsets?: ReadonlyMap<string, number>;
+    /** 按案件当前状态核算出的有效触发器，包含已登记但仍有效的项目。 */
+    activeTriggerIds?: ReadonlySet<string>;
+    slaWorkOrderIds?: ReadonlyMap<string, string>;
+    validateTrigger?: (source: { roomId: string; kind: string; dedupeKey: string; workOrderId?: string }) => boolean;
     leaseMilliseconds?: number;
     limit?: number;
     corePort: CoreClaimPort;
@@ -298,6 +302,25 @@ export function drainDueProactiveTriggers(
             .prepare("SELECT event_id FROM domain_events WHERE idempotency_key = ?")
             .get(idemKey) as { event_id: string } | undefined;
           if (existingEvent) return null;
+
+          const rootKey = lease.dedupeKey.replace(/:deferred$/, "");
+          const rootId = deterministicTriggerId(rootKey);
+          const workOrderId = input.slaWorkOrderIds?.get(rootId);
+          const source = { roomId: lease.roomId, kind: lease.kind, dedupeKey: rootKey, workOrderId };
+          if ((input.activeTriggerIds && !input.activeTriggerIds.has(rootId)) || input.validateTrigger?.(source) === false) {
+            stores.domainEvents.append({
+              eventId,
+              caseId: lease.caseId,
+              roomId: lease.roomId,
+              type: `trigger.${lease.kind}.stale`,
+              source: "timer",
+              payloadJson: JSON.stringify({ triggerId: lease.triggerId }),
+              idempotencyKey: idemKey,
+              occurredAt: wallNow,
+              traceId,
+            });
+            return null;
+          }
 
           const caseState = input.corePort.getCaseState(lease.roomId);
 
@@ -387,6 +410,8 @@ export function drainDueProactiveTriggers(
               kind: lease.kind,
               clockType: lease.clockType,
               dueAt: lease.dueAt,
+              dedupeKey: rootKey,
+              workOrderId,
             }),
             idempotencyKey: idemKey,
             occurredAt: wallNow,
@@ -404,6 +429,8 @@ export function drainDueProactiveTriggers(
             corePort: input.corePort,
             agentMode: "active",
             overrideCategory: lease.kind === "repair_referral" ? "repair_referral" : "proactive_followup",
+            workOrderId,
+            suggestWorkOrderUrge: lease.kind === "sla_overdue",
             // 主动巡检不得过期作废同群既有待批提案（上一步已抑制，这里再加一道保险）
             supersedePending: false,
             traceId,

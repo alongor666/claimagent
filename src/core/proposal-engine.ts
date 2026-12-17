@@ -435,6 +435,8 @@ export function generateProposal(
     corePort: CoreClaimPort;
     agentMode: "active" | "human_takeover";
     overrideCategory?: ProposalCategory;
+    workOrderId?: string;
+    suggestWorkOrderUrge?: boolean;
     /**
      * 是否在落库前把同群既有待批提案过期作废（默认 true，沿用客服对话主流程语义）。
      * 后台事件驱动主动巡检必须传 false：主动巡检只是补一条新提案，不得击穿顾问已看到、正在审批的待批提案。
@@ -474,7 +476,9 @@ export function generateProposal(
   let intentSummary = "";
   let suggestedBody = "";
   const bundledActions: ProposalBundledAction[] = [];
-  const activeOrder = caseState?.pendingWorkOrders[0];
+  const activeOrder = caseState?.pendingWorkOrders.find((order) =>
+    order.status === "active" && (!input.workOrderId || order.id === input.workOrderId),
+  );
 
   if (
     input.agentMode === "human_takeover" ||
@@ -562,6 +566,21 @@ export function generateProposal(
     suggestedBody = activeOrder
       ? `您好，主动向您同步一下：本案当前处于「${caseState?.stageLabel ?? "办理中"}」，正由${activeOrder.role}处理「${activeOrder.summary}」，有新的进展我会第一时间在群里告知您。`
       : `您好，主动向您同步一下：本案当前处于「${caseState?.stageLabel ?? "办理中"}」，由您的专属理赔顾问持续跟进，下一步安排确认后第一时间在群里告诉您。`;
+    if (input.workOrderId && activeOrder) {
+      evidence.push({
+        sourceType: "work_order",
+        title: activeOrder.summary,
+        excerpt: `责任岗位：${activeOrder.role}。当前工单时效等级：${activeOrder.slaLevel}。`,
+        ref: activeOrder.id,
+      });
+      if (input.suggestWorkOrderUrge) {
+        bundledActions.push({
+          type: "urge_work_order",
+          params: { key: activeOrder.id, source: "sla_overdue" },
+          label: `登记「${activeOrder.summary}」催办记录`,
+        });
+      }
+    }
   } else if (category === "progress") {
     hitlLevel = "L2_COPILOT";
     intentSummary = "客户询问案件进度与下一步责任人";
