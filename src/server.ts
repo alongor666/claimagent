@@ -2,6 +2,7 @@ import http from "node:http";
 import express from "express";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createDemoClock } from "./adapters/demo/demo-clock";
 import { createDemoCoreClaimPort } from "./adapters/demo/demo-ports";
 import { createProdAssembly } from "./adapters/prod/assembly";
 import { orchestrate } from "./agents/orchestrator";
@@ -9,6 +10,7 @@ import { InputError, parseAcceptance, parseAssessment, parseCaseFacts, parsePhot
 import { drainDueProactiveTriggers } from "./core/proactive-worker";
 import { resolveClaimEnv } from "./core/runtime";
 import { activeV3Batch } from "./group/v3-access";
+import { reconcileProactiveTriggers } from "./group/proactive-bridge";
 import { scanWorkOrders, scanV3Services } from "./group/journey";
 import { attachGroupRealtime } from "./group/realtime";
 import { createGroupRouter } from "./group/router";
@@ -149,13 +151,26 @@ if (claimEnv !== "prod") {
 
   // 后台事件驱动主动协同双时钟巡检（防重入 + 真实错误日志，仅演练态启用）
   const demoCorePort = createDemoCoreClaimPort();
+  // 单个演练双时钟端口：墙钟用于租约/审计，工单钟用于 SLA 与沉默空档的到期比较（ADR 0016 / #79）
+  const demoClock = createDemoClock();
+  let syncedWorkClockMs = 0;
   let proactiveDraining = false;
   const proactiveScan = setInterval(() => {
     if (proactiveDraining) return;
     proactiveDraining = true;
     try {
       const db = getDb();
-      const now = Date.now();
+      // 演练工单快进（run.workClock）只推进工单时钟端口，绝不污染墙钟
+      const maxWorkClock = Number((db.prepare(
+        "SELECT COALESCE(MAX(json_extract(state_json,'$.workClock')),0) AS maxClock FROM group_journeys",
+      ).get() as { maxClock: number } | undefined)?.maxClock ?? 0);
+      if (maxWorkClock > syncedWorkClockMs && demoClock.canAdvanceWorkOrderClock) {
+        demoClock.advanceWorkOrderMs!(maxWorkClock - syncedWorkClockMs);
+        syncedWorkClockMs = maxWorkClock;
+      }
+      const wallNow = demoClock.wallNow();
+      // 先把案件状态对齐成四个调度入口的持久化触发器，再按双时钟认领到期触发器
+      reconcileProactiveTriggers(db, { wallNow, workOrderNow: demoClock.workOrderNow() });
       const latestCustomerMsg = (roomId: string): string | null => {
         const snap = getRoomSnapshot(roomId, "adjuster");
         if (!snap) return null;
@@ -167,8 +182,7 @@ if (claimEnv !== "prod") {
       for (const clockType of ["wall", "work_order"] as const) {
         drainDueProactiveTriggers(db, {
           clockType,
-          wallNow: now,
-          workOrderNow: now,
+          clock: demoClock,
           corePort: demoCorePort,
           getLatestCustomerMessageId: latestCustomerMsg,
           onProposalCreated: (roomId) => realtime.notifyRoom(roomId),

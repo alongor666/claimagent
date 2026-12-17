@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import express from "express";
 import { rankNbaQueue } from "../core/proactive-worker";
-import { listRoomProposals } from "../core/proposal-engine";
+import { openCoreStores } from "../core/ports";
 import { getDb } from "../store";
 import { getJourney, journeyQualitySnapshot, journeySnapshot, setStandIn, startJourney } from "./journey";
 import { authenticateToken, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens } from "./store";
@@ -116,9 +116,11 @@ function overview({ room_id, role, pack_id }: Membership, actor: string) {
     const highestFuse = workOrders?.some(o => o.level === "L3") ? "L3"
       : workOrders?.some(o => o.level === "L2") ? "L2"
       : workOrders?.some(o => o.level === "L1") ? "L1" : "none";
-    const pendingProposals = listRoomProposals(getDb(), roomId, 20).filter(
-      (p) => p.status === "pending" || p.status === "awaiting_callback",
-    ).length;
+    // 直接按状态计数，避免 listRoomProposals 的 20 条截断漏计早期待批提案（awaiting_callback 底层仍为 pending）
+    openCoreStores(getDb());
+    const pendingProposals = Number((getDb().prepare(
+      "SELECT count(*) AS total FROM agent_proposals WHERE room_id = ? AND status = 'pending'",
+    ).get(roomId) as { total: number } | undefined)?.total ?? 0);
     nba = rankNbaQueue([{
       roomId,
       caseId,

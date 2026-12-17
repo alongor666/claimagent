@@ -33,6 +33,15 @@ describe("共享待办优先级收件箱（Next Best Action）", () => {
     expect(sortByNbaPriority(rows).map((row) => row.roomId)).toEqual(["b", "d", "c", "a"]);
   });
 
+  it("priorityRank 为 null/空值时按 urgent 兜底，不因 Number(null)=0 假充最高级", () => {
+    const rows = [
+      { roomId: "null-rank", packId: "P-N", urgent: false, nba: { priorityRank: null, urgencyScore: 5 } },
+      { roomId: "rank-1", packId: "P-1", urgent: false, nba: { priorityRank: 1, urgencyScore: 5000 } },
+      { roomId: "rank-5", packId: "P-5", urgent: false, nba: { priorityRank: 5, urgencyScore: 10 } },
+    ];
+    expect(sortByNbaPriority(rows).map((row) => row.roomId)).toEqual(["rank-1", "rank-5", "null-rank"]);
+  });
+
   it("urgency band 与后端 5 级优先级一一对应", () => {
     expect(deriveUrgencyBand({ nba: { priorityRank: 1 } })).toBe("critical");
     expect(deriveUrgencyBand({ nba: { priorityRank: 2 } })).toBe("critical");

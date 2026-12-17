@@ -6,7 +6,7 @@ import {
   type TimingResult,
   type WorkCalendar,
 } from "../sla/node-timing";
-import { openCoreStores, type CoreClaimPort } from "./ports";
+import { openCoreStores, type ClockPort, type CoreClaimPort } from "./ports";
 import { generateProposal, type ProposalView } from "./proposal-engine";
 import type { ScheduledTrigger } from "./scheduled-triggers";
 
@@ -42,6 +42,35 @@ export interface RankedNbaItem extends NbaCaseCandidate {
 function deterministicTriggerId(dedupeKey: string): string {
   const hash = crypto.createHash("sha256").update(dedupeKey).digest("hex").slice(0, 16);
   return `trg_${hash}`;
+}
+
+/** 静默抑制后的自动改期间隔（真实时间，毫秒）：给顾问留处理窗口，避免每次巡检重复抑制同一案件。 */
+export const SUPPRESSED_RETRY_MS = 60_000;
+
+/**
+ * 静默抑制后自动改期一次：
+ * - 仅当去重键尚无 `:deferred` 后缀时改期，同一触发链最多自动重试一次，避免无限兜圈；
+ * - 改期后的触发器使用 `trigger.dedupeKey + ":deferred"` 独立去重键，不覆写原触发器记录。
+ */
+function scheduleDeferredRetry(
+  stores: ReturnType<typeof openCoreStores>,
+  lease: ScheduledTrigger,
+  clockNow: number,
+  delayMs = SUPPRESSED_RETRY_MS,
+): { deferred: boolean; dueAt: number | null } {
+  if (lease.dedupeKey.includes(":deferred")) return { deferred: false, dueAt: null };
+  const dedupeKey = `${lease.dedupeKey}:deferred`;
+  const dueAt = clockNow + Math.max(0, Math.floor(delayMs));
+  const status = stores.scheduledTriggers.schedule({
+    triggerId: deterministicTriggerId(dedupeKey),
+    caseId: lease.caseId,
+    roomId: lease.roomId,
+    kind: lease.kind,
+    clockType: lease.clockType,
+    dueAt,
+    dedupeKey,
+  });
+  return { deferred: status === "scheduled", dueAt };
 }
 
 /**
@@ -181,15 +210,20 @@ const PROMPT_BY_KIND: Record<string, string> = {
 /**
  * 后台事件驱动主动协同巡检器（ADR 0016 / 0017 / #89）：
  * - 严格复用主干 openScheduledTriggers 的租约认领与原子完成契约（claimDue -> complete）；
- * - 候选查询排除当前已有活跃租约的案件防止饥饿，并对同一 scope 循环消费全部到期触发器；
- * - 若案件已处于人工接管状态（handoverActive）或推返修前核损未通过，静默抑制提案生成并记录领域审计事件，绝不覆写既有待批接管提案；
+ * - 候选查询排除当前已有活跃租约的案件防止饥饿；同案多条到期触发器按到期先后顺序消费，
+ *   已有待批提案时不再叠新提案，只记审计事件并改期一次；
+ * - 若案件已处于人工接管状态（handoverActive）、推返修前核损未通过或同群已有待批提案，
+ *   静默抑制提案生成并记录领域审计事件，绝不覆写既有待批提案（`supersedePending: false`）；
+ * - 配额只计事务成功提交的触发器，失败案件不会吃掉健康案件的巡检配额；
  * - 通知回调独立容错，不与数据库事务回滚混淆。
  */
 export function drainDueProactiveTriggers(
   db: DatabaseSync,
   input: {
     clockType: TriggerClockType;
-    wallNow: number;
+    /** 双时钟端口（ADR 0016 / #79）：墙钟用于租约/审计时间，工单钟用于到期比较；传入时优先于下方数值字段。 */
+    clock?: Pick<ClockPort, "wallNow" | "workOrderNow">;
+    wallNow?: number;
     workOrderNow?: number;
     leaseMilliseconds?: number;
     limit?: number;
@@ -199,11 +233,17 @@ export function drainDueProactiveTriggers(
   },
 ): Array<{ trigger: ScheduledTrigger; proposal: ProposalView }> {
   const stores = openCoreStores(db);
-  const dueNow = input.clockType === "wall" ? input.wallNow : (input.workOrderNow ?? input.wallNow);
+  const wallNow = input.wallNow ?? input.clock?.wallNow();
+  if (wallNow === undefined) throw new Error("主动巡检缺少墙钟时间：请传入 clock 或 wallNow");
+  const dueNow = input.clockType === "wall"
+    ? wallNow
+    : (input.workOrderNow ?? input.clock?.workOrderNow() ?? wallNow);
   const leaseMilliseconds = Math.max(1000, Math.floor(input.leaseMilliseconds ?? 30_000));
   const limit = Math.max(1, Math.min(200, Math.floor(input.limit ?? 50)));
 
-  // GROUP BY 确定性排序，且排除同 case_id 已有未过期租约的案件防止配额饥饿
+  // GROUP BY 确定性排序，且排除同 case_id 已有未过期租约的案件防止配额饥饿；
+  // 认领扫描上限放宽到 limit 的 10 倍（最多 1000 个 scope）：失败 scope 已持有租约、下次扫描被排除，不会反复占用配额。
+  const scanLimit = Math.min(1000, Math.max(limit, limit * 10));
   const scopes = db
     .prepare(
       `SELECT case_id AS caseId, room_id AS roomId
@@ -220,7 +260,7 @@ export function drainDueProactiveTriggers(
        ORDER BY MIN(due_at) ASC, MIN(trigger_id) ASC
        LIMIT ?`,
     )
-    .all(input.clockType, dueNow, input.wallNow, input.wallNow, limit) as Array<{
+    .all(input.clockType, dueNow, wallNow, wallNow, scanLimit) as Array<{
       caseId: string;
       roomId: string;
     }>;
@@ -228,10 +268,10 @@ export function drainDueProactiveTriggers(
   const results: Array<{ trigger: ScheduledTrigger; proposal: ProposalView }> = [];
   const claimTime =
     input.clockType === "wall"
-      ? { clockType: "wall" as const, wallNow: input.wallNow, leaseMilliseconds }
+      ? { clockType: "wall" as const, wallNow: wallNow, leaseMilliseconds }
       : {
           clockType: "work_order" as const,
-          wallNow: input.wallNow,
+          wallNow: wallNow,
           workOrderNow: dueNow,
           leaseMilliseconds,
         };
@@ -241,12 +281,11 @@ export function drainDueProactiveTriggers(
     while (processed < limit) {
       const lease = stores.scheduledTriggers.claimDue(scope, claimTime);
       if (!lease) break;
-      processed += 1;
 
       let committedOutcome: { trigger: ScheduledTrigger; proposal: ProposalView } | null = null;
       try {
         committedOutcome = stores.withTransaction(() => {
-          const completed = stores.scheduledTriggers.complete(lease, input.wallNow);
+          const completed = stores.scheduledTriggers.complete(lease, wallNow);
           if (!completed) return null;
 
           const eventId = `ev_${crypto.randomUUID()}`;
@@ -261,6 +300,7 @@ export function drainDueProactiveTriggers(
 
           // 人工接管静默红线：处于人工接管时严禁主动生成推返修/跟进提案，也不得作废既有 L3 接管提案
           if (caseState?.handoverActive) {
+            const retry = scheduleDeferredRetry(stores, lease, dueNow);
             stores.domainEvents.append({
               eventId,
               caseId: lease.caseId,
@@ -271,9 +311,11 @@ export function drainDueProactiveTriggers(
                 triggerId: lease.triggerId,
                 kind: lease.kind,
                 reason: "handover_active",
+                deferred: retry.deferred,
+                deferredDueAt: retry.dueAt,
               }),
               idempotencyKey: idemKey,
-              occurredAt: input.wallNow,
+              occurredAt: wallNow,
               traceId,
             });
             return null;
@@ -281,6 +323,7 @@ export function drainDueProactiveTriggers(
 
           // 定损核准前严禁生成合作修理厂推返修提案
           if (lease.kind === "repair_referral" && !caseState?.assessmentApproved) {
+            const retry = scheduleDeferredRetry(stores, lease, dueNow);
             stores.domainEvents.append({
               eventId,
               caseId: lease.caseId,
@@ -291,9 +334,40 @@ export function drainDueProactiveTriggers(
                 triggerId: lease.triggerId,
                 kind: lease.kind,
                 reason: "assessment_not_approved",
+                deferred: retry.deferred,
+                deferredDueAt: retry.dueAt,
               }),
               idempotencyKey: idemKey,
-              occurredAt: input.wallNow,
+              occurredAt: wallNow,
+              traceId,
+            });
+            return null;
+          }
+
+          // 既有待批提案保护红线：主动巡检只补新提案，绝不作废同群顾问已看到、正在审批的待批提案
+          const pendingProposal = db
+            .prepare(
+              "SELECT proposal_id AS proposalId FROM agent_proposals WHERE room_id = ? AND status = 'pending' LIMIT 1",
+            )
+            .get(lease.roomId) as { proposalId: string } | undefined;
+          if (pendingProposal) {
+            const retry = scheduleDeferredRetry(stores, lease, dueNow);
+            stores.domainEvents.append({
+              eventId,
+              caseId: lease.caseId,
+              roomId: lease.roomId,
+              type: `trigger.${lease.kind}.deferred_pending_proposal`,
+              source: "timer",
+              payloadJson: JSON.stringify({
+                triggerId: lease.triggerId,
+                kind: lease.kind,
+                reason: "pending_proposal_exists",
+                pendingProposalId: pendingProposal.proposalId,
+                deferred: retry.deferred,
+                deferredDueAt: retry.dueAt,
+              }),
+              idempotencyKey: idemKey,
+              occurredAt: wallNow,
               traceId,
             });
             return null;
@@ -312,7 +386,7 @@ export function drainDueProactiveTriggers(
               dueAt: lease.dueAt,
             }),
             idempotencyKey: idemKey,
-            occurredAt: input.wallNow,
+            occurredAt: wallNow,
             traceId,
           });
           if (appendResult === "duplicate") return null;
@@ -327,8 +401,10 @@ export function drainDueProactiveTriggers(
             corePort: input.corePort,
             agentMode: "active",
             overrideCategory: lease.kind === "repair_referral" ? "repair_referral" : "proactive_followup",
+            // 主动巡检不得过期作废同群既有待批提案（上一步已抑制，这里再加一道保险）
+            supersedePending: false,
             traceId,
-            now: input.wallNow,
+            now: wallNow,
           });
           return { trigger: lease, proposal };
         });
@@ -337,9 +413,12 @@ export function drainDueProactiveTriggers(
           `[proactive-worker] 触发器 ${lease.triggerId} (${lease.kind}) 执行失败，已回滚待租约到期重试:`,
           error instanceof Error ? error.message : String(error),
         );
-        // 该案已持有失败租约，同案其余触发器待租约到期后统一重试
+        // 该案已持有失败租约，同案其余触发器待租约到期后统一重试；失败不占用 limit 配额
         break;
       }
+
+      // 只在事务成功提交（触发器确实被消费）时计配额，失败 scope 不吃掉健康案件的配额
+      processed += 1;
 
       if (committedOutcome) {
         results.push(committedOutcome);
@@ -395,11 +474,15 @@ export function rankNbaQueue(items: readonly NbaCaseCandidate[]): RankedNbaItem[
       };
     }
     if (item.promiseRemainingSec !== null && item.promiseRemainingSec <= 600) {
-      const overdueBonus = item.promiseRemainingSec <= 0 ? 500 : 600 - item.promiseRemainingSec;
+      // 4 级内部不得倒挂：已逾期必须高于任意未逾期（未逾期区间 2000..2599，逾期起点 2600）。
+      const urgencyScore =
+        item.promiseRemainingSec <= 0
+          ? 2600 + Math.min(Math.floor(-item.promiseRemainingSec / 60), 300)
+          : 2000 + (600 - item.promiseRemainingSec);
       return {
         ...item,
         priorityRank: 4,
-        urgencyScore: 2000 + overdueBonus,
+        urgencyScore,
         reasonTag:
           item.promiseRemainingSec <= 0
             ? "服务约定已逾期"

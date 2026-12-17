@@ -435,6 +435,11 @@ export function generateProposal(
     corePort: CoreClaimPort;
     agentMode: "active" | "human_takeover";
     overrideCategory?: ProposalCategory;
+    /**
+     * 是否在落库前把同群既有待批提案过期作废（默认 true，沿用客服对话主流程语义）。
+     * 后台事件驱动主动巡检必须传 false：主动巡检只是补一条新提案，不得击穿顾问已看到、正在审批的待批提案。
+     */
+    supersedePending?: boolean;
     traceId?: string;
     now?: number;
   },
@@ -549,6 +554,14 @@ export function generateProposal(
       params: { key: "review" },
       label: "同步通知定损岗复核",
     });
+  } else if (category === "proactive_followup") {
+    hitlLevel = "L2_COPILOT";
+    intentSummary = activeOrder
+      ? `主动进展通报（${activeOrder.role}：${activeOrder.summary}）`
+      : "主动进展通报（须顾问核对当前节点后发送）";
+    suggestedBody = activeOrder
+      ? `您好，主动向您同步一下：本案当前处于「${caseState?.stageLabel ?? "办理中"}」，正由${activeOrder.role}处理「${activeOrder.summary}」，有新的进展我会第一时间在群里告知您。`
+      : `您好，主动向您同步一下：本案当前处于「${caseState?.stageLabel ?? "办理中"}」，由您的专属理赔顾问持续跟进，下一步安排确认后第一时间在群里告诉您。`;
   } else if (category === "progress") {
     hitlLevel = "L2_COPILOT";
     intentSummary = "客户询问案件进度与下一步责任人";
@@ -604,7 +617,9 @@ export function generateProposal(
   };
 
   stores.withTransaction(() => {
-    expirePendingProposalsForRoom(db, stores, input.roomId, now);
+    if (input.supersedePending !== false) {
+      expirePendingProposalsForRoom(db, stores, input.roomId, now);
+    }
     stores.agentProposals.create({
       proposalId,
       caseId: input.caseId,

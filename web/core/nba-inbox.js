@@ -13,18 +13,22 @@ export function deriveUrgencyBand(row) {
   return row?.urgent ? "critical" : "normal";
 }
 
+/** 后端 priorityRank 缺失/null 时按 urgent 兜底，不能用 Number(null)===0 把缺失误算成最高级 */
+function rankOf(row) {
+  const raw = row?.nba?.priorityRank;
+  if (raw === null || raw === undefined || raw === "") return row?.urgent ? 2 : 5;
+  const rank = Number(raw);
+  return Number.isFinite(rank) ? rank : (row?.urgent ? 2 : 5);
+}
+
 /**
  * 共享待办优先级收件箱（Next Best Action，ADR 0017 / 0018 / #89）：
  * 与后端 RankedNbaItem（priorityRank / urgencyScore / reasonTag）保持单一事实源契约。
  */
 export function sortByNbaPriority(rows) {
   return [...rows].sort((a, b) => {
-    const rankA = Number.isFinite(Number(a?.nba?.priorityRank))
-      ? Number(a.nba.priorityRank)
-      : (a?.urgent ? 2 : 5);
-    const rankB = Number.isFinite(Number(b?.nba?.priorityRank))
-      ? Number(b.nba.priorityRank)
-      : (b?.urgent ? 2 : 5);
+    const rankA = rankOf(a);
+    const rankB = rankOf(b);
     if (rankA !== rankB) return rankA - rankB;
 
     const scoreA = Number(a?.nba?.urgencyScore ?? (a?.urgent ? 1000 : 0));

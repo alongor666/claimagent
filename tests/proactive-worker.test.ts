@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import type { CoreClaimPort } from "../src/core/ports";
 import {
   drainDueProactiveTriggers,
   evaluateWorkOrderSlaTrigger,
@@ -12,8 +11,10 @@ import {
   schedulePromisePreAlert,
   scheduleRepairReferralProposal,
   scheduleSilentGapGuard,
+  SUPPRESSED_RETRY_MS,
 } from "../src/core/proactive-worker";
-import { listRoomProposals } from "../src/core/proposal-engine";
+import { openCoreStores, type CoreClaimPort } from "../src/core/ports";
+import { generateProposal, listRoomProposals } from "../src/core/proposal-engine";
 import type { WorkCalendar } from "../src/sla/node-timing";
 
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
@@ -159,6 +160,14 @@ describe("Phase 2 后台事件驱动主动协同与主干租约调度（#89 / AD
     expect(referralProposals[0].status).toBe("pending");
     expect(referralProposals[0].suggestedBody).toMatch(/自主选择/);
     expect(referralProposals[0].suggestedBody).toMatch(/不影响/);
+
+    // 约定前置提醒走 proactive_followup 分支，不再落到「回答客户咨询」的通用兜底语义
+    const followup = listRoomProposals(db2, "room-r1");
+    expect(followup.length).toBe(1);
+    expect(followup[0].category).toBe("proactive_followup");
+    expect(followup[0].intentSummary).toContain("主动进展通报");
+    expect(followup[0].suggestedBody).toMatch(/主动向您同步/);
+    expect(followup[0].suggestedBody).not.toMatch(/手册依据/);
 
     // 再次扫描不得重复生成提案
     const secondRun = drainDueProactiveTriggers(db2, {
@@ -410,7 +419,7 @@ describe("Phase 2 后台事件驱动主动协同与主干租约调度（#89 / AD
     db.close();
   });
 
-  it("同一案件多条到期触发器在单次巡检内按到期先后全部消费", () => {
+  it("同一案件多条到期触发器只消费最早一条，其余在既有待批提案时自动改期", () => {
     const db = new SqliteDatabase(":memory:");
     const now = 1_760_000_000_000;
     scheduleSilentGapGuard(db, {
@@ -432,9 +441,136 @@ describe("Phase 2 后台事件驱动主动协同与主干租约调度（#89 / AD
       corePort: stubCorePort(),
       limit: 10,
     });
-    expect(run.map((item) => item.trigger.dueAt)).toEqual([now - 2000, now - 1000]);
-    expect(listRoomProposals(db, "room-multi").length).toBe(2);
+    expect(run.map((item) => item.trigger.dueAt)).toEqual([now - 2000]);
+    expect(listRoomProposals(db, "room-multi").length).toBe(1);
+
+    // 第二条触发器不覆写第一条待批提案，只记审计事件并自动改期一次
+    expect(listRoomProposals(db, "room-multi")[0].status).toBe("pending");
+    const deferred = db
+      .prepare("SELECT due_at AS dueAt, status FROM scheduled_triggers WHERE dedupe_key LIKE ?")
+      .get("silent_gap:room-multi:gap-2:deferred") as { dueAt: number; status: string } | undefined;
+    expect(deferred?.status).toBe("pending");
+    expect(deferred?.dueAt).toBe(now + SUPPRESSED_RETRY_MS);
     db.close();
+  });
+
+  it("主动巡检不得作废同群既有待批提案：保持 pending 并改期到顾问处理之后", () => {
+    const db = new SqliteDatabase(":memory:");
+    const now = 1_760_000_000_000;
+    const existing = generateProposal(db, {
+      caseId: "C-PEND",
+      roomId: "room-pend",
+      triggerEventId: "ev-existing",
+      latestCustomerMessageId: "msg-1",
+      customerText: "我要转人工",
+      corePort: stubCorePort(),
+      agentMode: "human_takeover",
+      now,
+    });
+    expect(existing.status).toBe("pending");
+
+    scheduleSilentGapGuard(db, {
+      caseId: "C-PEND",
+      roomId: "room-pend",
+      dueAt: now,
+      gapKey: "gap-1",
+    });
+    const run = drainDueProactiveTriggers(db, {
+      clockType: "work_order",
+      wallNow: now,
+      workOrderNow: now,
+      corePort: stubCorePort(),
+    });
+    expect(run.length).toBe(0);
+    const kept = listRoomProposals(db, "room-pend");
+    expect(kept.length).toBe(1);
+    expect(kept[0].id).toBe(existing.id);
+    expect(kept[0].status).toBe("pending");
+    const event = db
+      .prepare("SELECT payload_json AS payload FROM domain_events WHERE type = ?")
+      .get("trigger.silent_gap.deferred_pending_proposal") as { payload: string } | undefined;
+    expect(event?.payload).toContain("pending_proposal_exists");
+
+    // 顾问把既有提案处理掉、改期触发器到期后，主动提案才补上
+    const stores = openCoreStores(db);
+    expect(stores.agentProposals.review(
+      { proposalId: existing.id, caseId: "C-PEND", roomId: "room-pend" },
+      {
+        currentMessageId: "msg-1",
+        manualTakeover: false,
+        reviewerId: "advisor-1",
+        reviewedAt: now + 1_000,
+        decision: { status: "rejected", rejectReason: "测试：顾问已处理" },
+      },
+    )).toBe("rejected");
+    const after = drainDueProactiveTriggers(db, {
+      clockType: "work_order",
+      wallNow: now + SUPPRESSED_RETRY_MS,
+      workOrderNow: now + SUPPRESSED_RETRY_MS,
+      corePort: stubCorePort(),
+    });
+    expect(after.length).toBe(1);
+    expect(listRoomProposals(db, "room-pend").length).toBe(2);
+    db.close();
+  });
+
+  it("失败案件不占用巡检配额，51 个失败案件之后的健康案件仍能在同一次巡检内消费", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const db = new SqliteDatabase(":memory:");
+    const now = 1_760_000_000_000;
+    for (let i = 0; i < 51; i += 1) {
+      scheduleSilentGapGuard(db, {
+        caseId: `C-FAIL-${i}`,
+        roomId: `room-fail-${i}`,
+        dueAt: now - 10_000 + i,
+        gapKey: "gap-1",
+      });
+    }
+    scheduleSilentGapGuard(db, {
+      caseId: "C-HEALTHY",
+      roomId: "room-healthy",
+      dueAt: now,
+      gapKey: "gap-1",
+    });
+    const base = stubCorePort().getCaseState;
+    const port = stubCorePort({
+      getCaseState: (roomId) => {
+        if (roomId.startsWith("room-fail-")) throw new Error("模拟失败案件持续报错");
+        return base(roomId);
+      },
+    });
+    const run = drainDueProactiveTriggers(db, {
+      clockType: "work_order",
+      wallNow: now,
+      workOrderNow: now,
+      leaseMilliseconds: 30_000,
+      limit: 50,
+      corePort: port,
+    });
+    expect(run.map((item) => item.trigger.roomId)).toEqual(["room-healthy"]);
+    expect(listRoomProposals(db, "room-healthy").length).toBe(1);
+    errorSpy.mockRestore();
+    db.close();
+  });
+
+  it("4 级约定临期内部不倒挂：已逾期分数高于任意未逾期", () => {
+    const base = {
+      handoverWaiting: false,
+      handoverElapsedSec: null,
+      fuseLevel: "none" as const,
+      pendingProposals: 0,
+      unread: 0,
+      updatedAt: 1,
+    };
+    const ranked = rankNbaQueue([
+      { ...base, roomId: "a", caseId: "C-A", title: "余 1 秒", promiseRemainingSec: 1 },
+      { ...base, roomId: "b", caseId: "C-B", title: "刚逾期", promiseRemainingSec: 0 },
+      { ...base, roomId: "c", caseId: "C-C", title: "逾期 1 小时", promiseRemainingSec: -3600 },
+    ]);
+    expect(ranked.map((item) => item.priorityRank)).toEqual([4, 4, 4]);
+    const scores = new Map(ranked.map((item) => [item.roomId, item.urgencyScore]));
+    expect(scores.get("c")!).toBeGreaterThan(scores.get("b")!);
+    expect(scores.get("b")!).toBeGreaterThan(scores.get("a")!);
   });
 
   it("约定前置提醒按到期时间确定性去重，重复登记不生成新触发器", () => {
