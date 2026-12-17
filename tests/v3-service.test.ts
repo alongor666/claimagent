@@ -89,6 +89,25 @@ it.each(["invited", "independent", "unverified", "simulated"] as const)("结案�
   expect(result.totals.independentRatings).toBe(linkage === "independent" ? 1 : 0);
 });
 
+it("顾问代演产生的结案消息不进入邀评分母", () => {
+  const batch = crypto.randomUUID();
+  vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+  initV3Experience(batch);
+  const id = launch("01", batch);
+  setStandIn(id, "customer");
+  advance(4000, batch);
+  act(id, "adjuster", "groupCreated");
+  advance(4000, batch);
+  act(id, "adjuster", "firstReply", "我在核对查勘安排。");
+  for (let step = 0; step < 16; step++) advance(12_000, batch);
+  setStandIn(id, "adjuster");
+  advance(12000, batch);
+  expect(getJourney(id)?.events.find(event => event.key === "closed")?.simulatedBy).toBe("顾问代演");
+  expect(journeySnapshot(id, "customer").experienceTargets).toEqual([]);
+  expect(managerExperience(batch, [{ room_id: id, pack_id: "01" }], Date.now())?.totals.invitationDelivery)
+    .toEqual({ numerator: 0, denominator: 0 });
+});
+
 describe("V3 主动反馈", () => {
   const register = (id: string, seconds = 60, requestId = crypto.randomUUID()) =>
     act(id, "adjuster", "promise", "", { seconds, requestId });

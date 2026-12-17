@@ -30,8 +30,6 @@ try {
   await act(adjuster, "firstReply", { note: "我负责核实查勘安排，再在群里回复下一步。" });
   await get(journey + "/talk", "c01", { text: "请问理赔进度，还缺哪些资料？示例原话检验", requestId: crypto.randomUUID() }, customer);
   const promised = await act(adjuster, "promise", { seconds: 60 });
-  await act(adjuster, "fulfillPromise", { dueAt: promised.promises[0].dueAt, message: "已核对查勘进度，下一步联系定损人员。" });
-  await get(journey + "?peek=1", "c01", undefined, customer);
 
   const manager = await managerBrowser.newPage();
   await manager.context().addCookies([{ name: "demoSeat", value: "manager", url: f.base }]);
@@ -39,17 +37,23 @@ try {
     route.continue({ headers: { ...route.request().headers(), "x-claim-platform-mode": "regular" } }));
   await manager.goto(f.base + "manager.html");
   const metric = manager.getByText("客户逐条已读", { exact: true }).locator("..");
-  await metric.getByText("0 / 1", { exact: true }).waitFor();
+  await metric.getByText("暂无分母", { exact: true }).waitFor();
   assert.equal(await manager.locator("#groups button").count(), 10);
   assert.equal(await manager.getByText("补传材料 · 1 / 1", { exact: true }).count(), 1);
   assert.equal(await manager.getByText("示例原话检验", { exact: false }).count(), 0);
 
   const client = await customerBrowser.newPage({ viewport: { width: 390, height: 844 } });
   await client.context().addCookies([{ name: "demoSeat", value: "c01", url: f.base }]);
-  const receipt = client.waitForResponse(response => response.url().endsWith("/experience-display") && response.ok(), { timeout: 10000 });
   await client.goto(f.base + "v3.html");
   await client.bringToFront();
-  await client.getByText("跟进反馈：已核对查勘进度，下一步联系定损人员。", { exact: true }).scrollIntoViewIfNeeded();
+  await client.getByRole("button", { name: "查看我的案件", exact: true }).click();
+  await client.getByRole("dialog").waitFor();
+  await act(adjuster, "fulfillPromise", { dueAt: promised.promises[0].dueAt, message: "已核对查勘进度，下一步联系定损人员。" });
+  await get(journey + "?peek=1", "c01", undefined, customer);
+  await client.getByText("跟进反馈：已核对查勘进度，下一步联系定损人员。", { exact: true }).waitFor({ state: "attached" });
+  await metric.getByText("0 / 1", { exact: true }).waitFor();
+  const receipt = client.waitForResponse(response => response.url().endsWith("/experience-display") && response.ok(), { timeout: 8000 });
+  await client.getByRole("button", { name: "关闭", exact: true }).click();
   await receipt;
   const confirmedAt = performance.now();
   await metric.getByText("1 / 1", { exact: true }).waitFor({ timeout: 6000 });

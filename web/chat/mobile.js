@@ -20,6 +20,7 @@ let channel;
 let workbenchTimer;
 let activeResize;
 let activeExperienceObserver;
+let onExperienceSheetClose;
 let onVisible;
 let generation = 0;
 let pendingRefresh = false;
@@ -78,6 +79,8 @@ function stop() {
   clearInterval(workbenchTimer);
   activeResize?.disconnect();
   activeExperienceObserver?.disconnect();
+  if (onExperienceSheetClose) sheet.removeEventListener("close", onExperienceSheetClose);
+  onExperienceSheetClose = undefined;
   if (onVisible) {
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("focus", onVisible);
@@ -508,6 +511,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       const id = row.dataset.experienceMessage;
       if (targets.has(id) && !confirmedDisplays.has(id)) displayObserver.observe(row);
     }
+  }
+  if (displayObserver) {
+    onExperienceSheetClose = () => { if (current === generation) observeExperienceTargets(); };
+    sheet.addEventListener("close", onExperienceSheetClose);
   }
 
   function openExperienceRating(invitationId) {

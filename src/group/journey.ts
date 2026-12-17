@@ -648,7 +648,7 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         break;
       case "closed":
         updateRoom(roomId, { stage: "settled", payoutSent: true });
-        if (run.packId) {
+        if (run.packId && !source) {
           const invitation = findMessageByTransaction(roomId, "system", requestId);
           if (invitation) experienceTarget(roomId, "invitation", invitation.id);
         }
