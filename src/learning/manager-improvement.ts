@@ -39,7 +39,8 @@ const scopedKeys = (promises: Evidence) => promises.map(item => JSON.stringify([
 const aligned = (left: string[], right: string[]) => left.length === right.length &&
   new Set(left).size === left.length && left.every((key, index) => key === right[index]);
 const supportedBy = (summary: Report["totals"]["timelyPromise"], evidence: Evidence) =>
-  summary.denominator === evidence.length && summary.numerator === evidence.filter(item => item.onTime).length;
+  summary.denominator === evidence.length && summary.numerator === evidence.filter(item => item.onTime).length &&
+  summary.ratio === (summary.denominator ? summary.numerator / summary.denominator : null);
 
 /** 仅用于同指标、同相对观察窗口且能逐案配对的合成整改演练。 */
 export function reviewPromiseImprovement(before: Period, after: Period, goal: {

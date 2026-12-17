@@ -39,6 +39,10 @@ it("零分母、错配案件、窗口不同和无独立复验均保持待取证"
   const totals = { ...report.totals, timelyPromise: { numerator: 4, denominator: 4, ratio: 1 } };
   expect(review(report, { ...report, batch: "复验合成", totals }).reasons)
     .toContain("汇总与逐案证据不一致");
+  const ratioMismatch = { ...report.totals, timelyPromise: { ...report.totals.timelyPromise, ratio: 0.75 } };
+  expect(review(report, { ...report, batch: "复验合成", totals: ratioMismatch })).toMatchObject({
+    outcome: "待取证", differencePercentagePoints: null, reasons: ["汇总与逐案证据不一致"],
+  });
 });
 
 it("缺独立发送回执、错误的及时标记和两期岗位变化均不能判达标", () => {
