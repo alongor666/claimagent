@@ -581,6 +581,14 @@ export function findMessageByTransaction(roomId: string, role: SenderRole, txn?:
   return row ? hydrateMessages(roomId, [row], role !== "customer")[0] : null;
 }
 
+export function getLatestCustomerMessageId(roomId: string): string | null {
+  const row = getDb().prepare(
+    `SELECT id FROM group_messages WHERE room_id = ? AND sender_role = 'customer'
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+  ).get(roomId) as { id: string } | undefined;
+  return row?.id ?? null;
+}
+
 export function isLatestMessage(roomId: string, messageId: string): boolean {
   const row = getDb().prepare(
     // 岗位内部计时提醒没有改变客户提问或对客上下文，不能使在途知识回复过期。

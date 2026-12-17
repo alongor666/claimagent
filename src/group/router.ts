@@ -106,7 +106,10 @@ function journeyResponse(session: AuthSession, res: express.Response) {
     ...(scriptDesk ? { scriptDesk } : {}) } : snapshot;
 }
 
-export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
+export function createGroupRouter(
+  realtime: GroupRealtimeHub,
+  { proposalEngineEnabled = true }: { proposalEngineEnabled?: boolean } = {},
+): express.Router {
   const router = express.Router();
   const parseMedia = express.json({ limit: "7mb" });
   const parseJson = express.json({ limit: "1mb" });
@@ -186,15 +189,11 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     if (!session) return;
     const reqBody = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
     const job = talkInJourney(session.roomId, session.role, reqBody);
-    if (session.role === "customer" && typeof reqBody.text === "string" && typeof reqBody.requestId === "string") {
+    if (session.role === "customer" && typeof reqBody.requestId === "string") {
       const saved = findMessageByTransaction(session.roomId, "customer", reqBody.requestId);
       if (saved) {
         try {
-          onCustomerMessageGenerateProposal({
-            roomId: session.roomId,
-            messageId: saved.id,
-            customerText: reqBody.text.trim(),
-          });
+          onCustomerMessageGenerateProposal(saved, proposalEngineEnabled);
         } catch (error) {
           console.error(
             "[core-bridge] 生成协同提案失败:",
@@ -853,6 +852,10 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     ];
     if (!allowed.includes(normalizedAction as ProposalResolutionAction)) {
       res.status(400).json({ error: "无效的提案处置动作" });
+      return;
+    }
+    if (!proposalEngineEnabled && (normalizedAction === "approve" || normalizedAction === "edit_send" || normalizedAction === "prefill")) {
+      res.status(409).json({ error: "协同提案已暂停，请在群内手动回应", code: "PROPOSAL_ENGINE_PAUSED" });
       return;
     }
     const outcome = resolveJourneyProposal({
