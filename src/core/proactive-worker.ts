@@ -44,7 +44,10 @@ function deterministicTriggerId(dedupeKey: string): string {
   return `trg_${hash}`;
 }
 
-/** 1. 服务约定到期前置提醒（默认正式 300 秒 / 演练 60 秒，使用真实墙钟）。 */
+/**
+ * 1. 服务约定到期前置提醒（默认正式 300 秒 / 演练 60 秒，使用真实墙钟）。
+ * `dueAt` 严格由 `promiseDueAt - leadSeconds * 1000` 确定性计算，避免窗口内重调时因 `now` 漂移撞去重键。
+ */
 export function schedulePromisePreAlert(
   db: DatabaseSync,
   input: {
@@ -52,14 +55,12 @@ export function schedulePromisePreAlert(
     roomId: string;
     promiseDueAt: number;
     leadSeconds?: number;
-    now?: number;
   },
 ): { triggerId: string; status: "scheduled" | "duplicate"; dueAt: number } {
   const stores = openCoreStores(db);
-  const now = input.now ?? Date.now();
   const leadSeconds = Math.max(10, Math.min(3600, Math.floor(input.leadSeconds ?? 60)));
-  const dueAt = Math.max(now, input.promiseDueAt - leadSeconds * 1000);
-  const dedupeKey = `promise_pre_alert:${input.roomId}:${input.promiseDueAt}`;
+  const dueAt = input.promiseDueAt - leadSeconds * 1000;
+  const dedupeKey = `promise_pre_alert:${input.roomId}:${input.promiseDueAt}:${leadSeconds}`;
   const triggerId = deterministicTriggerId(dedupeKey);
   const status = stores.scheduledTriggers.schedule({
     triggerId,
@@ -180,8 +181,9 @@ const PROMPT_BY_KIND: Record<string, string> = {
 /**
  * 后台事件驱动主动协同巡检器（ADR 0016 / 0017 / #89）：
  * - 严格复用主干 openScheduledTriggers 的租约认领与原子完成契约（claimDue -> complete）；
- * - 逐条在独立事务内完成 complete + appendDomainEvent(fired:<triggerId>) + generateProposal；
- * - 单条执行异常自动回滚整个事务并记录真实错误，租约到期后自动回收重试，绝不阻断同批其余案件。
+ * - 候选查询排除当前已有活跃租约的案件防止饥饿，并对同一 scope 循环消费全部到期触发器；
+ * - 若案件已处于人工接管状态（handoverActive）或推返修前核损未通过，静默抑制提案生成并记录领域审计事件，绝不覆写既有待批接管提案；
+ * - 通知回调独立容错，不与数据库事务回滚混淆。
  */
 export function drainDueProactiveTriggers(
   db: DatabaseSync,
@@ -201,17 +203,27 @@ export function drainDueProactiveTriggers(
   const leaseMilliseconds = Math.max(1000, Math.floor(input.leaseMilliseconds ?? 30_000));
   const limit = Math.max(1, Math.min(200, Math.floor(input.limit ?? 50)));
 
-  // 只读列举候选 (case_id, room_id) 作用域，实际认领完全走主干 CAS 租约 claimDue
+  // GROUP BY 确定性排序，且排除同 case_id 已有未过期租约的案件防止配额饥饿
   const scopes = db
     .prepare(
-      `SELECT DISTINCT case_id AS caseId, room_id AS roomId
-       FROM scheduled_triggers
-       WHERE clock_type = ? AND due_at <= ?
-         AND (status = 'pending' OR (status = 'leased' AND lease_until <= ?))
-       ORDER BY due_at ASC, trigger_id ASC
+      `SELECT case_id AS caseId, room_id AS roomId
+       FROM scheduled_triggers AS candidate
+       WHERE candidate.clock_type = ? AND candidate.due_at <= ?
+         AND (candidate.status = 'pending' OR (candidate.status = 'leased' AND candidate.lease_until <= ?))
+         AND NOT EXISTS (
+           SELECT 1 FROM scheduled_triggers AS active
+           WHERE active.case_id = candidate.case_id
+             AND active.status = 'leased'
+             AND active.lease_until > ?
+         )
+       GROUP BY case_id, room_id
+       ORDER BY MIN(due_at) ASC, MIN(trigger_id) ASC
        LIMIT ?`,
     )
-    .all(input.clockType, dueNow, input.wallNow, limit) as Array<{ caseId: string; roomId: string }>;
+    .all(input.clockType, dueNow, input.wallNow, input.wallNow, limit) as Array<{
+      caseId: string;
+      roomId: string;
+    }>;
 
   const results: Array<{ trigger: ScheduledTrigger; proposal: ProposalView }> = [];
   const claimTime =
@@ -224,66 +236,122 @@ export function drainDueProactiveTriggers(
           leaseMilliseconds,
         };
 
+  let processed = 0;
   for (const scope of scopes) {
-    const lease = stores.scheduledTriggers.claimDue(scope, claimTime);
-    if (!lease) continue;
+    while (processed < limit) {
+      const lease = stores.scheduledTriggers.claimDue(scope, claimTime);
+      if (!lease) break;
+      processed += 1;
 
-    try {
-      const outcome = stores.withTransaction(() => {
-        const completed = stores.scheduledTriggers.complete(lease, input.wallNow);
-        if (!completed) return null;
+      let committedOutcome: { trigger: ScheduledTrigger; proposal: ProposalView } | null = null;
+      try {
+        committedOutcome = stores.withTransaction(() => {
+          const completed = stores.scheduledTriggers.complete(lease, input.wallNow);
+          if (!completed) return null;
 
-        const eventId = `ev_${crypto.randomUUID()}`;
-        const traceId = crypto.randomUUID();
-        const idemKey = `fired:${lease.triggerId}`;
-        const existingEvent = db
-          .prepare("SELECT event_id FROM domain_events WHERE idempotency_key = ?")
-          .get(idemKey) as { event_id: string } | undefined;
-        if (existingEvent) return null;
+          const eventId = `ev_${crypto.randomUUID()}`;
+          const traceId = crypto.randomUUID();
+          const idemKey = `fired:${lease.triggerId}`;
+          const existingEvent = db
+            .prepare("SELECT event_id FROM domain_events WHERE idempotency_key = ?")
+            .get(idemKey) as { event_id: string } | undefined;
+          if (existingEvent) return null;
 
-        const appendResult = stores.domainEvents.append({
-          eventId,
-          caseId: lease.caseId,
-          roomId: lease.roomId,
-          type: `trigger.${lease.kind}`,
-          source: "timer",
-          payloadJson: JSON.stringify({
-            triggerId: lease.triggerId,
-            kind: lease.kind,
-            clockType: lease.clockType,
-            dueAt: lease.dueAt,
-          }),
-          idempotencyKey: idemKey,
-          occurredAt: input.wallNow,
-          traceId,
+          const caseState = input.corePort.getCaseState(lease.roomId);
+
+          // 人工接管静默红线：处于人工接管时严禁主动生成推返修/跟进提案，也不得作废既有 L3 接管提案
+          if (caseState?.handoverActive) {
+            stores.domainEvents.append({
+              eventId,
+              caseId: lease.caseId,
+              roomId: lease.roomId,
+              type: `trigger.${lease.kind}.suppressed_by_handover`,
+              source: "timer",
+              payloadJson: JSON.stringify({
+                triggerId: lease.triggerId,
+                kind: lease.kind,
+                reason: "handover_active",
+              }),
+              idempotencyKey: idemKey,
+              occurredAt: input.wallNow,
+              traceId,
+            });
+            return null;
+          }
+
+          // 定损核准前严禁生成合作修理厂推返修提案
+          if (lease.kind === "repair_referral" && !caseState?.assessmentApproved) {
+            stores.domainEvents.append({
+              eventId,
+              caseId: lease.caseId,
+              roomId: lease.roomId,
+              type: "trigger.repair_referral.suppressed_unapproved",
+              source: "timer",
+              payloadJson: JSON.stringify({
+                triggerId: lease.triggerId,
+                kind: lease.kind,
+                reason: "assessment_not_approved",
+              }),
+              idempotencyKey: idemKey,
+              occurredAt: input.wallNow,
+              traceId,
+            });
+            return null;
+          }
+
+          const appendResult = stores.domainEvents.append({
+            eventId,
+            caseId: lease.caseId,
+            roomId: lease.roomId,
+            type: `trigger.${lease.kind}`,
+            source: "timer",
+            payloadJson: JSON.stringify({
+              triggerId: lease.triggerId,
+              kind: lease.kind,
+              clockType: lease.clockType,
+              dueAt: lease.dueAt,
+            }),
+            idempotencyKey: idemKey,
+            occurredAt: input.wallNow,
+            traceId,
+          });
+          if (appendResult === "duplicate") return null;
+
+          const latestMsgId = input.getLatestCustomerMessageId?.(lease.roomId) ?? null;
+          const proposal = generateProposal(db, {
+            caseId: lease.caseId,
+            roomId: lease.roomId,
+            triggerEventId: eventId,
+            latestCustomerMessageId: latestMsgId,
+            customerText: PROMPT_BY_KIND[lease.kind] ?? "请核对当前案件进度并主动更新客户。",
+            corePort: input.corePort,
+            agentMode: "active",
+            overrideCategory: lease.kind === "repair_referral" ? "repair_referral" : "proactive_followup",
+            traceId,
+            now: input.wallNow,
+          });
+          return { trigger: lease, proposal };
         });
-        if (appendResult === "duplicate") return null;
-
-        const latestMsgId = input.getLatestCustomerMessageId?.(lease.roomId) ?? null;
-        const proposal = generateProposal(db, {
-          caseId: lease.caseId,
-          roomId: lease.roomId,
-          triggerEventId: eventId,
-          latestCustomerMessageId: latestMsgId,
-          customerText: PROMPT_BY_KIND[lease.kind] ?? "请核对当前案件进度并主动更新客户。",
-          corePort: input.corePort,
-          agentMode: "active",
-          overrideCategory: lease.kind === "repair_referral" ? "repair_referral" : "proactive_followup",
-          traceId,
-          now: input.wallNow,
-        });
-        return { trigger: lease, proposal };
-      });
-
-      if (outcome) {
-        input.onProposalCreated?.(lease.roomId, outcome.proposal, outcome.trigger);
-        results.push(outcome);
+      } catch (error) {
+        console.error(
+          `[proactive-worker] 触发器 ${lease.triggerId} (${lease.kind}) 执行失败，已回滚待租约到期重试:`,
+          error instanceof Error ? error.message : String(error),
+        );
+        // 该案已持有失败租约，同案其余触发器待租约到期后统一重试
+        break;
       }
-    } catch (error) {
-      console.error(
-        `[proactive-worker] 触发器 ${lease.triggerId} (${lease.kind}) 执行失败，已回滚待租约到期重试:`,
-        error instanceof Error ? error.message : String(error),
-      );
+
+      if (committedOutcome) {
+        results.push(committedOutcome);
+        try {
+          input.onProposalCreated?.(lease.roomId, committedOutcome.proposal, committedOutcome.trigger);
+        } catch (notifyError) {
+          console.error(
+            `[proactive-worker] 触发器 ${lease.triggerId} 提案已落库，但通知回调失败:`,
+            notifyError instanceof Error ? notifyError.message : String(notifyError),
+          );
+        }
+      }
     }
   }
 

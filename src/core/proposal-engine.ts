@@ -471,7 +471,12 @@ export function generateProposal(
   const bundledActions: ProposalBundledAction[] = [];
   const activeOrder = caseState?.pendingWorkOrders[0];
 
-  if (input.agentMode === "human_takeover" || signal.forceTakeover || category === "handover") {
+  if (
+    input.agentMode === "human_takeover" ||
+    Boolean(caseState?.handoverActive) ||
+    signal.forceTakeover ||
+    category === "handover"
+  ) {
     hitlLevel = "L3_TAKEOVER";
     intentSummary = "已触发人工接管红线，AI 静默并生成顾问接手简报与安抚草稿";
     suggestedBody =

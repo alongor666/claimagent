@@ -107,9 +107,11 @@ function overview({ room_id, role, pack_id }: Membership, actor: string) {
   const now = Date.now();
   let nba: ReturnType<typeof rankNbaQueue>[number] | undefined;
   if (role === "adjuster") {
-    const humanEvent = events.find(e => e.key === "human");
+    const humanEvent = [...events].reverse().find(e => e.key === "human");
     const handoverWaiting = Boolean(handover && !events.some(e => e.key === "humanReply"));
-    const pendingPromise = promises?.find(p => p.sentAt === undefined);
+    const pendingPromise = (promises ?? [])
+      .filter(p => p.sentAt === undefined)
+      .sort((a, b) => a.dueAt - b.dueAt)[0];
     const highestFuse = workOrders?.some(o => o.level === "L3") ? "L3"
       : workOrders?.some(o => o.level === "L2") ? "L2"
       : workOrders?.some(o => o.level === "L1") ? "L1" : "none";
