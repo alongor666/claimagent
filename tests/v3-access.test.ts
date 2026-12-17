@@ -53,17 +53,18 @@ function app(batch: string, seats: Seat[] | undefined) {
   return express().use(createGroupRouter(hub));
 }
 
-type Options = { token?: string; body?: object; status?: number; managerMode?: string };
+type Options = { token?: string; body?: object; status?: number; managerMode?: string; improvementAction?: boolean };
 type Call = (who: string, route: string, options?: Options) => Promise<any>;
 async function verify(batch: string, seats: Seat[] | undefined, work: (call: Call) => Promise<void>) {
   const server = app(batch, seats).listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/api/";
-  const call: Call = async (who, route, { token = "", body, status = 200, managerMode } = {}) => {
+  const call: Call = async (who, route, { token = "", body, status = 200, managerMode, improvementAction } = {}) => {
     const response = await fetch(base + route, {
       method: body ? "POST" : "GET",
       headers: { "X-Claim-Token": token, cookie: "example=" + who, "Content-Type": "application/json",
-        ...(managerMode ? { "X-Claim-Platform-Mode": managerMode } : {}) },
+        ...(managerMode ? { "X-Claim-Platform-Mode": managerMode } : {}),
+        ...(improvementAction ? { "X-Claim-Improvement": "1" } : {}) },
       body: JSON.stringify(body),
     });
     expect(response.status, route).toBe(status);
@@ -283,6 +284,219 @@ describe("实时管理视图", () => {
     batch, managerHashes: names.map(managerHash),
     session: { socketPath: join(dir, "platform.sock"), path: "/session", cookie: "example" },
   }), { mode: 0o600 });
+
+  it("仅签收的十群允许指定经理整改，本案顾问可回填，撤权和跨批阻断写入", async () => {
+    const batch = "improvement-pilot";
+    const policyPath = join(dir, "improvement.json");
+    const configurer = "configurer";
+    const auditor = "auditor";
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+    vi.stubEnv("CLAIM_V3_IMPROVEMENT_CONFIG", policyPath);
+    access(batch, [codename, "viewer", configurer]);
+    const approved = {
+      batch, managerHash: managerHash(codename), configuredByHash: managerHash(configurer),
+      reviewerHash: managerHash(auditor), expiresAt: Date.now() + 90 * 60_000,
+    };
+    const publish = (config = approved, sign = true) => {
+      const source = JSON.stringify(config);
+      writeFileSync(policyPath, source, { mode: 0o600 });
+      if (sign) writeFileSync(policyPath + ".review.json", JSON.stringify({
+        reviewedByHash: config.reviewerHash, approvalRef: "fixture-review",
+        reviewedAt: Date.now(), policyDigest: managerHash(source),
+      }), { mode: 0o600 });
+    };
+    publish();
+    try {
+      let proofId: string;
+      await verify(batch, demo, async call => {
+        const manager = () => call(codename, route, normal);
+        const dossier = (who: string) => call(who, route, normal);
+        expect((await manager()).improvements).toMatchObject({ canWrite: true, cases: Array(10).fill(expect.any(Object)) });
+        expect((await dossier("viewer")).improvements.canWrite).toBe(false);
+        const { rooms: [room] } = await call("c01", "v3/rooms");
+        const { rooms: [other] } = await call("a02", "v3/rooms");
+        const tokenFor = async (who: string, roomId: string) =>
+          (await call(who, "v3/rooms/" + roomId + "/session", { body: {} })).token;
+        const customer = await tokenFor("c01", room.roomId);
+        const advisor = await tokenFor("a01", room.roomId);
+        const another = await tokenFor("a02", other.roomId);
+        const journey = "journeys/" + room.roomId;
+        const act = (who: string, token: string, action: string, data = {}) => call(who, journey + "/actions", {
+          token, body: { action, requestId: crypto.randomUUID(), ...data },
+        });
+        await act("c01", customer, "contacted");
+        await act("a01", advisor, "groupCreated");
+        await act("c01", customer, "joined");
+        await act("a01", advisor, "firstReply", { note: "正在核查查勘进度，会告知下一步。" });
+        const send = async (seconds: number) => {
+          const snapshot = await act("a01", advisor, "promise", { seconds });
+          const dueAt = snapshot.promises.find((row: { sentAt?: number }) => row.sentAt === undefined).dueAt;
+          await act("a01", advisor, "fulfillPromise", { dueAt, message: "已核对查勘进度，下一步联系定损人员。" });
+        };
+        await send(60);
+        const [{ evidence: [before] }] = (await manager()).improvements.cases;
+        proofId = before.id;
+        const register = (category: string, baselineId = before.id) => ({
+          action: "register", requestId: crypto.randomUUID(), caseId: "01", category, evidenceId: before.id, baselineId, minutes: 10,
+        });
+        const change = (who: string, body: object, status = 200) =>
+          call(who, route, { ...normal, improvementAction: true, body, status });
+        const service = register("service");
+        await call(codename, route, { ...normal, body: service, status: 403 });
+        for (const actor of [configurer, auditor, "viewer", "c01", "a01"]) await change(actor, service, 403);
+        await change(codename, { ...service, caseId: "02" }, 404);
+        const pair = await Promise.all([change(codename, service), change(codename, service)]);
+        expect(pair[0].id).toBe(pair[1].id);
+        await change(codename, { ...service, minutes: 30 }, 409);
+        const authority = await change(codename, register("authority"));
+        const policy = await change(codename, register("policy"));
+        expect((await manager()).improvements.cases[0].records).toHaveLength(3);
+        const id = pair[0].id;
+        await change(codename, { action: "review", caseId: "01", id, requestId: crypto.randomUUID() }, 409);
+        const report = (id: string, evidenceId: string | null) => ({
+          action: "reportImprovement", id, requestId: crypto.randomUUID(), evidenceId,
+        });
+        await call("a02", "journeys/" + other.roomId + "/actions", { token: another, body: report(id, null), status: 404 });
+        await call("c01", journey + "/actions", { token: customer, body: report(id, null), status: 403 });
+        expect(await call("c01", journey, { token: customer })).not.toHaveProperty("improvements");
+        await call("a01", journey + "/actions", { token: advisor, body: report(id, before.id), status: 404 });
+        await send(120);
+        const second = (await call("a01", journey, { token: advisor })).improvements.evidence.at(-1);
+        await act("a01", advisor, "reportImprovement", { id: authority.id, evidenceId: second.id });
+        const review = (id: string) => change(codename, { action: "review", caseId: "01", id, requestId: crypto.randomUUID() });
+        await review(authority.id);
+        await act("a01", advisor, "reportImprovement", { id: policy.id, evidenceId: null });
+        await review(policy.id);
+        await send(60);
+        const third = (await call("a01", journey, { token: advisor })).improvements.evidence.at(-1);
+        await act("a01", advisor, "reportImprovement", { id, evidenceId: third.id });
+        await review(id);
+        const { records } = (await manager()).improvements.cases[0];
+        expect(records.map(({ assessment }: { assessment: { outcome: string } }) => assessment.outcome))
+          .toEqual(["已达标", "待取证", "待取证"]);
+        expect(records[0].assessment).toMatchObject({
+          deadlineMet: true,
+          baseline: { numerator: 1, denominator: 1, evidenceId: before.id },
+          followup: { numerator: 1, denominator: 1, evidenceId: third.id },
+        });
+        await act("a01", advisor, "reportImprovement", { id: authority.id, evidenceId: third.id });
+        await review(authority.id);
+        expect((await manager()).improvements.cases[0].records[1].assessment.outcome).toBe("跟进已核对，处置待核查");
+        expect(JSON.stringify(records)).not.toContain(approved.managerHash);
+        const late = await change(codename, register("service"));
+        const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+        try {
+          await send(60);
+          const recent = (await call("a01", journey, { token: advisor })).improvements.evidence.at(-1);
+          await act("a01", advisor, "reportImprovement", { id: late.id, evidenceId: recent.id });
+          await review(late.id);
+          expect((await manager()).improvements.cases[0].records.at(-1).assessment).toMatchObject({
+            outcome: "未达标", deadlineMet: false, followup: { numerator: 1, denominator: 1 },
+          });
+          publish({ ...approved, expiresAt: approved.expiresAt + 1 }, false);
+          expect(await manager()).not.toHaveProperty("improvements");
+          await change(codename, register("service"), 403);
+          publish({ ...approved, reviewerHash: approved.configuredByHash });
+          await change(codename, register("service"), 403);
+          publish({ ...approved, expiresAt: Date.now() - 1 });
+          await change(codename, register("service"), 403);
+          publish();
+          access(batch, ["viewer"]);
+          await change(codename, register("service"), 403);
+        } finally {
+          clock.mockRestore();
+        }
+      });
+      const next = "improvement-pilot-next";
+      vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", next);
+      access(next, [codename]);
+      await verify(next, demo, async call => {
+        expect(await call(codename, route, normal)).not.toHaveProperty("improvements");
+        publish({ ...approved, batch: next });
+        expect((await call(codename, route, normal)).improvements.cases[0].records).toEqual([]);
+        await call(codename, route, { ...normal, improvementAction: true, status: 404,
+          body: { action: "register", category: "service", caseId: "01", minutes: 10,
+            evidenceId: proofId, baselineId: null, requestId: crypto.randomUUID() } });
+      });
+    } finally {
+      vi.stubEnv("CLAIM_V3_IMPROVEMENT_CONFIG", undefined);
+    }
+  });
+
+  it("仅在获准十群中核对脱敏需求和同案客户逐条回执，撤权及关闭后恢复原投影", async () => {
+    const batch = "experience-evidence";
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+    access(batch, [codename]);
+    const { applyJourneyAction } = await import("../src/group/journey");
+    await verify(batch, demo, async call => {
+      const { rooms: [room] } = await call("c01", "v3/rooms");
+      const { rooms: [other] } = await call("c02", "v3/rooms");
+      const { token: customer } = await call("c01", `v3/rooms/${room.roomId}/session`, { body: {} });
+      const { token: otherCustomer } = await call("c02", `v3/rooms/${other.roomId}/session`, { body: {} });
+      const { token: adjuster } = await call("a01", `v3/rooms/${room.roomId}/session`, { body: {} });
+      const journey = `journeys/${room.roomId}`;
+      const act = (role: "customer" | "adjuster", action: string, payload: object = {}) =>
+        applyJourneyAction(room.roomId, role, { action, requestId: crypto.randomUUID(), ...payload });
+      act("customer", "contacted");
+      act("adjuster", "groupCreated");
+      act("customer", "joined");
+      act("adjuster", "firstReply", { note: "我负责核实查勘安排，再在群里回复下一步。" });
+      const publicOnly = "进度怎么样，还缺哪些资料？合成私聊校验句";
+      const body = { requestId: crypto.randomUUID(), text: publicOnly };
+      await call("c01", journey + "/talk", { token: customer, body });
+      await call("c01", journey + "/talk", { token: customer, body });
+      await call("c01", journey + "/talk", { token: customer, body: { requestId: crypto.randomUUID(), text: "还缺哪些资料？" } });
+      act("adjuster", "promise", { seconds: 60 });
+      const state = await call("c01", journey, { token: customer });
+      act("adjuster", "fulfillPromise", { dueAt: state.promises[0].dueAt, message: "已核对查勘进度，下一步联系定损人员。" });
+      const next = await call("c01", journey + "?peek=1", { token: customer });
+      const [{ messageId }] = next.experienceTargets;
+      const report = () => call(codename, route, normal);
+      const initial = await report();
+      expect(initial.experience.cases).toHaveLength(10);
+      expect(initial.experience.totals).toMatchObject({ observationCoverage: { numerator: 1, denominator: 10 },
+        feedbackRead: { numerator: 0, denominator: 1 } });
+      expect(initial.experience.cases[0].needs).toContainEqual(expect.objectContaining({ label: "补传材料", followUps: 1 }));
+      expect(JSON.stringify(initial.experience)).not.toContain(publicOnly);
+      expect(JSON.stringify(initial.experience)).not.toContain(messageId);
+      expect(JSON.stringify(initial.experience)).not.toContain(room.roomId);
+      const display = journey + "/actions";
+      const displayBody = { action: "confirmExperienceDisplay", messageId };
+      await call("a01", display, { token: adjuster, body: displayBody, status: 403 });
+      await call("c02", display, { token: otherCustomer, body: displayBody, status: 403 });
+      await call("c02", `journeys/${other.roomId}/actions`, { token: otherCustomer, body: displayBody, status: 404 });
+      await call("c01", display, { token: customer, body: { action: displayBody.action }, status: 400 });
+      expect(await call("c01", display, { token: customer, body: displayBody })).toEqual({ ok: true });
+      const received = await report();
+      await call("c01", display, { token: customer, body: displayBody });
+      const afterRetry = await report();
+      expect(received.experience.totals.feedbackRead).toEqual({ numerator: 1, denominator: 1 });
+      expect(afterRetry.experience).toEqual(received.experience);
+      const subjects = ["发票在哪里上传？", "赔款什么时候到账？", "好的，谢谢", "还缺哪些资料？", "请转人工", "查勘什么时候到？", "已经收到，谢谢"];
+      for (const [offset, text] of subjects.entries()) {
+        const group = demo[offset + 1];
+        const { rooms: [seat] } = await call(group.customer, "v3/rooms");
+        const { token } = await call(group.customer, `v3/rooms/${seat.roomId}/session`, { body: {} });
+        for (const [role, action] of [["customer", "contacted"], ["adjuster", "groupCreated"], ["customer", "joined"]] as const) {
+          applyJourneyAction(seat.roomId, role, { action, requestId: crypto.randomUUID() });
+        }
+        await call(group.customer, `journeys/${seat.roomId}/talk`, { token, body: { requestId: crypto.randomUUID(), text } });
+      }
+      const tenCases = (await report()).experience;
+      expect(tenCases.cases.map((row: { observed: number }) => row.observed)).toEqual([2, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
+      expect(tenCases.totals.observationCoverage).toEqual({ numerator: 8, denominator: 10 });
+      expect(tenCases.totals.needs).toContainEqual({ label: "补传材料", numerator: 3, denominator: 8 });
+      access(batch, []);
+      await call(codename, route, { ...normal, status: 403 });
+      access(batch, [codename]);
+      vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", "other-cohort");
+      expect(await report()).not.toHaveProperty("experience");
+      await call("c01", display, { token: customer, body: displayBody, status: 404 });
+      expect((await call("a01", "v3/quality")).cases).toHaveLength(1);
+    });
+  });
 
   it("单独授予普通会话本批只读权限，拒绝所有席位、替代模式、旧批及非精确查询", async () => {
     vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);

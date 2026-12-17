@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, it } from "vitest";
 import { syntheticExperience as fixture } from "../scripts/fixtures/customer-experience-synthetic";
 import { reconcileCustomerExperience, type ExperienceReceipt } from "../src/learning/customer-experience";
+import { renderCustomerExperience } from "../scripts/render-customer-experience";
 
 const report = () => reconcileCustomerExperience(fixture);
 const match = (numerator: number, denominator: number) => ({
@@ -90,4 +91,21 @@ it("零分母保持空值，离线入口可重复运行并且输出不含消息�
   const output = execFileSync(process.execPath, ["--import", "tsx", "scripts/reconcile-customer-experience.ts"], { encoding: "utf8" });
   expect(JSON.parse(output)).toEqual(report());
   expect(output).not.toContain("进度怎么样，还缺哪些资料？");
+});
+
+it("看板复用同一十案报表，展示缺失状态及区分自评和触达后评分", () => {
+  const preview = execFileSync(process.execPath, ["--import", "tsx", "scripts/reconcile-customer-experience.ts", "--html"], { encoding: "utf8" });
+  expect((preview.match(/<details>/g) ?? []).length).toBe(10);
+  expect(preview).toContain("实时经理数据未接入");
+  expect(preview).toContain("已触达，暂无关联评分");
+  expect(preview).toContain("暂无逐条已读回执");
+  expect(preview).toContain("另有 1 份自主评分");
+  expect(preview).toContain("补传材料 · 3/8 · 37.5%");
+  expect(preview).toContain("合成发送-01 · 60 秒；客户已读 合成已读-01 · 60.001 秒");
+  expect(preview).not.toContain("进度怎么样，还缺哪些资料？");
+  const empty = reconcileCustomerExperience({ ...fixture, batch: '<img src="https://fixture.invalid">', cases: [], observations: [], receipts: [] });
+  const page = renderCustomerExperience(empty);
+  expect(page).toContain("0/0 · 暂无分母");
+  expect(page).toContain("&lt;img");
+  expect(page).not.toContain("<img");
 });
