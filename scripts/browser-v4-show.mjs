@@ -179,7 +179,7 @@ async function pairedPhones(manager) {
   assert.match(await manager.locator(".live-desk [data-event=humanClaim] time").textContent(), /^\d\d:\d\d:\d\d$/);
   assert.match(await manager.locator(".live-promises li").first().textContent(), /\d\d:\d\d:\d\d 前反馈/);
   assert.ok(performance.now() - exerciseStarted < 240_000, "两段必演操作未在四分钟内完成");
-  console.log("Chrome 两段必演：顾问工单从待补拍更新为已完成；客户收到人工回应与约定，经理同案可见。自动走查 " +
+  console.log("浏览器两段必演：顾问工单从待补拍更新为已完成；客户收到人工回应与约定，经理同案可见。自动走查 " +
     Math.round((performance.now() - exerciseStarted) / 1000) + " 秒。");
   const followup = "我已核对本次合成近照，查勘已确认材料齐全，下一步联系定损人员。";
   await advisor.getByRole("button", { name: /^反馈进展/ }).click();
@@ -190,7 +190,7 @@ async function pairedPhones(manager) {
   assert.doesNotMatch(await result(manager).innerText(), /我已接手|我已核对|RM-|fixture/);
   assert.equal(await result(manager).locator("img").count(), 0);
   await Promise.all([customer.close(), advisor.close()]);
-  console.log("Chrome 三会话同案补拍、查勘、人工接手和反馈通过。提交至大屏 " + elapsed + " ms");
+  console.log("浏览器三会话同案补拍、查勘、人工接手和反馈通过。提交至大屏 " + elapsed + " ms");
 }
 
 async function natural() {
@@ -228,7 +228,7 @@ async function natural() {
 }
 
 try {
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = await chromium.launch({ channel: liveOnly ? undefined : "chrome", headless: true });
   assert.deepEqual(v4Anchors[0], [0, 0]);
   assert.deepEqual(v4Anchors.at(-1), [v4SourceDuration, v4Duration]);
   assert.ok(v4Anchors.every(([source, media], i) => i === 0 ||
@@ -365,7 +365,7 @@ try {
   await Promise.all([manager.close(), unauthorized.close()]);
   if (process.env.V4_NATURAL === "1") await natural();
   assert.deepEqual(errors, []);
-  console.log(liveOnly ? "Chrome V4 现场快捷入口、同案实操、权限及清屏通过。"
+  console.log(liveOnly ? "Chromium V4 现场快捷入口、同案实操、权限及清屏通过。"
     : "Chrome V4 原速、选段、冷启动、同页实操、权限及清屏通过。");
 } finally {
   try {

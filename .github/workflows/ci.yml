@@ -52,6 +52,11 @@ jobs:
       - name: Three-case mobile journey
         run: npm run test:browser:journey
 
+      - name: V4 roadshow live interaction
+        env:
+          V4_LIVE_ONLY: "1"
+        run: node scripts/browser-v4-show.mjs
+
   windows:
     # 可见性检查：暴露 Windows 回归；不是 branch protection 的必需检查。
     name: Windows check
