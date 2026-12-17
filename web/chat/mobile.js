@@ -463,6 +463,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const quickRequests = new Map();
   const workFilter = { value: "all" };
   const workCheckRequests = new Map();
+  const improvementRequests = new Map();
   let sending = false;
   const back = button(inDesk ? "‹ 服务群" : "‹ 案件", leave, "text");
   const more = button("接待详情", () => showGroupInfo(), "text");
@@ -581,8 +582,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (sheet.contains(content)) content.append(el("p", "muted", "二维码暂不可用，可打开上方链接。"));
     }
   }
-  function showOrders() {
-    openSheet("案件工单", serviceView("orders"), "orders");
+  async function showOrders() {
+    if (await reload() && current === generation) {
+      openSheet("案件工单", serviceView("orders"), "orders");
+    }
   }
 
   async function checkOrders(hours, trigger) {
@@ -622,7 +625,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   }
 
   function serviceView(view) {
-    if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter);
+    if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter, reportImprovement);
     if (view === "references") return renderEvidence(state, role);
     if (view === "materials") return materials(state, takeAction, sendQuick);
     if (view === "workbench") {
@@ -657,6 +660,24 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (state.bill) info.append(button("查看赔款明细", showBill, "secondary"));
     if (role === "customer") info.append(button("发送 · 我的案件到哪一步了？", () => sendQuick("我的案件到哪一步了？"), "secondary"));
     return info;
+  }
+
+  async function reportImprovement(id, evidenceId, trigger) {
+    const key = JSON.stringify([id, evidenceId]);
+    const request = improvementRequests.get(key) ?? { requestId: crypto.randomUUID(), sending: false };
+    if (request.sending) return;
+    improvementRequests.set(key, request);
+    request.sending = trigger.disabled = true;
+    try {
+      await mutate("actions", { action: "reportImprovement", id, evidenceId, requestId: request.requestId });
+      improvementRequests.delete(key);
+      if (current === generation) showOrders();
+    } catch (error) {
+      announce(error.message);
+      if (error.status >= 400 && error.status < 500) improvementRequests.delete(key);
+    } finally {
+      request.sending = trigger.disabled = false;
+    }
   }
 
   function showBill() {
@@ -973,10 +994,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     try {
       const next = await api(inDesk && document.hidden ? endpoint + "?peek=1" : endpoint);
       render(next, request);
+      return true;
     } catch (error) {
       if (current !== generation) return;
       announce(error.message);
       if (!state) tasks.append(button("重试加载", reload));
+      return false;
     }
   }
 

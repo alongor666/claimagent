@@ -12,6 +12,7 @@ type Label = keyof typeof labels;
 type Kind = "observation" | "feedback" | "invitation" | "seen" | "rating";
 type Scope = { caseId: string; roomId: string; batch: string };
 type Target = { kind: "feedback" | "invitation"; messageId: string; event: DomainEvent; seen?: DomainEvent };
+export type FeedbackTiming = { promisedAt: number; dueAt: number; sentAt: number };
 let enabledBatch: string | undefined;
 let events: ReturnType<typeof openDomainEvents> | undefined;
 
@@ -24,6 +25,11 @@ function scopeFor(roomId: string) {
   if (!events || !enabledBatch || process.env.CLAIM_V3_EXPERIENCE_BATCH !== enabledBatch) return undefined;
   return getDb().prepare(`SELECT pack_id AS caseId, room_id AS roomId, batch FROM group_v3_rooms
     WHERE room_id=? AND batch=? AND active=1`).get(roomId, enabledBatch) as Scope | undefined;
+}
+
+export function openExperienceCase(roomId: string) {
+  const scope = scopeFor(roomId);
+  return scope && events ? { ...scope, events } : undefined;
 }
 
 function write(scope: Scope, kind: Kind, reference: string, payload: object) {
@@ -61,9 +67,9 @@ export function experienceObservation(roomId: string, reference: string, text: s
   write(scope, "observation", reference, { labels: allowed });
 }
 
-export function experienceTarget(roomId: string, kind: "feedback" | "invitation", messageId: string) {
+export function experienceTarget(roomId: string, kind: "feedback" | "invitation", messageId: string, timing?: FeedbackTiming) {
   const scope = scopeFor(roomId);
-  if (scope) write(scope, kind, messageId, { messageId });
+  if (scope) write(scope, kind, messageId, { messageId, ...(timing ? { timing } : {}) });
 }
 
 export function customerExperienceTargets(roomId: string) {
@@ -92,6 +98,22 @@ export function experienceRating(roomId: string, requestId: string, invitationId
 
 const evidence = (event: DomainEvent) => ({ id: event.eventId, at: event.occurredAt });
 const rate = (numerator: number, denominator: number) => ({ numerator, denominator });
+
+export function improvementEvidence(roomId: string, now: number) {
+  const scope = scopeFor(roomId);
+  if (!scope) return [];
+  const rows = replay(scope, now);
+  const observations = rows.filter(row => row.type === "v3-experience.observation")
+    .map(row => ({ ...evidence(row), kind: "客户观察" as const, timing: null as FeedbackTiming | null }));
+  const feedback = readTargets(rows).filter(target => target.kind === "feedback").map(({ event }) => {
+    const timing = (JSON.parse(event.payloadJson) as { timing?: FeedbackTiming }).timing;
+    const verified = timing && Number.isSafeInteger(timing.promisedAt) && timing.promisedAt > 0 &&
+      Number.isSafeInteger(timing.dueAt) && [60_000, 120_000, 300_000].includes(timing.dueAt - timing.promisedAt) &&
+      Number.isSafeInteger(timing.sentAt) && timing.sentAt >= timing.promisedAt && timing.sentAt <= event.occurredAt;
+    return { ...evidence(event), kind: "反馈发送" as const, timing: verified ? timing : null };
+  });
+  return [...observations, ...feedback];
+}
 
 export function managerExperience(batch: string, rooms: { room_id: string; pack_id: string }[], asOf: number) {
   if (!events || enabledBatch !== batch || process.env.CLAIM_V3_EXPERIENCE_BATCH !== batch) return undefined;

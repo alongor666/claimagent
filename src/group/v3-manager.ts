@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
-import { isAbsolute } from "node:path";
 import type { Request, Response } from "express";
 import { getDb } from "../store";
 import { journeyManagerSnapshot } from "./journey";
@@ -8,6 +6,8 @@ import { reconcileClaims } from "./manager-evidence";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { v3Packs } from "./v3-packs";
 import { managerExperience } from "./v3-experience-evidence";
+import { readPrivateV3Config } from "./v3-improvement-access";
+import { managerImprovements, mutateImprovement } from "./v3-improvements";
 
 interface Access {
   batch: string;
@@ -16,24 +16,15 @@ interface Access {
 }
 
 function readAccess(path: string | undefined, batch: string | undefined): Access | null {
-  if (!path || !isAbsolute(path) || !batch) return null;
+  if (!batch) return null;
+  const bytes = readPrivateV3Config(path);
+  if (!bytes) return null;
   try {
-    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK);
-    try {
-      const metadata = fstatSync(fd);
-      if (!metadata.isFile() || metadata.size > 8192 ||
-          (process.platform !== "win32" && (metadata.mode & 0o027) !== 0)) return null;
-      const bytes = Buffer.alloc(8193);
-      const count = readSync(fd, bytes);
-      if (!count || count > 8192) return null;
-      const config: Access = JSON.parse(bytes.toString("utf8", 0, count));
-      if (config?.batch !== batch || !validPlatformSession(config.session) ||
-          !Array.isArray(config.managerHashes) || config.managerHashes.length > 32 ||
-          config.managerHashes.some(value => typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value))) return null;
-      return config;
-    } finally {
-      closeSync(fd);
-    }
+    const config: Access = JSON.parse(bytes.toString("utf8"));
+    if (config?.batch !== batch || !validPlatformSession(config.session) ||
+        !Array.isArray(config.managerHashes) || config.managerHashes.length > 32 ||
+        config.managerHashes.some(value => typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value))) return null;
+    return config;
   } catch {
     return null;
   }
@@ -47,10 +38,10 @@ const knownNeeds = [
   { label: "回访问题", start: "low", end: "feedback", alternate: "supervisorFeedback" },
 ] as const;
 
-function snapshot(batch: string) {
+function snapshot(batch: string, actor: string) {
   const asOf = Date.now();
-  const rooms = getDb().prepare("SELECT room_id,pack_id FROM group_v3_rooms WHERE batch=? AND active=1 ORDER BY pack_id")
-    .all(batch) as Array<{ room_id: string; pack_id: string }>;
+  const rooms = getDb().prepare("SELECT room_id,pack_id,adjuster FROM group_v3_rooms WHERE batch=? AND active=1 ORDER BY pack_id")
+    .all(batch) as Array<{ room_id: string; pack_id: string; adjuster: string }>;
   const cases = rooms.map(({ room_id, pack_id }) => {
     if (!Object.hasOwn(v3Packs, pack_id)) throw new Error("演练资料包无效");
     const detail = journeyManagerSnapshot(room_id, pack_id, asOf);
@@ -58,6 +49,7 @@ function snapshot(batch: string) {
   });
   const report = reconcileClaims({ synthetic: true, batch, asOf, cases });
   const experience = managerExperience(batch, rooms, asOf);
+  const improvements = managerImprovements(batch, actor, rooms, asOf);
   const needs = knownNeeds.map(kind => {
     const groups = cases.flatMap(({ id, events }) => {
       const start = events.findIndex(event => event.key === kind.start);
@@ -73,6 +65,7 @@ function snapshot(batch: string) {
   return {
     asOf, totals: report.totals, needs, notReady: report.notReady,
     ...(experience ? { experience } : {}),
+    ...(improvements ? { improvements } : {}),
     cases: report.cases.map((row, index) => {
       const { title, events, workOrders, feedback } = cases[index];
       return { ...row, title, events, workOrders, feedback };
@@ -104,7 +97,17 @@ export async function managerQuality(req: Request, res: Response, batch: string 
     return void unavailable();
   }
   try {
-    res.json(snapshot(batch));
+    if (req.method === "POST") {
+      // 此基于会话的写入只接受同源页面的 JSON 动作请求。
+      if (!req.is("application/json") || req.get("x-claim-improvement") !== "1" ||
+          (req.get("sec-fetch-site") && req.get("sec-fetch-site") !== "same-origin")) {
+        return void res.status(403).json({ error: "请在经理看板提交整改操作" });
+      }
+      const result = mutateImprovement({ batch, actor, role: "manager" }, req.body ?? {});
+      if ("error" in result) return void res.status(result.status).json({ error: result.error });
+      return void res.json(result);
+    }
+    res.json(snapshot(batch, actor));
   } catch {
     res.status(503).json({ error: "本批演练记录待核对，已暂停汇总" });
   }

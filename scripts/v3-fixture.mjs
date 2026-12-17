@@ -25,9 +25,10 @@ if (process.send && process.argv[2] === "--fixture") {
   await import("../src/server.ts");
 }
 
-export async function fixture({ shared = false, port = 0, simulate, experience = false } = {}) {
+export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false } = {}) {
   assert(Number.isInteger(port) && port >= 0 && port <= 65535);
   assert(!simulate || ["customer", "adjuster"].includes(simulate));
+  assert(!improvement || experience);
   const dir = mkdtempSync(join(tmpdir(), "v3-demo-"));
   const socketPath = process.platform === "win32" ? "\\\\.\\pipe\\v3-" + crypto.randomUUID() : join(dir, "id.sock");
   const platform = createServer((req, res) => {
@@ -58,11 +59,21 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
       seats: seats.map(packId => ({ packId, customer: "c" + packId, adjuster: "a" + (shared ? "01" : packId), simulate })),
     }));
     const managerConfig = join(dir, "manager.json");
+    const improvementConfig = join(dir, "improvement.json");
+    const hash = value => createHash("sha256").update(value).digest("hex");
     const managerAccess = names => writeFileSync(managerConfig, JSON.stringify({
       batch: "fixture", session: { socketPath, path: "/identity", cookie: "demoSeat" },
-      managerHashes: names.map(name => createHash("sha256").update(name).digest("hex")),
+      managerHashes: names.map(hash),
     }), { mode: 0o600 });
     if (experience) managerAccess(["manager"]);
+    if (improvement) {
+      const policy = JSON.stringify({ batch: "fixture", managerHash: hash("manager"),
+        configuredByHash: hash("configuration"), reviewerHash: hash("reviewer"), expiresAt: Date.now() + 3_600_000 });
+      writeFileSync(improvementConfig, policy, { mode: 0o600 });
+      writeFileSync(improvementConfig + ".review.json", JSON.stringify({
+        policyDigest: hash(policy), reviewedByHash: hash("reviewer"), reviewedAt: Date.now(), approvalRef: "fixture-grant",
+      }), { mode: 0o600 });
+    }
     platform.listen(socketPath);
     await once(platform, "listening");
     if (!port) {
@@ -79,12 +90,13 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
         CLAIM_KNOWLEDGE_BASE: "https://model.invalid", CLAIM_KNOWLEDGE_KEY_FILE: join(dir, "mock"),
         CLAIM_KNOWLEDGE_AUTO_TOPICS: "拍摄", ...(experience ? {
           CLAIM_V3_EXPERIENCE_BATCH: "fixture", CLAIM_V3_MANAGER_CONFIG: managerConfig,
-        } : {}) },
+        } : {}), ...(improvement ? { CLAIM_V3_IMPROVEMENT_CONFIG: improvementConfig } : {}) },
     });
     for (let i = 0; i < 150 && worker.exitCode === null; i++) {
       await wait(100);
       const result = await fetch(base + "api/v3/rooms", { redirect: "error" }).catch(() => null);
-      if (result?.status === 401) return { base, stop, revokeManager: () => managerAccess([]) };
+      if (result?.status === 401) return { base, stop, revokeManager: () => managerAccess([]),
+        revokeImprovement: () => writeFileSync(improvementConfig + ".review.json", "{}", { mode: 0o600 }) };
     }
     throw new Error("演练服务未就绪");
   } catch (error) {

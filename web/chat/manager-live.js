@@ -1,4 +1,5 @@
 import { el } from "./client.js";
+import { improvementPanel } from "./manager-improvements.js";
 
 const byId = id => document.getElementById(id);
 const setText = (id, value) => { byId(id).textContent = value; };
@@ -19,6 +20,7 @@ let snapshot;
 let selected;
 let timer;
 let pending;
+const renderImprovement = improvementPanel(byId("improvement-panel"), () => { clearTimeout(timer); refresh(); });
 
 function state(label) {
   if (byId("live-status").textContent !== label) setText("live-status", label);
@@ -35,6 +37,7 @@ function clearSnapshot(label) {
   setText("waiting-basis", "");
   setText("receipt-basis", "");
   setText("customer-needs-basis", "");
+  renderImprovement();
   for (const id of ["groups", "detail", "queue", "measures", "ratings", "needs", "customer-needs-rates"]) byId(id).replaceChildren();
 }
 
@@ -49,6 +52,7 @@ function renderSelected() {
   for (const button of byId("groups").querySelectorAll("button")) {
     button.setAttribute("aria-pressed", String(button.dataset.group === selected));
   }
+  renderImprovement(selected, snapshot.improvements);
   if (!item) {
     byId("detail").replaceChildren(el("p", "", "当前没有启用的演练群。"));
     return;
