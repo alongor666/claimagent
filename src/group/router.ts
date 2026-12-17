@@ -32,6 +32,7 @@ import { activeV3Batch, isV3Room, markV3Read, mountV3Access, reservedReport } fr
 import { finishAnswer } from "./knowledge-answer";
 import { confirmExperienceDisplay } from "./v3-experience-evidence";
 import { advisorImprovements, mutateImprovement } from "./v3-improvements";
+import { advisorScriptDesk } from "./v3-script-route";
 import type { GroupRealtimeHub } from "./realtime";
 import {
   appendMessage,
@@ -99,7 +100,10 @@ function journeyResponse(session: AuthSession, res: express.Response) {
   const actor = res.locals.v3?.actor as string | undefined;
   const improvements = session.role === "adjuster" && actor
     ? advisorImprovements(session.roomId, actor, activeV3Batch()) : undefined;
-  return improvements ? { ...snapshot, improvements } : snapshot;
+  const scriptDesk = session.role === "adjuster" && actor
+    ? advisorScriptDesk(session.roomId, actor, activeV3Batch()) : undefined;
+  return improvements || scriptDesk ? { ...snapshot, ...(improvements ? { improvements } : {}),
+    ...(scriptDesk ? { scriptDesk } : {}) } : snapshot;
 }
 
 export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {

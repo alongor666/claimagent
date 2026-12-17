@@ -238,3 +238,330 @@ document.addEventListener("visibilitychange", () => document.hidden ? stop() : r
 window.addEventListener("pagehide", stop);
 window.addEventListener("pageshow", event => { if (event.persisted) refresh(); });
 refresh();
+
+// 话术权限和数据独立核验。经理看板快照不会为话术操作续期。
+function scriptPanel() {
+  const panel = byId("script-panel");
+  const casePicker = byId("script-case");
+  const detail = byId("script-detail");
+  const status = byId("script-status");
+  const notice = byId("script-notice");
+  const endpoint = "api/v3/quality?view=script";
+  // 给浏览器计时调度留出余量，在服务端的六秒租约结束前收起操作。
+  const visibleLeaseMs = 5750;
+  const stages = { progress: "反馈办理进展", materials: "指导补充材料" };
+  const actions = {
+    business: "业务审核通过", compliance: "合规审核通过", "return-business": "业务退回",
+    "return-compliance": "合规退回", publish: "发布", withdraw: "撤回", restore: "显式恢复",
+  };
+  const options = { credentials: "same-origin", cache: "no-store", redirect: "manual" };
+  let cases = [];
+  let viewKey;
+  let deadline = 0;
+  let wallDeadline = 0;
+  let expiry, poll, reading, writing;
+  let waitingForView = false;
+  let adopted;
+
+  function clearAccess() {
+    clearTimeout(expiry);
+    deadline = 0;
+    wallDeadline = 0;
+    cases = [];
+    adopted = undefined;
+    viewKey = undefined;
+    panel.hidden = true;
+    casePicker.replaceChildren();
+    detail.replaceChildren();
+    status.textContent = "";
+    notice.hidden = true;
+    notice.textContent = "";
+  }
+
+  const leaseActive = () => !document.hidden && performance.now() < deadline && Date.now() < wallDeadline;
+
+  function syncButtons() {
+    const disabled = waitingForView || !leaseActive();
+    casePicker.disabled = disabled;
+    for (const button of detail.querySelectorAll("[data-script-action]")) {
+      button.disabled = disabled;
+    }
+  }
+
+  const option = (value, label) => {
+    const node = el("option", "", label);
+    node.value = value;
+    return node;
+  };
+  const select = (rows, placeholder) => {
+    const node = el("select");
+    if (placeholder) node.append(option("", placeholder));
+    node.append(...rows.map(([value, label]) => option(value, label)));
+    return node;
+  };
+  const input = maxLength => {
+    const node = el("input");
+    node.maxLength = maxLength;
+    node.autocomplete = "off";
+    return node;
+  };
+  const field = (label, name, key, control) => {
+    control.name = name;
+    control.required = true;
+    control.dataset.scriptFocus = key;
+    const wrapper = el("label", "script-field", label);
+    wrapper.append(control);
+    return wrapper;
+  };
+  const actionButton = (action, label, key) => {
+    const button = el("button", "", label);
+    button.type = "submit";
+    button.dataset.scriptAction = action;
+    button.dataset.scriptFocus = key;
+    return button;
+  };
+
+  function proposal(item) {
+    const form = el("form");
+    form.id = "script-proposal";
+    form.append(el("h3", "", "提报话术"),
+      field("适用节点", "stage", "proposal:stage", select(Object.entries(stages))),
+      field("合成证据", "evidenceId", "proposal:evidence",
+        select(item.evidence.map(row => [row.id, row.label]), "选择本案证据")),
+      field("适用条件", "condition", "proposal:condition", input(120)),
+      field("候选话术", "wording", "proposal:wording", input(240)),
+      actionButton("propose", "提交候选", "proposal:submit"));
+    form.onsubmit = event => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const stage = data.get("stage");
+      const evidenceId = data.get("evidenceId");
+      const condition = String(data.get("condition")).trim();
+      const wording = String(data.get("wording")).trim();
+      if (condition && wording) submit(item, { action: "propose", stage, evidenceId, condition, wording }, form);
+      else status.textContent = "请填写适用条件和候选话术。";
+    };
+    return form;
+  }
+
+  function suggestion(item) {
+    const section = el("section");
+    section.id = "script-suggestion";
+    section.append(el("h3", "", "精灵建议"));
+    const current = item.suggestion;
+    if (!current) {
+      section.append(el("p", "", "此案暂无可用的话术建议。"));
+      return section;
+    }
+    const verified = adopted?.caseId === item.id && adopted.version === current.version;
+    section.append(el("p", "script-details", current.condition + " · " + current.action),
+      el("blockquote", "", verified ? adopted.wording : current.wording));
+    if (verified) section.append(el("p", "script-details", "已核验，可在原案件工单中人工使用。"));
+    if (item.capabilities.includes("adopt")) {
+      const form = el("form");
+      form.append(actionButton("adopt", "核验并采用", "suggestion:adopt"));
+      form.onsubmit = event => {
+        event.preventDefault();
+        submit(item, { action: "adopt", version: current.version });
+      };
+      section.append(form);
+    }
+    return section;
+  }
+
+  function versionCard(item, version) {
+    const card = el("article", "script-version");
+    card.dataset.scriptVersion = version.id;
+    const evidence = item.evidence.find(row => row.id === version.evidenceId);
+    const title = el("h3");
+    title.append(el("span", "", version.status), " · 版本 " + version.id.slice(0, 8));
+    card.append(title,
+      el("p", "script-details", (stages[version.stage] ?? version.stage) + " · " + version.condition + " · " + version.action),
+      el("p", "script-details", evidence?.label ?? "证据 " + String(version.evidenceId ?? "").slice(0, 8)),
+      el("p", "script-details", "业务审核：" + (version.business ? "通过" : "待通过") +
+        " · 合规审核：" + (version.compliance ? "通过" : "待通过")),
+      el("blockquote", "", version.wording));
+    const available = version.available.filter(action => Object.hasOwn(actions, action));
+    if (!available.length) return card;
+    const form = el("form");
+    const controls = el("div", "controls");
+    for (const action of available) {
+      const button = actionButton(action, actions[action], version.id + ":" + action);
+      button.type = "button";
+      button.onclick = () => {
+        const reason = String(new FormData(form).get("reason")).trim();
+        if (reason) submit(item, { action, version: version.id, reason }, form);
+        else status.textContent = "请填写操作理由。";
+      };
+      controls.append(button);
+    }
+    form.append(field("操作理由", "reason", version.id + ":reason", input(120)), controls);
+    form.onsubmit = event => event.preventDefault();
+    card.append(form);
+    return card;
+  }
+
+  function showDetail(preserveInputs) {
+    const item = cases.find(row => row.id === casePicker.value);
+    if (!item) return;
+    const active = document.activeElement;
+    const focus = active?.dataset.scriptFocus;
+    const cursor = focus && active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd] : null;
+    const values = new Map(preserveInputs
+      ? [...detail.querySelectorAll("input, select")].map(node => [node.dataset.scriptFocus, node.value])
+      : []);
+    const versions = el("section");
+    versions.id = "script-versions";
+    versions.append(el("h3", "", "版本记录"), ...item.versions.map(version => versionCard(item, version)));
+    if (!item.versions.length) versions.append(el("p", "", "此案尚无话术候选。"));
+    detail.replaceChildren(...(item.capabilities.includes("propose") ? [proposal(item)] : []),
+      suggestion(item), versions);
+    let focused = false;
+    for (const node of detail.querySelectorAll("[data-script-focus]")) {
+      const key = node.dataset.scriptFocus;
+      if (values.has(key) && (!(node instanceof HTMLSelectElement) ||
+        [...node.options].some(row => row.value === values.get(key)))) node.value = values.get(key);
+      if (preserveInputs && focus === key) {
+        node.focus({ preventScroll: true });
+        focused = true;
+        if (cursor) node.setSelectionRange(...cursor);
+      }
+    }
+    syncButtons();
+    if (preserveInputs && focus && !focused) casePicker.focus({ preventScroll: true });
+  }
+
+  function showView(nextCases) {
+    if (!nextCases.length) {
+      clearAccess();
+      return;
+    }
+    const key = JSON.stringify(nextCases);
+    const previous = casePicker.value || new URLSearchParams(location.search).get("scriptCase");
+    const previousOptions = cases.map(item => [item.id, item.label]);
+    const nextOptions = nextCases.map(item => [item.id, item.label]);
+    cases = nextCases;
+    if (JSON.stringify(previousOptions) !== JSON.stringify(nextOptions)) {
+      casePicker.replaceChildren(...nextOptions.map(([value, label]) => option(value, label)));
+      if (nextCases.some(item => item.id === previous)) casePicker.value = previous;
+    }
+    if (adopted && !nextCases.some(item => item.id === adopted.caseId &&
+      item.suggestion?.version === adopted.version)) adopted = undefined;
+    panel.hidden = false;
+    if (key !== viewKey) showDetail(previous === casePicker.value);
+    viewKey = key;
+    syncButtons();
+  }
+
+  async function read() {
+    if (document.hidden || reading || writing) return;
+    clearTimeout(poll);
+    const controller = new AbortController();
+    reading = controller;
+    const startedAt = performance.now();
+    const startedOnWall = Date.now();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch(endpoint, { ...options, signal: controller.signal });
+      const data = response.ok ? await response.json() : null;
+      if (reading !== controller || document.hidden) return;
+      waitingForView = false;
+      const lease = Math.min(visibleLeaseMs, Number(data?.validForMs));
+      if (!Array.isArray(data?.cases) || !Number.isFinite(lease) ||
+          lease <= Math.max(performance.now() - startedAt, Date.now() - startedOnWall)) {
+        clearAccess();
+        return;
+      }
+      deadline = startedAt + lease;
+      wallDeadline = startedOnWall + lease;
+      clearTimeout(expiry);
+      expiry = setTimeout(clearAccess, Math.max(0, deadline - performance.now()));
+      showView(data.cases);
+      notice.hidden = !data.announcement;
+      notice.textContent = data.announcement
+        ? "分工公告 · 配置 " + data.announcement.generation + " · " + data.announcement.status
+        : "";
+    } catch {
+      if (reading === controller) clearAccess();
+    } finally {
+      clearTimeout(timeout);
+      if (reading === controller) {
+        reading = undefined;
+        if (!document.hidden) poll = setTimeout(read, panel.hidden ? 5000 : 2500);
+      }
+    }
+  }
+
+  async function submit(item, command, form) {
+    if (!leaseActive()) {
+      clearAccess();
+      read();
+      return;
+    }
+    if (waitingForView || casePicker.value !== item.id ||
+        cases.find(row => row.id === item.id)?.revision !== item.revision) return;
+    reading?.abort();
+    reading = undefined;
+    clearTimeout(poll);
+    waitingForView = true;
+    syncButtons();
+    status.textContent = "正在核验并提交…";
+    const controller = new AbortController();
+    writing = controller;
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch(endpoint, { ...options, method: "POST", signal: controller.signal,
+        headers: { "Content-Type": "application/json", "x-claim-script": "1" },
+        body: JSON.stringify({ caseId: item.id, requestId: crypto.randomUUID(), revision: item.revision, ...command }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (writing !== controller || !leaseActive()) return;
+      if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") {
+        clearAccess();
+      } else if (response.ok) {
+        form?.reset();
+        status.textContent = command.action === "adopt" ? "已核验建议。" : "操作已记录。";
+        if (command.action === "adopt" && typeof result.wording === "string") {
+          adopted = { caseId: item.id, version: command.version, wording: result.wording };
+          viewKey = undefined;
+        }
+      } else {
+        status.textContent = typeof result.error === "string" ? result.error : "请核对当前版本后重试。";
+      }
+    } catch {
+      if (writing === controller) clearAccess();
+    } finally {
+      clearTimeout(timeout);
+      if (writing === controller) {
+        writing = undefined;
+        read();
+      }
+    }
+  }
+
+  function pause() {
+    clearTimeout(poll);
+    reading?.abort();
+    writing?.abort();
+    reading = writing = undefined;
+    waitingForView = false;
+    clearAccess();
+  }
+
+  casePicker.onchange = () => {
+    if (!leaseActive()) {
+      clearAccess();
+      read();
+      return;
+    }
+    status.textContent = "";
+    adopted = undefined;
+    showDetail(false);
+  };
+  document.addEventListener("visibilitychange", () => document.hidden ? pause() : read());
+  window.addEventListener("pagehide", pause);
+  window.addEventListener("pageshow", event => { if (event.persisted) read(); });
+  read();
+}
+
+scriptPanel();
