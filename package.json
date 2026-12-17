@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
+    "build:formal": "node scripts/build-formal.mjs",
     "status": "node scripts/update-status.mjs",
     "test:browser": "node scripts/browser-smoke.mjs",
     "test:browser:chat": "node scripts/browser-chat-smoke.mjs",
