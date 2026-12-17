@@ -38,13 +38,16 @@ function car() {
   return art;
 }
 
-function introduction(index, line) {
+function introduction(index, line, v4) {
   const hero = el("article", "intro");
   const [label, first, second, caption] = intro[index];
   const copy = el("section", "copy");
   const title = el("h1");
   title.append(first, el("em", "", second));
   copy.append(el("div", "eyebrow", "0" + (index + 1) + "　/　" + label), title, el("p", "", caption));
+  if (v4 && index === 3 && line === 0) {
+    copy.append(el("p", "v4-mission", "使命　以 AI Agent 为原生能力，贯通理赔全系统、全流程，赋能每个环节的员工，让信息、任务和责任随案件流转，把客户催着办变成公司主动办。"));
+  }
   const art = el("div", "art");
   if (!index) {
     art.append(car());
@@ -53,7 +56,10 @@ function introduction(index, line) {
     questions.forEach((question, i) => art.append(el("span", "callout" + (line === i + 1 ? " highlight" : ""), question)));
   } else {
     const track = el("ol", "track");
-    for (const [i, [who, action, desc]] of items[index].entries()) {
+    for (const [i, [who, action, original]] of items[index].entries()) {
+      const desc = v4 && index === 3 && i === 4
+        ? "理赔动作、照片和业务回执均为合成演练。"
+        : original;
       const item = el("li", line === i ? "now" : line > i ? "done" : "");
       const content = el("div");
       content.append(el("b", "", action), el("p", "", desc));
@@ -198,13 +204,14 @@ function orders(panel, t) {
   }
 }
 
-function desk(panel, index, t) {
+function desk(panel, index, t, v4) {
   panel.replaceChildren(el("div", "eyebrow", "理赔岗视角　/　合成示例"));
   if (index === 4) {
     rows(panel, "接报案摘要", [["事故情况", "车库单方刮擦"], ["人员情况", t >= 196 ? "安全，无人伤" : "核实中"],
       ["车辆状况", t >= 196 ? "可行驶，无需救援" : "待核对"], ["受理状态", t >= 202 ? "已受理" : "接待中", "em"]]);
   } else if (index === 5) {
-    rows(panel, "专属服务 · 企业微信", [["一键服务", "查理赔、验真保单、续保、领随保单赠送的服务"],
+    rows(panel, v4 ? "专属服务 · 合成示例" : "专属服务 · 企业微信",
+      [["一键服务", v4 ? "找到同案顾问、跟进合成理赔" : "查理赔、验真保单、续保、领随保单赠送的服务"],
       ["专属服务", "服务群及 AI 客服"], ["联系顾问", t >= 229 ? "客户已添加" : "已提供名片链接"],
       ["建群邀请", t >= 236 ? "客户已接受" : t >= 232 ? "顾问已发出邀请" : "待确认", "em"]]);
   } else if (index === 6 && t >= 262 && t < 269) {
@@ -240,6 +247,9 @@ function desk(panel, index, t) {
     const info = caseInfo({ joined: true, stage: 7, events: [], assigned: "专属顾问", feedback: t >= 470 ? "closed" : null,
       caseId: "示例", title: "小额刮擦", reportLine: "单方事故" }, "customer");
     panel.append(el("h2", "", "合成到账回执已收到"), info.querySelector(".case-info__steps"));
+  } else if (v4) {
+    panel.append(el("h2", "", "下一环节 · 开发复盘"),
+      el("p", "footnote", "同案手机实操在制作彩蛋之后开启。"));
   } else {
     panel.append(el("h2", "", "下一环节 · 双端演练"), el("p", "", "连播将展示两分钟合成双端操作。现场出题时，也可打开工作台，交由 WorkBuddy 专家操作。"),
       el("a", "live-link", "打开实时工作台 ↗"));
@@ -281,23 +291,28 @@ function showCards(cards) {
   return grid;
 }
 
-function recapStage(chapter) {
+function recapStage(chapter, v4) {
+  const cards = v4 && chapter.title === "把质量要求写进工程流程"
+    ? chapter.cards.map(([title, detail]) => title === "系统接入"
+      ? ["合成演练", "复用已获准的平台托管和登录，办理过程与回执采用合成数据。"]
+      : [title, detail])
+    : chapter.cards;
   const panel = el("article", "show-panel");
   panel.append(el("p", "eyebrow", chapter.eyebrow || "AI 原生研发复盘"),
-    el("h1", "", chapter.title), showCards(chapter.cards));
+    el("h1", "", chapter.title), showCards(cards));
   return panel;
 }
 
 let lastIndex, lastCue, lastStep;
 const changes = [232, 269, 282, 346, 439, 454, 470];
 const observe = new ResizeObserver(entries => entries.forEach(({ target }) => bottom(target)));
-export function renderStage(stage, index, cue, next, t, cues) {
+export function renderStage(stage, index, cue, next, t, cues, { v4 = false } = {}) {
   const changed = index !== lastIndex;
   const step = changes.findLast(s => s <= t);
   if (index < 4) {
     if (changed || lastCue !== cue) {
       observe.disconnect();
-      stage.replaceChildren(introduction(index, cue.index));
+      stage.replaceChildren(introduction(index, cue.index, v4));
     }
   } else if (index < originalScenes.length) {
     if (lastIndex == null || lastIndex < 4 || lastIndex >= originalScenes.length) {
@@ -305,17 +320,17 @@ export function renderStage(stage, index, cue, next, t, cues) {
       observe.observe(stage.querySelector(".stream"));
     }
     if (changed || cue !== lastCue || step !== lastStep) {
-      stage.querySelector(".scene-heading .eyebrow").textContent = String(index + 1).padStart(2, "0") + "　/　" + scenes.length;
+      stage.querySelector(".scene-heading .eyebrow").textContent = String(index + 1).padStart(2, "0") + "　/　" + (scenes.length - Number(v4));
       stage.querySelector("h1").textContent = scenes[index].title;
       chatContent(stage, cues, t);
-      desk(stage.querySelector(".desk"), index, t);
+      desk(stage.querySelector(".desk"), index, t, v4);
     }
     typing(stage, next, t);
   } else if (changed || (scenes[index] === walkthrough && cue !== lastCue)) {
     observe.disconnect();
     stage.replaceChildren(scenes[index] === walkthrough
       ? walkthroughStage(cue.index)
-      : recapStage(recap[index - originalScenes.length - 1]));
+      : recapStage(recap[index - originalScenes.length - 1], v4));
   }
   lastIndex = index;
   lastCue = cue;

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#081722">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'">
+  <title>ClaimAgent V4 · 理赔服务管家路演</title>
+  <link rel="stylesheet" href="v3-show.css">
+  <link rel="stylesheet" href="v4-show.css">
+  <script type="module" src="v4-show.js"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="./" aria-label="返回理赔演练中心">ClaimAgent <small>V4</small></a>
+  <nav aria-label="路演章节">
+    <button type="button" id="project">开发过程</button>
+    <button type="button" id="demo">理赔演练</button>
+    <button type="button" id="recap">开发复盘</button>
+    <button type="button" id="bonus">制作彩蛋</button>
+  </nav>
+  <button type="button" id="catalog" aria-haspopup="dialog">选段</button>
+</header>
+<main id="show-main" aria-label="理赔服务管家路演">
+  <section id="stage" aria-label="合成演练画面"></section>
+  <section id="live-stage" class="live-stage" aria-labelledby="live-title" hidden>
+    <div class="live-heading">
+      <div>
+        <p class="eyebrow">合成演练 · 经理只读</p>
+        <h1 id="live-title" tabindex="-1">双端现场互动</h1>
+      </div>
+      <button type="button" id="leave-live">返回路演</button>
+    </div>
+    <p class="live-intro">客户与顾问在各自手机打开同一演练编号。大屏呈现可核对的办理节点和承诺。</p>
+    <details class="live-guide">
+      <summary>查看同案实操顺序</summary>
+      <ol>
+        <li>两部手机核对同一演练编号。客户确认已加顾问，顾问邀请，客户入群。顾问明确首次处理安排。</li>
+        <li>在「倒车碰柱」合成案中选择自助查勘，客户提交合成反光近照，看到预检提示后只补一张。</li>
+        <li>演练后台模拟查勘确认，顾问核对记录。客户可请求人工，顾问认领并明确下一步。</li>
+        <li>顾问记录反馈约定并发送进展。客户在手机上核对实际看到的回复，并与大屏对照发送记录。</li>
+      </ol>
+    </details>
+    <form class="live-choice">
+      <label for="live-group">演练组</label>
+      <select id="live-group" required>
+        <option value="">选择两部手机所在组</option>
+        <option value="01">01 组</option><option value="02">02 组 · 倒车碰柱</option>
+        <option value="03">03 组</option><option value="04">04 组</option>
+        <option value="05">05 组</option><option value="06">06 组</option>
+        <option value="07">07 组</option><option value="08">08 组</option>
+        <option value="09">09 组</option><option value="10">10 组</option>
+      </select>
+      <button type="submit" disabled>确认同案并展示</button>
+    </form>
+    <p class="live-status" role="status"></p>
+    <div class="live-result" hidden>
+      <div class="live-meta"><strong class="live-pack"></strong><time class="live-observed"></time></div>
+      <div class="live-grid">
+        <section class="live-column live-customer" aria-labelledby="customer-title">
+          <h2 id="customer-title">客户办理进度</h2>
+          <ol></ol>
+        </section>
+        <section class="live-column live-desk" aria-labelledby="desk-title">
+          <h2 id="desk-title">岗位办理证据</h2>
+          <ol></ol>
+          <section class="live-promises" aria-labelledby="promises-title">
+            <h3 id="promises-title">顾问反馈承诺</h3>
+            <ol></ol>
+          </section>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+<footer id="playback">
+  <progress id="cueProgress" max="1" value="0" aria-hidden="true"></progress>
+  <section id="captions" aria-label="角色字幕"><b id="speaker"></b><span id="line"></span></section>
+  <div class="rail">
+    <output id="elapsed" for="seek">00:00</output>
+    <input id="seek" type="range" min="0" max="0" step="any" aria-label="路演进度">
+    <span id="total"></span>
+  </div>
+  <div class="tools">
+    <button type="button" id="prev">上一段</button>
+    <button type="button" id="play" class="primary" disabled>开始路演</button>
+    <button type="button" id="next">下一段</button>
+    <button type="button" id="fullscreen" aria-label="全屏">全屏</button>
+    <span id="status" role="status">正在加载原速配音…</span>
+  </div>
+</footer>
+<dialog id="directory" aria-labelledby="dirTitle">
+  <div class="dialog-title"><h2 id="dirTitle">路演目录</h2><button id="close" type="button" aria-label="关闭目录">×</button></div>
+  <div id="chapters"></div>
+  <p>左右键切段，空格播放或暂停。</p>
+</dialog>
+<audio id="cast" preload="auto"></audio>
+</body>
+</html>
