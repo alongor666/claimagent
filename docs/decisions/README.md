@@ -27,6 +27,7 @@
 | [0018](0018-single-core-dual-shell-ui.md) | 同核异壳适配架构、生产端企微侧边栏形态与演示页收拢 | accepted |
 | [0019](0019-live-synthetic-experience-evidence.md) | 活动合成批次的经理派生指标和逐条回执 | accepted |
 | [0020](0020-claim-access-management-proposal.md) | 理赔权限与管理改进动作 | proposed |
+| [0021](0021-ten-group-improvement-pilot.md) | 十组合成整改试点权限 | accepted |
 
 ## 规则
 
