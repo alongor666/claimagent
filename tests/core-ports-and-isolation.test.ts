@@ -762,6 +762,8 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
       expect(health.status).toBe(200);
       const demoChat = await fetch(`http://127.0.0.1:${demoPort}/demos/chat/v3.html`);
       expect(demoChat.status).toBe(200);
+      // 就绪响应可能先于模块跟踪输出送达，终止进程前等诊断流到齐。
+      await expect.poll(() => /\/src\/group\/v3-packs\.ts/.test(demoModules)).toBe(true);
     } finally {
       demoProc.kill("SIGTERM");
       await waitExit(demoProc);

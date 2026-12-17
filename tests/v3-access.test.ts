@@ -120,6 +120,42 @@ describe("V3 合成席位和旧群隔离", () => {
     expect(() => app("bad", demo.map(row => ({ ...row, customer: row.adjuster })))).toThrow();
   });
 
+  it("已获准的同案办理入口只允许本人顾问审改并发送提案", async () => {
+    await verify("proposal-actions", demo, async call => {
+      const { roomId } = (await call("a01", "v3/rooms")).rooms[0];
+      const session = `v3/rooms/${roomId}/session`;
+      const { token: staff } = await call("a01", session, { body: {} });
+      const { token: client } = await call("c01", session, { body: {} });
+      const endpoint = `journeys/${roomId}`;
+      const act = (who: string, token: string, action: string) => call(who, endpoint + "/actions", {
+        token, body: { action, requestId: crypto.randomUUID() },
+      });
+      await act("c01", client, "contacted");
+      await act("a01", staff, "groupCreated");
+      await act("c01", client, "joined");
+      await call("c01", endpoint + "/talk", {
+        token: client, body: { text: "请问我的案件进度", requestId: crypto.randomUUID() },
+      });
+      const snapshot = await call("a01", endpoint, { token: staff });
+      const { id: proposalId } = snapshot.proposals.find((proposal: { status: string }) => proposal.status === "pending");
+      expect((await call("c01", endpoint, { token: client })).proposals).toBeUndefined();
+      const body = {
+        action: "resolveProposal", proposalId,
+        resolution: { action: "edit_send", editedBody: "我正在核对本案查勘安排，有进展会及时同步。" },
+      };
+      await call("", endpoint + "/proposals/" + proposalId + "/resolve", { token: staff, body: body.resolution, status: 401 });
+      await call("", endpoint + "/actions", { token: staff, body, status: 401 });
+      await call("a02", endpoint + "/actions", { token: staff, body, status: 403 });
+      await call("c01", endpoint + "/actions", { token: client, body, status: 403 });
+      await call("a01", endpoint + "/actions", {
+        token: staff, body: { ...body, resolution: { action: "confirm_callback" } }, status: 400,
+      });
+      const result = await call("a01", endpoint + "/actions", { token: staff, body });
+      expect(result).toMatchObject({ ok: true, snapshot: { roomId, role: "adjuster" }, sentMessageId: expect.any(String) });
+      expect(result.proposal).toMatchObject({ id: proposalId, status: "edited_and_sent" });
+    });
+  });
+
   it("十组独立，平台身份与角色双重校验，旧路径不泄漏或增发凭据", async () => {
     await verify("parallel", demo, async call => {
       await call("", "v3/rooms", { status: 401 });

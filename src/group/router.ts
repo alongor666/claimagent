@@ -142,9 +142,19 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
   router.post("/api/journeys/:roomId/actions", (req, res) => {
     const confirmDisplay = req.body?.action === "confirmExperienceDisplay";
     const reportImprovement = req.body?.action === "reportImprovement";
+    const resolveProposal = req.body?.action === "resolveProposal";
     const session = requireSession(req, res, { roomId: req.params.roomId,
-      role: confirmDisplay ? "customer" : reportImprovement ? "adjuster" : undefined });
+      role: confirmDisplay ? "customer" : reportImprovement || resolveProposal ? "adjuster" : undefined });
     if (!session) return;
+    if (resolveProposal) {
+      if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
+      const { proposalId, resolution } = req.body;
+      if (typeof proposalId !== "string" || !proposalId || !resolution ||
+          !["approve", "edit_send", "reject"].includes(resolution.action)) {
+        return void res.status(400).json({ error: "无效的提案处置动作" });
+      }
+      return finishProposalResolution(session, proposalId, resolution, res);
+    }
     if (confirmDisplay) {
       if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
       const messageId: unknown = req.body?.messageId;
@@ -829,10 +839,9 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     res.json(getAdjusterProposalsPayload(session.roomId));
   };
 
-  const handleResolveProposal: express.RequestHandler = (req, res) => {
-    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
-    if (!session) return;
-    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+  function finishProposalResolution(
+    session: AuthSession, proposalId: string, body: Record<string, unknown>, res: express.Response,
+  ) {
     const rawAction = typeof body.action === "string" ? body.action : "";
     const normalizedAction = rawAction === "edit_and_send" ? "edit_send" : rawAction;
     const allowed: ProposalResolutionAction[] = [
@@ -848,7 +857,7 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     }
     const outcome = resolveJourneyProposal({
       roomId: session.roomId,
-      proposalId: req.params.proposalId,
+      proposalId,
       action: normalizedAction as ProposalResolutionAction,
       operatorId: session.displayName || "专属理赔顾问",
       editedBody: typeof body.editedBody === "string" ? body.editedBody : undefined,
@@ -867,8 +876,15 @@ export function createGroupRouter(realtime: GroupRealtimeHub): express.Router {
     const hasJourney = Boolean(getJourney(session.roomId));
     res.json({
       ...outcome,
-      ...(hasJourney ? { snapshot: journeySnapshot(session.roomId, session.role) } : {}),
+      ...(hasJourney ? { snapshot: journeyResponse(session, res) } : {}),
     });
+  }
+
+  const handleResolveProposal: express.RequestHandler = (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
+    if (!session) return;
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    finishProposalResolution(session, req.params.proposalId, body, res);
   };
 
   const handleQualityReview: express.RequestHandler = (req, res) => {
