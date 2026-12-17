@@ -1,163 +1,16 @@
 import http from "node:http";
 import express from "express";
-import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createProdAssembly } from "./adapters/prod/assembly";
-import { orchestrate } from "./agents/orchestrator";
-import { InputError, parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "./api-input";
+import { InputError } from "./api-input";
 import { resolveClaimEnv } from "./core/runtime";
-import { activeV3Batch } from "./group/v3-access";
-import { scanWorkOrders, scanV3Services } from "./group/journey";
-import { attachGroupRealtime } from "./group/realtime";
-import { createGroupRouter } from "./group/router";
-import { initGroupStore } from "./group/store";
 import { initPlanRouter } from "./plan";
-import {
-  checkAssessmentLock,
-  checkAcceptance,
-  checkPhoto,
-  fuseLevel,
-  lowCarbonDecision,
-} from "./rules/engine";
-import { getCase, initStore, listCases } from "./store";
 
 const PORT = Number(process.env.PORT ?? 8790);
 /** 部署在子路径时设置，例如 /demos/claimagent */
 const BASE = (process.env.BASE_PATH ?? "").replace(/\/$/, "");
 /** 专项群体验路径，默认 /demos/chat */
 const CHAT_BASE = (process.env.CHAT_BASE_PATH ?? "/demos/chat").replace(/\/$/, "");
-
-const claimEnv = resolveClaimEnv(process.env.CLAIM_ENV);
-if (claimEnv === "prod") {
-  // 正式环境在初始化存储、挂载路由与监听端口前完成受控脱敏网关与运行时隔离校验（ADR 0017 / #79）。
-  createProdAssembly();
-}
-
-const app = express();
-const server = http.createServer(app);
-
-const router = express.Router();
-router.use(express.json({ limit: "1mb" }));
-
-router.get("/api/health", (_req, res) => {
-  res.json({ ok: true, service: "claimagent", env: claimEnv, base: BASE || "/", now: new Date().toISOString() });
-});
-
-if (claimEnv !== "prod") {
-  initStore();
-  initGroupStore();
-
-  const chatMounts = [...new Set([CHAT_BASE, `${BASE}/chat`].filter(Boolean))];
-  const realtime = attachGroupRealtime(
-    server,
-    chatMounts.map((mount) => `${mount}/ws`),
-  );
-  const groupRouter = createGroupRouter(realtime);
-  const chatStatic = express.static(path.join(process.cwd(), "web", "chat"));
-
-  for (const mount of chatMounts) {
-    app.use((req, res, next) => {
-      if (req.path === mount) {
-        const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
-        res.redirect(302, `${mount}/${qs}`);
-        return;
-      }
-      next();
-    });
-    app.use(mount, groupRouter);
-    app.use(mount, chatStatic);
-  }
-
-  router.get("/api/cases", (_req, res) => {
-    res.json({ cases: listCases() });
-  });
-
-  router.get("/api/cases/:id", (req, res) => {
-    const found = getCase(req.params.id);
-    if (!found) {
-      res.status(404).json({ error: "case not found" });
-      return;
-    }
-    res.json(found);
-  });
-
-  router.post("/api/route", (req, res) => {
-    res.json(orchestrate(parseCaseFacts(req.body)));
-  });
-
-  router.post("/api/guardrails/assessment", (req, res) => {
-    const { approved } = parseAssessment(req.body);
-    res.json(checkAssessmentLock(approved));
-  });
-
-  router.post("/api/guardrails/photo", (req, res) => {
-    res.json(checkPhoto(parsePhoto(req.body)));
-  });
-
-  router.post("/api/guardrails/acceptance", (req, res) => {
-    const { lossAssessorId, acceptorId, amount, onsite } = parseAcceptance(req.body);
-    res.json(checkAcceptance(lossAssessorId.trim(), acceptorId.trim(), amount, onsite));
-  });
-
-  router.get("/api/fuse/:hours", (req, res) => {
-    res.json({ hours: Number(req.params.hours), level: fuseLevel(Number(req.params.hours)) });
-  });
-
-  router.get("/api/metrics", (_req, res) => {
-    const cases = listCases();
-    let preventedLoss = 0;
-    for (const c of cases) {
-      const lc = c.facts.demoLowCarbon;
-      if (lc) {
-        const r = lowCarbonDecision(lc);
-        if (r.action === "repair") preventedLoss += r.savedAmount ?? 0;
-      }
-    }
-    res.json({
-      cases: cases.length,
-      preventedLoss,
-      generatedAt: new Date().toISOString(),
-    });
-  });
-
-  const batch = activeV3Batch();
-  if (batch) {
-    const tick = () => {
-      try {
-        scanV3Services(roomId => realtime.notifyRoom(roomId), batch);
-      } catch {
-        console.error("多群演练巡检失败");
-      }
-    };
-    tick();
-    const timer = setInterval(tick, 1000).unref();
-    server.on("close", () => clearInterval(timer));
-  }
-
-  const workOrderScan = setInterval(() => {
-    try {
-      scanWorkOrders(roomId => realtime.notifyRoom(roomId));
-    } catch {
-      console.error("演练工单巡检失败");
-    }
-  }, 60_000).unref();
-  server.on("close", () => clearInterval(workOrderScan));
-}
-
-const planBase = `${BASE}/plan`;
-const plan = initPlanRouter((filename) => new DatabaseSync(filename));
-app.get(planBase, (req, res, next) => {
-  if (!req.path.endsWith("/")) res.redirect(302, `${planBase}/`);
-  else next();
-});
-app.use(planBase, plan ?? ((_req, res) => {
-  res.status(503).json({ status: "unavailable", message: "方案收集暂未启用" });
-}));
-
-app.use(BASE || "/", router);
-if (claimEnv !== "prod") {
-  app.use(BASE || "/", express.static(path.join(process.cwd(), "web")));
-}
 
 const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res, next) => {
   if (error instanceof InputError) {
@@ -176,8 +29,48 @@ const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res
   next(error);
 };
 
-app.use(handleInputError);
+async function launch() {
+  const claimEnv = resolveClaimEnv(process.env.CLAIM_ENV);
+  const app = express();
+  const server = http.createServer(app);
+  const router = express.Router();
+  router.use(express.json({ limit: "1mb" }));
 
-server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => {
-  console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);
+  // 合成能力仅由演练分支加载。正式分支完成脱敏网关检查后才挂载既有公共能力并监听。
+  const demoHttp = claimEnv === "demo" ? await import("./adapters/demo/http") : undefined;
+  const runtime = demoHttp ? demoHttp.mountDemoHttp(app, server, router, BASE, CHAT_BASE) : createProdAssembly();
+
+  router.get("/api/health", (_req, res) => {
+    const ok = runtime.modelGateway.isReady();
+    res.status(ok ? 200 : 503).json({
+      ok,
+      service: "claimagent",
+      env: runtime.env,
+      base: BASE || "/",
+      now: new Date(runtime.clock.wallNow()).toISOString(),
+    });
+  });
+
+  const planBase = `${BASE}/plan`;
+  const plan = initPlanRouter((filename) => new DatabaseSync(filename));
+  app.get(planBase, (req, res, next) => {
+    if (!req.path.endsWith("/")) res.redirect(302, `${planBase}/`);
+    else next();
+  });
+  app.use(planBase, plan ?? ((_req, res) => {
+    res.status(503).json({ status: "unavailable", message: "方案收集暂未启用" });
+  }));
+
+  app.use(BASE || "/", router);
+  demoHttp?.mountDemoStatic(app, BASE);
+  app.use(handleInputError);
+
+  server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => {
+    console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);
+  });
+}
+
+void launch().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : "ClaimAgent 启动失败");
+  process.exitCode = 1;
 });

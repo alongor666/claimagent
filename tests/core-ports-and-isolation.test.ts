@@ -83,7 +83,7 @@ function getFreePort(): Promise<number> {
 }
 
 describe("Phase 0.5 静态架构门禁与内核存储复用（#79）", () => {
-  it("src/core 与 src/adapters/prod 递归依赖闭包零指向演练适配器或剧本", () => {
+  it("实际启动入口、内核与正式适配器不静态加载演练适配器或剧本", () => {
     const root = process.cwd();
     const listTs = (dir: string) =>
       fs.readdirSync(dir)
@@ -95,7 +95,7 @@ describe("Phase 0.5 静态架构门禁与内核存储复用（#79）", () => {
     expect(coreFiles.length).toBeGreaterThanOrEqual(5);
     expect(prodFiles.length).toBeGreaterThanOrEqual(3);
 
-    const closures = collectStaticDependencyClosure([...coreFiles, ...prodFiles]);
+    const closures = collectStaticDependencyClosure([path.join(root, "src", "server.ts"), ...coreFiles, ...prodFiles]);
     for (const [entry, closure] of closures) {
       for (const dep of closure) {
         const rel = path.relative(root, dep).replaceAll(path.sep, "/");
@@ -255,6 +255,30 @@ describe("Phase 0.5 静态架构门禁与内核存储复用（#79）", () => {
     expect(replayedIds).not.toContain("ev-inner-rollback");
     db.close();
   });
+
+  it("启动事务失败不改变下一次事务深度，异步回调及 thenable 不予提交", () => {
+    const db = new SqliteDatabase(":memory:");
+    const stores = openCoreStores(db);
+    db.exec("CREATE TABLE sync_check (value INTEGER)");
+    const exec = db.exec.bind(db);
+    const calls = vi.spyOn(db, "exec");
+    calls.mockImplementationOnce(() => { throw new Error("合成锁冲突"); });
+    expect(() => stores.withTransaction(() => undefined)).toThrow("合成锁冲突");
+
+    stores.withTransaction(() => db.prepare("INSERT INTO sync_check VALUES (1)").run());
+    expect(calls.mock.calls[1]).toEqual(["BEGIN IMMEDIATE"]);
+    calls.mockRestore();
+
+    const asynchronous = vi.fn();
+    expect(() => stores.withTransaction(async () => asynchronous())).toThrow("事务回调必须同步完成");
+    expect(asynchronous).not.toHaveBeenCalled();
+    expect(() => stores.withTransaction(() => {
+      exec("INSERT INTO sync_check VALUES (2)");
+      return { then() {} };
+    })).toThrow("事务回调必须同步完成");
+    expect(db.prepare("SELECT value FROM sync_check ORDER BY value").all().map(row => row.value)).toEqual([1]);
+    db.close();
+  });
 });
 
 describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => {
@@ -308,7 +332,7 @@ describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => 
     appStore.initStore();
     const groupStore = await import("../src/group/store");
     groupStore.initGroupStore();
-    const { startJourney, applyJourneyAction } = await import("../src/group/journey");
+    const { startJourney, applyJourneyAction, getJourney, journeyManagerSnapshot } = await import("../src/group/journey");
     const { createDemoAssembly } = await import("../src/adapters/demo/assembly");
 
     const started = startJourney({
@@ -369,6 +393,30 @@ describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => 
     expect(sent1.ok).toBe(true);
     expect(sent2.externalMessageId).toBe(sent1.externalMessageId);
 
+    const conflicting = await demo.messaging!.sendOutbound({
+      roomId,
+      caseId: room.caseId,
+      body: "您好，演练改写后的正文。",
+      mode: "direct_send",
+      idempotencyKey: "msg-idem-1",
+    });
+    const prefill = await demo.messaging!.sendOutbound({
+      roomId,
+      caseId: room.caseId,
+      body: "您好，已为您核对查勘进展，后续结果第一时间同步。",
+      mode: "wecom_prefill",
+      idempotencyKey: "msg-idem-1",
+    });
+    expect(conflicting).toMatchObject({ ok: false, mode: "direct_send" });
+    expect(prefill).toMatchObject({ ok: false, mode: "wecom_prefill" });
+    expect(prefill.externalMessageId).toBeUndefined();
+
+    for (const kind of ["request_rephoto", "urge_work_order", "schedule_repair_referral"] as const) {
+      expect(demo.coreClaim!.executeAction({
+        roomId, caseId: room.caseId, kind, operatorId: "demo-adj-1", params: {},
+      })).toMatchObject({ ok: false, skipped: true });
+    }
+
     // 空幂等键与跨案 caseId 不一致均必须拒绝
     const emptyIdem = await demo.messaging!.sendOutbound({
       roomId,
@@ -388,7 +436,7 @@ describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => 
     });
     expect(wrongCase.ok).toBe(false);
 
-    // set_promise：普通单群演练返回 skipped 不崩溃；多群 packId 演练满足前置后成功登记
+    // set_promise 只有多群演练满足前置且实际登记后才返回成功。
     const skippedNonPack = demo.coreClaim!.executeAction({
       roomId,
       caseId: room.caseId,
@@ -396,7 +444,7 @@ describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => 
       operatorId: "demo-adj-1",
       params: { minutes: 2 },
     });
-    expect(skippedNonPack.ok).toBe(true);
+    expect(skippedNonPack.ok).toBe(false);
     expect(skippedNonPack.skipped).toBe(true);
 
     const packStarted = startJourney({
@@ -417,7 +465,7 @@ describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => 
       operatorId: "demo-adj-1",
       params: { seconds: 120 },
     });
-    expect(skippedPre.ok).toBe(true);
+    expect(skippedPre.ok).toBe(false);
     expect(skippedPre.skipped).toBe(true);
 
     // 完成建群入群与首次有效安排后，set_promise 正常登记成功
@@ -438,15 +486,39 @@ describe("Phase 0.5 五端口合成装配与双环境硬隔离（#79）", () => 
       note: "我已核对您的车损照片并安排查勘跟进。",
       requestId: "33333333-3333-4333-8333-333333333334",
     });
-    const promiseOk = demo.coreClaim!.executeAction({
+    const promiseRequest = {
       roomId: packRoom.id,
       caseId: packRoom.caseId,
-      kind: "set_promise",
+      kind: "set_promise" as const,
       operatorId: "demo-adj-1",
-      params: { seconds: 120 },
+    };
+    const existingMessageId = "33333333-3333-4333-8333-333333333335";
+    groupStore.appendMessage({
+      roomId: packRoom.id, senderRole: "adjuster", senderName: packRoom.adjusterName,
+      body: "合成办理记录。", clientTxnId: existingMessageId,
     });
+    expect(demo.coreClaim!.executeAction({
+      ...promiseRequest, params: { seconds: 120, requestId: existingMessageId },
+    })).toMatchObject({ ok: false });
+    expect(demo.coreClaim!.executeAction({
+      ...promiseRequest, params: { seconds: 120, requestId: "33333333-3333-4333-8333-333333333334" },
+    })).toMatchObject({ ok: false });
+    expect(getJourney(packRoom.id)?.promises ?? []).toHaveLength(0);
+
+    const requestId = "33333333-3333-4333-8333-333333333336";
+    const promiseOk = demo.coreClaim!.executeAction({ ...promiseRequest, params: { seconds: 120, requestId } });
     expect(promiseOk.ok).toBe(true);
     expect(promiseOk.skipped).toBeUndefined();
+    expect(demo.coreClaim!.executeAction({ ...promiseRequest, params: { minutes: 2, requestId } })).toEqual(promiseOk);
+    expect(demo.coreClaim!.executeAction({ ...promiseRequest, params: { seconds: 300, requestId } })).toMatchObject({ ok: false });
+    expect(demo.coreClaim!.executeAction({
+      ...promiseRequest, operatorId: "demo-adj-2", params: { seconds: 120, requestId },
+    })).toMatchObject({ ok: false });
+    const promises = getJourney(packRoom.id)?.promises ?? [];
+    expect(promises).toHaveLength(1);
+    expect(promises[0].dueAt - promises[0].promisedAt!).toBe(120_000);
+    expect(groupStore.findMessageByTransaction(packRoom.id, "adjuster", requestId)).not.toBeNull();
+    expect(journeyManagerSnapshot(packRoom.id, "01", Date.now()).promises[0]).not.toHaveProperty("adapterRequest");
   });
 });
 
@@ -510,18 +582,20 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
     expect(Date.now() - t0).toBeLessThan(200);
     expect(evilOut.redactionCount).toBe(0);
 
-    // systemPrompt 与 userPayload 共用同一 vault，完整脱敏且还原
+    // 两段输入共用同一 vault，回包与调用链字段均不向默认接收人恢复原文。
     let capturedSystem = "";
     let capturedUser = "";
+    let capturedTrace = "";
     const gw = createProdModelGateway({
       invoke: async (p) => {
         capturedSystem = p.systemPrompt;
         capturedUser = p.userPayload;
-        return `核实记录：${p.userPayload}`;
+        capturedTrace = p.traceId;
+        return `核实记录：${p.userPayload} / ${emailNum}`;
       },
     });
     const res = await gw.complete({
-      traceId: "tr-pii-1",
+      traceId: emailNum,
       systemPrompt: `案件车牌 ${plateLower}`,
       userPayload: `联系邮箱 ${emailNum}，银行卡 ${bankWithPhoneSegment}`,
     });
@@ -530,8 +604,11 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
     expect(capturedSystem).not.toContain(plateLower);
     expect(capturedUser).not.toContain(emailNum);
     expect(capturedUser).not.toContain("6228");
-    expect(res.text).toContain(emailNum);
-    expect(res.text).toContain(bankWithPhoneSegment);
+    expect(capturedTrace).toMatch(/^[0-9a-f-]{36}$/);
+    expect(capturedTrace).not.toContain(emailNum);
+    expect(res.text).not.toContain(emailNum);
+    expect(res.text).not.toContain(bankWithPhoneSegment);
+    expect(res.text).toContain("〔已脱敏〕");
   });
 
   it("SSRF 风险主机、非法 timeout、异常输入与模型故障均严格 fail-closed", async () => {
@@ -567,13 +644,14 @@ describe("生产脱敏模型网关对抗样本与 fail-closed 回退（ADR 0017 
 
     const failing = createProdModelGateway({
       invoke: async () => {
-        throw new Error("上游超时");
+        throw new Error("合成内部诊断信息");
       },
     });
     const r1 = await failing.complete({ traceId: "t1", systemPrompt: "s", userPayload: "u" });
     expect(r1.ok).toBe(false);
     expect(r1.fallbackToManual).toBe(true);
     expect(r1.text).toBe("");
+    expect(r1.reason).not.toContain("合成内部诊断信息");
 
     // 非字符串异常输入不得抛出未捕获 TypeError
     const rInvalid = await failing.complete({
@@ -662,7 +740,9 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
 
   it("默认演练入口健康可用；CLAIM_ENV=prod 彻底阻断演练页、演练 API 与种子数据", async () => {
     const demoPort = await getFreePort();
-    const demoProc = spawnServer({ PORT: String(demoPort), CLAIM_ENV: "demo" });
+    const demoProc = spawnServer({ PORT: String(demoPort), CLAIM_ENV: "demo", NODE_DEBUG: "esm" });
+    let demoModules = "";
+    demoProc.stderr?.on("data", chunk => { demoModules += String(chunk); });
     try {
       const health = await waitHttpReady(demoPort, demoProc);
       expect(health.status).toBe(200);
@@ -672,6 +752,8 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
       demoProc.kill("SIGTERM");
       await waitExit(demoProc).catch(() => undefined);
     }
+    expect(demoModules).toMatch(/\/src\/adapters\/demo\/http\.ts/);
+    expect(demoModules).toMatch(/\/src\/group\/v3-packs\.ts/);
 
     const prodTmp = makeTempDir("claimagent-prod-isolated-");
     const prodDbPath = path.join(prodTmp, "prod-should-not-seed.db");
@@ -680,10 +762,13 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
       PORT: String(prodPort),
       DB_PATH: prodDbPath,
       CLAIM_ENV: "prod",
+      NODE_DEBUG: "esm",
       CLAIM_PROD_MODEL_ENDPOINT: "https://gateway.example.invalid/v1/chat/completions",
       CLAIM_PROD_MODEL_KEY: "synthetic-test-key",
       CLAIM_PROD_MODEL_NAME: "synthetic-model",
     });
+    let prodModules = "";
+    prodProc.stderr?.on("data", chunk => { prodModules += String(chunk); });
     try {
       const health = await waitHttpReady(prodPort, prodProc);
       expect(health.status).toBe(200);
@@ -714,5 +799,7 @@ describe("入口子进程启动与环境隔离验收（#79）", () => {
       prodProc.kill("SIGTERM");
       await waitExit(prodProc).catch(() => undefined);
     }
+    expect(prodModules).toMatch(/\/src\/adapters\/prod\/assembly\.ts/);
+    expect(prodModules).not.toMatch(/\/src\/(?:adapters\/demo\/|group\/(?:journey|v3-packs|router|realtime)\.ts)/);
   });
 });

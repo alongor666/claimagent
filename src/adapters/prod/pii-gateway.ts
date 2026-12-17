@@ -199,7 +199,8 @@ export function createProdModelGateway(options: ProdModelGatewayOptions = {}): M
 
       let totalRedactions = 0;
       try {
-        if (typeof request?.systemPrompt !== "string" || typeof request?.userPayload !== "string") {
+        if (typeof request?.systemPrompt !== "string" || typeof request?.userPayload !== "string" ||
+            (request.maxTokens !== undefined && (!Number.isSafeInteger(request.maxTokens) || request.maxTokens <= 0))) {
           return {
             ok: false,
             text: "",
@@ -214,11 +215,12 @@ export function createProdModelGateway(options: ProdModelGatewayOptions = {}): M
         const sysRedacted = redactPii(request.systemPrompt, vault);
         const userRedacted = redactPii(request.userPayload, vault);
         totalRedactions = sysRedacted.redactionCount + userRedacted.redactionCount;
+        const externalTrace = crypto.randomUUID();
 
         let rawResponse = "";
         if (options.invoke) {
           rawResponse = await options.invoke({
-            traceId: request.traceId,
+            traceId: externalTrace,
             systemPrompt: sysRedacted.redactedText,
             userPayload: userRedacted.redactedText,
             maxTokens: request.maxTokens,
@@ -230,7 +232,7 @@ export function createProdModelGateway(options: ProdModelGatewayOptions = {}): M
             headers: {
               "content-type": "application/json",
               authorization: `Bearer ${apiKey}`,
-              "x-trace-id": request.traceId,
+              "x-trace-id": externalTrace,
             },
             body: JSON.stringify({
               model,
@@ -271,20 +273,22 @@ export function createProdModelGateway(options: ProdModelGatewayOptions = {}): M
           };
         }
 
+        // 网关回包可进入建议展示和审计。原文恢复需要另行授权的本地接收路径。
+        const output = redactPii(trimmed);
         return {
           ok: true,
-          text: restorePii(trimmed, vault),
+          text: output.redactedText.replace(/«PII:[^«»]{1,100}»/g, "〔已脱敏〕"),
           desensitized: true,
-          redactionCount: totalRedactions,
+          redactionCount: totalRedactions + output.redactionCount,
         };
-      } catch (error) {
+      } catch {
         return {
           ok: false,
           text: "",
           desensitized: true,
           redactionCount: totalRedactions,
           fallbackToManual: true,
-          reason: `模型网关调用失败（${error instanceof Error ? error.message : String(error)}），已回退人工处理`,
+          reason: "模型网关调用失败，已回退人工处理",
         };
       }
     },

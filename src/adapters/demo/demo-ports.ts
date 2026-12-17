@@ -16,10 +16,17 @@ import type {
   ReadonlyCaseState,
   RepairShopCandidate,
 } from "../../core/ports";
-import { applyJourneyAction, getJourney, journeySnapshot } from "../../group/journey";
+import { getJourney, journeySnapshot, registerAdapterPromise } from "../../group/journey";
 import { lookup } from "../../group/knowledge";
 import { filterOutbound } from "../../group/outbound-filter";
-import { appendAuditLog, appendMessage, findMessageByTransaction, getRoom, getRoomSnapshot } from "../../group/store";
+import {
+  appendAuditLog,
+  appendMessage,
+  findMessageByTransaction,
+  getRoom,
+  getRoomSnapshot,
+  inGroupTransaction,
+} from "../../group/store";
 import { resolveIdentity, type PlatformSession } from "../../group/v3-access-identity";
 
 const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
@@ -28,7 +35,7 @@ const sha256 = (value: string) => crypto.createHash("sha256").update(value).dige
 const DEMO_PARTNER_SHOPS: ReadonlyArray<RepairShopCandidate> = [
   {
     shopId: "SHOP-SYN-01",
-    name: "示例华安认证钣喷中心（高新区店）",
+    name: "示例甲号认证钣喷中心（高新区店）",
     district: "高新区",
     distanceKm: 2.4,
     brands: ["新能源通用", "常见乘用车"],
@@ -94,42 +101,58 @@ export function createDemoMessagingPort(onNotify?: (roomId: string) => void): Me
       if (!idempotencyKey) {
         return { ok: false, mode: request.mode, reason: "缺少有效的消息幂等键" };
       }
-      const room = getRoom(request.roomId);
-      if (!room) {
-        return { ok: false, mode: request.mode, reason: "专项群不存在" };
+      if (request.mode !== "direct_send") {
+        return { ok: false, mode: request.mode, reason: "站内演练不支持企微回填" };
       }
-      if (room.caseId !== request.caseId) {
-        return { ok: false, mode: request.mode, reason: "案件编号与专项群归属不一致" };
-      }
-      const existing = findMessageByTransaction(request.roomId, "adjuster", idempotencyKey);
-      if (existing) {
-        return { ok: true, mode: request.mode, externalMessageId: existing.id };
-      }
-      const gate = filterOutbound({ body: request.body }, { assessmentApproved: room.assessmentApproved });
-      if (!gate.allowed) {
-        appendAuditLog({
+      let fresh = false;
+      const receipt = inGroupTransaction((): OutboundSendReceipt => {
+        const room = getRoom(request.roomId);
+        if (!room) {
+          return { ok: false, mode: request.mode, reason: "专项群不存在" };
+        }
+        if (room.caseId !== request.caseId) {
+          return { ok: false, mode: request.mode, reason: "案件编号与专项群归属不一致" };
+        }
+        const senderName = request.operatorId ?? "专属理赔顾问";
+        const clientTxnId = `core-outbound:${idempotencyKey}`;
+        const existing = findMessageByTransaction(request.roomId, "adjuster", clientTxnId);
+        if (existing) {
+          if (existing.body !== request.body || existing.senderName !== senderName) {
+            return { ok: false, mode: request.mode, reason: "幂等键已用于其他消息" };
+          }
+          return { ok: true, mode: request.mode, externalMessageId: existing.id };
+        }
+        const gate = filterOutbound({ body: request.body }, { assessmentApproved: room.assessmentApproved });
+        if (!gate.allowed) {
+          appendAuditLog({
+            roomId: request.roomId,
+            category: "outbound_filter",
+            ruleId: gate.ruleId ?? "OUTBOUND_FILTER",
+            effect: "blocked",
+            summary: gate.reason ?? "对客出站过滤拦截",
+            detail: { reason: gate.reason, proposalId: request.proposalId },
+          });
+          return { ok: false, mode: request.mode, reason: gate.reason };
+        }
+        const { message } = appendMessage({
           roomId: request.roomId,
-          category: "outbound_filter",
-          ruleId: gate.ruleId ?? "OUTBOUND_FILTER",
-          effect: "blocked",
-          summary: gate.reason ?? "对客出站过滤拦截",
-          detail: { reason: gate.reason, proposalId: request.proposalId },
+          clientTxnId,
+          senderRole: "adjuster",
+          senderName,
+          visibility: "all",
+          body: request.body,
         });
-        return { ok: false, mode: request.mode, reason: gate.reason };
-      }
-      if (request.mode === "wecom_prefill") {
-        return { ok: true, mode: "wecom_prefill", awaitingCallback: true };
-      }
-      const { message } = appendMessage({
-        roomId: request.roomId,
-        clientTxnId: idempotencyKey,
-        senderRole: "adjuster",
-        senderName: request.operatorId ?? "专属理赔顾问",
-        visibility: "all",
-        body: request.body,
+        fresh = true;
+        return { ok: true, mode: "direct_send", externalMessageId: message.id };
       });
-      onNotify?.(request.roomId);
-      return { ok: true, mode: "direct_send", externalMessageId: message.id };
+      if (fresh && onNotify) {
+        try {
+          onNotify(request.roomId);
+        } catch {
+          console.error("演练消息已写入，实时通知失败");
+        }
+      }
+      return receipt;
     },
   };
 }
@@ -205,30 +228,25 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
             ruleId: "CORE_ACTION_SET_PROMISE_SKIPPED",
             effect: "skipped",
             summary: "非多群演练案件不支持主动反馈约定登记，已跳过",
-            detail: { operatorId: request.operatorId, params: request.params },
+            detail: { operatorId: request.operatorId },
           });
-          return { ok: true, skipped: true, detail: "非多群演练案件，已跳过主动反馈约定登记" };
+          return { ok: false, skipped: true, detail: "非多群演练案件无法登记主动反馈约定" };
         }
-        const rawSeconds =
-          typeof request.params.seconds === "number"
-            ? request.params.seconds
-            : typeof request.params.minutes === "number"
-              ? Math.round(request.params.minutes * 60)
-              : 120;
-        const seconds: 60 | 120 | 300 =
-          rawSeconds <= 60 ? 60 : rawSeconds <= 120 ? 120 : 300;
-        const requestId =
-          typeof request.params.requestId === "string" &&
-          /^[a-f0-9-]{36}$/i.test(request.params.requestId)
-            ? request.params.requestId
-            : crypto.randomUUID();
+        const { seconds: inputSeconds, minutes, requestId = crypto.randomUUID() } = request.params;
+        const seconds = inputSeconds === undefined ? (typeof minutes === "number" ? minutes * 60 : 120) : inputSeconds;
+        if ((seconds !== 60 && seconds !== 120 && seconds !== 300) ||
+            (minutes !== undefined && (typeof minutes !== "number" || minutes * 60 !== seconds))) {
+          return { ok: false, detail: "请选择有效的演练反馈时间" };
+        }
+        if (typeof requestId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestId)) {
+          return { ok: false, detail: "无效的演练反馈请求编号" };
+        }
+        const fingerprint = sha256(JSON.stringify([request.roomId, request.caseId, request.operatorId, request.kind, seconds]));
         try {
-          applyJourneyAction(request.roomId, "adjuster", {
-            action: "promise",
-            seconds,
-            requestId,
-          });
-          return { ok: true, detail: `已登记 ${seconds} 秒内主动反馈约定` };
+          const dueAt = registerAdapterPromise(request.roomId, requestId, seconds, fingerprint);
+          return dueAt === undefined
+            ? { ok: false, detail: "主动反馈约定未取得登记回执" }
+            : { ok: true, detail: `已登记 ${seconds} 秒内主动反馈约定` };
         } catch (error) {
           const status =
             error && typeof error === "object" && "status" in error
@@ -236,20 +254,20 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
               : 500;
           const message = error instanceof Error ? error.message : String(error);
           if (status === 409) {
-            return { ok: true, skipped: true, detail: `当前状态不满足约定前置条件：${message}` };
+            return { ok: false, skipped: true, detail: message };
           }
-          return { ok: false, detail: message };
+          return { ok: false, detail: "主动反馈约定登记失败" };
         }
       }
       appendAuditLog({
         roomId: request.roomId,
         category: "hitl",
         ruleId: `CORE_ACTION_${request.kind.toUpperCase()}`,
-        effect: "executed",
-        summary: `执行受控业务动作 ${request.kind}`,
-        detail: { operatorId: request.operatorId, params: request.params },
+        effect: "skipped",
+        summary: `当前演练未接入受控动作 ${request.kind}`,
+        detail: { operatorId: request.operatorId },
       });
-      return { ok: true, detail: `已登记受控动作 ${request.kind}` };
+      return { ok: false, skipped: true, detail: "当前演练未接入该动作" };
     },
   };
 }
