@@ -48,7 +48,7 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
-type Seat = typeof demo[number] & { simulate?: "adjuster" };
+type Seat = typeof demo[number] & { simulate?: "customer" | "adjuster" };
 function app(batch: string, seats: Seat[] | undefined, proposalEngineEnabled = true, stopAfterIntakeConfirmation?: boolean) {
   if (seats) {
     writeFileSync(path, JSON.stringify({ batch, seats, stopAfterIntakeConfirmation, session: {
@@ -768,12 +768,47 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
     return { act, roomId, endpoint, customerToken, adjusterToken, client, staff };
   }
 
+  it("合成客户代演的查勘选择保留代演来源", async () => {
+    const batch = "synthetic-v5-customer-action-source";
+    await verify(batch, [{ ...demo[1], simulate: "customer" }], async call => {
+      const { rooms: [{ roomId }] } = await call("a02", "v3/rooms");
+      const { token } = await call("a02", `v3/rooms/${roomId}/session`, { body: {} });
+      const endpoint = `journeys/${roomId}`;
+      const { scanV3Services } = await import("../src/group/journey");
+      const act = (action: string, note?: string) => call("a02", endpoint + "/actions", {
+        token, body: { action, requestId: crypto.randomUUID(), note },
+      });
+      let now = Date.now();
+      const time = vi.spyOn(Date, "now").mockImplementation(() => now);
+      const tick = () => {
+        now += 5_000;
+        scanV3Services(() => {}, batch);
+      };
+      try {
+        tick();
+        await act("groupCreated");
+        tick();
+        await act("firstReply", "我来核对本案查勘安排。");
+        tick();
+        const snapshot = await call("a02", endpoint, { token });
+        expect(snapshot.messages).toContainEqual(expect.objectContaining({
+          senderRole: "customer", body: "【客户代演】我确认选择线上自助查勘。", senderStandIn: "customer_stand_in",
+        }));
+      } finally {
+        time.mockRestore();
+      }
+    }, true, true);
+  });
+
   it("02 组按号确认独立全景和补拍近照，再核验两项合成证件，只签收一次且巡检仍停驻", async () => {
     await verify("synthetic-v5-intake", [demo[1]], async call => {
       const { act, roomId, endpoint, staff, adjusterToken } = await enter(call, "02");
       const { getJourney, scanV3Services } = await import("../src/group/journey");
       await act("adjuster", "firstReply", { note: "我来核对本案查勘安排。" });
-      await act("customer", "self");
+      const choice = await act("customer", "self");
+      expect(choice.messages).toContainEqual(expect.objectContaining({
+        senderRole: "customer", body: "我确认选择线上自助查勘。", senderStandIn: "real",
+      }));
       const first = await act("customer", "photo");
       const { panorama, closeup: glare } = first.intakeMaterials;
       expect(glare.clear).toBe(false);
@@ -789,6 +824,9 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
       try { scanV3Services(() => {}, "synthetic-v5-intake"); } finally { vi.restoreAllMocks(); }
       expect(getJourney(roomId)?.events.some(event => event.key === "photoConfirmed")).toBe(true);
       const snapshot = await call(staff, endpoint, { token: adjusterToken });
+      expect(snapshot.messages).toContainEqual(expect.objectContaining({
+        senderRole: "system", body: "现场全景和受损近照已核实，请提交两项合成证件。", senderStandIn: "backend_sim",
+      }));
       expect(snapshot.repairPreparation).toMatchObject({ status: "pending_manual_verify", candidates: [] });
       expect(snapshot.v5Profile.map((field: { layer: number }) => field.layer)).toEqual([1, 1, 1, 2, 3, 4]);
 
