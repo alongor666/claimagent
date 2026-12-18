@@ -1081,7 +1081,7 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
     const batch = "synthetic-v5-referral";
     await verify(batch, [demo[0]], async call => {
       const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "01");
-      const { getJourney, scanV3Services } = await import("../src/group/journey");
+      const { getJourney, repairPreparationRuleId, scanV3Services } = await import("../src/group/journey");
       const { isActiveJourneyTrigger, reconcileProactiveTriggers } = await import("../src/group/proactive-bridge");
       const { drainDueProactiveTriggers } = await import("../src/core/proactive-worker");
       const { createDemoCoreClaimPort } = await import("../src/adapters/demo/demo-ports");
@@ -1100,9 +1100,20 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         enableRepairRecap(batch, "01");
         const scan = () => { mockTime += 13_000; scanV3Services(() => {}, batch); };
         scan();
-        expect(getJourney(roomId)?.events.some(event => event.key === "photoConfirmed")).toBe(true);
+        const survey = getJourney(roomId)?.events.find(event => event.key === "photoConfirmed");
+        expect(survey?.requestId).toBeDefined();
+        const preparation = db.prepare(`SELECT id, effect, detail_json FROM group_audit_logs
+          WHERE room_id=? AND rule_id=?`).get(roomId, repairPreparationRuleId)!;
+        expect(preparation.effect).toBe("ready");
+        expect(JSON.parse(String(preparation.detail_json))).toEqual({
+          surveyRequestId: survey?.requestId, catalogVersion: "synthetic-shops-1", shopIds: ["SHOP-SYN-01"],
+        });
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 1, confirmed: 0 });
         const prepared = await call(staff, endpoint, { token: adjusterToken });
         expect(prepared.repairPreparation).toMatchObject({ status: "ready", candidates: [{ shopId: "SHOP-SYN-01" }] });
+        const beforeApproval = await call(client, endpoint, { token: customerToken });
+        expect(beforeApproval.repairPreparation).toBeUndefined();
+        expect(JSON.stringify(beforeApproval)).not.toMatch(/SHOP-SYN-01|V5_REPAIR_PREPARATION/);
         await talk(staff, adjusterToken, "推荐您到示例甲号认证钣喷中心维修。", 422);
         await talk(client, customerToken, "可以推荐合作修理厂吗？");
         await vi.waitFor(() => expect(group.listRoomQuestionResolutions(roomId).at(-1)?.resolutionType).toBe("repair_inquiry"));
@@ -1142,6 +1153,36 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         expect(await recap()).toMatchObject({ confirmed: 1, executedCount: 1, skippedCount: 0 });
         expect(getJourney(roomId)?.events.some(event => event.key === "humanReply")).toBe(false);
 
+        scan();
+        await act("customer", "quickConfirm");
+        for (let i = 0; i < 4; i++) scan();
+        await act("adjuster", "closed");
+        expect(getJourney(roomId)?.events.some(event => event.key === "closed")).toBe(true);
+        const closedView = await call("manager", "v3/quality?view=mirror&pack=01", { managerMode: "regular" });
+        expect(closedView.staffPane.repairPrep).toBeNull();
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 1, confirmed: 1, executedCount: 1 });
+
+        // 查勘当时已证实无候选时，后续提案不能倒填查勘时的备料状态。
+        db.prepare(`UPDATE group_audit_logs SET effect='pending_manual_verify',
+          detail_json=json_set(detail_json, '$.shopIds', json('[]')) WHERE id=?`).run(preparation.id);
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 1 });
+        db.prepare("UPDATE group_audit_logs SET effect=?, detail_json=? WHERE id=?")
+          .run(preparation.effect, preparation.detail_json, preparation.id);
+
+        // 模拟升级前的结案，使用当时的合成提案，缺少两类历史记录时不能用当前目录反推。
+        const { actions_json: originalActions, case_id: proposalCaseId } =
+          db.prepare("SELECT actions_json, case_id FROM agent_proposals WHERE proposal_id=?").get(formal.id)!;
+        db.prepare("UPDATE group_audit_logs SET rule_id='historical-fixture' WHERE id=?").run(preparation.id);
+        expect(await recap()).toMatchObject({ prepared: 1 });
+        db.prepare("UPDATE agent_proposals SET case_id='OTHER-SYNTHETIC-CASE' WHERE proposal_id=?").run(formal.id);
+        expect(await recap()).toMatchObject({ prepared: 0 });
+        db.prepare("UPDATE agent_proposals SET case_id=?, actions_json='[]' WHERE proposal_id=?").run(proposalCaseId, formal.id);
+        expect(createDemoCoreClaimPort().listPartnerRepairShops(roomId)).toMatchObject([{ shopId: "SHOP-SYN-01" }]);
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 0 });
+        db.prepare("UPDATE group_audit_logs SET rule_id=? WHERE id=?").run(repairPreparationRuleId, preparation.id);
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 1, confirmed: 0 });
+        db.prepare("UPDATE agent_proposals SET actions_json=? WHERE proposal_id=?").run(originalActions, formal.id);
+
         // 独立的审计编号或网点选择证据缺失时，都不能把历史状态算成正式推修。
         const audit = db.prepare("SELECT rowid, detail_json FROM group_audit_logs WHERE room_id=? AND rule_id=?")
           .get(roomId, "PROPOSAL_APPROVED")!;
@@ -1158,11 +1199,51 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
     }, true, false);
   });
 
+  it("V5 旧案无备料证据时在途和结案复盘均为零，在途仍展示当前候选", async () => {
+    const batch = "synthetic-v5-legacy-preparation";
+    await verify(batch, [demo[0]], async call => {
+      const { act, endpoint, staff, adjusterToken, roomId } = await enter(call, "01");
+      const { repairPreparationRuleId, scanV3Services } = await import("../src/group/journey");
+      await act("adjuster", "firstReply", { note: "我来核对本案查勘安排。" });
+      await act("customer", "self");
+      await act("customer", "photo");
+      let now = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+      try {
+        enableRepairRecap(batch, "01");
+        const scan = () => { now += 13_000; scanV3Services(() => {}, batch); };
+        const mode = { managerMode: "regular" };
+        const recap = async () => (await call("manager", "v3/quality?view=recap", mode)).repair;
+        const mirror = async () => (await call("manager", "v3/quality?view=mirror&pack=01", mode)).staffPane;
+        scan();
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 1 });
+        const moved = appStore.getDb().prepare(`UPDATE group_audit_logs SET rule_id='historical-fixture'
+          WHERE room_id=? AND rule_id=?`).run(roomId, repairPreparationRuleId) as { changes: number | bigint };
+        expect(Number(moved.changes)).toBe(1);
+        expect((await call(staff, endpoint + "/proposals", { token: adjusterToken })).activeProposal).toBeNull();
+        expect((await call(staff, endpoint, { token: adjusterToken })).repairPreparation)
+          .toMatchObject({ status: "ready", candidates: [{ shopId: "SHOP-SYN-01" }] });
+        expect((await mirror()).repairPrep).toEqual({ status: "ready", candidateCount: 1 });
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 0 });
+
+        for (let i = 0; i < 4; i++) scan();
+        await act("customer", "quickConfirm");
+        for (let i = 0; i < 4; i++) scan();
+        await act("adjuster", "closed");
+        expect((await mirror()).repairPrep).toBeNull();
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 0 });
+      } finally {
+        vi.restoreAllMocks();
+        vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", undefined);
+      }
+    }, true, false);
+  });
+
   it("V5 无适配网点时只发待核实说明，历史空推修保留跳过证据", async () => {
     const batch = "synthetic-v5-no-shop";
     await verify(batch, [demo[3]], async call => {
       const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "04");
-      const { getJourney, scanV3Services } = await import("../src/group/journey");
+      const { getJourney, repairPreparationRuleId, scanV3Services } = await import("../src/group/journey");
       const { createDemoCoreClaimPort } = await import("../src/adapters/demo/demo-ports");
       const { isActiveJourneyTrigger, reconcileProactiveTriggers } = await import("../src/group/proactive-bridge");
       const { drainDueProactiveTriggers } = await import("../src/core/proactive-worker");
@@ -1181,6 +1262,10 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         const approvedAt = getJourney(roomId)?.events.find(event => event.key === "approved")?.at;
         expect(approvedAt).toBeDefined();
         expect(createDemoCoreClaimPort().listPartnerRepairShops(roomId)).toEqual([]);
+        const preparation = db.prepare(`SELECT effect, detail_json FROM group_audit_logs
+          WHERE room_id=? AND rule_id=?`).get(roomId, repairPreparationRuleId)!;
+        expect(preparation.effect).toBe("pending_manual_verify");
+        expect(JSON.parse(String(preparation.detail_json))).toMatchObject({ catalogVersion: "synthetic-shops-1", shopIds: [] });
         await call(client, endpoint + "/talk", { token: customerToken,
           body: { text: "可以推荐合作修理厂吗？", requestId: crypto.randomUUID() } });
         await vi.waitFor(() => expect(group.listRoomQuestionResolutions(roomId).at(-1)?.resolutionType).toBe("repair_inquiry"));
