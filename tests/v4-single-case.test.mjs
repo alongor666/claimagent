@@ -7,7 +7,7 @@ import { openCoreStores } from "../src/core/ports.ts";
 const reportFacts = { safe: true, injury: false, drivable: true, rescue: false, collision: "single" };
 
 test("单案从现场报案、双证和核准走到维修、支付及只读回访", async () => {
-  const app = await fixture({ liveStage: true, singleCaseRehearsal: true, vision: true });
+  const app = await fixture({ liveStage: true, singleCaseRehearsal: true, vision: true, v5: true });
   const customer = "c02", staff = "a02", owner = app.liveStageLogin;
   const tokens = new Map();
   let room = "";
@@ -15,6 +15,7 @@ test("单案从现场报案、双证和核准走到维修、支付及只读回�
     ...(body !== undefined && { method: "POST", body: JSON.stringify(body) }),
     headers: {
       ...(seat && { cookie: "demoSeat=" + seat }),
+      ...(seat === "manager" && { "x-claim-platform-mode": "regular" }),
       ...(token && { "x-claim-token": token }),
       ...(body !== undefined && { "content-type": "application/json" }),
     },
@@ -113,12 +114,15 @@ test("单案从现场报案、双证和核准走到维修、支付及只读回�
     const requestAgain = await perform(staff, "requestRepairReferral");
     expect(requestAgain.proposals.filter(item => item.category === "repair_referral").map(item => item.id)).toEqual([proposal.id]);
     await resolve(proposal.id, { action: "prefill", editedBody: "请到另一家车行，本人可自行选择修理厂且不影响赔付。" }, 422);
+    const repairRecap = async () => (await read("v3/quality?view=recap&pack=02", "manager")).repair;
+    expect(await repairRecap()).toMatchObject({ confirmed: 0, executedCount: 0 });
     const sent = await resolve(proposal.id, { action: "approve" });
     expect(sent.sentMessageId).toBeTruthy();
     expect((await resolve(proposal.id, { action: "approve" })).sentMessageId).toBe(sent.sentMessageId);
     const choices = (await snapshot(customer)).singleCase.repairShops;
     expect(choices).toHaveLength(1);
     expect((await snapshot(customer)).messages.find(message => message.id === sent.sentMessageId)?.body).toContain(choices[0].name);
+    expect(await repairRecap()).toMatchObject({ confirmed: 1, executedCount: 1, skippedCount: 0 });
     await perform(customer, "selectRepairShop", { shopId: choices[0].shopId });
     await perform(staff, "repairContact", { note: "模拟电话：已核对本案接车安排。" });
     await perform(customer, "startRepair");
