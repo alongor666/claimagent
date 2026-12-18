@@ -30,6 +30,13 @@ const dir = mkdtempSync(join(tmpdir(), "v3-cases-"));
 const path = join(dir, "seats.json");
 const managerPath = join(dir, "manager.json");
 const managerHash = (name: string) => createHash("sha256").update(name).digest("hex");
+function enableRepairRecap(batch: string, pack: string) {
+  writeFileSync(managerPath, JSON.stringify({ batch, managerHashes: [managerHash("manager")],
+    mirrorAccess: { observerHashes: [managerHash("manager")], packs: [pack] },
+    session: { socketPath: join(dir, "mock.sock"), path: "/session", cookie: "example" },
+  }), { mode: 0o600 });
+  vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+}
 let appStore: typeof import("../src/store");
 let group: typeof import("../src/group/store");
 let createGroupRouter: typeof import("../src/group/router").createGroupRouter;
@@ -984,7 +991,8 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
   });
 
   it("独立 01 组核准前仅备料，核准五分钟才定时推修，正式发送并单列模拟动作回执", async () => {
-    await verify("synthetic-v5-referral", [demo[0]], async call => {
+    const batch = "synthetic-v5-referral";
+    await verify(batch, [demo[0]], async call => {
       const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "01");
       const { getJourney, scanV3Services } = await import("../src/group/journey");
       const { isActiveJourneyTrigger, reconcileProactiveTriggers } = await import("../src/group/proactive-bridge");
@@ -1000,8 +1008,10 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
       const time = Date.now;
       let mockTime = time();
       vi.spyOn(Date, "now").mockImplementation(() => mockTime);
+      const recap = async () => (await call("manager", "v3/quality?view=recap", { managerMode: "regular" })).repair;
       try {
-        const scan = () => { mockTime += 13_000; scanV3Services(() => {}, "synthetic-v5-referral"); };
+        enableRepairRecap(batch, "01");
+        const scan = () => { mockTime += 13_000; scanV3Services(() => {}, batch); };
         scan();
         expect(getJourney(roomId)?.events.some(event => event.key === "photoConfirmed")).toBe(true);
         const prepared = await call(staff, endpoint, { token: adjusterToken });
@@ -1033,14 +1043,90 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         expect(formal).toMatchObject({ category: "repair_referral" });
         expect(formal.suggestedBody).toContain("示例甲号");
         expect(formal.suggestedBody).toContain("自主选择");
+        expect(await recap()).toMatchObject({ confirmed: 0, executedCount: 0, skippedCount: 0 });
         await talk(staff, adjusterToken, "建议您去示例甲号认证钣喷中心，您也可以自主选择，不影响赔付。", 422);
         const result = await call(staff, endpoint + `/proposals/${formal.id}/resolve`, {
           token: adjusterToken, body: { action: "approve" },
         });
         expect(result).toMatchObject({ sentMessageId: expect.any(String),
           executedBundledActions: ["schedule_repair_referral: 已登记合成网点跟进"], skippedBundledActions: [] });
+        const customer = await call(client, endpoint, { token: customerToken });
+        expect(customer.messages.find((message: { id: string }) => message.id === result.sentMessageId)?.body).toBe(formal.suggestedBody);
+        expect(await recap()).toMatchObject({ confirmed: 1, executedCount: 1, skippedCount: 0 });
         expect(getJourney(roomId)?.events.some(event => event.key === "humanReply")).toBe(false);
-      } finally { vi.restoreAllMocks(); }
+
+        // 独立的审计编号或网点选择证据缺失时，都不能把历史状态算成正式推修。
+        const audit = db.prepare("SELECT rowid, detail_json FROM group_audit_logs WHERE room_id=? AND rule_id=?")
+          .get(roomId, "PROPOSAL_APPROVED")!;
+        db.prepare("UPDATE group_audit_logs SET detail_json=json_set(detail_json,'$.sentMessageId',?) WHERE rowid=?")
+          .run("MSG-" + crypto.randomUUID(), audit.rowid);
+        expect(await recap()).toMatchObject({ confirmed: 0 });
+        db.prepare("UPDATE group_audit_logs SET detail_json=? WHERE rowid=?").run(audit.detail_json, audit.rowid);
+        db.prepare("UPDATE agent_proposals SET actions_json='[]' WHERE proposal_id=?").run(formal.id);
+        expect(await recap()).toMatchObject({ confirmed: 0, executedCount: 1 });
+      } finally {
+        vi.restoreAllMocks();
+        vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", undefined);
+      }
+    }, true, false);
+  });
+
+  it("V5 无适配网点时只发待核实说明，历史空推修保留跳过证据", async () => {
+    const batch = "synthetic-v5-no-shop";
+    await verify(batch, [demo[3]], async call => {
+      const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "04");
+      const { getJourney, scanV3Services } = await import("../src/group/journey");
+      const { createDemoCoreClaimPort } = await import("../src/adapters/demo/demo-ports");
+      const { isActiveJourneyTrigger, reconcileProactiveTriggers } = await import("../src/group/proactive-bridge");
+      const { drainDueProactiveTriggers } = await import("../src/core/proactive-worker");
+      const db = appStore.getDb();
+      await act("adjuster", "firstReply", { note: "我来核对本案查勘安排。" });
+      await act("customer", "self");
+      await act("customer", "photo");
+      let now = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+      try {
+        enableRepairRecap(batch, "04");
+        for (let i = 0; i < 6; i++) {
+          now += 13_000;
+          scanV3Services(() => {}, batch);
+        }
+        const approvedAt = getJourney(roomId)?.events.find(event => event.key === "approved")?.at;
+        expect(approvedAt).toBeDefined();
+        expect(createDemoCoreClaimPort().listPartnerRepairShops(roomId)).toEqual([]);
+        await call(client, endpoint + "/talk", { token: customerToken,
+          body: { text: "可以推荐合作修理厂吗？", requestId: crypto.randomUUID() } });
+        await vi.waitFor(() => expect(group.listRoomQuestionResolutions(roomId).at(-1)?.resolutionType).toBe("repair_inquiry"));
+        const { activeProposal } = await call(staff, endpoint + "/proposals", { token: adjusterToken });
+        expect(activeProposal).toMatchObject({ category: "repair_guidance", bundledActions: [] });
+        const consent = await call(staff, endpoint + "/proposals/" + activeProposal.id + "/resolve",
+          { token: adjusterToken, body: { action: "approve" } });
+        expect(consent).toMatchObject({ sentMessageId: expect.any(String), executedBundledActions: [], skippedBundledActions: [] });
+        const customer = await call(client, endpoint, { token: customerToken });
+        expect(customer.messages.find((message: { id: string }) => message.id === consent.sentMessageId)?.body).toContain("核实是否有适配");
+        const recap = async () => (await call("manager", "v3/quality?view=recap", { managerMode: "regular" })).repair;
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 0, executedCount: 0, skippedCount: 0 });
+
+        // 恢复旧版本实际会留下的空动作和跳过回执，复盘不得替历史虚构正式推修。
+        db.prepare(`UPDATE agent_proposals SET evidence_json=json_set(evidence_json, '$.meta.category', 'repair_referral'),
+          actions_json=? WHERE proposal_id=?`).run(JSON.stringify([{
+          type: "schedule_repair_referral", params: { shopIds: [] }, label: "登记合作厂推荐跟进记录",
+        }]), activeProposal.id);
+        db.prepare(`UPDATE group_audit_logs SET detail_json=json_set(detail_json, '$.skippedBundledActions', json(?))
+          WHERE room_id=? AND rule_id='PROPOSAL_APPROVED'`).run(JSON.stringify(["schedule_repair_referral: 无适配网点"]), roomId);
+        expect(await recap()).toMatchObject({ confirmed: 0, executedCount: 0, skippedCount: 1 });
+
+        now = approvedAt! + 300_000;
+        const { activeTriggerIds } = reconcileProactiveTriggers(db, { wallNow: now, workOrderNow: now });
+        const generated = drainDueProactiveTriggers(db, { wallNow: now, clockType: "wall", activeTriggerIds,
+          validateTrigger: isActiveJourneyTrigger, corePort: createDemoCoreClaimPort(),
+          getLatestCustomerMessageId: group.getLatestCustomerMessageId });
+        expect(generated.find(item => item.trigger.kind === "repair_referral")?.proposal)
+          .toMatchObject({ category: "repair_guidance", bundledActions: [] });
+      } finally {
+        vi.restoreAllMocks();
+        vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", undefined);
+      }
     }, true, false);
   });
 

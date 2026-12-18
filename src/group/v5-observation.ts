@@ -1,5 +1,6 @@
 import { getDb } from "../store";
-import { readRoomProposals } from "../core/proposal-engine";
+import { readRoomProposals, type ProposalView } from "../core/proposal-engine";
+import { compactForGuardrail, hasRepairChoiceNotice, isConcreteRepairRecommendation } from "../core/outbound-filter";
 import { createDemoCoreClaimPort } from "../adapters/demo/demo-ports";
 import { getJourney, singleCaseCurrentStage } from "./journey";
 import {
@@ -161,6 +162,19 @@ function elapsed(samples: number[]) {
   return { count, totalMs, avgMs: count ? totalMs / count : null };
 }
 
+function confirmsRepairReferral(proposal: ProposalView, body: string, receiptShopIds?: readonly string[]) {
+  if (proposal.finalBody !== body || !isConcreteRepairRecommendation(body) || !hasRepairChoiceNotice(body)) return false;
+  const shopIds = proposal.bundledActions.find(action => action.type === "schedule_repair_referral")?.params.shopIds;
+  if (!Array.isArray(shopIds)) return false;
+  const text = compactForGuardrail(body);
+  return proposal.evidence.some(item => {
+    if (item.sourceType !== "repair_shop" || !item.ref || !shopIds.includes(item.ref) ||
+        (receiptShopIds && !receiptShopIds.includes(item.ref))) return false;
+    const name = compactForGuardrail(item.title);
+    return Boolean(name && text.includes(name));
+  });
+}
+
 export function buildRecap(rooms: ObservationRoom[], batch: string, actor: string, asOf: number, scope: "case" | "batch") {
   const rows = rooms.map(room => ({ ...room, ...recordFor(room, asOf) }));
   const policy = new Map(rows.map(row => [row.roomId, row.blocked]));
@@ -208,16 +222,27 @@ export function buildRecap(rooms: ObservationRoom[], batch: string, actor: strin
       COALESCE(json_array_length(detail_json, '$.skippedBundledActions'), 0) AS skipped
       FROM group_audit_logs WHERE room_id = ? AND created_at <= ?
         AND rule_id IN ('PROPOSAL_APPROVED','PROPOSAL_EDITED_AND_SENT','PROPOSAL_CALLBACK_CONFIRMED')`).all(row.roomId, asOf);
-    const ids = new Set(row.proposals.filter(p => p.category === "repair_referral" &&
+    const approvedAt = row.first("approved") ?? Infinity;
+    const referrals = new Map(row.proposals.filter(p => p.category === "repair_referral" &&
       (p.status === "approved" || p.status === "edited_and_sent") &&
-      p.resolvedAt !== null && p.resolvedAt >= (row.first("approved") ?? Infinity)).map(p => p.id));
+      p.resolvedAt !== null && p.resolvedAt >= approvedAt).map(p => [p.id, p]));
+    const sentByAdjuster = new Map(row.messages.filter(message => message.senderRole === "adjuster" && message.createdAt >= approvedAt)
+      .map(message => [message.id, message.body]));
+    const singleCaseReferral = row.journey.singleCaseDetails?.referral;
     let confirmed = false;
     for (const entry of audit) {
-      if (!ids.has(String(entry.proposalId)) || !row.eligible.has(String(entry.messageId))) continue;
-      ids.delete(String(entry.proposalId));
-      confirmed = true;
+      const proposal = referrals.get(String(entry.proposalId));
+      const messageId = String(entry.messageId);
+      const body = sentByAdjuster.get(messageId);
+      if (!proposal || body === undefined) continue;
+      referrals.delete(proposal.id);
+      // 历史跳过动作照实保留。正式推修另以实际对客消息和已选网点证明判定。
       repair.executedCount += Number(entry.executed);
       repair.skippedCount += Number(entry.skipped);
+      const dedicatedReceipt = !row.journey.singleCaseRehearsal ||
+        (singleCaseReferral?.proposalId === proposal.id && singleCaseReferral.messageId === messageId &&
+          singleCaseReferral.shopIds.length > 0);
+      if (dedicatedReceipt && confirmsRepairReferral(proposal, body, singleCaseReferral?.shopIds)) confirmed = true;
     }
     if (confirmed) repair.confirmed++;
   }

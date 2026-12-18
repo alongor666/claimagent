@@ -548,23 +548,27 @@ export function generateProposal(
     const shops = scopedShops ?? ((!v5 || (caseState?.assessmentApproved && !caseState.closed))
       ? input.corePort.listPartnerRepairShops(input.roomId).slice(0, 2) : []);
     hitlLevel = "L2_COPILOT";
-    intentSummary = "合作修理厂推返修推荐（强制附自主选择权告知，仅限顾问确认后发出）";
-    suggestedBody = v5 && !shops.length
-      ? "我会核实是否有适配本车的维修网点。您可以自主选择维修机构，不影响正常理赔赔付。"
-      : formatRepairReferralBody(shops);
-    for (const s of shops) {
-      evidence.push({
-        sourceType: "repair_shop",
-        title: s.name,
-        excerpt: `${s.district} · 质保 ${s.warrantyMonths} 个月${s.synthetic ? "（示例/合成）" : ""}`,
-        ref: s.shopId,
+    if (v5 && !shops.length) {
+      category = "repair_guidance";
+      intentSummary = "由理赔管家核实适配的维修网点";
+      suggestedBody = "我会核实是否有适配本车的维修网点。您可以自主选择维修机构，不影响正常理赔赔付。";
+    } else {
+      intentSummary = "合作修理厂推返修推荐（强制附自主选择权告知，仅限顾问确认后发出）";
+      suggestedBody = formatRepairReferralBody(shops);
+      for (const s of shops) {
+        evidence.push({
+          sourceType: "repair_shop",
+          title: s.name,
+          excerpt: `${s.district} · 质保 ${s.warrantyMonths} 个月${s.synthetic ? "（示例/合成）" : ""}`,
+          ref: s.shopId,
+        });
+      }
+      bundledActions.push({
+        type: "schedule_repair_referral",
+        params: { shopIds: shops.map((s) => s.shopId) },
+        label: "登记合作厂推荐跟进记录",
       });
     }
-    bundledActions.push({
-      type: "schedule_repair_referral",
-      params: { shopIds: shops.map((s) => s.shopId) },
-      label: "登记合作厂推荐跟进记录",
-    });
   } else if (category === "bill_dispute") {
     hitlLevel = "L2_COPILOT";
     if (caseState?.assessmentApproved) {
