@@ -129,8 +129,14 @@ async function verifyShortcuts(customer, worker) {
   await worker.getByRole("button", { name: "关闭", exact: true }).click();
   assert.doesNotMatch(JSON.stringify((await readState(customer, "customer")).data), /岗位知识参考|群内规则执行/);
   const original = customer.viewportSize();
+  const employeeViewport = worker.viewportSize();
   await customer.setViewportSize({ width: 1920, height: 1080 });
-  await customer.locator(".overview").getByText(caseId).waitFor();
+  await worker.setViewportSize({ width: 1920, height: 1080 });
+  for (const page of [customer, worker]) {
+    const phone = await page.locator("#mobile").boundingBox();
+    assert.equal(phone.width, 430, "独立实操的两个角色在桌面仍为同宽手机单栏");
+    assert.equal(phone.x * 2 + phone.width, 1920);
+  }
   await capture(customer, "desktop");
   await materials.click();
   await dialog.waitFor({ state: "visible" });
@@ -142,6 +148,7 @@ async function verifyShortcuts(customer, worker) {
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   await customer.setViewportSize(original);
+  await worker.setViewportSize(employeeViewport);
   await worker.getByRole("button", { name: /^知识参考/ }).click();
   const evidence = worker.getByRole("dialog");
   await evidence.getByText("岗位知识参考", { exact: true }).first().waitFor();
@@ -217,20 +224,43 @@ async function verifyComplaint(customer, worker) {
   await customerOnly.getByRole("button", { name: "群详情", exact: true }).click();
   assert.equal(await customerOnly.getByRole("button", { name: "查看岗位预警", exact: true }).count(), 0);
   await customerOnly.close();
+  async function openWorkbench(page) {
+    await page.getByRole("button", { name: "群详情", exact: true }).click();
+    const details = page.getByRole("dialog", { name: "群详情", exact: true });
+    await details.getByRole("button", { name: "查看岗位预警", exact: true }).click();
+    return page.getByRole("dialog", { name: "岗位预警", exact: true });
+  }
+  const close = dialog => dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  const originalViewport = customer.viewportSize();
   await customer.setViewportSize({ width: 1120, height: 860 });
-  await customer.getByRole("button", { name: "群详情", exact: true }).click();
-  await customer.getByRole("button", { name: "查看岗位预警", exact: true }).click();
-  const board = customer.locator(".overview .workbench");
+  const board = await openWorkbench(customer);
   await board.getByText("暂无异常待办").waitFor();
-  assert.ok(await board.isVisible());
-  const chatBox = await customer.locator(".stream").boundingBox();
-  const boardBox = await board.boundingBox();
-  assert.ok(chatBox.x + chatBox.width <= boardBox.x);
+  assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), true);
+  assert.match(await customer.locator("#mobile").evaluate(node => getComputedStyle(node).filter), /blur/);
+  assert.equal(await worker.locator("#mobile").evaluate(node => node.inert), false);
+  await customer.setViewportSize(originalViewport);
+  assert.equal(await board.isVisible(), true, "切到手机视口时保持当前下钻");
+  const phone = await customer.locator("#mobile").boundingBox();
+  const panel = await board.boundingBox();
+  assert.ok(panel.x >= phone.x && panel.x + panel.width <= phone.x + phone.width);
+  await board.getByRole("button", { name: "查看案件概况", exact: true }).click();
+  const overview = customer.getByRole("dialog", { name: "案件概况", exact: true });
+  await overview.getByRole("button", { name: "返回", exact: true }).click();
+  await customer.waitForFunction(() => document.activeElement.dataset.overlayFocus === "workbench-case");
+  await board.getByRole("button", { name: "返回", exact: true }).click();
+  const details = customer.getByRole("dialog", { name: "群详情", exact: true });
+  assert.ok(await details.getByRole("button", { name: "查看岗位预警", exact: true })
+    .evaluate(node => node === document.activeElement));
+  await close(details);
+  assert.ok(await customer.getByRole("button", { name: "群详情", exact: true })
+    .evaluate(node => node === document.activeElement));
+  assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), false);
   await customer.getByRole("textbox", { name: "群消息", exact: true }).fill("您好，我想确认下一步要做什么。");
   await customer.getByRole("button", { name: "发送", exact: true }).click();
   await seen(worker, "您好，我想确认下一步要做什么。");
   assert.equal((await snapshot()).handover, false);
-  await board.getByText("暂无异常待办").waitFor();
+  await (await openWorkbench(customer)).getByText("暂无异常待办").waitFor();
+  await close(board);
   for (const message of ["我要投诉", "转人工", "为什么只给修"]) {
     await customer.getByRole("textbox", { name: "群消息", exact: true }).fill(message);
     await customer.getByRole("button", { name: "发送", exact: true }).click();
@@ -238,11 +268,16 @@ async function verifyComplaint(customer, worker) {
     if (message === "我要投诉") {
       await seen(customer, "已发出人工接手请求");
       await seen(worker, "接手群聊");
-      await board.getByText("等待认领", { exact: true }).waitFor();
-      await worker.getByRole("button", { name: "群详情", exact: true }).click();
-      await worker.getByRole("button", { name: "查看岗位预警", exact: true }).click();
-      await worker.getByRole("dialog").getByText("等待认领", { exact: true }).waitFor();
-      await worker.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
+      await (await openWorkbench(customer)).getByText("等待认领", { exact: true }).waitFor();
+      const employeeBoard = await openWorkbench(worker);
+      await employeeBoard.getByText("等待认领", { exact: true }).waitFor();
+      await worker.keyboard.press("Escape");
+      const employeeDetails = worker.getByRole("dialog", { name: "群详情", exact: true });
+      assert.ok(await employeeDetails.getByRole("button", { name: "查看岗位预警", exact: true })
+        .evaluate(node => node === document.activeElement));
+      await close(employeeDetails);
+      assert.equal(await board.isVisible(), true, "员工端返回不应关闭客户本端的下钻");
+      await close(board);
     }
   }
   await seen(customer, "正在等待专属顾问接手");
@@ -258,13 +293,14 @@ async function verifyComplaint(customer, worker) {
   assert.equal((await readState(worker, "adjuster", {
     suffix: "/talk", json: { text: "尚未接手的消息", requestId: crypto.randomUUID() },
   })).status, 409);
-  await worker.getByRole("button", { name: "群详情", exact: true }).click();
-  await worker.getByRole("button", { name: "查看岗位预警", exact: true }).click();
-  await worker.getByRole("dialog").getByRole("button", { name: "认领当前请求", exact: true }).click();
-  await worker.getByRole("dialog").getByText("已认领，待有效回复", { exact: true }).waitFor();
-  await worker.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
+  await worker.setViewportSize({ width: 1920, height: 1080 });
+  const employeeBoard = await openWorkbench(worker);
+  await employeeBoard.getByRole("button", { name: "认领当前请求", exact: true }).click();
+  await employeeBoard.getByText("已认领，待有效回复", { exact: true }).waitFor();
+  await close(employeeBoard);
   await seen(customer, "专属理赔顾问已接手，待说明处理安排");
-  await board.getByText("已认领，待有效回复", { exact: true }).waitFor();
+  await (await openWorkbench(customer)).getByText("已认领，待有效回复", { exact: true }).waitFor();
+  await close(board);
   assert.ok(await customer.locator(".shortcuts").getByText("已接手").isDisabled());
   const composer = worker.getByRole("textbox", { name: "群消息", exact: true });
   await composer.fill("嗯，您好。");
@@ -281,7 +317,7 @@ async function verifyComplaint(customer, worker) {
   await act(worker, "humanReply");
   await seen(customer, reply);
   await seen(customer, "专属理赔顾问已接手，已说明处理安排");
-  await board.getByText("已有效回复", { exact: true }).waitFor();
+  await (await openWorkbench(customer)).getByText("已有效回复", { exact: true }).waitFor();
   const { messages, events } = await snapshot();
   assert.equal(messages.filter(message => message.body === reply).length, 1);
   const notice = message => message.card?.type === "handover_notice";
@@ -292,6 +328,7 @@ async function verifyComplaint(customer, worker) {
   const actualTimes = events.filter(item => ["human", "humanClaim", "humanReply"].includes(item.key))
     .map(item => new Date(item.at).toISOString());
   assert.deepEqual(await board.locator("time").evaluateAll(times => times.map(time => time.dateTime)), actualTimes);
+  await close(board);
   await customer.locator(".stream").evaluate(node => { node.scrollTop = 0; });
   const followUp = "已收到，稍后在这里继续跟进。";
   await worker.getByRole("textbox", { name: "群消息", exact: true }).fill(followUp);
@@ -301,13 +338,97 @@ async function verifyComplaint(customer, worker) {
     assert.ok(await page.locator(".stream").evaluate(node =>
       node.scrollHeight - node.clientHeight - node.scrollTop <= 1));
   }
+  await openWorkbench(customer);
+  await board.getByText("已有效回复", { exact: true }).waitFor();
   await customer.reload();
   await board.getByText("已有效回复", { exact: true }).waitFor();
-  await board.getByText("收起岗位预警").click();
+  await close(board);
   await customer.reload();
-  await customer.locator(".overview .case-info, .shortcuts").first().waitFor();
+  await customer.getByRole("button", { name: "群详情", exact: true }).waitFor();
   assert.equal(await board.count(), 0);
   console.log("投诉交接：一次请求、静默、接手和首次回复通过");
+}
+
+async function verifyWorkbenchReauthorization(customer, worker) {
+  const roomId = new URL(customer.url()).searchParams.get("case");
+  const customerRoom = new URL("api/journeys/" + roomId, customer.url()).href;
+  const rotateUrl = new URL("api/rooms/" + roomId + "/tokens/rotate", worker.url()).href;
+  const advisorKey = "journey:" + roomId + ":adjuster";
+  let advisor = await customer.evaluate(key => JSON.parse(sessionStorage.getItem(key)), advisorKey);
+  const button = (page, name) => page.getByRole("button", { name, exact: true });
+  const board = customer.getByRole("dialog", { name: "岗位预警", exact: true });
+  const overview = customer.getByRole("dialog", { name: "案件概况", exact: true });
+  const switchRole = button(board, "切到理赔岗办理");
+  const waiting = board.getByText("等待认领", { exact: true });
+  async function openWorkbench() {
+    await button(customer, "群详情").click();
+    await button(customer.getByRole("dialog", { name: "群详情", exact: true }), "查看岗位预警").click();
+  }
+  async function rotateAdvisor() {
+    const response = await worker.request.post(rotateUrl, {
+      headers: { "X-Claim-Token": advisor.token }, data: { role: "adjuster" },
+    });
+    assert.equal(response.status(), 200);
+    advisor = await response.json();
+  }
+  async function withDelayedCheck(token, expected, transition) {
+    const captured = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const forAdvisor = request => request.method() === "GET" && request.url() === customerRoom &&
+      request.headers()["x-claim-token"] === token;
+    const routeAdvisor = async route => {
+      if (!forAdvisor(route.request())) return route.fallback();
+      try {
+        const response = await route.fetch();
+        captured.resolve(response.status());
+        await release.promise;
+        await route.fulfill({ response });
+      } catch (error) {
+        captured.reject(error);
+        await route.abort().catch(() => {});
+      }
+    };
+    await customer.route(customerRoom, routeAdvisor);
+    try {
+      await Promise.all([customer.waitForRequest(forAdvisor), transition()]);
+      assert.equal(await captured.promise, expected);
+      await board.getByText("正在读取岗位进展", { exact: true }).waitFor();
+      assert.equal(await waiting.count(), 0);
+      assert.equal(await switchRole.count(), 0);
+      assert.equal(await button(board, "查看案件概况").count(), 0);
+    } finally {
+      release.resolve();
+      await customer.unroute(customerRoom, routeAdvisor);
+    }
+    await board.getByText(expected === 401 ? "暂时无法读取岗位进展" : "等待认领", { exact: true }).waitFor();
+    assert.equal(await switchRole.count(), expected === 401 ? 0 : 1);
+  }
+
+  await customer.getByRole("textbox", { name: "群消息", exact: true }).fill("我要投诉");
+  await button(customer, "发送").click();
+  await seen(customer, "已发出人工接手请求");
+  await openWorkbench();
+  await waiting.waitFor();
+  await switchRole.waitFor();
+  await button(board, "关闭").click();
+
+  const expired = advisor.token;
+  await rotateAdvisor();
+  await withDelayedCheck(expired, 401, openWorkbench);
+  await customer.evaluate(({ key, session }) => sessionStorage.setItem(key, JSON.stringify(session)),
+    { key: advisorKey, session: advisor });
+  await withDelayedCheck(advisor.token, 200, () => customer.reload());
+  await button(board, "查看案件概况").click();
+  await overview.waitFor();
+
+  const expiredWhileNested = advisor.token;
+  await rotateAdvisor();
+  await withDelayedCheck(expiredWhileNested, 401, () => button(overview, "返回").click());
+  assert.equal(await board.locator("#sheet-title").evaluate(node => node === document.activeElement), true);
+  await button(board, "返回").click();
+  const entry = button(customer.getByRole("dialog", { name: "群详情", exact: true }), "查看岗位预警");
+  assert.equal(await entry.evaluate(node => node === document.activeElement), true);
+  console.log("岗位预警：重开、重载与下钻返回均先核验，撤权后的延迟回执不复用旧内容");
 }
 
 async function testScenario(browser, origin, id, otherCase, storageState, onJoined) {
@@ -744,6 +865,7 @@ export async function verifyMobileJourneys(browser, origin, storageState) {
   await testScenario(browser, origin, "onsite", a, storageState);
   await testScenario(browser, origin, "night", a, storageState);
   await testScenario(browser, origin, "onsite", undefined, storageState, verifyComplaint);
+  await testScenario(browser, origin, "onsite", undefined, storageState, verifyWorkbenchReauthorization);
 }
 
 const editions = [

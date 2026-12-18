@@ -27,10 +27,11 @@ bun run check
 python3 scripts/check-governance.py
 python3 scripts/check-sanitization.py
 V4_SINGLE_CASE_EVIDENCE_FILE=/tmp/v4-single-case-evidence.json node scripts/browser-v4-single-case.mjs
+node scripts/audit-v4-single-case-evidence.mjs /tmp/v4-single-case-evidence.json
 V4_LIVE_ONLY=1 node scripts/browser-v4-show.mjs
 node scripts/browser-v5-show.mjs
 ```
 
-浏览器脚本使用三个独立的合成会话，先从独立镜像走完 26 步，再在第二处挂载的 V4 路演内点击「进入现场互动」复跑全程。从提交报案到同页管理栏显示回访，以墙钟核对 300 秒。第二轮模拟音轨不可用，检查现场入口仍能使用。持续集成将这两轮的入口、挂载、用时、步骤和七项能力回执保存为 `v4-single-case-evidence`。样本和模型响应由隔离测试环境提供，后台模拟动作保留来源。自动化记录用于候选验收，现场两部手机、投影和授权平台会话另行签收。
+浏览器脚本使用三个独立的合成会话，先从独立镜像走完 26 步，再在第二处挂载的 V4 路演内点击「进入现场互动」复跑全程。从提交报案到同页管理栏显示回访，以墙钟核对 300 秒。第二轮模拟音轨不可用，检查现场入口仍能使用。持续集成将这两轮的入口、挂载、用时、步骤和七项能力回执保存为 `v4-single-case-evidence`。样本和模型响应由隔离测试环境提供，后台模拟动作保留来源。复验时核对固定步骤、顺序、提交后的墙钟用时和实际挂载。内嵌入口限时 300 秒，独立镜像不限时。旧产物按原步骤说明复验，记录为空的首步按计时零点处理。七项能力另查各自的消息、媒体、提案及事件回执。自动化记录用于候选验收，现场两部手机、投影和授权平台会话另行签收。
 
 使用 `V4_SINGLE_CASE_PREVIEW=1 node scripts/browser-v4-single-case.mjs` 打开路演内的只读三端页面。Chrome 以实际可用的窗口宽高呈现，便于静音核对本案回执和阶段记录。结束预览时关闭本次 Chrome 展示窗口。
