@@ -129,8 +129,11 @@ export function mountLiveMirror(container, options = {}) {
   notice.tabIndex = -1;
   const heading = el("p", "claim-live-case");
   const panels = el("div", "claim-live-panels");
+  const rolePicker = el("div", "claim-live-role-picker");
+  rolePicker.setAttribute("role", "group");
+  rolePicker.setAttribute("aria-label", "切换展示端");
   const grid = el("div", "claim-live-grid");
-  grid.hidden = true;
+  grid.dataset.selected = "customer";
 
   sessionLabel.append(session);
   packLabel.append(pack);
@@ -151,12 +154,27 @@ export function mountLiveMirror(container, options = {}) {
   const staff = frame(instance, "desk", "员工端", "理赔顾问");
   const management = frame(instance, "manager", "管理端", "案件监看 · 只读");
   const columns = [customer, staff, management];
+  for (const pane of columns) {
+    const role = pane.box.dataset.pane;
+    const choice = action(pane.box.getAttribute("aria-label"), () => {
+      const previous = columns.find(column => column.box.dataset.pane === grid.dataset.selected);
+      previous.overlay.close();
+      mediaOverlays.delete(previous);
+      grid.dataset.selected = role;
+      for (const button of rolePicker.children) {
+        button.setAttribute("aria-pressed", String(button === choice));
+      }
+      choice.focus({ preventScroll: true });
+    });
+    choice.setAttribute("aria-pressed", String(role === grid.dataset.selected));
+    rolePicker.append(choice);
+  }
   for (const pane of [customer, staff]) {
     pane.stage = el("p", "claim-frame-stage");
     pane.stream.before(pane.stage);
   }
   grid.append(...columns.map(pane => pane.box));
-  panels.append(grid);
+  panels.append(rolePicker, grid);
   root.append(toolbar, heading, panels);
   container.append(root);
 
@@ -203,7 +221,7 @@ export function mountLiveMirror(container, options = {}) {
       pane.stream.replaceChildren();
       if (pane.stage) pane.stage.textContent = "";
     }
-    grid.hidden = true;
+    rolePicker.hidden = grid.hidden = true;
     stop.hidden = true;
   }
 
@@ -261,7 +279,7 @@ export function mountLiveMirror(container, options = {}) {
       mediaCurrent = media;
       const sessionTitle = catalog.find(item => item.id === payload.session)?.title ?? "合成演练";
       heading.textContent = [sessionTitle, payload.pack + " 组", data.caseId, data.stageLabel].filter(Boolean).join(" · ");
-      grid.hidden = false;
+      rolePicker.hidden = grid.hidden = false;
       stop.hidden = false;
       for (const [pane, projection, side] of [
         [customer, data.customerPane, "customer"], [staff, data.staffPane, "adjuster"],

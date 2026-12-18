@@ -545,8 +545,12 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
       await observer.bringToFront();
       const display = await observer.locator(".claim-live-grid").evaluate(node => ({
         width: window.innerWidth, height: window.innerHeight, bottom: Math.round(node.getBoundingClientRect().bottom),
+        sides: [node.getBoundingClientRect().left, window.innerWidth - node.getBoundingClientRect().right],
       }));
-      if (display.width >= 1024) assert.ok(display.height - display.bottom >= 63, "真实窗口内须完整显示机身底边及留白");
+      if (display.width > 900) {
+        assert.ok(display.bottom <= display.height && display.sides.every(gap => Math.abs(gap - 30) <= 1),
+          "实际 Chrome 窗口须完整显示三栏并保留 30px 外侧留白");
+      }
       console.log(`电脑静音预览已在独立 Chrome 会话打开：${observer.url()}（${display.width}×${display.height}）`);
       await new Promise(resolve => {
         observer.once("close", resolve);

@@ -31,7 +31,7 @@ async function desktopLayout(page) {
     { width: 1024, height: 576 },
   ]) {
     await page.setViewportSize(size);
-    const { columns, heading, toolbar, textLines, documentWidth } = await page.locator(".claim-live-mirror").evaluate(root => {
+    const { columns, heading, toolbar, textLines, documentWidth, documentHeight } = await page.locator(".claim-live-mirror").evaluate(root => {
       const rectangle = node => node.getBoundingClientRect().toJSON();
       const title = root.querySelector(".claim-live-case");
       const textRange = document.createRange();
@@ -45,30 +45,76 @@ async function desktopLayout(page) {
         toolbar: rectangle(root.querySelector(".claim-live-toolbar")),
         textLines: [...textRange.getClientRects()].map(rect => rect.toJSON()),
         documentWidth: document.documentElement.scrollWidth,
+        documentHeight: document.documentElement.scrollHeight,
       };
     });
     assert.deepEqual(columns.map(column => column.role), ["customer", "desk", "manager"], "三栏业务顺序一致");
     const [client, staff, observer] = columns.map(column => column.box);
     const contained = (inner, outer) => inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1 &&
       inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
-    assert.ok(documentWidth <= size.width + 1 && heading.right <= toolbar.left + 1 &&
+    assert.ok(documentWidth <= size.width + 1 && documentHeight <= size.height + 1 && heading.right <= toolbar.left + 1 &&
       Math.max(heading.bottom, toolbar.bottom) <= client.top + 1 &&
       textLines.length && textLines.every(line => contained(line, heading)), "案标完整显示并与控件、三栏分开");
     for (const { box: panel, role, actions } of columns) {
-      assert.ok(Math.abs(panel.width / panel.height - 78 / 163.4) < .002, "三栏采用 iPhone 18 Pro Max 机身比例");
+      assert.ok(Math.abs(panel.width - (size.width - 120) / 3) <= 1 &&
+        Math.abs(panel.height - (size.height - (size.width <= 1100 ? 184 : 144))) <= 1,
+        `${size.width}×${size.height} ${role} 栏实测 ${panel.width}×${panel.height}，顶部 ${panel.top}，底部 ${panel.bottom}`);
       assert.ok(Math.abs(panel.width - client.width) <= 1 &&
         Math.abs(panel.top - client.top) <= 1 && Math.abs(panel.bottom - client.bottom) <= 1, "三栏等宽且上下对齐");
-      assert.ok(panel.top >= 60 && size.height - panel.bottom >= 63 &&
-        panel.left >= 55 && size.width - panel.right >= 55, "完整机身上下及两侧均留白");
+      assert.ok(panel.bottom <= size.height && panel.bottom >= size.height - 25, "三栏充分使用可用高度");
       assert.ok(actions.length && actions.every(action => contained(action, panel)),
         `${size.width}×${size.height} ${role} 栏的底部操作留在框内`);
     }
-    const gap = Math.min(88, size.width * .05);
-    assert.ok(Math.abs(staff.left - client.right - gap) <= 1 &&
-      Math.abs(observer.left - staff.right - gap) <= 1, "客户、员工和管理端按相同间距排布");
-    assert.ok(Math.abs(client.left + observer.right - size.width) <= 1, "三栏整体居中");
+    const gaps = [client.left, staff.left - client.right, observer.left - staff.right, size.width - observer.right];
+    assert.ok(gaps.every(gap => Math.abs(gap - 30) <= 1), "两侧和栏间均为 30px");
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+async function handsetLayout() {
+  const page = await open(app.liveStageLogin, { width: 390, height: 844 });
+  try {
+    for (const size of [{ width: 390, height: 844 }, { width: 932, height: 430 }]) {
+      await page.setViewportSize(size);
+      await page.goto(app.base + "v4-live-stage.html");
+      await choose(page);
+      const picker = page.getByRole("group", { name: "切换展示端" });
+      for (const [role, label] of [["customer", "客户端"], ["desk", "员工端"], ["manager", "管理端"]]) {
+        await button(picker, label).click();
+        assert.equal(await button(picker, label).getAttribute("aria-pressed"), "true");
+        assert.equal(await result(page).locator(".claim-frame:visible").count(), 1);
+        const box = await pane(page, role).boundingBox();
+        assert.equal(box.width, size.width);
+        assert.ok(Math.abs(box.y + box.height - size.height) <= 1, "单栏填满手机浏览器剩余高度");
+      }
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+async function standaloneRoleLayout() {
+  for (const [seat, entry, selector] of [
+    ["c02", "live.html", ".claim-live-shell"],
+    ["a02", "v3.html", ".claim-role-shell"],
+    ["manager", "manager.html", ".claim-manager-page > .claim-frame"],
+  ]) {
+    const page = await open(seat);
+    try {
+      await page.goto(app.base + entry);
+      for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(size);
+        const box = await page.locator(selector).boundingBox();
+        const desktop = size.width > 900;
+        assert.ok(Math.abs(box.width - (desktop ? (size.width - 120) / 3 : size.width)) <= 1);
+        assert.ok(Math.abs(box.height - (desktop ? size.height - 144 : size.height)) <= 1);
+        assert.ok(Math.abs(2 * box.x + box.width - size.width) <= 1 &&
+          Math.abs(2 * box.y + box.height - size.height) <= 1, "独立角色页居中");
+      }
+    } finally {
+      await page.close();
+    }
+  }
 }
 
 async function open(who, size, base = app.base) {
@@ -682,7 +728,9 @@ try {
     await result(direct).waitFor();
     await desktopLayout(direct);
     await direct.close();
-    console.log("路演内嵌和独立大屏等尺寸、栏间距及外侧留白通过 1280×654、1280×720、1440×900、1920×1080 核验。");
+    await handsetLayout();
+    await standaloneRoleLayout();
+    console.log("大屏三栏、手机角色切换及三端独立页同尺寸通过 Chrome 核验。");
     await pairedPhones(manager);
 
     let requestSeen;
