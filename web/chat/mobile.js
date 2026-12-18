@@ -685,7 +685,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       submit.disabled = true;
       try {
         await mutate("actions", { action: "noteWorkOrder", key: row.key, note: input.value, requestId: id });
-        if (current === generation) showOrders();
+        if (current === generation && sheet.open && sheet.contains(form)) {
+          overlay.back();
+          overlay.replaceContent(serviceView("orders"));
+        }
       } catch (error) { announce(error.message); submit.disabled = false; }
     };
     openSheet("记录处置进展", form);
@@ -766,7 +769,6 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     try {
       await mutate("actions", { action: "reportImprovement", id, evidenceId, requestId: request.requestId });
       improvementRequests.delete(key);
-      if (current === generation) showOrders();
     } catch (error) {
       announce(error.message);
       if (error.status >= 400 && error.status < 500) improvementRequests.delete(key);
