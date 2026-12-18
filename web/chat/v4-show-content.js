@@ -285,7 +285,7 @@ export const v4RecapChapters = [
       {
         cue: "highlight-fail-safe",
         tag: "大屏失权清屏",
-        title: "6 类异常立即复位",
+        title: "失权与异常时清屏",
         detail: "401 / 登录重定向、403 越权、asOf 停滞、签名失配、超过 6 秒未刷新或页面切后台，立即清屏并复位选组。",
       },
       {
@@ -400,7 +400,7 @@ export const v4RecapChapters = [
       },
       {
         cue: "highlight-mid",
-        tag: "中期 · V5 同源镜像",
+        tag: "后续 · V5 同源镜像",
         title: "ADR 0024 与切片演进",
         items: [
           "#157（3 张增量表与媒体校验）已随 PR #162 合入底座",

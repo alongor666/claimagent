@@ -370,8 +370,11 @@ async function pairedPhones(manager) {
   };
   await waitText(await openPhotoOrder(), "等待前置动作");
   await button(advisor, "关闭").click();
-  await act(customer, "rephoto");
-  await manager.locator(".live-customer [data-event=rephoto]").waitFor();
+  await manager.waitForResponse(response => isQuality(new URL(response.url())) && response.ok());
+  const acceptedRetake = await act(customer, "rephoto");
+  await manager.locator(".live-customer [data-event=rephoto]").waitFor({ timeout: 6000 });
+  const retakeElapsed = Math.round(performance.now() - acceptedRetake);
+  assert.ok(retakeElapsed <= 6000, "补拍回执在六秒内显示，实际 " + retakeElapsed + " ms");
   await waitText(manager.locator(".live-desk [data-event=rephoto]"), "收到合成补拍材料");
   await waitText(await openPhotoOrder(), "已完成");
   await button(advisor, "关闭").click();
@@ -409,7 +412,7 @@ async function pairedPhones(manager) {
   assert.doesNotMatch(await result(manager).innerText(), /我已接手|我已核对|RM-|fixture/);
   assert.equal(await result(manager).locator("img").count(), 0);
   await Promise.all([customer.close(), advisor.close()]);
-  console.log("Chrome 三会话同案补拍、查勘、人工接手和反馈通过。提交至大屏 " + elapsed + " ms");
+  console.log("Chrome 三会话同案补拍、查勘、人工接手和反馈通过。首传预检 " + elapsed + " ms，补拍回执 " + retakeElapsed + " ms");
 }
 
 async function auditSilentChapters() {
