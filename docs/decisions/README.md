@@ -30,6 +30,7 @@
 | [0021](0021-ten-group-improvement-pilot.md) | 十组合成整改试点权限 | accepted |
 | [0022](0022-ten-group-script-permissions.md) | 十组合成话术岗位权限与版本流转 | accepted |
 | [0023](0023-formal-build-isolation.md) | 独立正式构件与隔离探针 | accepted |
+| [0024](0024-v5-dual-mirror-anan-and-sync-contract.md) | 路演 V5 同源双端只读镜像、安安零编造裁定链、逐条评价与双证收单契约（有限取代 0014 观察披露条款，扩展 0017 查勘后内部备料） | accepted |
 
 ## 规则
 
