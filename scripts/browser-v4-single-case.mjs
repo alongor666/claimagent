@@ -41,6 +41,45 @@ async function mirror(page, mirrorUrl) {
   return response.json();
 }
 
+async function receiveAfterChangingSheet(page, actionId, submitLabel, confirmation, endpoint = "actions") {
+  const committed = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const path = "**/api/journeys/*/" + endpoint;
+  const holdReceipt = async route => {
+    const request = route.request();
+    if (request.method() !== "POST" || (actionId && request.postDataJSON()?.action !== actionId)) return route.fallback();
+    const response = await route.fetch();
+    committed.resolve(response);
+    await release.promise;
+    await route.fulfill({ response });
+  };
+  await page.route(path, holdReceipt);
+  try {
+    await button(page, submitLabel).click();
+    const response = await committed.promise;
+    assert.equal(response.status(), 200, await response.text());
+    const state = await response.json();
+    await button(page, "关闭").click();
+    const details = button(page, "群详情");
+    await details.click();
+    const sheet = page.getByRole("dialog", { name: "群详情" });
+    const close = button(sheet, "关闭");
+    await close.focus();
+
+    release.resolve();
+    await page.waitForFunction(text => document.querySelector("#announcement").textContent === text, confirmation);
+    assert.equal(await sheet.isVisible(), true, "已提交旧弹层的回执不能关闭当前群详情");
+    assert.equal(await close.evaluate(node => node === document.activeElement), true);
+    assert.equal(await page.locator("#mobile").evaluate(node => node.inert), true);
+    await close.click();
+    assert.equal(await details.evaluate(node => node === document.activeElement), true);
+    return state;
+  } finally {
+    release.resolve();
+    await page.unroute(path, holdReceipt);
+  }
+}
+
 async function run(browser, { embedded = false, keepOpen = false } = {}) {
   const app = await fixture({ liveStage: true, singleCaseRehearsal: true, vision: true });
   const base = embedded ? app.base.replace("/demos/chat/", "/demos/claimagent/chat/") : app.base;
@@ -108,6 +147,21 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     await visible(customer, "我是安安 Agent");
     await action(staff, "firstReply", { note: "我来核对查勘准备，再向您说明下一步安排。" });
     await visible(customer, "我是本案的理赔管家安心");
+    if (embedded) {
+      await button(staff, "约定下次反馈").click();
+      const promise = await receiveAfterChangingSheet(staff, "promise", "发送反馈约定", "已发送至本群");
+      assert.equal(promise.promises.length, 1);
+      await staff.getByRole("button", { name: /^反馈进展/ }).click();
+      await staff.locator("dialog textarea").fill("已核对本次合成查勘安排，下一步会在群里告知结果。");
+      await button(staff, "发送跟进结果").click();
+      await staff.getByRole("dialog").waitFor({ state: "hidden" });
+      const reply = customer.locator("[data-message-id]").filter({ hasText: "我来核对查勘准备，再向您说明下一步安排。" });
+      await button(reply, "评价这条回复").click();
+      await customer.getByLabel("态度").selectOption("up");
+      const rating = await receiveAfterChangingSheet(customer, null, "保存逐条评价", "逐条评价已保存", "feedback");
+      assert.equal(rating.idempotentReplay, false);
+      await button(reply, "已赞 · 修改评价").waitFor();
+    }
     mark("名片、添加、邀请、入群及理赔管家自我介绍");
 
     await action(customer, "self");
@@ -171,7 +225,13 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     await visible(customer, "合成赔款账单");
     mark("客户见到已发布的合成理算账单");
     await button(customer, "转人工").click();
-    await button(customer, "确认请求理赔管家").click();
+    if (embedded) {
+      const handover = await receiveAfterChangingSheet(customer, "human", "确认请求理赔管家", "已请求人工协助，请等待理赔管家接手");
+      assert.equal(handover.handover, true);
+      assert.equal(handover.events.filter(event => event.key === "human").length, 1);
+    } else {
+      await button(customer, "确认请求理赔管家").click();
+    }
     await action(staff, "humanClaim");
     await action(staff, "humanReply", { note: "我已接手，下一步为您核对本案赔款和收款安排。" });
     await action(staff, "confirmRecipientCheck", { note: "我已核对合成赔款收款对象，确认后提交模拟支付。" });
@@ -206,7 +266,12 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     mark("到账后结案并发起回访");
     await button(customer, "评价本次服务").click();
     for (const input of await customer.locator("dialog select").all()) await input.selectOption("5");
-    await button(customer, "提交评价").click();
+    if (embedded) {
+      const ratings = await receiveAfterChangingSheet(customer, "good", "提交评价", "谢谢您的反馈");
+      assert.equal(ratings.events.filter(event => event.key === "good").length, 1);
+    } else {
+      await button(customer, "提交评价").click();
+    }
     const lastEvent = grid.locator('[data-pane="manager"] [data-event="good"]');
     await lastEvent.first().waitFor();
     const elapsedMs = Math.round(performance.now() - wallAt);

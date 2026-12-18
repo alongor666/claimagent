@@ -162,6 +162,43 @@ async function submitMaterial(customer, action, round) {
   const dialog = customer.getByRole("dialog");
   if (round) await dialog.getByText("核损补件 · 第 " + round + " 轮").waitFor();
   if (action === "rephoto") await capture(customer, "materials");
+  if (action === "rephoto") {
+    const committed = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const path = "**/api/journeys/*/actions";
+    const holdRephoto = async route => {
+      const request = route.request();
+      if (request.method() !== "POST" || request.postDataJSON()?.action !== action) return route.fallback();
+      const receipt = await route.fetch();
+      committed.resolve(receipt);
+      await release.promise;
+      await route.fulfill({ response: receipt });
+    };
+    await customer.route(path, holdRephoto);
+    try {
+      await dialog.locator('[data-material="rephoto"]').click();
+      const response = await committed.promise;
+      assert.equal(response.status(), 200, await response.text());
+      const state = await response.json();
+      assert.equal(state.events.filter(event => event.key === "rephoto").length, 1);
+      const close = dialog.getByRole("button", { name: "关闭", exact: true });
+      await close.click();
+      const materials = customer.getByRole("button", { name: "补传资料", exact: true });
+      await materials.click();
+      await close.focus();
+      release.resolve();
+      await seen(customer, "合成照片已提交，请查看群内进展");
+      assert.equal(await dialog.isVisible(), true, "旧补拍回执不能关闭重新打开的材料弹层");
+      assert.equal(await close.evaluate(node => document.activeElement === node), true);
+      assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), true);
+      await close.click();
+      assert.equal(await materials.evaluate(node => document.activeElement === node), true);
+    } finally {
+      release.resolve();
+      await customer.unroute(path, holdRephoto);
+    }
+    return;
+  }
   await dialog.locator('[data-material="' + action + '"]').click();
   await dialog.waitFor({ state: "hidden" });
   await customer.locator('[data-action="' + action + '"]').waitFor({ state: "hidden" });

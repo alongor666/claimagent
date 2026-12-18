@@ -429,6 +429,7 @@ function workbench(state, retry) {
 
 async function group(roomId, role, initialView, assigned, leave = lobby) {
   const current = stop();
+  const ownsOpenSheet = element => Boolean(element && current === generation && sheet.open && sheet.contains(element));
   const session = assigned ?? load(roomId, role);
   if (!session) return lobby();
   go(restoreUrl(roomId, role));
@@ -575,10 +576,13 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   function openExperienceRating(invitationId) {
     if (!state.actions.some(action => action.id === "good")) return;
-    openSheet("四项服务体验", desk.feedbackForm(async payload => {
+    const form = desk.feedbackForm(async payload => {
       await mutate("actions", invitationId ? { ...payload, invitationId } : payload);
-      if (current === generation) { sheet.close(); announce("谢谢您的反馈"); }
-    }));
+      if (current !== generation) return;
+      if (ownsOpenSheet(form)) overlay.close();
+      announce("谢谢您的反馈");
+    });
+    openSheet("四项服务体验", form);
   }
 
   async function sendQuick(text, choice = null) {
@@ -995,9 +999,13 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       try {
         await api(endpoint + "/feedback", { method: "POST", json: { ...body, requestId: attempt.requestId } });
         if (current !== generation) return;
-        sheet.close();
+        const closeRating = ownsOpenSheet(form);
+        if (closeRating) overlay.close();
         await reload();
-        messages.querySelector(`[data-message-id="${CSS.escape(item.id)}"] .message-feedback`)?.focus({ preventScroll: true });
+        if (current !== generation) return;
+        if (closeRating && !sheet.open) {
+          messages.querySelector(`[data-message-id="${CSS.escape(item.id)}"] .message-feedback`)?.focus({ preventScroll: true });
+        }
         announce("逐条评价已保存");
       } catch (error) {
         if (current !== generation) return;
@@ -1196,9 +1204,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (step && !state.events.some(e=>e.key==="humanReply")) {
         tasks.append(el("p","flag","演练升级 · 已提醒"+step.target+"（"+step.seconds+" 秒）"));
       }
-      const follow = desk.commitment(state,button,openSheet,async payload=>{
+      const follow = desk.commitment(state,button,openSheet,async (payload, form)=>{
         await mutate("actions",payload);
-        if (current === generation) { sheet.close(); announce("已发送至本群"); }
+        if (current !== generation) return;
+        if (ownsOpenSheet(form)) overlay.close();
+        announce("已发送至本群");
       });
       if (follow) tasks.append(follow);
       if (state.actions.some(a=>a.id==="good")) {
@@ -1445,7 +1455,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         const snapshot = await mutate("actions", payload);
         if (!snapshot.handover) throw new Error("求助结果待核对，请按原请求重试");
         retries.delete(key);
-        if (current === generation) { sheet.close(); showLatest(); }
+        if (current !== generation) return;
+        if (ownsOpenSheet(pane)) overlay.close();
+        announce("已请求人工协助，请等待理赔管家接手");
+        showLatest();
       } catch (error) {
         if (current !== generation) return;
         result.textContent = error.message;
@@ -1468,7 +1481,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     async function sendAction(note, submit, status, receiptId) {
       if (inFlight.has(actionKey)) return;
       inFlight.add(actionKey);
-      const fromMaterials = sheet.open && sheet.contains(submit) && sheet.dataset.view === "materials";
+      // A snapshot can replace material buttons without replacing the displayed layer.
+      const materialsHeading = sheet.dataset.view === "materials" && ownsOpenSheet(submit)
+        ? sheet.querySelector("#sheet-title") : null;
       submit.disabled = true;
       if (status) status.textContent = "";
       try {
@@ -1499,16 +1514,16 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         await mutate("actions", payload);
         retries.delete(actionKey);
         if (current !== generation) return;
-        if ((item.note || receiptId) && sheet.contains(submit)) sheet.close();
-        if (fromMaterials && sheet.dataset.view === "materials") {
-          sheet.close();
+        if ((item.note || receiptId) && ownsOpenSheet(submit)) overlay.close();
+        if (materialsHeading) {
+          if (ownsOpenSheet(materialsHeading)) overlay.close();
           announce(role === "adjuster" ? "材料处理已记录，请查看群内进展"
             : item.id === "clientClaim" ? "已接收清单，可以补传现场照片" : "合成照片已提交，请查看群内进展");
         }
         showLatest();
       } catch (error) {
         if (current !== generation) return;
-        if (fromMaterials && sheet.dataset.view === "materials") sheet.close();
+        if (ownsOpenSheet(materialsHeading)) overlay.close();
         if (status) status.textContent = error.message;
         else announce(error.message);
         if (error.status === 409) void reload();
