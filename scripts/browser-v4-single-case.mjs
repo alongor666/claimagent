@@ -139,7 +139,10 @@ async function verifyReportRecovery(browser, embedded = false) {
       releaseLookup.resolve();
     }
     await Promise.all([customer, staff].map(page => page.waitForURL(url => url.searchParams.get("case") === receipt.roomId)));
+    await observer.locator(".claim-live-grid").waitFor();
+    await observer.locator(".claim-live-toggle").click();
     await observer.locator(".claim-live-case").filter({ hasText: receipt.caseId }).waitFor();
+    await observer.locator(".claim-live-toggle").click();
     const snapshot = await mirror(observer, mirrorUrl);
     assert.equal(snapshot.mirror.caseId, receipt.caseId);
     assert.deepEqual(snapshot.evidence.events.filter(event => event.key === "reported").map(event => event.eventId),
@@ -337,7 +340,10 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     assert.equal(submitted.status(), 201, await submitted.text());
     const report = await submitted.json();
     mark("report-submit");
+    await grid.waitFor();
+    await observer.locator(".claim-live-toggle").click();
     await observer.locator(".claim-live-case").filter({ hasText: report.caseId }).waitFor();
+    await observer.locator(".claim-live-toggle").click();
     assert.equal((await mirror(observer, mirrorUrl)).mirror.caseId, report.caseId);
     mark("report-observe");
 

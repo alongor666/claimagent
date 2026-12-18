@@ -16,6 +16,10 @@
   padding: 8px var(--claim-stage-gap) 0;
 }
 
+.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]) #v4-live-stage-standalone {
+  padding: 0 var(--claim-stage-gap);
+}
+
 .claim-live-mirror,
 .claim-frame {
   color: #263947;
@@ -102,15 +106,35 @@
   min-width: 0;
   min-height: 0;
   grid-template:
-    "case toolbar" auto
-    "panels panels" minmax(0, 1fr)
-    / minmax(0, 1fr) fit-content(66%);
-  gap: 2px 16px;
+    "chrome" auto
+    "panels" minmax(0, 1fr)
+    / minmax(0, 1fr);
+  gap: 4px;
   padding-block-end: 12px;
 }
 
+.claim-live-mirror[data-live-active="true"] {
+  grid-template: "panels" minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 0;
+  padding-block-end: 0;
+}
+
+.claim-live-chrome {
+  grid-area: chrome;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(66%);
+  gap: 4px 16px;
+  align-items: center;
+  min-width: 0;
+  color: #263947;
+}
+
+.claim-live-chrome > :not(.claim-live-case):not(.claim-live-toolbar) {
+  grid-column: 1 / -1;
+}
+
 .claim-live-toolbar {
-  grid-area: toolbar;
+  grid-column: 2;
   min-width: 0;
   justify-content: flex-end;
 }
@@ -120,10 +144,56 @@
 }
 
 .claim-live-case {
-  grid-area: case;
+  grid-column: 1;
   align-self: center;
   margin: 0;
   text-align: start;
+}
+
+.claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+  position: fixed;
+  inset-block-start: 34px;
+  inset-inline: var(--claim-stage-gap);
+  z-index: 35;
+  max-height: calc(100dvh - 42px);
+  overflow: auto;
+  padding: .65rem .9rem;
+  border: 1px solid #b9cbd6;
+  border-radius: 1rem;
+  background: rgb(248 251 253 / .92);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 40px rgb(24 44 58 / .18);
+}
+
+.claim-live-toggle {
+  position: fixed;
+  inset-block-start: 3px;
+  inset-inline-end: var(--claim-stage-gap);
+  z-index: 40;
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 1px solid #b9cbd6;
+  border-radius: 999px;
+  background: rgb(248 251 253 / .88);
+  backdrop-filter: blur(8px);
+  color: #234f69;
+  font-size: var(--ca-meta, .75rem);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(24 44 58 / .1);
+}
+
+.claim-live-toggle:not(:disabled):hover {
+  background: #d7e7f0;
+  color: #1f455c;
+}
+
+.claim-live-toggle[aria-expanded="true"],
+.claim-live-toggle[aria-expanded="true"]:not(:disabled):hover {
+  background: #234f69;
+  border-color: #234f69;
+  color: #fff;
 }
 
 .claim-live-panels {
@@ -133,6 +203,10 @@
   grid-area: panels;
   min-width: 0;
   min-height: 0;
+}
+
+.claim-live-mirror[data-live-active="true"] .claim-live-panels {
+  justify-content: center;
 }
 
 .claim-live-grid {
@@ -151,24 +225,47 @@
 
 @media (max-width: 900px), (hover: none) and (pointer: coarse) {
   .claim-live-mirror {
-    grid-template:
-      "toolbar" auto
-      "case" auto
-      "panels" minmax(0, 1fr)
-      / minmax(0, 1fr);
     gap: 4px;
     padding-block-end: 0;
   }
 
+  .claim-live-chrome {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .claim-live-chrome > :not(.claim-live-case):not(.claim-live-toolbar),
+  .claim-live-case,
+  .claim-live-toolbar {
+    grid-column: 1;
+  }
+
+  .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+    inset-block-start: 56px;
+    inset-inline: 6px;
+    max-height: calc(100dvh - 64px);
+    padding: .55rem .65rem;
+  }
+
+  .claim-live-toggle {
+    inset-block-start: 4px;
+    inset-inline-end: 4px;
+    min-height: 44px;
+    min-width: 94px;
+    padding: .25rem .65rem;
+    border-radius: .4rem;
+    font-size: var(--ca-compact, .8125rem);
+  }
+
   .claim-live-toolbar { justify-content: center; }
-  .claim-live-case { padding-inline: .6rem; }
+  .claim-live-case { padding-inline: .6rem; text-align: center; }
   .claim-live-case:empty { display: none; }
 
   .claim-live-role-picker {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
-    padding: 4px;
+    padding: 4px 102px 4px 4px;
     background: #e5edf2;
   }
 
@@ -451,5 +548,7 @@
 #board-picker select { max-width: 100%; }
 
 @media (prefers-reduced-transparency: reduce) {
-  .claim-frame-actions, .claim-frame-head, .claim-case-head, .claim-evidence-card { background: #f8fbfc; }
+  .claim-frame-actions, .claim-frame-head, .claim-case-head, .claim-evidence-card, .claim-live-chrome, .claim-live-toggle {
+    background: #f8fbfc;
+  }
 }

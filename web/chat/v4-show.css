@@ -37,6 +37,7 @@
 .v4-live-mode #leave-live { background: #e0ebf2; color: var(--ink); }
 .v4-live-mode :is(a,button):not(:disabled):hover { background: #d7e7f0; color: var(--ink); }
 .live-stage { display: flex; flex-direction: column; height: 100%; padding-block-start: 8px; }
+.v4-live-mode:has(.claim-live-mirror[data-live-active="true"]) .live-stage { padding-block-start: 0; }
 .live-heading, .live-navigation { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .live-heading { justify-content: space-between; }
 .live-heading h1 { line-height: var(--ca-heading-leading); font-size: var(--ca-section); margin: 0; }
