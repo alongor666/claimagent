@@ -16,9 +16,10 @@ const requestedServiceTerms: Partial<Record<ServiceNeed, RegExp>> = {
   materials: /补件(?:的)?(?:清单|列表|目录)/g,
   inspection: /勘查/g,
 };
+const serviceRequestLead = /^(?:能|可以)(?:先|再)?(?:把|给|发|安排|预约|上门|派人)/;
 const serviceDenial = /(?:无需|不用|不必|不要|不需要|别|没必要)(?:再)?(?:先|给我|给我们|发|提供|看|查|预约|约|安排|派人|来|上门|现场|做|一份){0,5}$/;
 // 等待中的回电或答复本身就是跟进诉求，客户不一定用问句。
-const replyPending = /(?:还|仍(?:然)?|一直|至今|到现在)(?:都|也)?(?:没(?:有)?(?:人)?|未)(?:给(?:我们|我))?(?:回(?:我|我们|话|消息|电话|电|复)|答复|回应)/;
+const replyPending = /(?:还|仍(?:然)?|一直|至今|到现在)(?:都|也)?(?:没(?:有)?(?:人)?|未)(?:给(?:我们|我))?(?:等到|收到)?(?:回(?:我们|我|话|消息|电话|电|复)|答复|回应)/;
 
 const riskPatterns = {
   complaint: /投诉|举报|监管介入|(?:向|找|联系)(?:当地|本地|属地)?(?:(?:金融|保险)?监管(?:部门|机构|机关|总局|分局|局)|(?:国家)?金融监督管理总局)(?:申诉|反映)/g,
@@ -61,8 +62,10 @@ export function identifyCustomerNeeds(text: string): { labels: CustomerNeed[]; r
   const requestedText = clauses.filter(clause => request.test(clause));
   const labels = (Object.keys(servicePatterns) as ServiceNeed[]).filter(label => {
     const alternate = requestedServiceTerms[label];
-    return requestedText.some(clause => servicePatterns[label].test(clause)
-      || (alternate && hasAffirmedMatch(clause, alternate, serviceDenial)))
+    return requestedText.some(clause => servicePatterns[label].test(clause))
+      || (alternate !== undefined && clauses.some(clause =>
+        (request.test(clause) || serviceRequestLead.test(clause)) && hasAffirmedMatch(clause, alternate, serviceDenial),
+      ))
       || (label === "follow_up" && clauses.some(clause => replyPending.test(clause)));
   });
   return { labels: [...labels, ...risks], risks, reviewRequired: risks.length > 0 || injury === "possible" };
