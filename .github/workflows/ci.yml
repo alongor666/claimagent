@@ -65,6 +65,18 @@ jobs:
           V4_LIVE_ONLY: "1"
         run: node scripts/browser-v4-show.mjs
 
+      - name: V4 single-case rehearsal
+        env:
+          V4_SINGLE_CASE_EVIDENCE_FILE: ${{ runner.temp }}/v4-single-case-evidence.json
+        run: node scripts/browser-v4-single-case.mjs
+
+      - name: Upload V4 single-case synthetic evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: v4-single-case-evidence
+          path: ${{ runner.temp }}/v4-single-case-evidence.json
+          if-no-files-found: error
+
       - name: Three-case mobile journey
         run: bun run test:browser:journey
 

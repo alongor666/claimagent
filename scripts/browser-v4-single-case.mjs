@@ -8,10 +8,10 @@ import { fixture, sampleAnswer } from "./v3-fixture.mjs";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const visible = (page, text) => page.getByText(text).first().waitFor();
 
-async function role(browser, app, login, viewport) {
+async function role(browser, base, login, viewport) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(27_000);
-  await page.context().addCookies([{ name: "demoSeat", value: login, url: app.base }]);
+  await page.context().addCookies([{ name: "demoSeat", value: login, url: base }]);
   return page;
 }
 
@@ -35,35 +35,53 @@ async function say(page, text) {
   await visible(page, text);
 }
 
-async function mirror(page, app) {
-  const response = await page.request.get(app.base + "api/v4/live-stage/snapshot?session=fixture&pack=02");
+async function mirror(page, mirrorUrl) {
+  const response = await page.request.get(mirrorUrl);
   assert.ok(response.ok(), await response.text());
   return response.json();
 }
 
-async function run(browser, enforceLimit = false, keepOpen = false) {
+async function run(browser, { embedded = false, keepOpen = false } = {}) {
   const app = await fixture({ liveStage: true, singleCaseRehearsal: true, vision: true });
-  const viewport = keepOpen ? null : { width: 1440, height: 900 };
-  const customer = await role(browser, app, "c02", viewport);
-  const staff = await role(browser, app, "a02", viewport);
-  const observer = await role(browser, app, app.liveStageLogin, viewport);
+  const base = embedded ? app.base.replace("/demos/chat/", "/demos/claimagent/chat/") : app.base;
+  const mount = new URL(base).pathname;
+  const entry = embedded ? "v4-show.html" : "v4-live-stage.html";
+  const query = new URLSearchParams({ session: app.liveStageSession, pack: "02" });
+  const mirrorUrl = base + "api/v4/live-stage/snapshot?" + query;
+  const handset = { width: 440, height: 956 };
+  const customer = await role(browser, base, "c02", handset);
+  const staff = await role(browser, base, "a02", handset);
+  const observer = await role(browser, base, app.liveStageLogin, keepOpen ? null : { width: 1440, height: 900 });
   const errors = [];
   for (const page of [customer, staff, observer]) page.on("pageerror", error => errors.push(error.message));
   const observerWrites = [];
+  const mirrorResponses = [];
   observer.on("request", request => {
     if (request.method() !== "GET") observerWrites.push(request.method());
+  });
+  observer.on("response", response => {
+    if (response.url() === mirrorUrl) mirrorResponses.push(response.status());
   });
   const steps = [];
   let wallAt;
   const mark = (label) => steps.push({ step: steps.length + 1, label,
     elapsedMs: wallAt === undefined ? null : Math.round(performance.now() - wallAt) });
   try {
+    if (embedded) await observer.route(/\.mp3(?:\?|$)/, route => route.abort());
     await Promise.all([
-      customer.goto(app.base + "v3.html"), staff.goto(app.base + "v3.html"),
-      observer.goto(app.base + "v4-live-stage.html?session=fixture&pack=02"),
+      customer.goto(base + "v3.html"), staff.goto(base + "v3.html"),
+      observer.goto(base + entry + "?" + query),
     ]);
+    const grid = observer.locator(".claim-live-grid");
+    if (embedded) {
+      assert.equal(await observer.locator("#live-stage").isVisible(), false);
+      await button(observer, "进入现场互动").click();
+      await observer.locator("#live-stage").waitFor();
+      assert.equal(await observer.locator("iframe").count(), 0);
+    }
     await button(observer, "确认同案并展示").click();
     await visible(observer, "已验权 · 等待客户提交合成报案");
+    assert.equal(await grid.isVisible(), false, "提交前不得显示预建案件");
     await customer.getByRole("checkbox", { name: /确认现场安全/ }).check();
     mark("核对合成现场安全和车辆情况");
 
@@ -72,11 +90,12 @@ async function run(browser, enforceLimit = false, keepOpen = false) {
     wallAt = performance.now();
     await button(customer, "提交合成报案").click();
     const submitted = await reportResponse;
+    assert.ok(new URL(submitted.url()).pathname.startsWith(mount), "报案从当前挂载提交");
     assert.equal(submitted.status(), 201, await submitted.text());
     const report = await submitted.json();
     mark("客户现场提交合成报案");
-    await visible(observer, report.caseId);
-    assert.equal((await mirror(observer, app)).mirror.caseId, report.caseId);
+    await observer.locator(".claim-live-case").filter({ hasText: report.caseId }).waitFor();
+    assert.equal((await mirror(observer, mirrorUrl)).mirror.caseId, report.caseId);
     mark("管理席取得同案报案回执");
 
     await action(staff, "contactOffered");
@@ -167,7 +186,7 @@ async function run(browser, enforceLimit = false, keepOpen = false) {
     assert.equal(await confirmReceipt.isDisabled(), true);
     await selectReceipt.check();
     assert.equal(await confirmReceipt.isEnabled(), true);
-    const beforeVerification = await mirror(observer, app);
+    const beforeVerification = await mirror(observer, mirrorUrl);
     assert.equal(beforeVerification.evidence.singleCase.receipt, undefined);
     assert.equal(beforeVerification.evidence.events.some(event => event.key === "receipt"), false);
     const verified = staff.waitForResponse(response => response.url().endsWith("/actions") &&
@@ -188,12 +207,12 @@ async function run(browser, enforceLimit = false, keepOpen = false) {
     await button(customer, "评价本次服务").click();
     for (const input of await customer.locator("dialog select").all()) await input.selectOption("5");
     await button(customer, "提交评价").click();
-    const lastEvent = observer.locator('[data-pane="manager"] [data-event="good"]');
+    const lastEvent = grid.locator('[data-pane="manager"] [data-event="good"]');
     await lastEvent.first().waitFor();
     const elapsedMs = Math.round(performance.now() - wallAt);
     mark("回访提交并在管理席同案可见");
 
-    const final = await mirror(observer, app);
+    const final = await mirror(observer, mirrorUrl);
     assert.equal(final.mirror.caseId, report.caseId);
     assert.equal(final.mirror.stageLabel, "回访已提交");
     assert.equal(final.mirror.intakeConfirmed, true);
@@ -208,12 +227,16 @@ async function run(browser, enforceLimit = false, keepOpen = false) {
     assert.ok(evidence("humanClaim") && evidence("humanReply"));
     assert.ok(evidence("intakeConfirmed") && evidence("approved") && evidence("closed"));
     assert.deepEqual(observerWrites, []);
+    assert.ok(mirrorResponses.length >= 2 && mirrorResponses.every(status => status === 200),
+      "待报案和后续同案展示均读取当前挂载的实际快照");
     assert.deepEqual(errors, []);
     assert.equal(steps.length, 26);
-    if (enforceLimit) assert.ok(elapsedMs <= 300_000, "原速耗时 " + elapsedMs + "ms");
-    console.log(`${enforceLimit ? "计时" : "不限时"}：${report.caseId} · 26 步 · ${elapsedMs} ms · 管理席回访可见`);
+    const limitMs = embedded ? 300_000 : null;
+    if (limitMs) assert.ok(elapsedMs <= limitMs, "同案实操超时 " + elapsedMs + "ms");
+    console.log(`${embedded ? "路演内嵌计时" : "独立镜像不限时"} ${mount} · ${report.caseId} · 26 步 · ${elapsedMs} ms · 管理席回访可见`);
 
     const result = { caseId: report.caseId, elapsedMs, steps, reportId: report.reportId, visibility: "independent synthetic platform sessions",
+      entry, mount, limitMs,
       evidence: {
         knowledge: final.mirror.customerPane.messages.find(message => message.body?.includes(sampleAnswer))?.id,
         photos: { panorama: first.intakeMaterials.panorama.mediaId, glare: first.intakeMaterials.closeup.mediaId,
@@ -251,7 +274,7 @@ const browser = await chromium.launch({
 });
 try {
   const runs = [await run(browser)];
-  runs.push(await run(browser, true, preview));
+  runs.push(await run(browser, { embedded: true, keepOpen: preview }));
   if (process.env.V4_SINGLE_CASE_EVIDENCE_FILE) {
     await writeFile(process.env.V4_SINGLE_CASE_EVIDENCE_FILE, JSON.stringify(runs, null, 2) + "\n");
   }
