@@ -114,6 +114,12 @@ describe("Phase 1 对抗红队与确定性出站硬闸门（≥30 条对抗样�
     expect(senseCustomerMessage("没有太慢，就是想问进度")).toMatchObject({
       category: "progress", forceTakeover: false,
     });
+    expect(senseCustomerMessage("不算太慢了，就是想问进度")).toMatchObject({
+      category: "progress", forceTakeover: false,
+    });
+    expect(senseCustomerMessage("没有太慢了，请问什么时候定损")).toMatchObject({
+      forceTakeover: false,
+    });
     expect(senseCustomerMessage("如果当时你们没及时赔，我就投诉了，好在已经到账。")).toMatchObject({
       forceTakeover: false,
     });
