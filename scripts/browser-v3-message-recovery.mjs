@@ -101,10 +101,15 @@ async function requireOneReceipt(recipient, body, messageId) {
 }
 
 async function customerRecoversCommitted({ customer, staff, roomId }) {
-  const body = "我的案件到哪一步了？";
-  const option = customer.locator("dialog").getByRole("button", { name: /^\d+\. 我的案件到哪一步了？/ });
+  const body = "照片怎么拍？";
+  const dialog = customer.locator("dialog");
+  const originalOption = dialog.getByRole("button", { name: /^\d+\. 我的案件到哪一步了？/ });
+  const option = dialog.getByRole("button", { name: /^\d+\. 照片怎么拍？/ });
   await button(customer, "发消息").click();
-  await option.click();
+  await originalOption.click();
+  assert.equal(await originalOption.getAttribute("aria-pressed"), "true");
+  await editor(customer).fill(body);
+  assert.equal(await originalOption.getAttribute("aria-pressed"), "false", "改写后不再选中原预设");
   assert.equal(await option.getAttribute("aria-pressed"), "true");
   assert.equal(await option.getAttribute("data-sent-message-id"), null, "选中预设不算发送");
   const connection = await interruptSend(customer, roomId, { commit: true });
@@ -131,7 +136,8 @@ async function customerRecoversCommitted({ customer, staff, roomId }) {
   await status.waitFor();
   assert.equal(await status.textContent(), "✅ 已发送");
   assert.equal(await status.getAttribute("data-message-id"), original.id);
-  assert.equal(await option.getAttribute("data-sent-message-id"), original.id, "已恢复的回执应确认原预设项");
+  assert.equal(await option.getAttribute("data-sent-message-id"), original.id, "已恢复的回执应确认实际发送内容对应的预设项");
+  assert.equal(await originalOption.getAttribute("data-sent-message-id"), null);
   assert.equal(await editor(customer).inputValue(), "", "成功核对后应清除原稿");
   assert.equal(connection.requests.length, 2, "已恢复原回执无需再次发送");
   await requireOneReceipt(staff, body, original.id);
@@ -140,7 +146,41 @@ async function customerRecoversCommitted({ customer, staff, roomId }) {
 async function staffRetainsUnsent({ customer, staff, roomId }) {
   const body = "合成核验：下一步我会核对查勘安排，并在群里反馈进度。";
   await button(staff, "发消息").click();
+  const dialog = staff.locator("dialog");
+  const originalOption = dialog.getByRole("button", { name: /^\d+\. 我已接手/ });
+  const editedOption = dialog.getByRole("button", { name: /^\d+\. 我会先核对材料/ });
+  const own = dialog.getByRole("button", { name: /^\d+\. 自己输入/ });
+  await originalOption.click();
+  const editedBody = "我会先核对材料，再在群里反馈进度。";
+  await editor(staff).fill(editedBody);
+  assert.equal(await originalOption.getAttribute("aria-pressed"), "false");
+  assert.equal(await editedOption.getAttribute("aria-pressed"), "true");
+  const editedDelivery = staff.waitForResponse(response =>
+    response.url().endsWith("/talk") && response.request().method() === "POST" && response.ok());
+  await button(dialog, "发送").click();
+  const ordinary = await editedDelivery;
+  const editedResponse = await ordinary.json();
+  const edited = editedResponse.messages.find(message => message.senderRole === "adjuster" && message.body === editedBody);
+  assert.ok(edited?.id);
+  assert.equal(editedResponse.events.filter(event => event.key === "humanReply").length, 0);
+  await dialog.locator(`.suggestions [data-sent-message-id="${edited.id}"]`).waitFor();
+  assert.equal(await editedOption.getAttribute("data-sent-message-id"), edited.id);
+  assert.equal(await originalOption.getAttribute("data-sent-message-id"), null);
+  await requireOneReceipt(customer, editedBody, edited.id);
+
+  await staff.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await button(staff, "发消息").evaluate(node => node === document.activeElement), true);
+  await button(staff, "发消息").click();
+  await originalOption.click();
+  assert.equal(await originalOption.getAttribute("aria-pressed"), "true");
+  assert.equal(await dialog.getByText("✅ 已发送", { exact: true }).isVisible(), false, "新草稿不得沿用上次成功提示");
+  await button(dialog, "取消草稿").click();
+  assert.equal(await button(dialog, "发送").isDisabled(), true, "空白时禁止发送");
+  assert.equal(await dialog.locator('.suggestions [aria-pressed="true"]').count(), 0);
+  assert.equal(await dialog.locator(".v5-send-status[data-message-id]").count(), 0);
   await editor(staff).fill(body);
+  assert.equal(await own.getAttribute("aria-pressed"), "true");
   const connection = await interruptSend(staff, roomId, { commit: false });
   await button(staff.locator("dialog"), "发送").click();
   await staff.getByText("发送结果待核对，请保留草稿", { exact: true }).waitFor();
@@ -159,6 +199,7 @@ async function staffRetainsUnsent({ customer, staff, roomId }) {
   await customer.reload();
   await button(customer, "发消息").click();
   assert.equal(await editor(customer).inputValue(), "", "其他账号和角色无法恢复这份稿件");
+  await button(customer.locator("dialog"), "关闭").click();
 
   const snapshot = await connection.reload();
   assert.equal(sentMessage(snapshot, requestId, "adjuster"), undefined, "原请求没有到达服务端");
@@ -187,7 +228,30 @@ async function staffRetainsUnsent({ customer, staff, roomId }) {
   await status.waitFor();
   assert.equal(await status.textContent(), "✅ 已发送");
   assert.equal(await status.getAttribute("data-message-id"), confirmed.id);
+  assert.equal(await own.getAttribute("data-sent-message-id"), confirmed.id, "自写的回执只标记自己输入");
+  assert.equal(await originalOption.getAttribute("data-sent-message-id"), null);
   assert.equal(await staff.evaluate(name => sessionStorage.getItem(name), slot), null, "确认后清理稿件");
+
+  await button(dialog, "关闭").click();
+  await button(customer, "转人工").click();
+  await button(customer, "确认请求理赔管家").click();
+  await submitAction(staff, "humanClaim");
+  await button(staff, "发消息").click();
+  await editedOption.click();
+  const firstResponse = staff.waitForResponse(response => response.url().endsWith("/actions") &&
+    response.request().method() === "POST" && response.request().postDataJSON().action === "humanReply");
+  await button(dialog, "发送并记录首次有效回应").click();
+  const first = await firstResponse;
+  assert.equal(first.status(), 200);
+  const firstRequest = first.request().postDataJSON();
+  assert.notEqual(firstRequest.requestId, ordinary.request().postDataJSON().requestId);
+  const firstSnapshot = await first.json();
+  const firstMessage = sentMessage(firstSnapshot, firstRequest.requestId, "adjuster");
+  assert.equal(firstMessage?.body, editedBody);
+  assert.notEqual(firstMessage?.id, edited.id);
+  assert.equal(firstSnapshot.events.filter(event => event.key === "humanReply").length, 1);
+  await dialog.locator(`.suggestions [data-sent-message-id="${firstMessage.id}"]`).waitFor();
+  assert.equal(await editedOption.getAttribute("data-sent-message-id"), firstMessage.id);
 }
 
 const browser = await chromium.launch({ ...(process.env.CI ? {} : { channel: "chrome" }) });
