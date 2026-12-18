@@ -98,31 +98,55 @@ export interface CreatePendingQuestionInput {
   domainEventId: string;
   referenceMessageId?: string;
   questionExcerpt: string;
-  actorStandIn: CustomerStandInSource;
+  actorStandIn?: CustomerStandInSource;
   createdAt?: number;
 }
 
-export interface SettleQuestionResolutionInput {
+interface QuestionSettlement {
   roomId: string;
   customerMessageId: string;
-  resolutionType: Exclude<QuestionResolutionType, "pending">;
   reason?: string | null;
   knowledgeSource?: KnowledgeSourceKind;
   knowledgeVersion?: string | null;
   citationTopic?: string | null;
   citationRef?: string | null;
   citationLayer?: KnowledgeLayerKind | null;
-  replyMessageId?: string | null;
-  handoffMessageId?: string | null;
-  handoffEventAt?: number | null;
-  proposalId?: string | null;
   updatedAt?: number;
 }
+
+type NoQuestionReply = { replyMessageId?: null };
+type NoQuestionHandoff = { handoffMessageId?: null; handoffEventAt?: null };
+type NoQuestionProposal = { proposalId?: null };
+
+export type SettleQuestionResolutionInput = QuestionSettlement & (
+  | ({ resolutionType: "chitchat" | "expired"; reason: string } & NoQuestionReply & NoQuestionHandoff & NoQuestionProposal)
+  | ({ resolutionType: "case_fact"; replyMessageId: string } & NoQuestionHandoff & NoQuestionProposal)
+  | ({
+      resolutionType: "knowledge_auto";
+      knowledgeSource: "local" | "synthetic";
+      knowledgeVersion: string;
+      citationTopic: string;
+      citationRef: string;
+      citationLayer: "handbook";
+      replyMessageId: string;
+    } & NoQuestionHandoff & NoQuestionProposal)
+  | ({
+      resolutionType: "knowledge_gap_handoff" | "explicit_handover";
+      handoffMessageId: string;
+      handoffEventAt: number;
+      proposalId: string;
+    } & NoQuestionReply)
+  | ({ resolutionType: "takeover_assist"; handoffEventAt: number; handoffMessageId?: null; proposalId: string } & NoQuestionReply)
+  | ({ resolutionType: "repair_inquiry" } & NoQuestionHandoff & (
+      | ({ reason: "case_closed_notice"; replyMessageId: string } & NoQuestionProposal)
+      | ({ proposalId: string } & NoQuestionReply)
+    ))
+);
 
 export interface LinkHumanReplyInput {
   roomId: string;
   humanReplyMessageId: string;
-  replyAt: number;
+  replyAt?: number;
   targetCustomerMessageId?: string;
 }
 

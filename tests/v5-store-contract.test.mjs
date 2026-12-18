@@ -12,7 +12,7 @@ import {
   appendMessage, createPendingQuestionResolution, findMessageByTransaction, getMessageFeedback,
   getQuestionResolution, initGroupStore, linkHumanReplyToQuestion, listPendingQuestionResolutions,
   listRoomMessageFeedback, listRoomQuestionResolutions, parseSyntheticMediaVerification,
-  sanitizeUserTextForStorage, saveMedia, settleQuestionResolution, stableJsonSha256,
+  sanitizeUserTextForStorage, saveMedia, saveVerifiedSyntheticMedia, settleQuestionResolution, stableJsonSha256,
   submitMessageFeedback, verifyStoredMediaSyntheticIntegrity,
 } from "../src/group/store";
 
@@ -56,20 +56,22 @@ function pendingInput(customer, { event = {}, ...patch } = {}) {
   });
   return {
     roomId: customer.roomId, customerMessageId: customer.id, domainEventId: eventId,
-    referenceMessageId: customer.id, actorStandIn: "customer_stand_in", questionExcerpt: " 合成示例问题 ",
+    referenceMessageId: customer.id, questionExcerpt: " 合成示例问题 ",
     createdAt: customer.createdAt, ...patch,
   };
 }
 
 function pending(patch) {
-  return createPendingQuestionResolution(pendingInput(message("customer"), patch), db);
+  return createPendingQuestionResolution(pendingInput(message("customer", { senderStandIn: "customer_stand_in" }), patch), db);
 }
 
-function proposal(room = roomId) {
-  const proposalId = `合成提案-${room}`;
+function proposal(question, category = "takeover_assist", patch = {}) {
+  const room = question.roomId;
+  const proposalId = `合成提案-${count("agent_proposals") + 1}`;
   proposals.create({
     proposalId, roomId: room, caseId: caseId(room), diagnosis: "合成分析", suggestedBody: "合成建议",
-    actionsJson: "[]", evidenceJson: "[]", intervention: "advisor", expiresOnMessageId: null, createdAt: 1200,
+    actionsJson: "[]", evidenceJson: JSON.stringify({ items: [], meta: { category } }),
+    intervention: "advisor", expiresOnMessageId: question.customerMessageId, createdAt: 1200, ...patch,
   });
   return proposalId;
 }
@@ -177,28 +179,56 @@ function openLegacyMessages() {
   expect(db.prepare("PRAGMA table_info(group_messages)").all().map((column) => column.name)).not.toContain("sender_stand_in");
 }
 
-it("迁移旧库保留原行及空值，读取历史来源为 unknown，新消息固化五类来源", () => {
+it("迁移旧库保留 NULL，读取历史消息与创建逐问均视为 unknown", () => {
   openLegacyMessages();
   db.prepare(`
-    INSERT INTO group_messages VALUES ('合成旧消息', ?, '合成旧事务', 'agent', '示例安安', NULL,
+    INSERT INTO group_messages VALUES ('合成旧消息', ?, '合成旧事务', 'customer', '示例客户', NULL,
       'all', 'text', '合成旧消息正文', NULL, NULL, '[]', NULL, 900)
   `).run(roomId);
-  initGroupStore(db);
+  initialize();
   initGroupStore(db);
   expect(db.prepare("PRAGMA table_info(group_messages)").all().filter((column) => column.name === "sender_stand_in"))
     .toHaveLength(1);
-  expect(findMessageByTransaction(roomId, "agent", "合成旧事务"))
+  const historical = findMessageByTransaction(roomId, "customer", "合成旧事务");
+  expect(historical)
     .toMatchObject({ senderStandIn: "unknown", body: "合成旧消息正文" });
-  const unspecified = message("agent");
+  expect(createPendingQuestionResolution(pendingInput(historical), db).actorStandIn).toBe("unknown");
+  expect(db.prepare("SELECT sender_stand_in FROM group_messages WHERE id = ?").get(historical.id).sender_stand_in).toBeNull();
+});
+
+it("新消息固化五类来源，客户只允许真人、客户代演和未知", () => {
   const readColumn = db.prepare("SELECT sender_stand_in FROM group_messages WHERE id = ?");
-  expect(readColumn.get("合成旧消息").sender_stand_in).toBeNull();
-  expect(readColumn.get(unspecified.id).sender_stand_in).toBeNull();
+  for (const role of ["customer", "agent"]) {
+    const unspecified = message(role);
+    expect(unspecified.senderStandIn).toBe("unknown");
+    expect(readColumn.get(unspecified.id).sender_stand_in).toBe("unknown");
+  }
   for (const source of ["real", "customer_stand_in", "adjuster_stand_in", "backend_sim", "unknown"]) {
     const written = message("agent", { senderStandIn: source });
     expect(written.senderStandIn).toBe(source);
     expect(readColumn.get(written.id).sender_stand_in).toBe(source);
   }
   expect(() => message("agent", { senderStandIn: "invalid" })).toThrow("消息来源无效");
+  for (const source of ["real", "customer_stand_in", "unknown"]) {
+    expect(readColumn.get(message("customer", { senderStandIn: source }).id).sender_stand_in).toBe(source);
+  }
+  for (const source of ["adjuster_stand_in", "backend_sim"]) {
+    expect(() => message("customer", { senderStandIn: source })).toThrow("消息来源无效");
+  }
+  expect(count("group_messages")).toBe(10);
+});
+
+it("逐问继承客户固化来源，拒绝矛盾或非法的来源声明", () => {
+  const customer = message("customer", { senderStandIn: "real" });
+  const input = pendingInput(customer);
+  for (const actorStandIn of ["customer_stand_in", "unknown", "adjuster_stand_in", "backend_sim", null]) {
+    expect(() => createPendingQuestionResolution({ ...input, actorStandIn }, db)).toThrow("固化来源一致");
+  }
+  expect(count("group_question_resolutions")).toBe(0);
+  expect(createPendingQuestionResolution(input, db).actorStandIn).toBe("real");
+  const explicit = pendingInput(message("customer", { senderStandIn: "customer_stand_in" }));
+  expect(createPendingQuestionResolution({ ...explicit, actorStandIn: "customer_stand_in" }, db).actorStandIn)
+    .toBe("customer_stand_in");
 });
 
 it("显式传播 SQLite 列迁移失败，解除故障后可重试", () => {
@@ -230,6 +260,31 @@ it("JSON 哈希递归按键序稳定，文本清理控制字符、长度及敏�
     ["", "Users", "sample", "example"].join("/"), ["〔", "2026", "〕", "1", "号"].join(""),
     ["１", "３", "９".repeat(9)].join(""),
   ]) expect(sanitizeUserTextForStorage(text, 200)).toMatchObject({ ok: false });
+});
+
+it("敏感文本变体无法落入评价和逐问摘录，正常中文、金额、日期与合成案号保留原文", () => {
+  const target = message("agent");
+  const phone = ["139", "0".repeat(4), "0".repeat(4)];
+  const sensitive = [
+    phone.join(" "), phone.join("-"), ["prefixshare_", "token=示例"].join(""),
+    ["prefixshr-", "A".repeat(12)].join(""), ["", "Users", "sample"].join("/"),
+    ["C:", "Users", "sample", "example"].join("\\"),
+    ...[["〔", "〕"], ["【", "】"], ["[", "]"]].map(([left, right]) => `${left}2026${right}第1号`),
+  ];
+  const getExcerpt = db.prepare("SELECT question_excerpt FROM group_question_resolutions WHERE customer_message_id = ?");
+  for (const text of sensitive) {
+    expect(submitMessageFeedback(feedbackInput(target, { comment: text }), db)).toMatchObject({ code: "INVALID_INPUT" });
+    const question = pending({ questionExcerpt: text });
+    expect(getExcerpt.get(question.customerMessageId).question_excerpt).toBe("");
+  }
+  expect(count("group_message_feedback")).toBe(0);
+  expect(count("group_feedback_requests")).toBe(0);
+  const normal = "您好，合成本案 SIM-12345678 在 2026-12-18 已收到 3200元。";
+  const raw = `  ${normal}\u200B  `;
+  expect(submitMessageFeedback(feedbackInput(target, { comment: raw }), db).ok).toBe(true);
+  expect(db.prepare("SELECT comment FROM group_message_feedback WHERE message_id = ?").get(target.id).comment).toBe(normal);
+  const question = pending({ questionExcerpt: raw });
+  expect(getExcerpt.get(question.customerMessageId).question_excerpt).toBe(normal);
 });
 
 it.each(["agent", "adjuster"])("公开 %s 支持赞、踩和独立评论，保存双方独立来源", (senderRole) => {
@@ -303,6 +358,43 @@ it("A→B→A 返回 A 的原回执并保留 B，幂等冲突及版本冲突均�
   expect(logs.map((row) => row.detail_json).join()).not.toContain("示例初评");
 });
 
+it("M5 同请求号和评价内容仅改 expectedVersion 返回幂等冲突", () => {
+  const target = message("agent");
+  expect(submitMessageFeedback(feedbackInput(target), db).ok).toBe(true);
+  const update = feedbackInput(target, { requestId: "合成请求-B", expectedVersion: 1, sentiment: "down" });
+  const result = submitMessageFeedback(update, db);
+  expect(result).toMatchObject({ ok: true, feedback: { version: 2 } });
+  expect(submitMessageFeedback({ ...update, expectedVersion: 2 }, db))
+    .toMatchObject({ ok: false, status: 409, code: "IDEMPOTENCY_CONFLICT" });
+  expect(getMessageFeedback(roomId, target.id, db)).toEqual(result.feedback);
+  expect(count("group_feedback_requests")).toBe(2);
+  expect(count("group_audit_logs")).toBe(2);
+});
+
+it("评价回执拒绝非法 JSON，历史损坏或跨房跨消息的回执重放报完整性错误", () => {
+  const target = message("agent");
+  const input = feedbackInput(target);
+  const outcome = submitMessageFeedback(input, db);
+  expect(outcome.ok).toBe(true);
+  const replace = db.prepare("UPDATE group_feedback_requests SET response_json = ? WHERE message_id = ?");
+  expect(() => replace.run("{", target.id)).toThrow(/CHECK/);
+  db.exec("PRAGMA ignore_check_constraints = ON");
+  replace.run("{", target.id);
+  db.exec("PRAGMA ignore_check_constraints = OFF");
+  expect(() => submitMessageFeedback(input, db)).toThrow("评价回执存储完整性错误");
+  for (const corrupt of [
+    null, { ok: false }, { ...outcome, feedback: { ...outcome.feedback, roomId: otherRoom } },
+    { ...outcome, feedback: { ...outcome.feedback, messageId: message("agent").id } },
+    { ...outcome, feedback: { ...outcome.feedback, version: "1" } },
+  ]) {
+    replace.run(JSON.stringify(corrupt), target.id);
+    expect(() => submitMessageFeedback(input, db)).toThrow("评价回执存储完整性错误");
+  }
+  expect(getMessageFeedback(roomId, target.id, db)).toEqual(outcome.feedback);
+  expect(count("group_feedback_requests")).toBe(1);
+  expect(count("group_audit_logs")).toBe(1);
+});
+
 it("pending 绑定同房同案客户消息及领域事件，截断摘录并拒绝重复插入", () => {
   const invalid = [
     pendingInput(message("customer", { roomId: otherRoom }), { roomId }),
@@ -316,7 +408,9 @@ it("pending 绑定同房同案客户消息及领域事件，截断摘录并拒�
   ];
   for (const input of invalid) expect(() => createPendingQuestionResolution(input, db)).toThrow();
   expect(count("group_question_resolutions")).toBe(0);
-  const valid = pendingInput(message("customer"), { questionExcerpt: " \u0000" + "🚗".repeat(121) });
+  const valid = pendingInput(message("customer", { senderStandIn: "customer_stand_in" }), {
+    questionExcerpt: " \u0000" + "🚗".repeat(121),
+  });
   const created = createPendingQuestionResolution(valid, db);
   expect(created).toMatchObject({
     resolutionType: "pending", questionExcerpt: "🚗".repeat(120), knowledgeSource: "none",
@@ -333,36 +427,38 @@ it("pending 绑定同房同案客户消息及领域事件，截断摘录并拒�
 const terminalCases = [
   ["chitchat", ({ reply }) => [{ reason: "示例寒暄" }, [{ reason: " " }, { replyMessageId: reply }]]],
   ["expired", ({ handoff }) => [{ reason: "recovered_stale" }, [{ reason: null }, { handoffMessageId: handoff }]]],
-  ["case_fact", ({ reply, hidden, recalled, foreign }) => [
+  ["case_fact", ({ reply, hidden, recalled, foreign, self, customer, handoff }) => [
     { replyMessageId: reply },
-    [null, hidden, recalled, foreign].map((replyMessageId) => ({ replyMessageId })),
+    [null, hidden, recalled, foreign, self, customer, handoff].map((replyMessageId) => ({ replyMessageId })),
   ]],
-  ["knowledge_auto", ({ reply, foreign }) => [
+  ["knowledge_auto", ({ reply, foreign, self, customer }) => [
     {
-      replyMessageId: reply, knowledgeSource: "synthetic", knowledgeVersion: "示例版",
-      citationTopic: "示例主题", citationRef: "示例引用", citationLayer: "handbook",
+      replyMessageId: reply, knowledgeSource: "synthetic", knowledgeVersion: "Sample-v1.0_2",
+      citationTopic: "🚗".repeat(40), citationRef: "Sample:ABC-12", citationLayer: "handbook",
     },
-    [{ knowledgeVersion: "" }, { citationTopic: null }, { citationRef: null }, { citationLayer: "survey" },
-      { replyMessageId: null }, { replyMessageId: foreign }],
+    [{ knowledgeVersion: "!" }, { knowledgeVersion: "A".repeat(33) }, { knowledgeVersion: "A\n" },
+      { citationTopic: " " }, { citationTopic: "🚗".repeat(41) }, { citationRef: "!" },
+      { citationRef: "A".repeat(61) }, { citationRef: "A\n" }, { citationLayer: "survey" },
+      ...[undefined, "none", "broken_local", "invalid"].map((knowledgeSource) => ({ knowledgeSource })),
+      ...[null, foreign, self, customer].map((replyMessageId) => ({ replyMessageId }))],
   ]],
-  ["knowledge_gap_handoff", ({ gap, reply, hidden, recalled, foreign, prop, foreignProp }) => [
+  ["knowledge_gap_handoff", ({ gap, reply, hidden, recalled, foreign, customer, systemGap, prop }) => [
     { handoffMessageId: gap, handoffEventAt: 1200, proposalId: prop },
-    [...[null, reply, hidden, recalled, foreign].map((handoffMessageId) => ({ handoffMessageId })),
-      { handoffEventAt: 0 }, { handoffEventAt: 1.5 }, { handoffEventAt: null },
-      { proposalId: null }, { proposalId: foreignProp }],
+    [...[null, reply, hidden, recalled, foreign, customer, systemGap].map((handoffMessageId) => ({ handoffMessageId })),
+      { handoffEventAt: 0 }, { handoffEventAt: 1.5 }, { handoffEventAt: null }, { proposalId: null }],
   ]],
-  ["explicit_handover", ({ handoff, foreign, prop, foreignProp }) => [
+  ["explicit_handover", ({ handoff, foreign, hidden, recalled, self, customer, prop }) => [
     { handoffMessageId: handoff, handoffEventAt: 1200, proposalId: prop },
-    [{ handoffMessageId: null }, { handoffMessageId: foreign }, { handoffEventAt: null },
-      { proposalId: null }, { proposalId: foreignProp }],
+    [...[null, foreign, hidden, recalled, self, customer].map((handoffMessageId) => ({ handoffMessageId })),
+      { handoffEventAt: null }, { proposalId: null }],
   ]],
-  ["takeover_assist", ({ prop, foreignProp, reply }) => [
+  ["takeover_assist", ({ prop, reply, handoff }) => [
     { handoffEventAt: 1200, proposalId: prop },
-    [{ handoffEventAt: null }, { proposalId: null }, { proposalId: foreignProp }, { replyMessageId: reply }],
+    [{ handoffEventAt: null }, { proposalId: null }, { replyMessageId: reply }, { handoffMessageId: handoff }],
   ]],
-  ["repair_inquiry", ({ prop, foreignProp, reply, foreign }) => [
-    { proposalId: prop }, [{ proposalId: null }, { proposalId: foreignProp }, { proposalId: null, replyMessageId: reply },
-      { proposalId: null, reason: "case_closed_notice", replyMessageId: foreign }],
+  ["repair_inquiry", ({ prop, reply }) => [
+    { proposalId: prop }, [{ proposalId: null }, { replyMessageId: reply }, { reason: "case_closed_notice" },
+      { proposalId: null, reason: "case_closed_notice", replyMessageId: reply }],
   ]],
 ];
 
@@ -374,10 +470,23 @@ it.each(terminalCases)("%s 仅凭必填同房证据终结，重复终结无副�
   const recalled = message("agent", { body: gapBody }).id;
   db.prepare("UPDATE group_messages SET recalled_at = 1100 WHERE id = ?").run(recalled);
   const foreign = message("agent", { roomId: otherRoom, body: gapBody }).id;
+  const category = { explicit_handover: "handover", repair_inquiry: "repair_guidance",
+    knowledge_gap_handoff: "takeover_assist", takeover_assist: "takeover_assist" }[type];
   const [valid, invalid] = evidence({
     reply, gap, hidden, recalled, foreign, handoff: message("system").id,
-    prop: proposal(), foreignProp: proposal(otherRoom),
+    self: question.customerMessageId, customer: message("customer", { body: gapBody }).id,
+    systemGap: message("system", { body: gapBody }).id,
+    prop: category && proposal(question, category),
   });
+  if (category) {
+    const otherQuestion = pending();
+    for (const proposalId of [
+      proposal(otherQuestion, category), proposal(question, category, { expiresOnMessageId: null }),
+      proposal({ ...question, roomId: otherRoom }, category), proposal(question, category, { caseId: caseId(otherRoom) }),
+      proposal(question, category === "handover" ? "takeover_assist" : "handover"),
+      proposal(question, category, { evidenceJson: "[]" }),
+    ]) invalid.push({ proposalId });
+  }
   for (const patch of invalid) {
     expect(() => settle(question, type, { ...valid, ...patch })).toThrow();
     expect(getQuestionResolution(roomId, question.customerMessageId, db)).toEqual(question);
@@ -387,12 +496,26 @@ it.each(terminalCases)("%s 仅凭必填同房证据终结，重复终结无副�
   expect(settle(question, "expired", { reason: "重复提交" }))
     .toEqual({ ok: false, code: "ALREADY_SETTLED_OR_NOT_FOUND" });
   expect(getQuestionResolution(roomId, question.customerMessageId, db)).toEqual(result.resolution);
-  expect(listPendingQuestionResolutions(0, 2000, db)).toEqual([]);
+  expect(listPendingQuestionResolutions(0, 2000, db).map((row) => row.customerMessageId))
+    .not.toContain(question.customerMessageId);
+});
+
+it("本地知识直答和安安发出的显式交接均可按实据终结", () => {
+  const question = pending();
+  expect(settle(question, "knowledge_auto", {
+    replyMessageId: message("agent").id, knowledgeSource: "local", knowledgeVersion: "v1",
+    citationTopic: "合成主题", citationRef: "HB-1", citationLayer: "handbook",
+  }).ok).toBe(true);
+  const handover = pending();
+  expect(settle(handover, "explicit_handover", {
+    handoffMessageId: message("agent").id, handoffEventAt: 1200, proposalId: proposal(handover, "handover"),
+  }).ok).toBe(true);
 });
 
 it("已结案问修可以绑定同房公开说明；条件更新零行返回失败且保留 pending", () => {
   const question = pending();
   const reply = message("agent");
+  db.prepare("UPDATE group_rooms SET stage = 'closed' WHERE id = ?").run(roomId);
   db.exec(`
     CREATE TRIGGER ignore_terminal BEFORE UPDATE ON group_question_resolutions
     BEGIN SELECT RAISE(IGNORE); END;
@@ -402,6 +525,46 @@ it("已结案问修可以绑定同房公开说明；条件更新零行返回失�
   expect(getQuestionResolution(roomId, question.customerMessageId, db)).toEqual(question);
   db.exec("DROP TRIGGER ignore_terminal");
   expect(settle(question, "repair_inquiry", patch)).toMatchObject({ ok: true, resolution: patch });
+});
+
+it("旅程结案事件决定问修分支，拒绝旧推修提案及无效结案回复", () => {
+  const open = pending();
+  expect(settle(open, "repair_inquiry", { proposalId: proposal(open, "repair_referral") }).ok).toBe(true);
+  const question = pending();
+  db.prepare("INSERT INTO group_journeys VALUES (?, ?, ?)")
+    .run(roomId, "合成报案", JSON.stringify({ events: [{ key: "closed" }] }));
+  expect(() => settle(question, "repair_inquiry", { proposalId: proposal(question, "repair_referral") })).toThrow();
+  const reply = message("agent");
+  expect(() => settle(question, "repair_inquiry", { replyMessageId: reply.id })).toThrow();
+  for (const replyMessageId of [question.customerMessageId, message("customer").id,
+    message("agent", { roomId: otherRoom }).id, message("agent", { visibility: "internal" }).id]) {
+    expect(() => settle(question, "repair_inquiry", { reason: "case_closed_notice", replyMessageId })).toThrow();
+  }
+  expect(settle(question, "repair_inquiry", { reason: "case_closed_notice", replyMessageId: reply.id }).ok).toBe(true);
+});
+
+it("M4 预读后先终结的裁定由 UPDATE 的 pending 条件保护", () => {
+  const question = pending();
+  const prepare = db.prepare.bind(db);
+  const competing = prepare(`
+    UPDATE group_question_resolutions SET resolution_type = 'expired', reason = 'recovered_stale', updated_at = 1250
+    WHERE room_id = ? AND customer_message_id = ?
+  `);
+  vi.spyOn(db, "prepare").mockImplementationOnce((sql) => {
+    const statement = prepare(sql);
+    const get = statement.get.bind(statement);
+    vi.spyOn(statement, "get").mockImplementationOnce((...params) => {
+      const before = get(...params);
+      expect(competing.run(roomId, question.customerMessageId).changes).toBe(1);
+      return before;
+    });
+    return statement;
+  });
+  expect(settle(question, "chitchat", { reason: "合成寒暄" }))
+    .toEqual({ ok: false, code: "ALREADY_SETTLED_OR_NOT_FOUND" });
+  expect(getQuestionResolution(roomId, question.customerMessageId, db)).toEqual({
+    ...question, resolutionType: "expired", reason: "recovered_stale", updatedAt: 1250,
+  });
 });
 
 it("上游事务失败可一起回滚客户消息、领域事件、回复与裁定", () => {
@@ -418,11 +581,11 @@ it("上游事务失败可一起回滚客户消息、领域事件、回复与裁�
 function linkPair() {
   const q1 = message("customer");
   const q2 = message("customer");
-  const prop = proposal();
   // 原消息先 Q1 后 Q2，裁定记录故意逆序写入，时间完全相同。
-  for (const question of [q2, q1]) {
-    settle(createPendingQuestionResolution(pendingInput(question), db), "takeover_assist", {
-      handoffEventAt: 1000, proposalId: prop,
+  for (const customer of [q2, q1]) {
+    const question = createPendingQuestionResolution(pendingInput(customer), db);
+    settle(question, "takeover_assist", {
+      handoffEventAt: 1000, proposalId: proposal(question),
     });
   }
   return { q1, q2 };
@@ -439,6 +602,19 @@ it("同毫秒且裁定逆序时默认只回填 Q2，重复同一回复不会误�
   expect(link(reply)).toBeNull();
   expect(getQuestionResolution(roomId, q1.id, db).humanReplyMessageId).toBeNull();
   expect(getQuestionResolution(roomId, q2.id, db).humanReplyMessageId).toBe(reply.id);
+});
+
+it("回复先写时两种关联都拒绝同毫秒后写的问题，只按实际回复时间记账", () => {
+  const earlyReply = message("adjuster");
+  const { q1, q2 } = linkPair();
+  expect(link(earlyReply)).toBeNull();
+  expect(link(earlyReply, { targetCustomerMessageId: q1.id, replyAt: 2000 })).toBeNull();
+  const sameMillisecond = message("adjuster");
+  expect(link(sameMillisecond, { replyAt: undefined })?.customerMessageId).toBe(q2.id);
+  const later = message("adjuster", { createdAt: 1500 });
+  expect(() => link(later, { replyAt: 1499 })).toThrow("人工回应实际时间");
+  expect(getQuestionResolution(roomId, q1.id, db).humanReplyMessageId).toBeNull();
+  expect(link(later, { replyAt: 3000 })).toMatchObject({ customerMessageId: q1.id, updatedAt: 1500 });
 });
 
 it("提案锚点精准回填 Q1，拒绝覆盖、未来锚点、跨房以及无效人工消息", () => {
@@ -464,7 +640,7 @@ it("默认回填跳过较新且不符合裁定、时间或房间条件的消息"
   const ordinary = createPendingQuestionResolution(pendingInput(message("customer", { createdAt: 1100 })), db);
   settle(ordinary, "chitchat", { reason: "合成寒暄" });
   const future = createPendingQuestionResolution(pendingInput(message("customer", { createdAt: 1700 })), db);
-  settle(future, "takeover_assist", { handoffEventAt: 1700, proposalId: `合成提案-${roomId}` });
+  settle(future, "takeover_assist", { handoffEventAt: 1700, proposalId: proposal(future) });
   createPendingQuestionResolution(pendingInput(message("customer", { createdAt: 1300, roomId: otherRoom })), db);
   const reply = message("adjuster", { createdAt: 1500 });
   expect(link(reply)?.customerMessageId).toBe(q2.id);
@@ -473,14 +649,14 @@ it("默认回填跳过较新且不符合裁定、时间或房间条件的消息"
   }
 });
 
-it("独立 SQLite 连接竞争同一提案锚点，只允许一个人工回应落盘", async () => {
+it("手动默认引用与提案显式锚点竞争同一问，未引用的独立回复才可回填上一问", async () => {
   db.close();
   files = mkdtempSync(join(tmpdir(), "claimagent-v5-synthetic-"));
   const path = join(files, "store.sqlite");
   db = new DatabaseSync(path);
   initialize();
   const { q1, q2 } = linkPair();
-  const first = message("adjuster", { createdAt: 1500 });
+  const first = message("adjuster", { createdAt: 1500, replyToId: q2.id });
   const second = message("adjuster", { createdAt: 1500 });
   const script = `
     import { DatabaseSync } from "node:sqlite";
@@ -493,14 +669,17 @@ it("独立 SQLite 连接竞争同一提案锚点，只允许一个人工回应�
     } finally { db.close(); }
   `;
   const run = promisify(execFile);
-  const results = await Promise.all([first, second].map((reply) => run(process.execPath, [
+  const results = await Promise.all([first, second].map((reply, index) => run(process.execPath, [
     "--import", "tsx", "--input-type=module", "-e", script, path,
-    JSON.stringify({ roomId, humanReplyMessageId: reply.id, targetCustomerMessageId: q2.id, replyAt: 1500 }),
+    JSON.stringify({ roomId, humanReplyMessageId: reply.id, targetCustomerMessageId: index ? q2.id : undefined, replyAt: 1500 }),
   ])));
   const winner = getQuestionResolution(roomId, q2.id, db).humanReplyMessageId;
   expect([first.id, second.id]).toContain(winner);
   expect(results.map(({ stdout }) => stdout)).toEqual(expect.arrayContaining([winner, "合成竞争未命中"]));
+  expect(link(first)).toBeNull();
   expect(getQuestionResolution(roomId, q1.id, db).humanReplyMessageId).toBeNull();
+  const independent = message("adjuster", { createdAt: 1500 });
+  expect(link(independent)).toMatchObject({ customerMessageId: q1.id, humanReplyMessageId: independent.id });
 });
 
 const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -510,11 +689,11 @@ const marker = {
   contentSha256: sha256, verifiedByServer: true,
 };
 
-function media(verification = marker) {
-  return saveMedia({
-    roomId, uploaderRole: "customer", buffer: image,
-    meta: verification === null ? undefined : { source: "upload", syntheticVerification: verification },
-  }).id;
+function media(patch = {}) {
+  return saveVerifiedSyntheticMedia({
+    roomId, uploaderRole: "customer", buffer: image, meta: { source: "camera" },
+    source: marker.source, assetKind: marker.assetKind, sampleId: marker.sampleId, ...patch,
+  }, db).id;
 }
 
 it("严格解析媒体批准元数据，历史缺失与非法字段均拒绝", () => {
@@ -549,19 +728,42 @@ it("服务器合成媒体须同房公开绑定且字节完整，篡改后拒绝"
 });
 
 it("受管清单须命中当前集合，普通及伪造上传、损坏元数据不可披露", () => {
-  const managed = media({ ...marker, source: "managed_synthetic_manifest", assetKind: "closeup_clear" });
-  const normal = media(null);
-  const forged = media({ ...marker, verifiedByServer: "true" });
-  message("customer", { mediaIds: [managed, normal, forged] });
   const allowed = new Set([sha256]);
+  const manifest = { source: "managed_synthetic_manifest", assetKind: "closeup_clear" };
+  expect(() => media({ ...manifest, allowedManifestHashes: new Set() })).toThrow("批准依据无效");
+  const managed = media({ ...manifest, allowedManifestHashes: allowed });
+  const upload = { roomId, uploaderRole: "customer", buffer: image };
+  expect(() => saveMedia({ ...upload, meta: { source: "camera", syntheticVerification: marker } }, db))
+    .toThrow("不接受合成批准标记");
+  const normal = saveMedia({ ...upload, meta: { source: "gallery", sampleId: marker.sampleId } }, db).id;
+  expect(count("group_media")).toBe(2);
+  message("customer", { mediaIds: [managed, normal] });
   expect(verifyStoredMediaSyntheticIntegrity(roomId, managed, allowed, db)?.verification.source)
     .toBe("managed_synthetic_manifest");
   expect(verifyStoredMediaSyntheticIntegrity(roomId, managed, new Set(), db)).toBeNull();
   expect(verifyStoredMediaSyntheticIntegrity(roomId, managed, undefined, db)).toBeNull();
   expect(verifyStoredMediaSyntheticIntegrity(roomId, normal, allowed, db)).toBeNull();
-  expect(verifyStoredMediaSyntheticIntegrity(roomId, forged, allowed, db)).toBeNull();
-  db.prepare("UPDATE group_media SET meta_json = ? WHERE id = ?").run("{", forged);
-  expect(verifyStoredMediaSyntheticIntegrity(roomId, forged, allowed, db)).toBeNull();
+  db.prepare("UPDATE group_media SET meta_json = ? WHERE id = ?").run("{", managed);
+  expect(verifyStoredMediaSyntheticIntegrity(roomId, managed, allowed, db)).toBeNull();
+});
+
+it("合成媒体的存储 MIME 必须在图片白名单内且与字节签名一致", () => {
+  const id = media();
+  message("customer", { mediaIds: [id] });
+  expect(verifyStoredMediaSyntheticIntegrity(roomId, id, undefined, db)?.mimeType).toBe("image/png");
+  const changeMime = db.prepare("UPDATE group_media SET mime_type = ? WHERE id = ?");
+  for (const mime of ["text/html", "image/gif"]) {
+    changeMime.run(mime, id);
+    expect(verifyStoredMediaSyntheticIntegrity(roomId, id, undefined, db)).toBeNull();
+  }
+});
+
+it("M3 公开消息仅引用 MED-10 时不得披露 MED-1", () => {
+  db.prepare("UPDATE group_media SET id = 'MED-1' WHERE id = ?").run(media());
+  message("customer", { mediaIds: ["MED-10"] });
+  expect(verifyStoredMediaSyntheticIntegrity(roomId, "MED-1", undefined, db)).toBeNull();
+  message("customer", { mediaIds: ["MED-1"] });
+  expect(verifyStoredMediaSyntheticIntegrity(roomId, "MED-1", undefined, db)?.id).toBe("MED-1");
 });
 
 it("审计故障使评价与回执一起回滚，嵌套事务只撤销当前操作", () => {
@@ -589,6 +791,42 @@ it("审计故障使评价与回执一起回滚，嵌套事务只撤销当前操�
   expect(submitMessageFeedback(b, db)).toMatchObject({ ok: true, feedback: { version: 2 } });
   db.exec("ROLLBACK");
   expect(getMessageFeedback(roomId, target.id, db)).toEqual(first.feedback);
+  expect(count("group_feedback_requests")).toBe(1);
+  expect(count("group_audit_logs")).toBe(1);
+});
+
+it.each([
+  ["评价新增", "INSERT ON group_message_feedback"],
+  ["评价更新", "UPDATE ON group_message_feedback"],
+  ["评价回执写入", "INSERT ON group_feedback_requests"],
+  ["审计写入", "INSERT ON group_audit_logs"],
+])("%s 被 RAISE(IGNORE) 跳过时评价主表、回执与审计全回滚", (name, operation) => {
+  const target = message("agent");
+  const input = feedbackInput(target);
+  const updating = operation.startsWith("UPDATE");
+  const baseline = updating ? submitMessageFeedback(input, db).feedback : null;
+  const change = updating ? { ...input, requestId: "合成请求-B", expectedVersion: 1, sentiment: "down" } : input;
+  db.exec(`CREATE TRIGGER ignore_feedback BEFORE ${operation} BEGIN SELECT RAISE(IGNORE); END`);
+  expect(() => submitMessageFeedback(change, db)).toThrow(`${name}未影响恰好一行`);
+  expect(getMessageFeedback(roomId, target.id, db)).toEqual(baseline);
+  expect(count("group_message_feedback")).toBe(updating ? 1 : 0);
+  expect(count("group_feedback_requests")).toBe(updating ? 1 : 0);
+  expect(count("group_audit_logs")).toBe(updating ? 1 : 0);
+  db.exec("DROP TRIGGER ignore_feedback");
+  expect(submitMessageFeedback(change, db)).toMatchObject({ ok: true, feedback: { version: updating ? 2 : 1 } });
+});
+
+it("评价更新的版本条件防止覆盖预读后变更的版本", () => {
+  const target = message("agent");
+  const input = feedbackInput(target);
+  const baseline = submitMessageFeedback(input, db).feedback;
+  vi.spyOn(Date, "now").mockImplementationOnce(() => {
+    db.prepare("UPDATE group_message_feedback SET version = 2 WHERE id = ?").run(baseline.id);
+    return baseline.updatedAt + 1;
+  });
+  expect(() => submitMessageFeedback({ ...input, requestId: "合成请求-B", sentiment: "down", expectedVersion: 1 }, db))
+    .toThrow("评价更新未影响恰好一行");
+  expect(getMessageFeedback(roomId, target.id, db)).toEqual(baseline);
   expect(count("group_feedback_requests")).toBe(1);
   expect(count("group_audit_logs")).toBe(1);
 });

@@ -272,7 +272,7 @@ export function initGroupStore(dbInput?: DatabaseSync): void {
       actor_role TEXT NOT NULL CHECK (actor_role = 'customer'),
       request_id TEXT NOT NULL,
       payload_hash TEXT NOT NULL,
-      response_json TEXT NOT NULL,
+      response_json TEXT NOT NULL CHECK (json_valid(response_json)),
       created_at INTEGER NOT NULL,
       PRIMARY KEY (room_id, message_id, actor_role, request_id)
     );
@@ -713,8 +713,9 @@ export function appendMessage(input: {
 }): { message: GroupMessage; deduplicated: boolean } {
   const db = getDb();
   const txn = input.clientTxnId?.trim() || null;
-  const senderStandIn = input.senderStandIn ?? null;
-  if (senderStandIn !== null && !messageStandIns.includes(senderStandIn)) {
+  const senderStandIn = input.senderStandIn ?? "unknown";
+  const allowedStandIns: readonly MessageStandInSource[] = input.senderRole === "customer" ? customerStandIns : messageStandIns;
+  if (!allowedStandIns.includes(senderStandIn)) {
     throw new Error("消息来源无效");
   }
 
@@ -786,12 +787,48 @@ export function markMessagesRead(roomId: string, role: GroupRole, messageIds: st
   return count;
 }
 
-export function saveMedia(input: {
+interface SaveMediaInput {
   roomId: string;
   uploaderRole: GroupRole;
   buffer: Buffer;
-  meta?: GroupMediaMeta;
-}): { id: string; mimeType: string } {
+  meta?: Omit<GroupMediaMeta, "syntheticVerification"> & { syntheticVerification?: never };
+}
+
+export function saveMedia(input: SaveMediaInput, dbInput?: DatabaseSync): { id: string; mimeType: string } {
+  const metaJson = ordinaryMediaMetaJson(input.meta);
+  return insertMedia(input, metaJson, dbInput ?? getDb());
+}
+
+function ordinaryMediaMetaJson(meta: SaveMediaInput["meta"]): string | null {
+  const metaJson = meta ? JSON.stringify(meta) : null;
+  const serialized = metaJson == null ? null : parseStoredJson(metaJson);
+  if ((meta && "syntheticVerification" in meta) || (isRecord(serialized) && "syntheticVerification" in serialized)) {
+    throw new Error("通用媒体保存不接受合成批准标记");
+  }
+  return metaJson;
+}
+
+/** 仅由服务端样例生成器或受管清单写入路径调用。 */
+export function saveVerifiedSyntheticMedia(input: SaveMediaInput &
+  Pick<SyntheticMediaVerification, "assetKind" | "sampleId"> & (
+    | { source: "server_generated_sample" }
+    | { source: "managed_synthetic_manifest"; allowedManifestHashes: ReadonlySet<string> }
+  ), dbInput?: DatabaseSync): { id: string; mimeType: string } {
+  const meta = parseStoredJson(ordinaryMediaMetaJson(input.meta));
+  const contentSha256 = crypto.createHash("sha256").update(input.buffer).digest("hex");
+  const syntheticVerification = parseSyntheticMediaVerification({
+    syntheticVerification: {
+      source: input.source, assetKind: input.assetKind, sampleId: input.sampleId, contentSha256, verifiedByServer: true,
+    },
+  });
+  if (!syntheticVerification || (input.source === "managed_synthetic_manifest" &&
+      !input.allowedManifestHashes?.has(contentSha256))) {
+    throw new Error("合成媒体批准依据无效");
+  }
+  return insertMedia(input, JSON.stringify({ ...(isRecord(meta) ? meta : {}), syntheticVerification }), dbInput ?? getDb());
+}
+
+function insertMedia(input: SaveMediaInput, metaJson: string | null, db: DatabaseSync): { id: string; mimeType: string } {
   const mimeType = detectImageMime(input.buffer);
   if (!mimeType) {
     throw Object.assign(new Error("仅支持 JPEG / PNG / WebP / GIF 图片"), { status: 415 });
@@ -800,7 +837,7 @@ export function saveMedia(input: {
     throw Object.assign(new Error("单张图片大小不得超过 5MB"), { status: 413 });
   }
   const id = "MED-" + crypto.randomUUID();
-  getDb()
+  db
     .prepare(
       `INSERT INTO group_media (id, room_id, uploader_role, mime_type, data, meta_json, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -811,7 +848,7 @@ export function saveMedia(input: {
       input.uploaderRole,
       mimeType,
       input.buffer,
-      input.meta ? JSON.stringify(input.meta) : null,
+      metaJson,
       Date.now(),
     );
   return { id, mimeType };
@@ -915,7 +952,7 @@ export function appendAuditLog(input: {
 }, dbInput?: DatabaseSync): GroupAuditLog {
   const id = "AUD-" + crypto.randomUUID();
   const now = Date.now();
-  (dbInput ?? getDb())
+  const result = (dbInput ?? getDb())
     .prepare(
       `INSERT INTO group_audit_logs (
         id, room_id, category, rule_id, effect, summary, detail_json, saved_amount, created_at
@@ -932,6 +969,7 @@ export function appendAuditLog(input: {
       input.savedAmount ?? 0,
       now,
     );
+  requireSingleWrite(result, "审计写入");
   return {
     id,
     roomId: input.roomId,
@@ -1132,7 +1170,13 @@ export function sanitizeUserTextForStorage(raw: string, maxLen: number):
     char === "\n" || char === "\t" ? char : "",
   ).trim();
   const normalized = text.normalize("NFKC");
-  if (/(?<!\d)1[3-9]\d{9}(?!\d)|share_token\s*=|\bshr-[\p{L}\p{N}_-]+|\/Users\/[^/\r\n]+\/|[〔【\[]20\d{2}[〕】\]]\s*\d+\s*号/iu.test(normalized)) {
+  const sensitivePatterns = [
+    /(?<!\d)1[3-9]\d(?:[\s-]\d{4}[\s-]\d{4}|\d{8})(?!\d)/u,
+    /share_token\s*=|shr-[A-Za-z0-9]{12,}|\bshr-[\p{L}\p{N}_-]+/iu,
+    /\/Users\/(?:[A-Za-z0-9._-]+(?:\/|$)|[^/\r\n]+\/)|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+/iu,
+    /[〔【\[]20\d{2}[〕】\]]\s*第?\d+\s*号/u,
+  ];
+  if (sensitivePatterns.some((pattern) => pattern.test(normalized))) {
     return { ok: false, reason: "内容含敏感特征" };
   }
   if ([...text].length > maxLen) return { ok: false, reason: "内容超过长度上限" };
@@ -1145,6 +1189,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonBlank(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+function parseStoredJson(raw: unknown): unknown {
+  if (typeof raw !== "string") return null;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 export function parseSyntheticMediaVerification(meta: unknown): SyntheticMediaVerification | null {
@@ -1180,21 +1233,17 @@ export function verifyStoredMediaSyntheticIntegrity(
     )
   `).get(roomId, mediaId);
   if (!row || typeof row.meta_json !== "string" || !(row.data instanceof Uint8Array)) return null;
-  let meta: unknown;
-  try {
-    meta = JSON.parse(row.meta_json);
-  } catch {
-    return null;
-  }
-  const verification = parseSyntheticMediaVerification(meta);
+  const verification = parseSyntheticMediaVerification(parseStoredJson(row.meta_json));
   if (!verification) return null;
   const data = Buffer.from(row.data);
+  const mimeType = detectImageMime(data);
+  if (!mimeType || mimeType !== row.mime_type) return null;
   const contentSha256 = crypto.createHash("sha256").update(data).digest("hex");
   if (contentSha256 !== verification.contentSha256) return null;
   if (verification.source === "managed_synthetic_manifest" && !allowedManifestHashes?.has(contentSha256)) {
     return null;
   }
-  return { id: String(row.id), mimeType: String(row.mime_type), data, verification };
+  return { id: String(row.id), mimeType, data, verification };
 }
 
 const feedbackColumns = `
@@ -1203,6 +1252,28 @@ const feedbackColumns = `
   actor_stand_in AS actorStandIn, message_stand_in AS messageStandIn,
   created_at AS createdAt, updated_at AS updatedAt
 `;
+
+function requireSingleWrite(result: unknown, operation: string): void {
+  if (!isRecord(result) || Number(result.changes) !== 1) throw new Error(`${operation}未影响恰好一行`);
+}
+
+function readFeedbackReceipt(raw: unknown, roomId: string, messageId: string): MessageFeedbackRecord {
+  const receipt = parseStoredJson(raw);
+  const feedback = isRecord(receipt) ? receipt.feedback : null;
+  if (!isRecord(receipt) || receipt.ok !== true || receipt.idempotentReplay !== false ||
+      !isRecord(feedback) || !isNonBlank(feedback.id) || feedback.roomId !== roomId || feedback.messageId !== messageId ||
+      feedback.actorRole !== "customer" || (feedback.targetSenderRole !== "agent" && feedback.targetSenderRole !== "adjuster") ||
+      (feedback.sentiment !== null && feedback.sentiment !== "up" && feedback.sentiment !== "down") ||
+      typeof feedback.comment !== "string" || [...feedback.comment].length > 200 ||
+      (feedback.sentiment === null && !isNonBlank(feedback.comment)) ||
+      typeof feedback.version !== "number" || !Number.isSafeInteger(feedback.version) || feedback.version < 1 ||
+      !customerStandIns.some((source) => source === feedback.actorStandIn) ||
+      !messageStandIns.some((source) => source === feedback.messageStandIn) ||
+      !Number.isSafeInteger(feedback.createdAt) || !Number.isSafeInteger(feedback.updatedAt)) {
+    throw new Error("评价回执存储完整性错误");
+  }
+  return feedback as unknown as MessageFeedbackRecord;
+}
 
 export function listRoomMessageFeedback(roomId: string, dbInput?: DatabaseSync): MessageFeedbackRecord[] {
   return (dbInput ?? getDb()).prepare(`
@@ -1250,8 +1321,7 @@ export function submitMessageFeedback(
       if (receipt.payload_hash !== payloadHash) {
         return { ok: false, status: 409, code: "IDEMPOTENCY_CONFLICT", message: "请求号已用于不同评价" };
       }
-      const original = JSON.parse(String(receipt.response_json)) as Extract<SubmitMessageFeedbackOutcome, { ok: true }>;
-      return { ...original, idempotentReplay: true };
+      return { ok: true, idempotentReplay: true, feedback: readFeedbackReceipt(receipt.response_json, roomId, messageId) };
     }
 
     if (!db.prepare("SELECT 1 FROM group_rooms WHERE id = ?").get(roomId)) {
@@ -1274,26 +1344,29 @@ export function submitMessageFeedback(
     const version = existing ? existing.version + 1 : 1;
     const comment = cleaned.text;
     if (existing) {
-      db.prepare(`
+      const result = db.prepare(`
         UPDATE group_message_feedback SET sentiment = ?, comment = ?, version = ?, actor_stand_in = ?, updated_at = ?
-        WHERE id = ?
-      `).run(sentiment, comment, version, actorStandIn, now, existing.id);
+        WHERE room_id = ? AND message_id = ? AND actor_role = 'customer' AND version = ?
+      `).run(sentiment, comment, version, actorStandIn, now, roomId, messageId, existing.version);
+      requireSingleWrite(result, "评价更新");
     } else {
-      db.prepare(`
+      const result = db.prepare(`
         INSERT INTO group_message_feedback (
           id, room_id, message_id, actor_role, target_sender_role, sentiment, comment, version,
           actor_stand_in, message_stand_in, created_at, updated_at
         ) VALUES (?, ?, ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?)
       `).run("FDB-" + crypto.randomUUID(), roomId, messageId, target.sender_role, sentiment, comment, version,
         actorStandIn, target.sender_stand_in ?? "unknown", now, now);
+      requireSingleWrite(result, "评价新增");
     }
 
     const feedback = getMessageFeedback(roomId, messageId, db)!;
     const outcome = { ok: true, idempotentReplay: false, feedback } as const;
-    db.prepare(`
+    const receiptWrite = db.prepare(`
       INSERT INTO group_feedback_requests (room_id, message_id, actor_role, request_id, payload_hash, response_json, created_at)
       VALUES (?, ?, 'customer', ?, ?, ?, ?)
     `).run(roomId, messageId, requestId, payloadHash, JSON.stringify(outcome), now);
+    requireSingleWrite(receiptWrite, "评价回执写入");
     appendAuditLog({
       roomId, category: "hitl", ruleId: "MESSAGE_FEEDBACK",
       effect: existing ? "updated" : "created", summary: "客户逐条评价",
@@ -1347,13 +1420,18 @@ export function createPendingQuestionResolution(
 ): QuestionResolutionRecord {
   const db = dbInput ?? getDb();
   return withGroupWrite(db, () => {
-    const { roomId, customerMessageId, domainEventId, actorStandIn } = input;
+    const { roomId, customerMessageId, domainEventId } = input;
     const referenceMessageId = input.referenceMessageId ?? customerMessageId;
     const customer = db.prepare(`
-      SELECT r.case_id FROM group_messages m JOIN group_rooms r ON r.id = m.room_id
+      SELECT r.case_id, m.sender_stand_in FROM group_messages m JOIN group_rooms r ON r.id = m.room_id
       WHERE m.id = ? AND m.room_id = ? AND m.sender_role = 'customer'
     `).get(customerMessageId, roomId);
     if (!customer) throw new Error("本房间没有该客户消息");
+    const actorStandIn = customer.sender_stand_in ?? "unknown";
+    if (!customerStandIns.some((source) => source === actorStandIn) ||
+        (input.actorStandIn !== undefined && input.actorStandIn !== actorStandIn)) {
+      throw new Error("逐问来源须与客户消息的固化来源一致");
+    }
     const event = db.prepare(`
       SELECT payload_json FROM domain_events
       WHERE event_id = ? AND room_id = ? AND case_id = ? AND type = 'customer.message'
@@ -1384,56 +1462,71 @@ export function createPendingQuestionResolution(
   });
 }
 
+function isQuestionRoomClosed(roomId: string, db: DatabaseSync): boolean {
+  const room = db.prepare(`
+    SELECT r.stage, j.state_json FROM group_rooms r LEFT JOIN group_journeys j ON j.room_id = r.id
+    WHERE r.id = ?
+  `).get(roomId);
+  if (room?.stage === "closed") return true;
+  if (room?.state_json == null) return false;
+  const state = parseStoredJson(room.state_json);
+  if (!isRecord(state) || !Array.isArray(state.events)) throw new Error("旅程状态存储完整性错误");
+  return state.events.some((event) => isRecord(event) && event.key === "closed");
+}
+
 function validateQuestionEvidence(input: SettleQuestionResolutionInput, db: DatabaseSync): void {
-  const { roomId, resolutionType, reason, replyMessageId, handoffMessageId, handoffEventAt, proposalId } = input;
+  const { roomId, customerMessageId, resolutionType, reason, replyMessageId, handoffMessageId, handoffEventAt, proposalId } = input;
   const publicMessage = db.prepare(`
-    SELECT body FROM group_messages
-    WHERE room_id = ? AND id = ? AND visibility = 'all' AND recalled_at IS NULL
+    SELECT body, sender_role FROM group_messages
+    WHERE room_id = ? AND id = ? AND id <> ? AND visibility = 'all' AND recalled_at IS NULL
   `);
-  if (replyMessageId != null && !publicMessage.get(roomId, replyMessageId)) {
-    throw new Error("回复须为同房公开未撤回消息");
-  }
-  if (handoffMessageId != null && !db.prepare(`
-    SELECT 1 FROM group_messages WHERE room_id = ? AND id = ?
-  `).get(roomId, handoffMessageId)) {
-    throw new Error("交接消息须属于本房间");
-  }
-  if (proposalId != null && !db.prepare(`
-    SELECT 1 FROM agent_proposals p JOIN group_rooms r ON p.room_id = r.id AND p.case_id = r.case_id
-    WHERE p.room_id = ? AND p.proposal_id = ?
-  `).get(roomId, proposalId)) {
-    throw new Error("提案须属于本房间及案件");
-  }
+  const hasAgentReply = isNonBlank(replyMessageId) &&
+    publicMessage.get(roomId, replyMessageId, customerMessageId)?.sender_role === "agent";
+  const handoff = isNonBlank(handoffMessageId) ? publicMessage.get(roomId, handoffMessageId, customerMessageId) : undefined;
+  const proposal = isNonBlank(proposalId) ? db.prepare(`
+    SELECT p.evidence_json FROM agent_proposals p JOIN group_rooms r ON p.room_id = r.id AND p.case_id = r.case_id
+    WHERE p.room_id = ? AND p.proposal_id = ? AND p.expires_on_message_id = ?
+  `).get(roomId, proposalId, customerMessageId) : undefined;
+  const evidence = parseStoredJson(proposal?.evidence_json);
+  const category = isRecord(evidence) && isRecord(evidence.meta) ? evidence.meta.category : null;
   if (handoffEventAt != null && (!Number.isSafeInteger(handoffEventAt) || handoffEventAt <= 0)) {
     throw new Error("交接时间须为正整数");
   }
 
+  const noHandoff = handoffMessageId == null && handoffEventAt == null;
   let valid: boolean;
   switch (resolutionType) {
     case "chitchat":
     case "expired":
-      valid = isNonBlank(reason) && replyMessageId == null && handoffMessageId == null &&
-        handoffEventAt == null && proposalId == null;
+      valid = isNonBlank(reason) && replyMessageId == null && noHandoff && proposalId == null;
       break;
     case "case_fact":
-      valid = isNonBlank(replyMessageId);
+      valid = hasAgentReply && noHandoff && proposalId == null;
       break;
     case "knowledge_auto":
-      valid = isNonBlank(replyMessageId) && isNonBlank(input.knowledgeVersion) &&
-        isNonBlank(input.citationTopic) && isNonBlank(input.citationRef) && input.citationLayer === "handbook";
+      valid = hasAgentReply && noHandoff && proposalId == null &&
+        (input.knowledgeSource === "local" || input.knowledgeSource === "synthetic") &&
+        typeof input.knowledgeVersion === "string" && /^[a-z0-9._-]{1,32}$/i.test(input.knowledgeVersion) &&
+        isNonBlank(input.citationTopic) && [...input.citationTopic].length <= 40 &&
+        typeof input.citationRef === "string" && /^[A-Za-z0-9:-]{1,60}$/.test(input.citationRef) &&
+        input.citationLayer === "handbook";
       break;
     case "knowledge_gap_handoff":
-      valid = isNonBlank(handoffMessageId) && handoffEventAt != null && isNonBlank(proposalId) &&
-        publicMessage.get(roomId, handoffMessageId)?.body === "我的知识不足以回答您的问题，已请专属理赔管家为您回复。";
+      valid = replyMessageId == null && handoffEventAt != null && category === "takeover_assist" &&
+        handoff?.sender_role === "agent" && handoff.body === "我的知识不足以回答您的问题，已请专属理赔管家为您回复。";
       break;
     case "explicit_handover":
-      valid = isNonBlank(handoffMessageId) && handoffEventAt != null && isNonBlank(proposalId);
+      valid = replyMessageId == null && handoffEventAt != null && category === "handover" &&
+        (handoff?.sender_role === "system" || handoff?.sender_role === "agent");
       break;
     case "takeover_assist":
-      valid = handoffEventAt != null && isNonBlank(proposalId) && replyMessageId == null;
+      valid = handoffEventAt != null && category === "takeover_assist" && replyMessageId == null && handoffMessageId == null;
       break;
     case "repair_inquiry":
-      valid = isNonBlank(proposalId) || (reason === "case_closed_notice" && isNonBlank(replyMessageId));
+      valid = noHandoff && (isQuestionRoomClosed(roomId, db)
+        ? reason === "case_closed_notice" && hasAgentReply && proposalId == null
+        : reason !== "case_closed_notice" && replyMessageId == null &&
+          (category === "repair_guidance" || category === "repair_referral"));
       break;
     default:
       throw new Error("逐问裁定终态无效");
@@ -1474,42 +1567,54 @@ export function linkHumanReplyToQuestion(
 ): QuestionResolutionRecord | null {
   const db = dbInput ?? getDb();
   return withGroupWrite(db, () => {
-    const { roomId, humanReplyMessageId, replyAt, targetCustomerMessageId } = input;
+    const { roomId, humanReplyMessageId, replyAt } = input;
     const reply = db.prepare(`
-      SELECT created_at FROM group_messages
-      WHERE room_id = ? AND id = ? AND visibility = 'all' AND recalled_at IS NULL AND sender_role = 'adjuster'
-    `).get(roomId, humanReplyMessageId);
-    if (!reply || !Number.isSafeInteger(replyAt)) throw new Error("人工回应须为同房公开未撤回的顾问消息");
-    const cutoff = Math.min(replyAt, Number(reply.created_at));
+      SELECT id, room_id, sender_role, visibility, recalled_at, created_at, rowid, reply_to_id
+      FROM group_messages WHERE id = ? AND room_id = ?
+    `).get(humanReplyMessageId, roomId);
+    if (!reply || reply.sender_role !== "adjuster" || reply.visibility !== "all" || reply.recalled_at !== null) {
+      throw new Error("人工回应须为同房公开未撤回的顾问消息");
+    }
+    const replyCreatedAt = Number(reply.created_at);
+    if (replyAt !== undefined && (!Number.isSafeInteger(replyAt) || replyCreatedAt > replyAt)) {
+      throw new Error("人工回应实际时间晚于所声明时间或时间无效");
+    }
 
     // 同一回应重试时不可转绑较早的待回填问题。
     if (db.prepare(`
       SELECT 1 FROM group_question_resolutions WHERE room_id = ? AND human_reply_message_id = ?
     `).get(roomId, humanReplyMessageId)) return null;
 
+    // 手动引用客户消息时固定目标，竞争失败后不转填其他问题。
+    const referencedCustomer = reply.reply_to_id == null ? undefined : db.prepare(`
+      SELECT id FROM group_messages WHERE id = ? AND room_id = ? AND sender_role = 'customer'
+    `).get(reply.reply_to_id, roomId);
+    const targetCustomerMessageId = input.targetCustomerMessageId ?? referencedCustomer?.id;
+    const beforeReply = "(m.created_at < ? OR (m.created_at = ? AND m.rowid < ?))";
+    const orderBound = [replyCreatedAt, replyCreatedAt, reply.rowid] as const;
     const target = targetCustomerMessageId !== undefined
       ? db.prepare(`
-          SELECT id AS customer_message_id FROM group_messages
-          WHERE room_id = ? AND id = ? AND sender_role = 'customer' AND created_at <= ?
-        `).get(roomId, targetCustomerMessageId, cutoff)
+          SELECT m.id AS customer_message_id FROM group_messages m
+          WHERE m.room_id = ? AND m.id = ? AND m.sender_role = 'customer' AND ${beforeReply}
+        `).get(roomId, targetCustomerMessageId, ...orderBound)
       : db.prepare(`
           SELECT q.customer_message_id
           FROM group_question_resolutions q
           JOIN group_messages m ON m.id = q.customer_message_id AND m.room_id = q.room_id
           WHERE q.room_id = ?
-            AND m.created_at <= ?
+            AND ${beforeReply}
             AND q.resolution_type IN ('knowledge_gap_handoff', 'explicit_handover', 'takeover_assist')
             AND q.human_reply_message_id IS NULL
           ORDER BY m.created_at DESC, m.rowid DESC
           LIMIT 1
-        `).get(roomId, cutoff);
+        `).get(roomId, ...orderBound);
     if (!target) return null;
 
     const customerMessageId = String(target.customer_message_id);
     const result = db.prepare(`
       UPDATE group_question_resolutions SET human_reply_message_id = ?, updated_at = MAX(updated_at, ?)
       WHERE room_id = ? AND customer_message_id = ? AND human_reply_message_id IS NULL
-    `).run(humanReplyMessageId, replyAt, roomId, customerMessageId) as { changes: number | bigint };
+    `).run(humanReplyMessageId, replyCreatedAt, roomId, customerMessageId) as { changes: number | bigint };
     return Number(result.changes) === 1 ? getQuestionResolution(roomId, customerMessageId, db) : null;
   });
 }
