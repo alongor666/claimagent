@@ -126,6 +126,7 @@ export function mountLiveMirror(container, options = {}) {
   pack.setAttribute("aria-label", "案件");
   const notice = el("p", "claim-live-status", "等待主持人开启");
   notice.setAttribute("role", "status");
+  notice.tabIndex = -1;
   const heading = el("p", "claim-live-case");
   const panels = el("div", "claim-live-panels");
   const grid = el("div", "claim-live-grid");
@@ -142,7 +143,7 @@ export function mountLiveMirror(container, options = {}) {
     connected = undefined;
     mirror.stop();
   });
-  const retry = action("重新读取场次", () => { void loadCatalog(); });
+  const retry = action("重新读取场次", () => { void loadCatalog(true); });
   retry.hidden = true;
   toolbar.append(sessionLabel, packLabel, connect, stop, retry, notice);
   const instance = ++stageInstance;
@@ -285,11 +286,11 @@ export function mountLiveMirror(container, options = {}) {
     },
   });
 
-  async function loadCatalog() {
+  async function loadCatalog(manualRetry = false) {
     if (!entered || catalogRequest || document.hidden) return;
     const controller = new AbortController();
     catalogRequest = controller;
-    retry.disabled = true;
+    retry.setAttribute("aria-disabled", "true");
     notice.textContent = "正在核验场次访问权限…";
     let failure = "场次目录暂时不可用，请重新读取。";
     const timeout = setTimeout(() => controller.abort(), 2200);
@@ -311,8 +312,11 @@ export function mountLiveMirror(container, options = {}) {
       catalog = result.sessions;
       createOptions(session, catalog, userSession, "id", "选择场次");
       showPacks();
-      retry.hidden = true;
       notice.textContent = catalog.length ? "请与两部手机核对场次和案件" : "暂无获准演练场次";
+      if (manualRetry && document.activeElement === retry) {
+        (session.disabled ? notice : session).focus({ preventScroll: true });
+      }
+      retry.hidden = true;
     } catch {
       if (catalogRequest === controller && entered && !document.hidden) {
         clearCatalog();
@@ -323,7 +327,7 @@ export function mountLiveMirror(container, options = {}) {
       clearTimeout(timeout);
       if (catalogRequest === controller) {
         catalogRequest = undefined;
-        retry.disabled = false;
+        retry.removeAttribute("aria-disabled");
       }
     }
   }

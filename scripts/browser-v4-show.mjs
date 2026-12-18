@@ -188,28 +188,33 @@ async function retryStageCatalog() {
 
         rehearsal.revokeLiveStage();
         const denied = observer.waitForResponse(response => response.url() === catalog && response.status() === 403);
-        await retry.click();
+        await retry.focus();
+        await observer.keyboard.press("Enter");
         await waitText(snapshotStatus(observer), "正在核验场次访问权限…");
         assert.equal(await retry.isDisabled(), true);
+        assert.equal(await retry.evaluate(node => node === document.activeElement), true);
         await retry.evaluate(button => button.click());
         release();
         await denied;
         await waitText(snapshotStatus(observer), "当前会话没有项目超管权限，请核对后重新读取场次。");
         assert.equal(reads, 2, "等待期间不得重复读取目录");
         assert.equal(await connect.isDisabled(), true);
+        assert.equal(await retry.evaluate(node => node === document.activeElement), true);
         assert.equal(snapshots, 0);
         await expectCleared(observer);
 
         rehearsal.restoreLiveStage();
         await observer.context().clearCookies();
-        await retry.click();
+        await observer.keyboard.press("Enter");
         await waitText(snapshotStatus(observer), "平台登录失效，请登录后重新读取场次。");
         assert.equal(await connect.isDisabled(), true);
         assert.equal(snapshots, 0);
         await observer.context().addCookies([{ name: "demoSeat", value: rehearsal.liveStageLogin, url: base }]);
-        await retry.click();
+        await observer.keyboard.press("Enter");
         await waitText(snapshotStatus(observer), "请与两部手机核对场次和案件");
         assert.equal(await retry.isVisible(), false);
+        assert.equal(await observer.getByRole("combobox", { name: "场次" })
+          .evaluate(node => node === document.activeElement), true);
         assert.equal(reads, 4);
         assert.equal(snapshots, 0, "目录恢复不得自动读取案件");
         await expectCleared(observer);
