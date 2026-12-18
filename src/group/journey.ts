@@ -1540,6 +1540,12 @@ function settleV5Question(question: QuestionResolutionRecord, recovered: boolean
     }
     if (!verification) return false;
     if (verification.answer) {
+      const current = v5KnowledgeEvidence(text);
+      if (current.reason || current.kind !== knowledge.kind || current.version !== knowledge.version ||
+        JSON.stringify(current.evidence) !== JSON.stringify(knowledge.evidence)) {
+        gap(current.reason ?? "policy_restricted", knowledge.kind);
+        return true;
+      }
       const sent = reply(verification.answer);
       if (sent.ok) {
         settleQuestionResolution({ ...identity, resolutionType: "knowledge_auto", knowledgeSource: knowledge.kind,
