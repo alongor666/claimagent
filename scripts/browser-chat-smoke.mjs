@@ -107,9 +107,82 @@ try {
   await adjPage.locator(".draft-item").first().waitFor({ state: "visible" });
   console.log("客户提交相册旧图 → 理赔岗实时收到 R8 红牌告警与 L2 中性草稿");
 
-  // 7. 理赔岗点击「AI 更温和」-> 替换草稿 -> 确认发给客户 -> 客户手机实时收到
-  await adjPage.getByRole("button", { name: "AI 更温和" }).first().click();
-  await adjPage.getByRole("button", { name: "替换草稿" }).click();
+  // 7. 改写响应送达前用另一条同案消息触发真实 WS 刷新，确保预览出现于当前草稿卡。
+  const editor = adjPage.locator(".draft-editor").first();
+  const originalDraft = await editor.inputValue();
+  const warmer = adjPage.getByRole("button", { name: "AI 更温和" }).first();
+  let rewriteStatus = Promise.withResolvers();
+  let releaseRewrite = Promise.withResolvers();
+  const releaseFollowups = Promise.withResolvers();
+  const syntheticMessage = "合成时序核验，先刷新一次。";
+  const rewritePath = "**/rewrite";
+  const snapshotPath = "**/snapshot";
+  let refreshed = false;
+  const holdRewrite = async route => {
+    const status = rewriteStatus;
+    const release = releaseRewrite;
+    try {
+      const response = await route.fetch();
+      status.resolve(response.status());
+      await release.promise;
+      await route.fulfill({ response });
+    } catch (error) {
+      status.reject(error);
+    }
+  };
+  const holdFollowups = async route => {
+    if (refreshed) {
+      await releaseFollowups.promise;
+      return route.continue();
+    }
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    refreshed = snapshot.messages.some(message => message.body === syntheticMessage);
+    return route.fulfill({ response });
+  };
+  await adjPage.route(rewritePath, holdRewrite);
+  await adjPage.route(snapshotPath, holdFollowups);
+  await adjPage.evaluate(() => document.addEventListener("click", event => {
+    window.originalRewriteCard = event.target.closest(".draft-item");
+  }, { capture: true, once: true }));
+  const applyRewrite = adjPage.getByRole("button", { name: "替换草稿" });
+  try {
+    await warmer.click();
+    assert.equal(await rewriteStatus.promise, 200);
+    await cusPage.getByLabel("客户输入消息").fill(syntheticMessage);
+    await cusPage.locator(".role-shell--customer .composer-send").click();
+    await adjPage.locator(".bubble-text", { hasText: syntheticMessage }).waitFor({ state: "visible" });
+    await adjPage.waitForFunction(() => window.originalRewriteCard && !window.originalRewriteCard.isConnected,
+      undefined, { timeout: 5000 });
+    releaseRewrite.resolve();
+    await applyRewrite.click({ timeout: 5000 });
+  } finally {
+    releaseRewrite.resolve();
+    releaseFollowups.resolve();
+  }
+  await adjPage.unroute(snapshotPath, holdFollowups);
+  assert.match(await editor.inputValue(), /非常理解您的心情/);
+
+  // 恢复原文同时取消尚未送达的预览，迟到响应不得重新打开。
+  rewriteStatus = Promise.withResolvers();
+  releaseRewrite = Promise.withResolvers();
+  await adjPage.evaluate(() => document.addEventListener("click", event => {
+    window.pendingRewriteButton = event.target;
+  }, { capture: true, once: true }));
+  try {
+    await adjPage.getByRole("button", { name: "AI 更专业" }).first().click();
+    assert.equal(await rewriteStatus.promise, 200);
+    await adjPage.getByRole("button", { name: "恢复原文" }).click();
+    assert.equal(await editor.inputValue(), originalDraft);
+  } finally {
+    releaseRewrite.resolve();
+  }
+  await adjPage.waitForFunction(() => window.pendingRewriteButton && !window.pendingRewriteButton.disabled,
+    undefined, { timeout: 5000 });
+  assert.equal(await applyRewrite.count(), 0, "已撤回的预览不接受迟到改写");
+  await adjPage.unroute(rewritePath, holdRewrite);
+  await warmer.click();
+  await applyRewrite.click();
   await adjPage.getByRole("button", { name: "确认发给客户" }).first().click();
   await cusPage.locator(".bubble-text", { hasText: "非常理解您的心情" }).waitFor({ state: "visible" });
   console.log("理赔岗 AI 改写并确认 L2 草稿 → 客户微信端实时收到");
