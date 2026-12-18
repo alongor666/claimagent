@@ -2,7 +2,7 @@
 // 浏览器以 1.5 倍播放；单一音轨覆盖全部章节，跳转时不重新请求音频。
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { originalScenes } from "../web/chat/v3-show-scenes.js";
 import { mobileCoordination, productionBonus, recap, walkthrough } from "../web/chat/v3-show-extension.js";
@@ -12,6 +12,100 @@ const rate = 48000;
 const speed = 1.5;
 const readDuration = file => Number(execFileSync("ffprobe", ["-v", "error", "-show_entries",
   "format=duration", "-of", "csv=p=0", file]));
+
+if (process.argv[2] === "--original") {
+  const [masterFile, voiceDir] = process.argv.slice(3);
+  if (!masterFile || !voiceDir || Math.abs(readDuration(masterFile) - walkthrough.start * speed) > .1) {
+    throw new Error("用法：node scripts/build-v3-voice.mjs --original <原四声音轨> <Cola 原始配音目录>");
+  }
+  const result = "web/chat/v3-show-original.local.mp3";
+  const timingFile = "web/chat/v3-show-original-timing.js";
+  const normalize = "loudnorm=I=-17:TP=-2:LRA=9";
+  const decode = (file, filters = "anull") => execFileSync("ffmpeg", [
+    "-v", "error", "-nostdin", "-i", file, "-af", filters,
+    "-ar", String(rate), "-ac", "1", "-f", "s16le", "-",
+  ], { maxBuffer: rate * 2 * 730 });
+  const master = decode(masterFile);
+  const anchors = [[0, 0]];
+  const parts = [];
+  let samples = 0;
+  const silence = seconds => Buffer.alloc(Math.round(seconds * rate) * 2);
+  const clip = name => {
+    const audio = decode(resolve(voiceDir, name + ".mp3"), normalize);
+    if (audio.length < rate || !audio.some(value => value)) throw new Error("配音为空：" + name);
+    return audio;
+  };
+  const add = audio => {
+    parts.push(audio);
+    samples += audio.length / 2;
+  };
+  const mark = (source, offset = 0) => {
+    const playback = Math.round((samples / rate + offset) * 1000) / 1000;
+    if (source <= anchors.at(-1)[0] || playback <= anchors.at(-1)[1]) {
+      throw new Error("原速时间轴顺序不符：" + source);
+    }
+    anchors.push([source, playback]);
+  };
+  const masterOffset = source => Math.round(source * speed * rate) * 2;
+  let cursor = 0;
+  for (const [from, to, name] of [[168, 180, "intro"], [473, 480, "phone-handoff"]]) {
+    add(master.subarray(masterOffset(cursor), masterOffset(from)));
+    mark(from);
+    const replacement = clip("claimagent-v3-original-" + name);
+    add(replacement);
+    add(silence(Math.max(.65, (to - from) * speed - replacement.length / (rate * 2))));
+    mark(to);
+    cursor = to;
+  }
+  if (cursor !== walkthrough.start) throw new Error("原四声演示未接到双端章节");
+
+  function addLines(chapter, files, minimum = 0) {
+    const start = samples;
+    chapter.lines.forEach(([at], index) => {
+      if (index) mark(chapter.start + at);
+      add(clip(files[index]));
+      add(silence(.65));
+    });
+    add(silence(Math.max(0, minimum - (samples - start) / rate)));
+    mark(chapter.start + chapter.duration);
+  }
+  addLines(walkthrough, [
+    "claimagent-v3-original-phone-bridge-1", "claimagent-v3-15-bridge-2",
+    "claimagent-v3-15-bridge-3", "claimagent-v3-original-bridge-4",
+  ]);
+
+  // 对照原速录音的分句起点，按主题对齐现有复盘字幕。
+  const recapCues = [[11.6, 27.86], [8.4, 45.6], [25.78, 56.92], [21.34, 37.48], [16.92, 26.56]];
+  const numbered = prefix => [1, 2, 3].map(index => prefix + "-0" + index);
+  let act = 0;
+  for (const chapter of recap) {
+    if (chapter === mobileCoordination) {
+      addLines(chapter, numbered("claimagent-v3-mobile"));
+    } else if (chapter === productionBonus) {
+      addLines(chapter, numbered("claimagent-v3-bonus"), 30);
+    } else {
+      const source = clip(act === 0 ? "claimagent-v3-original-act-1" : "claimagent-ai-native-1217-act-" + (act + 1));
+      recapCues[act].forEach((offset, index) => {
+        if (offset >= source.length / (rate * 2)) throw new Error("复盘字幕超出原始录音");
+        mark(chapter.start + chapter.lines[index + 1][0], offset);
+      });
+      add(source);
+      add(silence(1));
+      mark(chapter.start + chapter.duration);
+      act++;
+    }
+  }
+  const duration = Math.ceil(samples / rate);
+  add(silence(duration - samples / rate));
+  anchors.at(-1)[1] = duration;
+  execFileSync("ffmpeg", ["-v", "error", "-n", "-ar", String(rate), "-ac", "1", "-f", "s16le", "-i", "-",
+    "-map_metadata", "-1", "-b:a", "128k", result], { input: Buffer.concat(parts) });
+  if (Math.abs(readDuration(result) - duration) > .05) throw new Error("原速音轨时长不符");
+  writeFileSync(timingFile, "// 由 build-v3-voice.mjs --original 生成。坐标为分镜秒数、原速音轨秒数。\n"
+    + "export const originalAnchors = [\n" + anchors.map(pair => "  " + JSON.stringify(pair) + ",").join("\n") + "\n];\n");
+  console.log(result, duration, createHash("sha256").update(readFileSync(result)).digest("hex"));
+  process.exit(0);
+}
 
 if (process.argv[2] === "--compact") {
   const voiceDir = process.argv[3] || ".local/v3-extra-voices";
