@@ -61,7 +61,7 @@ export function createClaimOverlay(dialog, { background, fallbackFocus }) {
   }
   dialog.addEventListener("close", cleanup);
 
-  function open({ title, content, opener = document.activeElement, push = false, view }) {
+  function open({ title, content, opener = document.activeElement, push = false, view, resumeContent }) {
     cleanup();
     const previous = layers.at(-1);
     if (previous && push) {
@@ -70,7 +70,7 @@ export function createClaimOverlay(dialog, { background, fallbackFocus }) {
     } else if (previous) {
       layers.pop();
     }
-    layers.push({ title, content, opener: previous && !push ? previous.opener : opener, view });
+    layers.push({ title, content, opener: previous && !push ? previous.opener : opener, view, resumeContent });
     if (!dialog.open) {
       for (const node of background) {
         initialInert.set(node, node.inert);
@@ -90,7 +90,9 @@ export function createClaimOverlay(dialog, { background, fallbackFocus }) {
   function back() {
     if (layers.length <= 1) return close();
     layers.pop();
-    render(layers.at(-1));
+    const layer = layers.at(-1);
+    if (layer.resumeContent) layer.content = layer.resumeContent();
+    render(layer);
   }
 
   function replaceContent(content) {

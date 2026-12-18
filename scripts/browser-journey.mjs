@@ -246,8 +246,7 @@ async function verifyComplaint(customer, worker) {
   await board.getByRole("button", { name: "查看案件概况", exact: true }).click();
   const overview = customer.getByRole("dialog", { name: "案件概况", exact: true });
   await overview.getByRole("button", { name: "返回", exact: true }).click();
-  assert.ok(await board.getByRole("button", { name: "查看案件概况", exact: true })
-    .evaluate(node => node === document.activeElement));
+  await customer.waitForFunction(() => document.activeElement.dataset.overlayFocus === "workbench-case");
   await board.getByRole("button", { name: "返回", exact: true }).click();
   const details = customer.getByRole("dialog", { name: "群详情", exact: true });
   assert.ok(await details.getByRole("button", { name: "查看岗位预警", exact: true })
@@ -348,6 +347,88 @@ async function verifyComplaint(customer, worker) {
   await customer.getByRole("button", { name: "群详情", exact: true }).waitFor();
   assert.equal(await board.count(), 0);
   console.log("投诉交接：一次请求、静默、接手和首次回复通过");
+}
+
+async function verifyWorkbenchReauthorization(customer, worker) {
+  const roomId = new URL(customer.url()).searchParams.get("case");
+  const customerRoom = new URL("api/journeys/" + roomId, customer.url()).href;
+  const rotateUrl = new URL("api/rooms/" + roomId + "/tokens/rotate", worker.url()).href;
+  const advisorKey = "journey:" + roomId + ":adjuster";
+  let advisor = await customer.evaluate(key => JSON.parse(sessionStorage.getItem(key)), advisorKey);
+  const button = (page, name) => page.getByRole("button", { name, exact: true });
+  const board = customer.getByRole("dialog", { name: "岗位预警", exact: true });
+  const overview = customer.getByRole("dialog", { name: "案件概况", exact: true });
+  const switchRole = button(board, "切到理赔岗办理");
+  const waiting = board.getByText("等待认领", { exact: true });
+  async function openWorkbench() {
+    await button(customer, "群详情").click();
+    await button(customer.getByRole("dialog", { name: "群详情", exact: true }), "查看岗位预警").click();
+  }
+  async function rotateAdvisor() {
+    const response = await worker.request.post(rotateUrl, {
+      headers: { "X-Claim-Token": advisor.token }, data: { role: "adjuster" },
+    });
+    assert.equal(response.status(), 200);
+    advisor = await response.json();
+  }
+  async function withDelayedCheck(token, expected, transition) {
+    const captured = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const forAdvisor = request => request.method() === "GET" && request.url() === customerRoom &&
+      request.headers()["x-claim-token"] === token;
+    const routeAdvisor = async route => {
+      if (!forAdvisor(route.request())) return route.fallback();
+      try {
+        const response = await route.fetch();
+        captured.resolve(response.status());
+        await release.promise;
+        await route.fulfill({ response });
+      } catch (error) {
+        captured.reject(error);
+        await route.abort().catch(() => {});
+      }
+    };
+    await customer.route(customerRoom, routeAdvisor);
+    try {
+      await Promise.all([customer.waitForRequest(forAdvisor), transition()]);
+      assert.equal(await captured.promise, expected);
+      await board.getByText("正在读取岗位进展", { exact: true }).waitFor();
+      assert.equal(await waiting.count(), 0);
+      assert.equal(await switchRole.count(), 0);
+      assert.equal(await button(board, "查看案件概况").count(), 0);
+    } finally {
+      release.resolve();
+      await customer.unroute(customerRoom, routeAdvisor);
+    }
+    await board.getByText(expected === 401 ? "暂时无法读取岗位进展" : "等待认领", { exact: true }).waitFor();
+    assert.equal(await switchRole.count(), expected === 401 ? 0 : 1);
+  }
+
+  await customer.getByRole("textbox", { name: "群消息", exact: true }).fill("我要投诉");
+  await button(customer, "发送").click();
+  await seen(customer, "已发出人工接手请求");
+  await openWorkbench();
+  await waiting.waitFor();
+  await switchRole.waitFor();
+  await button(board, "关闭").click();
+
+  const expired = advisor.token;
+  await rotateAdvisor();
+  await withDelayedCheck(expired, 401, openWorkbench);
+  await customer.evaluate(({ key, session }) => sessionStorage.setItem(key, JSON.stringify(session)),
+    { key: advisorKey, session: advisor });
+  await withDelayedCheck(advisor.token, 200, () => customer.reload());
+  await button(board, "查看案件概况").click();
+  await overview.waitFor();
+
+  const expiredWhileNested = advisor.token;
+  await rotateAdvisor();
+  await withDelayedCheck(expiredWhileNested, 401, () => button(overview, "返回").click());
+  assert.equal(await board.locator("#sheet-title").evaluate(node => node === document.activeElement), true);
+  await button(board, "返回").click();
+  const entry = button(customer.getByRole("dialog", { name: "群详情", exact: true }), "查看岗位预警");
+  assert.equal(await entry.evaluate(node => node === document.activeElement), true);
+  console.log("岗位预警：重开、重载与下钻返回均先核验，撤权后的延迟回执不复用旧内容");
 }
 
 async function testScenario(browser, origin, id, otherCase, storageState, onJoined) {
@@ -784,6 +865,7 @@ export async function verifyMobileJourneys(browser, origin, storageState) {
   await testScenario(browser, origin, "onsite", a, storageState);
   await testScenario(browser, origin, "night", a, storageState);
   await testScenario(browser, origin, "onsite", undefined, storageState, verifyComplaint);
+  await testScenario(browser, origin, "onsite", undefined, storageState, verifyWorkbenchReauthorization);
 }
 
 const editions = [

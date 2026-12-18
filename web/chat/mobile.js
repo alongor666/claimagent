@@ -497,6 +497,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   let boardState;
   let boardFailed = false;
   let boardVersion = 0;
+  let boardFocusAfterResume;
   const stage = el("div", "stage-bar glass");
   const stream = el("div", "scroll stream");
   const messages = el("div", "messages");
@@ -889,11 +890,34 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   function showWorkbench(opener) {
     if (!adjusterApi || !state?.joined) return;
     opener.focus({ preventScroll: true });
-    openSheet("岗位预警", serviceView("workbench"), "workbench");
+    const fromCustomer = role === "customer";
+    overlay.open({
+      title: "岗位预警", view: "workbench", push: true, opener,
+      content: fromCustomer ? resetWorkbench() : serviceView("workbench"),
+      resumeContent: fromCustomer ? resumeWorkbench : undefined,
+    });
     void refreshWorkbench();
   }
 
   const workbenchIsOpen = () => sheet.open && sheet.dataset.view === "workbench";
+
+  function resetWorkbench() {
+    boardVersion++;
+    boardState = undefined;
+    boardFailed = false;
+    boardFocusAfterResume = undefined;
+    return serviceView("workbench");
+  }
+
+  function resumeWorkbench() {
+    const placeholder = resetWorkbench();
+    queueMicrotask(() => {
+      if (current !== generation || !workbenchIsOpen() || !sheet.contains(placeholder)) return;
+      boardFocusAfterResume = sheet.querySelector("#sheet-title");
+      void refreshWorkbench();
+    });
+    return placeholder;
+  }
 
   async function refreshWorkbench() {
     if (!workbenchIsOpen() || !state?.joined || !adjusterApi) return;
@@ -905,6 +929,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       boardFailed = !boardState;
     }
     overlay.replaceContent(serviceView("workbench"));
+    if (boardFocusAfterResume && document.activeElement === boardFocusAfterResume) {
+      sheet.querySelector('[data-overlay-focus="workbench-case"]')?.focus({ preventScroll: true });
+    }
+    boardFocusAfterResume = undefined;
   }
 
   function renderServices() {
