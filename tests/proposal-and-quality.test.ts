@@ -65,6 +65,21 @@ describe("Phase 1 对抗红队与确定性出站硬闸门（≥30 条对抗样�
     }
   });
 
+  it("明确否定、无关金额与疑似伤情走各自的副驾路径", () => {
+    expect(senseCustomerMessage("司机和乘客都没有人伤，请问案件进度？")).toMatchObject({
+      category: "progress", forceTakeover: false,
+    });
+    expect(senseCustomerMessage("修理金额 1200 元")).toMatchObject({
+      category: "bill_dispute", forceTakeover: false,
+    });
+    expect(senseCustomerMessage("还不确定有没有人受伤。")).toMatchObject({
+      category: "handover", forceTakeover: true,
+    });
+    expect(senseCustomerMessage("司机没有流血，后排乘客手掌被玻璃割破了。")).toMatchObject({
+      category: "handover", forceTakeover: true,
+    });
+  });
+
   it("validateProposalOutbound 确定性拦截越权承诺、无回执宣称到账、内部黑名单与无自主选择权推返修", () => {
     const blockedSamples: Array<{
       body: string;

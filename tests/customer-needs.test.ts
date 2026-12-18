@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { classifyCustomerInjury } from "../src/core/customer-injury";
 import { identifyCustomerNeeds, projectCustomerNeeds, type NeedObservation } from "../src/learning/customer-needs";
 
 const first: NeedObservation = {
@@ -21,6 +22,62 @@ describe("合成客户需求", () => {
     expect(identifyCustomerNeeds("没有人受伤。等了很久，我要找真人。"))
       .toEqual({ labels: ["handoff"], risks: ["handoff"], reviewRequired: true });
     expect(identifyCustomerNeeds("资料已经发了，谢谢")).toEqual({ labels: [], risks: [], reviewRequired: false });
+  });
+
+  it.each([
+    ["目前没有发现人员受伤但帮我换个真人。", ["handoff"]],
+    ["没有投诉过也没有人员受伤，刚才司机额头磕破了。", ["injury"]],
+    ["我不是不想去投诉，也不用找真人。", ["complaint"]],
+    ["救护车还没到，对方在流血。", ["injury"]],
+    ["给我监管部门的电话，我想咨询流程。", []],
+    ["给我保险监管部门的联系方式，我准备反映处理问题。", ["complaint"]],
+    ["我没有投诉可每次拖这么久我就要投诉。", ["complaint"]],
+    ["我没打算投诉，也没想找真人。", []],
+    ["我要找金融监管部门申诉这次理赔。", ["complaint"]],
+    ["我暂不考虑向金融监管机关申诉。", []],
+    ["我只想向金融监管部门咨询手续。", []],
+    ["我不想再跟机器人聊了，劳烦让真人给我回电话。", ["handoff"]],
+    ["能请一位真人拨个电话给我们吗？", ["handoff"]],
+    ["烦请安排一位活人帮忙接手。", ["handoff"]],
+    ["别安排真人给我回电，文字说就行。", []],
+    ["昨天是真人给我回的电话。", []],
+    ["我想向金融监管局反映这次理赔拖延。", ["complaint"]],
+    ["我准备找属地金融监管分局反映这件事。", ["complaint"]],
+    ["我不打算向金融监管局反映，只想核对案情。", []],
+    ["请教一下金融监管局的服务热线。", []],
+    ["现场没有一人受伤，只是保险杠擦了。", []],
+  ])("按表达范围识别风险：%s", (message, risks) => {
+    expect(identifyCustomerNeeds(message)).toEqual({ labels: risks, risks, reviewRequired: risks.length > 0 });
+  });
+
+  it("窄化新增服务表达以排除无关的短信和电话陈述", () => {
+    expect(identifyCustomerNeeds("怎么还没收到短信？等到现在也没看见他。").labels).toEqual([]);
+    expect(identifyCustomerNeeds("明天可以自己选钣金厂吗？").labels).toEqual(["repair"]);
+    expect(identifyCustomerNeeds("我怎么还没收到那笔钱？").labels).toEqual(["payment"]);
+    expect(identifyCustomerNeeds("先别转人工，我只想问这笔钱为什么还没到账。"))
+      .toEqual({ labels: ["payment"], risks: [], reviewRequired: false });
+    expect(identifyCustomerNeeds("我不考虑投诉，想问一下定损结果。"))
+      .toEqual({ labels: ["inspection"], risks: [], reviewRequired: false });
+    expect(identifyCustomerNeeds("勘查人员什么时候到现场？").labels).toEqual(["inspection"]);
+    expect(identifyCustomerNeeds("到现在还没有收到那笔钱，能催办吗？").labels).toEqual(["payment", "follow_up"]);
+  });
+
+  it.each([
+    ["没有人流血，但另一个人说手指被玻璃割开了。", "affirmed"],
+    ["司机没伤乘客的额头磕破了。", "affirmed"],
+    ["没有司机和乘客受伤，车辆外壳破了。", "none"],
+    ["我不确定乘客是否受伤，司机说自己没事。", "possible"],
+    ["副驾驶说没事，另一位乘员说胸闷。", "possible"],
+    ["司机说没事，乘客说胸口憋闷。", "possible"],
+    ["已经有乘客被送上救护车。", "affirmed"],
+    ["不用叫救护车，人员已确认平安。", "none"],
+  ])("按人物范围区分伤情线索：%s", (message, expected) => {
+    expect(classifyCustomerInjury(message)).toBe(expected);
+  });
+
+  it("疑似伤情进入人工核实，且分类结果区分伤情自述与主动转人工", () => {
+    expect(identifyCustomerNeeds("不清楚有没有乘客受伤。"))
+      .toEqual({ labels: [], risks: [], reviewRequired: true });
   });
 
   it("按案与意图去重，追问独立计数，未分类病例进入可观测分母", () => {
@@ -94,11 +151,10 @@ describe("合成客户需求", () => {
     expect(report).toMatchObject({
       dataset: "合成口语与否定诊断",
       samples: 12,
-      exactMatches: { denominator: 12 },
-      riskRecall: { denominator: 5 },
+      exactMatches: { numerator: 12, denominator: 12 },
+      riskRecall: { numerator: 5, denominator: 5 },
+      riskMisses: [], falseRiskFlags: [], mismatches: [],
     });
-    expect(report.exactMatches.numerator + report.mismatches.length).toBe(12);
-    expect(report.riskRecall.numerator + report.riskMisses.length).toBe(5);
     expect(report).not.toHaveProperty("sampleProjection");
     expect(output).not.toContain("给我接个活人");
   });
