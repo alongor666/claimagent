@@ -36,7 +36,6 @@
 #rooms b { font-size:var(--ca-body); line-height:var(--ca-label-leading); }
 #connection:empty {display:none}
 .desk .phone { margin:0; height:100%; border:0; border-radius:0; width:100%; min-width:0; }
-.desk .overview { display:none; }
 .desk .stage-bar { flex-wrap:wrap; }
 .desk .tasks { max-height:31dvh; }
 .desk .phone:has(.stream[hidden]) .tasks { max-height:none; }

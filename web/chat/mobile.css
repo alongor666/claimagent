@@ -33,7 +33,7 @@ p { line-height: var(--ca-body-leading); }
 .claim-live-shell {
   position: relative;
   display: flow-root;
-  --claim-overlay-max-width: 414px;
+  width: min(100%, 430px);
 }
 .claim-live-shell > .phone {
   height: 100%;
@@ -321,28 +321,9 @@ dialog::backdrop { background: #15334f55; backdrop-filter: blur(4px); }
 .workbench-status { font-weight: var(--ca-semibold); color: #325b77; }
 .workbench-times { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 0; font-size: var(--ca-meta); }
 .workbench-times dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.overview { display: none; }
 @media (max-width: 410px) {
   .phone--adjuster .mini-progress { display: none; }
   .stage-bar { padding-inline: 8px; gap: 2px; }
-}
-@media (min-width: 920px) {
-  .phone:has(.overview:not([hidden])) {
-    width: min(100% - 48px, 990px);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 350px;
-    grid-template-rows: auto auto minmax(0, 1fr) auto auto auto auto;
-    border-radius: 20px;
-  }
-  .phone > :not(.overview) { grid-column: 1; }
-  .overview {
-    display: block;
-    grid-column: 2;
-    grid-row: 1 / -1;
-    padding: 14px;
-    background: #eff6f8;
-    border-left: 1px solid white;
-  }
 }
 .suggestions:not(:empty) { margin: 9px 0 0 3px; }
 .suggestions .btn { background: #ffffffcf; border-color: #badbd3; border-radius: 20px; }

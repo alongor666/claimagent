@@ -35,6 +35,7 @@ let activeResize;
 let activeExperienceObserver;
 let onExperienceSheetClose;
 let onVisible;
+let rememberWorkbenchView;
 let generation = 0;
 let pendingRefresh = false;
 let announceTimer;
@@ -147,6 +148,7 @@ function stop() {
     window.removeEventListener("focus", onVisible);
   }
   onVisible = undefined;
+  rememberWorkbenchView = undefined;
   channel?.close();
   channel = null;
   if (sheet.open) overlay.close();
@@ -430,7 +432,11 @@ function workbench(state, retry) {
   panel.append(el("h3", "", "异常督办"), el("p", "muted", "理赔岗 · 本案"));
   if (!state || state.role !== "adjuster") {
     panel.append(el("p", "notice", retry ? "暂时无法读取岗位进展" : "正在读取岗位进展"));
-    if (retry) panel.append(button("重试岗位预警", retry, "secondary"));
+    if (retry) {
+      const again = button("重试岗位预警", retry, "secondary");
+      again.dataset.overlayFocus = "retry-workbench";
+      panel.append(again);
+    }
     return panel;
   }
   const event = key => state.events.find(item => item.key === key);
@@ -487,12 +493,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const endpoint = `api/journeys/${encodeURIComponent(roomId)}`;
   const adjusterSession = inDesk ? (role === "adjuster" ? session : null) : load(roomId, "adjuster");
   const adjusterApi = adjusterSession?.token ? createApiClient(() => adjusterSession.token) : null;
-  const workbenchKey = `journey:workbench:${roomId}`;
-  let boardOpen = !inDesk && (role === "adjuster" || Boolean(adjusterSession?.token && store.getItem(workbenchKey)));
+  const workbenchKey = `journey:workbench:${roomId}` + (role === "adjuster" ? ":adjuster" : "");
   let boardState;
   let boardFailed = false;
   let boardVersion = 0;
-  const desktop = matchMedia("(min-width: 920px)");
   const stage = el("div", "stage-bar glass");
   const stream = el("div", "scroll stream");
   const messages = el("div", "messages");
@@ -511,9 +515,6 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   let quickChoice = null;
   let recentSend = null;
   let proposalBusy = false;
-  const overview = el("aside", "overview scroll");
-  overview.setAttribute("aria-label", "案件信息");
-  overview.hidden = true;
   const form = el("form", "composer glass");
   const input = el("textarea", "composer-input");
   input.placeholder = "在专属群里留言";
@@ -546,7 +547,6 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   if (!inDesk) stream.append(suggestions);
   stream.append(sendStatus);
   phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, form, shortcuts);
-  if (!inDesk) phone.append(overview);
 
   function confirmMessage({ text, choice }, messageId) {
     recentSend = { choice, id: messageId };
@@ -839,27 +839,22 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (view === "workbench") {
       const snapshot = role === "adjuster" ? state : boardState;
       const board = workbench(snapshot, boardFailed ? refreshWorkbench : null);
-      if (role === "customer") {
-        board.append(button("收起岗位预警", () => {
-          boardOpen = false;
-          boardState = null;
-          boardVersion++;
-          store.removeItem(workbenchKey);
-          if (sheet.open) sheet.close();
-          overview.setAttribute("aria-label", "案件信息");
-          renderServices();
-        }, "secondary"));
-      }
       if (snapshot) {
         const next = snapshot.actions.find(action => action.id === "humanClaim" || action.id === "humanReply");
         if (next && role === "adjuster") {
           const process = button(next.id === "humanClaim" ? "认领当前请求" : "填写并发送有效回复",
             () => takeAction(next, process), "primary");
+          process.dataset.overlayFocus = next.id;
           board.append(process);
         } else if (next && adjusterApi) {
           board.append(button("切到理赔岗办理", () => group(roomId, "adjuster"), "secondary"));
         }
-        board.append(button("查看案件概况", () => openSheet("案件概况", serviceView("case"), "case"), "secondary"));
+        const openCase = button("查看案件概况", () => {
+          openCase.focus({ preventScroll: true });
+          openSheet("案件概况", serviceView("case"), "case");
+        }, "secondary");
+        openCase.dataset.overlayFocus = "workbench-case";
+        board.append(openCase);
       }
       return board;
     }
@@ -891,49 +886,30 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     openSheet("赔款明细", serviceView("bill"), "bill");
   }
 
-  function showWorkbench() {
-    if (!adjusterApi) return;
-    boardOpen = true;
-    if (!inDesk && role === "customer" && desktop.matches) store.setItem(workbenchKey, "1");
-    if (inDesk || !desktop.matches) openSheet("岗位预警", serviceView("workbench"), "workbench");
-    renderWorkbench();
+  function showWorkbench(opener) {
+    if (!adjusterApi || !state?.joined) return;
+    opener.focus({ preventScroll: true });
+    openSheet("岗位预警", serviceView("workbench"), "workbench");
     void refreshWorkbench();
   }
 
-  function renderWorkbench() {
-    if (!boardOpen || !state.joined) return;
-    const view = serviceView("workbench");
-    overview.setAttribute("aria-label", "理赔岗异常督办");
-    overview.replaceChildren(view);
-    if (sheet.open && sheet.dataset.view === "workbench") {
-      overlay.replaceContent(serviceView("workbench"));
-    }
-  }
+  const workbenchIsOpen = () => sheet.open && sheet.dataset.view === "workbench";
 
   async function refreshWorkbench() {
-    if (!boardOpen || !state.joined) return;
-    if (role === "adjuster") return renderWorkbench();
-    if (!adjusterApi) return;
-    const version = ++boardVersion;
-    try {
-      const snapshot = await adjusterApi(endpoint);
-      if (current !== generation || version !== boardVersion) return;
-      boardState = snapshot.role === "adjuster" && snapshot.roomId === roomId ? snapshot : null;
-    } catch {
-      if (current !== generation || version !== boardVersion) return;
-      boardState = null;
+    if (!workbenchIsOpen() || !state?.joined || !adjusterApi) return;
+    if (role === "customer") {
+      const version = ++boardVersion;
+      const snapshot = await adjusterApi(endpoint).catch(() => null);
+      if (current !== generation || version !== boardVersion || !workbenchIsOpen()) return;
+      boardState = snapshot?.role === "adjuster" && snapshot.roomId === roomId ? snapshot : null;
+      boardFailed = !boardState;
     }
-    boardFailed = !boardState;
-    renderWorkbench();
+    overlay.replaceContent(serviceView("workbench"));
   }
 
   function renderServices() {
     const entries = [more, button("进度与时间 ›", () => showProgress(state))];
-    if (!inDesk) {
-      overview.hidden = !state.joined;
-      if (state.joined && !boardOpen) overview.replaceChildren(caseInfo(state, role));
-    }
-    if (boardOpen) void refreshWorkbench();
+    if (workbenchIsOpen()) void refreshWorkbench();
     if (role === "customer" && state.joined) {
       const help = state.actions.find(action => action.id === "human");
       const label = state.assigned ? "已接手" : state.handover ? "等待接手" : "转人工";
@@ -988,6 +964,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   function showGroupInfo() {
     if (!state) return;
+    more.focus({ preventScroll: true });
     const content = el("div", "sheet-content");
     content.append(el("p", "", state.caseId + " · " + state.title), el("p", "muted", state.reportLine));
     const added = state.contactStatus === "confirmed";
@@ -999,12 +976,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     const other = role === "customer" ? "adjuster" : "customer";
     const saved = inDesk ? null : load(roomId, other);
-    if (state.joined && adjusterApi) {
-      content.append(button("查看岗位预警", () => {
-        if (!inDesk) sheet.close();
-        showWorkbench();
-      }, "secondary"));
-    }
+    const warnings = state.joined && adjusterApi
+      ? button("查看岗位预警", () => showWorkbench(warnings), "secondary") : null;
+    if (warnings) content.append(warnings);
     if (role === "adjuster" && state.joined) {
       content.append(button("查看材料质检", () => openSheet("材料质检", serviceView("materials"), "materials"), "secondary"));
     }
@@ -1025,6 +999,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       content.append(link);
     }
     openSheet(state.joined ? "群详情" : "接待详情", content);
+    return warnings;
   }
 
   function openMessageFeedback(item, trigger) {
@@ -1782,6 +1757,13 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   await reload();
   if (current !== generation) return;
   if (state && role === "adjuster" && initialView === "orders") showOrders();
+  else if (!inDesk && adjusterApi) {
+    rememberWorkbenchView = () => {
+      if (workbenchIsOpen()) store.setItem(workbenchKey, "1");
+      else store.removeItem(workbenchKey);
+    };
+    if (state?.joined && store.getItem(workbenchKey) === "1") showWorkbench(showGroupInfo());
+  }
   workbenchTimer = setInterval(() => {
     for (const elapsed of document.querySelectorAll("[data-timing-start]")) {
       elapsed.textContent = duration(Date.now() - Number(elapsed.dataset.timingStart));
@@ -1834,6 +1816,7 @@ async function start() {
 }
 
 window.addEventListener("pagehide", () => {
+  rememberWorkbenchView?.();
   channel?.close();
   clearInterval(workbenchTimer);
 });
