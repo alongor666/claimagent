@@ -1,0 +1,67 @@
+.claim-overlay-underlay {
+  filter: blur(7px) saturate(.78);
+  pointer-events: none;
+}
+dialog.claim-overlay {
+  position: absolute;
+  inset: auto 8px max(8px, env(safe-area-inset-bottom, 0px)) 8px;
+  z-index: 6;
+  width: auto;
+  max-width: var(--claim-overlay-max-width, 100%);
+  max-height: var(--claim-overlay-max-height, calc(100% - 36px));
+  margin: 0 auto;
+  padding: 0 13px 13px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid rgb(255 255 255 / 94%);
+  border-radius: 19px;
+  background: var(--claim-overlay-solid, #f0f7f9);
+  color: inherit;
+  box-shadow: 0 14px 32px #233e532c, inset 0 0 0 1px #6a8b9a2b;
+  font-size: var(--ca-compact, .875rem);
+  text-align: start;
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  dialog.claim-overlay {
+    background: var(--claim-overlay-glass, rgb(239 247 249 / 76%));
+    backdrop-filter: blur(18px) saturate(112%);
+    -webkit-backdrop-filter: blur(18px) saturate(112%);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  dialog.claim-overlay {
+    background: var(--claim-overlay-solid, #f0f7f9);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+.claim-overlay-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 13px;
+  margin: 0 -13px 8px;
+  background: var(--claim-overlay-solid, #f0f7f9);
+  border-bottom: 1px solid #c3d8df;
+}
+.claim-overlay-head h2 {
+  margin: 0;
+  color: var(--claim-overlay-accent, #204b63);
+  font-size: var(--ca-body, .9375rem);
+  font-weight: 650;
+}
+.claim-overlay-controls { display: flex; gap: 4px; }
+.claim-overlay-button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--claim-overlay-accent, #204b63);
+  font: inherit;
+  font-weight: 650;
+}

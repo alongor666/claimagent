@@ -13,7 +13,7 @@
 
 .case-info .case-info__card h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--ca-section);
 }
 
 .case-info__details,
@@ -63,7 +63,7 @@
 
 .case-info__step[aria-current="step"] {
   color: #175a7b;
-  font-weight: 650;
+  font-weight: var(--ca-semibold);
 }
 
 .case-info__status {
@@ -71,7 +71,7 @@
   border-radius: 999px;
   color: var(--muted);
   background: #eff4f7;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   white-space: nowrap;
 }
 
@@ -91,5 +91,5 @@
 }
 
 .case-info__activity time {
-  font-size: 12px;
+  font-size: var(--ca-meta);
 }

@@ -5,17 +5,24 @@ import express from "express";
 import { rankNbaQueue } from "../core/proactive-worker";
 import { openCoreStores } from "../core/ports";
 import { getDb } from "../store";
-import { getJourney, journeyQualitySnapshot, journeySnapshot, setStandIn, startJourney } from "./journey";
-import { authenticateToken, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens } from "./store";
+import { getJourney, journeyQualitySnapshot, journeySnapshot, releaseV5Claim, setStandIn, startJourney } from "./journey";
+import { authenticateToken, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens, settleQuestionResolution } from "./store";
 import type { AuthSession, GroupRole } from "./types";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { v3Packs } from "./v3-packs";
 import { initV3Experience } from "./v3-experience-evidence";
 import { managerQuality } from "./v3-manager";
 import { scriptQuality } from "./v3-script-route";
+import { mirrorMediaRoute, observationQuality } from "./v5-observation-route";
+import { mountLiveStage } from "./v4-live-stage";
 
 interface Seat { packId: string; customer: string; adjuster: string; simulate?: GroupRole }
-interface Config { batch: string; seats: Seat[]; session: PlatformSession }
+interface Config {
+  batch: string;
+  seats: Seat[];
+  session: PlatformSession;
+  stopAfterIntakeConfirmation?: boolean;
+}
 type Membership = { room_id: string; pack_id: string; role: GroupRole };
 const hash = (account: string) => createHash("sha256").update(account).digest("hex");
 
@@ -26,6 +33,7 @@ function loadConfig(path: string): Config {
   const validUser = (name: string) => typeof name === "string" && name.trim() === name && name.length > 0 && name.length <= 128;
   if (!validPlatformSession(session)
     || typeof batch !== "string" || !/^[\w-]{1,64}$/.test(batch)
+    || (config.stopAfterIntakeConfirmation !== undefined && typeof config.stopAfterIntakeConfirmation !== "boolean")
     || !Array.isArray(seats) || !seats.length || seats.length > 10
     || seats.some(seat => !seat || typeof seat.packId !== "string" || !Object.hasOwn(v3Packs, seat.packId)
       || !validUser(seat.customer) || !validUser(seat.adjuster)
@@ -51,16 +59,22 @@ function provision(config: Config | null) {
         if (old.customer !== hash(customer)) throw new Error("更换客户需建立新的合成演练批次");
         if (old.adjuster !== hash(adjuster)) {
           revokeRoleTokens(String(old.room_id), "adjuster");
+          releaseV5Claim(String(old.room_id));
           db.prepare("UPDATE group_v3_rooms SET adjuster=? WHERE room_id=?").run(hash(adjuster), old.room_id);
         }
-        const current = getJourney(String(old.room_id))?.standIn;
+        const run = getJourney(String(old.room_id));
+        if (run?.stopAfterIntakeConfirmation !== config?.stopAfterIntakeConfirmation) {
+          throw new Error("变更 V5 收单策略须建立独立合成演练批次");
+        }
+        const current = run?.standIn;
         if (current && current !== simulate) setStandIn(String(old.room_id), null);
         db.prepare("UPDATE group_v3_rooms SET active=1 WHERE room_id=?").run(old.room_id);
         continue;
       }
       const { scenario, collision } = v3Packs[packId];
       const { roomId } = startJourney({ scenario, packId, requestId: randomUUID(), collision,
-        safe: true, injury: false, drivable: scenario !== "night", rescue: scenario === "night" });
+        safe: true, injury: false, drivable: scenario !== "night", rescue: scenario === "night" },
+      config?.stopAfterIntakeConfirmation);
       // 旧演练建案生成的双角色凭据不用于 V3。
       revokeRoleTokens(roomId, "customer");
       revokeRoleTokens(roomId, "adjuster");
@@ -70,6 +84,10 @@ function provision(config: Config | null) {
     }
     db.prepare(`UPDATE group_tokens SET revoked_at=? WHERE revoked_at IS NULL
       AND room_id IN (SELECT room_id FROM group_v3_rooms WHERE active=0)`).run(Date.now());
+    const inactive = db.prepare(`SELECT q.room_id, q.customer_message_id FROM group_question_resolutions q
+      JOIN group_v3_rooms v USING(room_id) WHERE v.active=0 AND q.resolution_type='pending'`).all();
+    for (const question of inactive) settleQuestionResolution({ roomId: String(question.room_id),
+      customerMessageId: String(question.customer_message_id), resolutionType: "expired", reason: "batch_deactivated" });
   });
 }
 
@@ -95,6 +113,7 @@ export function markV3Read(session: AuthSession) {
 
 function overview({ room_id, role, pack_id }: Membership, actor: string) {
   const room = getRoom(room_id)!;
+  const title = room.title || v3Packs[pack_id].title;
   const { roomId, caseId, stage, joined, intake, handover, assigned, events, workOrders, promises } = journeySnapshot(room_id, role, true);
   // 与网页 isReference 保持一致，参考卡不在聊天流中，岗位升级提醒仍须计入。
   const unread = joined ? Number(getDb().prepare(`SELECT count(*) AS total FROM group_messages
@@ -125,7 +144,7 @@ function overview({ room_id, role, pack_id }: Membership, actor: string) {
     nba = rankNbaQueue([{
       roomId,
       caseId,
-      title: v3Packs[pack_id].title,
+      title,
       handoverWaiting,
       handoverElapsedSec: humanEvent ? Math.floor((now - humanEvent.at) / 1000) : null,
       promiseRemainingSec: pendingPromise ? Math.floor((pendingPromise.dueAt - now) / 1000) : null,
@@ -135,11 +154,16 @@ function overview({ room_id, role, pack_id }: Membership, actor: string) {
       updatedAt,
     }])[0];
   }
-  return { roomId, role, packId: pack_id, caseId, title: v3Packs[pack_id].title, stage, joined, intake,
+  return { roomId, role, packId: pack_id, caseId, title, stage, joined, intake,
     handover, assigned, unread, urgent, updatedAt, ...(nba ? { nba } : {}) };
 }
 
 let activeBatch: string | undefined;
+let activeStopAfterIntake = false;
+
+export function getBatchPolicy(batch: string) {
+  return { stopAfterIntakeConfirmation: batch === activeBatch && activeStopAfterIntake };
+}
 export function activeV3Batch() { return activeBatch; }
 
 export function mountV3Access(router: express.Router, bearer: (req: express.Request) => string) {
@@ -148,7 +172,9 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   const config = path ? loadConfig(path) : null;
   provision(config);
   activeBatch = config?.batch;
+  activeStopAfterIntake = config?.stopAfterIntakeConfirmation ?? false;
   initV3Experience(activeBatch);
+  mountLiveStage(router, activeV3Batch);
 
   // 旧群保留原会话。新群的每次访问（含图片和实时票据）同时验证平台身份与角色。
   const identify: express.RequestHandler = async (req, res, next) => {
@@ -173,19 +199,24 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   });
   const qualityManager: express.RequestHandler = (req, res, next) => {
     const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
+    if (query.getAll("view").some(view => view === "mirror" || view === "recap")) {
+      return observationQuality(req, res, query, activeV3Batch);
+    }
     if (query.size === 0 && req.method === "GET") return next();
     if (query.size === 1 && query.get("view") === "script") return scriptQuality(req, res, config?.batch);
     if (query.size !== 1 || query.get("view") !== "manager") {
       return void res.status(400).json({ error: "无效的质量视图参数" });
     }
-    return managerQuality(req, res, config?.batch);
+    return managerQuality(req, res, activeV3Batch);
   };
+  router.all("/api/v3/mirror/media/:mediaId", (req, res) => mirrorMediaRoute(req, res, activeV3Batch));
   router.post("/api/v3/quality", qualityManager);
   router.get("/api/v3/quality", qualityManager, identify, (_req, res) => {
     const mine = memberships(res).filter(m => m.role === "adjuster");
     if (!mine.length) return void res.status(403).json({ error: "仅限理赔顾问" });
     res.json({ asOf: Date.now(), cases: mine.map(m => journeyQualitySnapshot(m.room_id)) });
   });
+  router.all("/api/v3/quality", (_req, res) => res.status(405).set("Allow", "GET, POST").json({ error: "请求方法无效" }));
   router.post("/api/v3/rooms/:roomId/session", identify, (req, res) => {
     if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
     const member = memberships(res).find(m => m.room_id === req.params.roomId);

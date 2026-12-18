@@ -1,0 +1,365 @@
+import { apiUrl, el } from "./client.js";
+import { createClaimOverlay } from "./claim-overlay.js";
+import { createMirror } from "./v5-mirror.js";
+import {
+  evidenceButtons, evidenceDetails, evidenceSummary, evidenceViews, formatEvidenceTime,
+} from "./manager-evidence.js";
+
+const sourceLabels = { customer_stand_in: "客户代演", adjuster_stand_in: "顾问代演", backend_sim: "后台模拟", unknown: "来源待核实" };
+const progressLabels = { panorama: "现场全景", closeup: "受损近照", driverLicense: "驾驶证", vehicleLicense: "行驶证" };
+const progressStates = { confirmed: "已核验", submitted: "已提交", rephoto_needed: "待补拍", missing: "待提交" };
+let stageInstance = 0;
+const stages = ["待入群", "已入群", "首次回应", "查勘确认", "定损处理中", "定损已核准", "已结案"];
+
+function action(label, activate) {
+  const button = el("button", "", label);
+  button.type = "button";
+  button.addEventListener("click", () => activate(button));
+  return button;
+}
+
+function frame(instance, role, title, description) {
+  const box = el("section", "claim-frame claim-frame--" + role);
+  box.dataset.pane = role;
+  box.setAttribute("aria-label", title);
+  const base = el("div", "claim-frame-base");
+  const head = el("header", "claim-frame-head");
+  head.append(el("h2", "", title), el("span", "", description));
+  const stream = el("div", "claim-frame-scroll");
+  stream.tabIndex = 0;
+  stream.setAttribute("aria-label", title + "记录");
+  const footer = el("nav", "claim-frame-actions");
+  footer.setAttribute("aria-label", title + "查看选项");
+  base.append(head, stream, footer);
+  const dialog = el("dialog", "claim-overlay");
+  dialog.id = "claim-stage-" + instance + "-" + role;
+  box.append(base, dialog);
+  const overlay = createClaimOverlay(dialog, { background: [base] });
+  return { box, stream, footer, dialog, overlay };
+}
+
+function materialContent(pane) {
+  const body = el("div", "claim-caseboard");
+  const list = el("dl", "claim-material-status");
+  for (const [key, label] of Object.entries(progressLabels)) {
+    const item = pane.progress[key];
+    const at = formatEvidenceTime(item?.confirmedAt);
+    list.append(el("dt", "", label), el("dd", "", (progressStates[item?.status] ?? "待提交") + (at ? " · " + at : "")));
+  }
+  body.append(el("h3", "", pane.progress.intakeConfirmed ? "收单已确认" : "材料与收单"), list);
+  return body;
+}
+
+function staffContent(pane) {
+  const body = materialContent(pane);
+  const hints = (pane.internalHints ?? []).filter(hint => hint.ref || hint.topic);
+  if (hints.length) {
+    body.append(el("h3", "", "岗位知识参考"));
+    for (const item of hints) body.append(el("p", "", [item.topic, item.ref].filter(Boolean).join(" · ")));
+  }
+  const proposals = (pane.proposals ?? []).filter(item => item.intentSummary);
+  if (proposals.length) {
+    body.append(el("h3", "", "待办提案"));
+    for (const item of proposals) body.append(el("p", "", item.intentSummary));
+  }
+  return body;
+}
+
+function messageRow(message, side, media, openImage) {
+  const roles = ["customer", "adjuster", "agent", "system"];
+  const role = roles.includes(message.senderRole) ? message.senderRole : "system";
+  const sent = side === role;
+  const row = el("article", "claim-message claim-message--" + role + (sent ? " claim-message--sent" : ""));
+  row.dataset.messageId = message.id;
+  const header = el("header");
+  header.append(el("span", "", [message.senderDisplayName || "群消息", sourceLabels[message.senderStandIn]].filter(Boolean).join(" · ")),
+    el("time", "", formatEvidenceTime(message.createdAt)));
+  const bubble = el("div", "claim-bubble");
+  const body = message.body ?? (message.redactedReason === "retention_expired" ? "原话保留期限已过"
+    : message.redactedReason ? "原话已屏蔽" : "");
+  if (body) bubble.append(el("p", "", body));
+  for (const id of message.mediaIds) {
+    const url = media.get(id);
+    if (!url) continue;
+    const button = action("查看已核验的合成影像", opener => openImage(id, opener));
+    button.className = "claim-media-open";
+    button.dataset.mediaId = id;
+    button.setAttribute("aria-label", "查看已核验的合成影像");
+    const photo = el("img");
+    photo.alt = "";
+    photo.src = url;
+    button.replaceChildren(photo);
+    bubble.append(button);
+  }
+  if (message.feedback) {
+    const { sentiment, hasComment, commentText } = message.feedback;
+    const feedback = [sentiment === "up" ? "赞" : sentiment === "down" ? "踩" : "",
+      hasComment ? commentText ?? "已评论 · 原话已屏蔽" : ""].filter(Boolean).join(" · ");
+    if (feedback) bubble.append(el("small", "", feedback));
+  }
+  row.append(header, bubble);
+  return row;
+}
+
+function updateTimeline(stream, stage, data, pane, side, media, onImage) {
+  const follow = !stream.hasChildNodes() || stream.scrollHeight - stream.scrollTop - stream.clientHeight < 48;
+  const top = stream.scrollTop;
+  const previousMedia = stream.contains(document.activeElement) ? document.activeElement.dataset.mediaId : undefined;
+  stage.textContent = data.stageLabel ?? stages[data.stage - 1] ?? "办理中";
+  stream.replaceChildren(...(pane.messages.length ? pane.messages.map(message => messageRow(message, side, media, onImage))
+    : [el("p", "claim-empty", "暂无可显示的公开消息")]));
+  stream.scrollTop = follow ? stream.scrollHeight : top;
+  if (previousMedia) findMediaButton(stream, previousMedia)?.focus({ preventScroll: true });
+}
+
+const findMediaButton = (stream, id) => [...stream.querySelectorAll("[data-media-id]")].find(button => button.dataset.mediaId === id);
+const stageApi = "api/v4/live-stage/";
+
+export function mountLiveMirror(container, options = {}) {
+  const root = el("section", "claim-live-mirror");
+  const toolbar = el("div", "claim-live-toolbar");
+  const sessionLabel = el("label", "", "场次");
+  const session = el("select", "claim-live-session");
+  session.setAttribute("aria-label", "场次");
+  const packLabel = el("label", "", "案件");
+  const pack = el("select", "claim-live-pack");
+  pack.setAttribute("aria-label", "案件");
+  const notice = el("p", "claim-live-status", "等待主持人开启");
+  notice.setAttribute("role", "status");
+  const heading = el("p", "claim-live-case");
+  const grid = el("div", "claim-live-grid");
+  grid.hidden = true;
+
+  sessionLabel.append(session);
+  packLabel.append(pack);
+  const connect = action("确认同案并展示", () => {
+    if (!entered || !session.value || !pack.value) return;
+    connected = { session: session.value, pack: pack.value };
+    mirror.open("mirror", pack.value);
+  });
+  const stop = action("停止展示", () => {
+    connected = undefined;
+    mirror.stop();
+  });
+  toolbar.append(sessionLabel, packLabel, connect, stop, notice);
+  const instance = ++stageInstance;
+  const customer = frame(instance, "customer", "客户端", "客户对话");
+  const staff = frame(instance, "desk", "员工端", "理赔顾问");
+  const management = frame(instance, "manager", "管理端", "案件监看 · 只读");
+  const columns = [customer, staff, management];
+  for (const pane of [customer, staff]) {
+    pane.stage = el("p", "claim-frame-stage");
+    pane.stream.before(pane.stage);
+  }
+  grid.append(...columns.map(pane => pane.box));
+  root.append(toolbar, heading, grid);
+  container.append(root);
+
+  let catalog = [];
+  let catalogRequest;
+  let entered = false;
+  let connected;
+  let current;
+  let mediaCurrent = new Map();
+  const mediaOverlays = new Map();
+  let userSession = options.session;
+  let userPack = options.pack;
+
+  const showImage = (pane, id, opener) => {
+    const url = mediaCurrent.get(id);
+    if (!url) return;
+    const image = el("img", "claim-evidence-photo");
+    image.alt = "已核验的合成影像";
+    image.src = url;
+    mediaOverlays.set(pane, id);
+    pane.overlay.open({ title: "合成影像", content: image, opener: () => findMediaButton(pane.stream, id) ?? opener, view: "photo" });
+  };
+  customer.footer.append(action("资料与进度", opener => {
+    if (!current) return;
+    mediaOverlays.delete(customer);
+    customer.overlay.open({ title: "资料与进度", content: materialContent(current.mirror.customerPane), opener, view: "materials" });
+  }));
+  staff.footer.append(action("案件与工具", opener => {
+    if (!current) return;
+    mediaOverlays.delete(staff);
+    staff.overlay.open({ title: "案件与工具", content: staffContent(current.mirror.staffPane), opener, view: "staffTools" });
+  }));
+  evidenceButtons(management.footer, (view, opener) => {
+    if (current) management.overlay.open({ title: evidenceViews[view], content: evidenceDetails(current, view), opener, view });
+  });
+
+  function clearContent() {
+    current = undefined;
+    mediaOverlays.clear();
+    mediaCurrent = new Map();
+    heading.textContent = "";
+    for (const pane of columns) {
+      pane.overlay.close();
+      pane.stream.replaceChildren();
+      if (pane.stage) pane.stage.textContent = "";
+    }
+    grid.hidden = true;
+    stop.hidden = true;
+  }
+
+  function clearCatalog() {
+    catalog = [];
+    session.replaceChildren();
+    pack.replaceChildren();
+    session.disabled = pack.disabled = connect.disabled = true;
+  }
+
+  function showPacks() {
+    const selectedSession = catalog.find(row => row.id === session.value);
+    createOptions(pack, selectedSession?.cases ?? [], userPack, "pack", "选择案件");
+    connect.disabled = !pack.value;
+  }
+
+  session.addEventListener("change", () => {
+    connected = undefined;
+    mirror.stop("场次已切换，请核对案件");
+    userSession = session.value;
+    userPack = undefined;
+    showPacks();
+  });
+  pack.addEventListener("change", () => {
+    connected = undefined;
+    mirror.stop("案件已切换，请核对后确认");
+    userPack = pack.value;
+    connect.disabled = !pack.value;
+  });
+
+  const scope = packId => new URLSearchParams({ session: connected?.session ?? "", pack: packId });
+  const mirror = createMirror({
+    snapshotPath: (_view, packId) => stageApi + "snapshot?" + scope(packId),
+    mediaPath: (id, packId) => stageApi + "media/" + encodeURIComponent(id) + "?" + scope(packId),
+    project(payload, _view, packId) {
+      if (!payload || payload.session !== connected?.session || payload.pack !== packId ||
+          payload.mirror?.batch !== payload.session || payload.mirror?.asOf !== payload.asOf ||
+          !validEvidence(payload.evidence)) return null;
+      return payload.mirror;
+    },
+    clear: clearContent,
+    status: message => { notice.textContent = message; },
+    onFailure() {
+      connected = undefined;
+      clearCatalog();
+      if (entered && !document.hidden) void loadCatalog();
+    },
+    render(_view, data, media, payload) {
+      current = { ...payload, caseId: data.caseId, title: data.title, stageLabel: data.stageLabel };
+      mediaCurrent = media;
+      const sessionTitle = catalog.find(item => item.id === payload.session)?.title ?? "合成演练";
+      heading.textContent = [sessionTitle, payload.pack + " 组", data.caseId, data.stageLabel].filter(Boolean).join(" · ");
+      grid.hidden = false;
+      stop.hidden = false;
+      for (const [pane, projection, side] of [
+        [customer, data.customerPane, "customer"], [staff, data.staffPane, "adjuster"],
+      ]) {
+        const openId = mediaOverlays.get(pane);
+        if (openId && !media.has(openId)) {
+          pane.overlay.close();
+          mediaOverlays.delete(pane);
+        }
+        updateTimeline(pane.stream, pane.stage, data, projection, side, media,
+          (id, opener) => showImage(pane, id, opener));
+      }
+      management.stream.replaceChildren(evidenceSummary(current));
+      if (customer.dialog.dataset.view === "materials") {
+        customer.overlay.replaceContent(materialContent(data.customerPane));
+      }
+      if (staff.dialog.dataset.view === "staffTools") {
+        staff.overlay.replaceContent(staffContent(data.staffPane));
+      }
+      const view = management.dialog.dataset.view;
+      if (view) management.overlay.replaceContent(evidenceDetails(current, view));
+    },
+  });
+
+  async function loadCatalog() {
+    if (!entered || catalogRequest || document.hidden) return;
+    const controller = new AbortController();
+    catalogRequest = controller;
+    const timeout = setTimeout(() => controller.abort(), 2200);
+    try {
+      const response = await fetch(apiUrl(stageApi + "sessions"), {
+        cache: "no-store", credentials: "same-origin", redirect: "error", signal: controller.signal,
+      });
+      if (!response.ok || !response.headers.get("content-type")?.startsWith("application/json")) throw new Error("无法读取场次");
+      const result = await response.json();
+      if (!entered || document.hidden || catalogRequest !== controller || controller.signal.aborted) return;
+      if (!Array.isArray(result?.sessions) || !result.sessions.every(item => item &&
+          typeof item.id === "string" && typeof item.title === "string" && typeof item.active === "boolean" &&
+          Array.isArray(item.cases) && item.cases.every(row => row && typeof row.pack === "string" && typeof row.title === "string"))) {
+        throw new Error("场次目录无法核对");
+      }
+      catalog = result.sessions;
+      createOptions(session, catalog, userSession, "id", "选择场次");
+      showPacks();
+      notice.textContent = catalog.length ? "请与两部手机核对场次和案件" : "暂无获准演练场次";
+    } catch {
+      if (catalogRequest === controller && entered && !document.hidden) {
+        clearCatalog();
+        notice.textContent = "演练目录不可用，请核对平台登录与项目超管权限。";
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (catalogRequest === controller) catalogRequest = undefined;
+    }
+  }
+
+  function suspend() {
+    catalogRequest?.abort();
+    catalogRequest = undefined;
+    connected = undefined;
+    clearCatalog();
+    mirror.stop("已清除展示，请重新核对场次与案件。");
+  }
+  clearCatalog();
+  clearContent();
+  document.addEventListener("visibilitychange", () => {
+    if (!entered) return;
+    if (document.hidden) suspend();
+    else void loadCatalog();
+  });
+  window.addEventListener("pagehide", suspend);
+  window.addEventListener("pageshow", event => { if (entered && event.persisted) void loadCatalog(); });
+  return {
+    enter() {
+      if (entered) return;
+      entered = true;
+      notice.textContent = "正在核验场次访问权限…";
+      void loadCatalog();
+    },
+    leave() {
+      entered = false;
+      suspend();
+    },
+  };
+}
+
+function validEvidence(data) {
+  return data && ["events", "promises", "workOrders"].every(key =>
+    Array.isArray(data[key]) && data[key].every(item => item && typeof item === "object" && !Array.isArray(item)));
+}
+
+function createOptions(select, rows, preferred, key, label) {
+  const placeholder = el("option", "", label);
+  placeholder.value = "";
+  select.replaceChildren(placeholder, ...rows.map(item => {
+    const option = el("option", "", key === "id"
+      ? item.title + (item.active ? "" : " · 历史场次")
+      : item.pack + " 组 · " + item.title);
+    option.value = item[key];
+    return option;
+  }));
+  const fallback = key === "id" ? rows.find(item => item.active) ?? rows[0] : rows.length === 1 ? rows[0] : null;
+  select.value = rows.some(item => item[key] === preferred) ? preferred : fallback?.[key] ?? "";
+  select.disabled = rows.length === 0;
+}
+
+const standalone = document.querySelector("#v4-live-stage-standalone");
+if (standalone) {
+  const query = new URLSearchParams(location.search);
+  mountLiveMirror(standalone, { session: query.get("session"), pack: query.get("pack") }).enter();
+}

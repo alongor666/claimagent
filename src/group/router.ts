@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import express from "express";
 import QRCode from "qrcode";
-import { listCases } from "../store";
+import { getDb, listCases } from "../store";
 import type { PhotoMeta } from "../types";
 import {
   bootstrapDemoRoom,
@@ -22,24 +22,31 @@ import {
 } from "./agent";
 import {
   buildJourneyQualityReview,
+  getAdjusterProposalReceipt,
   getAdjusterProposalsPayload,
   onCustomerMessageGenerateProposal,
   resolveJourneyProposal,
   type ProposalResolutionAction,
 } from "./core-bridge";
-import { applyJourneyAction, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
+import { applyJourneyHttpAction, finishV5Question, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
 import { activeV3Batch, isV3Room, markV3Read, mountV3Access, reservedReport } from "./v3-access";
 import { finishAnswer } from "./knowledge-answer";
 import { confirmExperienceDisplay } from "./v3-experience-evidence";
 import { advisorImprovements, mutateImprovement } from "./v3-improvements";
+import { publicMessageFeedback } from "./v5-observation";
 import { advisorScriptDesk } from "./v3-script-route";
 import type { GroupRealtimeHub } from "./realtime";
 import {
   appendMessage,
+  containsV5PrivateText,
+  v5PrivateTextCheck,
+  listRoomMessageFeedback,
+  submitMessageFeedback,
   authenticateToken,
   getDraft,
   findMessageByTransaction,
   getMedia,
+  getQuestionResolution,
   inGroupTransaction,
   isMediaVisible,
   isMessageVisible,
@@ -98,12 +105,20 @@ function noStore(_req: express.Request, res: express.Response, next: express.Nex
 function journeyResponse(session: AuthSession, res: express.Response) {
   const snapshot = journeySnapshot(session.roomId, session.role);
   const actor = res.locals.v3?.actor as string | undefined;
+  const v5Customer = session.role === "customer" && actor &&
+    getJourney(session.roomId)?.stopAfterIntakeConfirmation !== undefined;
+  const reviews = v5Customer ? listRoomMessageFeedback(session.roomId) : undefined;
+  const asOf = Date.now();
+  const check = reviews?.length ? v5PrivateTextCheck(session.roomId) : undefined;
+  const messageFeedback = reviews && Object.fromEntries(reviews
+    .filter(item => isMessageVisible(session.roomId, item.messageId, "customer"))
+    .map(item => [item.messageId, publicMessageFeedback(item, asOf, check)]));
   const improvements = session.role === "adjuster" && actor
     ? advisorImprovements(session.roomId, actor, activeV3Batch()) : undefined;
   const scriptDesk = session.role === "adjuster" && actor
     ? advisorScriptDesk(session.roomId, actor, activeV3Batch()) : undefined;
-  return improvements || scriptDesk ? { ...snapshot, ...(improvements ? { improvements } : {}),
-    ...(scriptDesk ? { scriptDesk } : {}) } : snapshot;
+  return { ...snapshot, ...(improvements && { improvements }), ...(scriptDesk && { scriptDesk }),
+    ...(messageFeedback && { messageFeedback }) };
 }
 
 export function createGroupRouter(
@@ -142,7 +157,7 @@ export function createGroupRouter(
     res.json(snapshot);
   });
 
-  router.post("/api/journeys/:roomId/actions", (req, res) => {
+  router.post("/api/journeys/:roomId/actions", (req, res, next) => {
     const confirmDisplay = req.body?.action === "confirmExperienceDisplay";
     const reportImprovement = req.body?.action === "reportImprovement";
     const resolveProposal = req.body?.action === "resolveProposal";
@@ -153,7 +168,8 @@ export function createGroupRouter(
       if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
       const { proposalId, resolution } = req.body;
       if (typeof proposalId !== "string" || !proposalId || !resolution ||
-          !["approve", "edit_send", "reject"].includes(resolution.action)) {
+          !(getJourney(session.roomId)?.stopAfterIntakeConfirmation === undefined
+            ? ["approve", "edit_send", "reject"] : ["approve", "edit_send", "reject", "prefill", "confirm_callback"]).includes(resolution.action)) {
         return void res.status(400).json({ error: "无效的提案处置动作" });
       }
       return finishProposalResolution(session, proposalId, resolution, res);
@@ -179,9 +195,46 @@ export function createGroupRouter(
       if ("error" in result) return void res.status(result.status).json({ error: result.error });
       return void res.json(journeyResponse(session, res));
     }
-    applyJourneyAction(session.roomId, session.role, req.body ?? {});
-    realtime.notifyRoom(session.roomId);
-    res.json(journeyResponse(session, res));
+    void applyJourneyHttpAction(session.roomId, session.role, req.body ?? {}).then(() => {
+      realtime.notifyRoom(session.roomId);
+      res.json(journeyResponse(session, res));
+    }).catch(next);
+  });
+
+  router.post("/api/journeys/:roomId/feedback", (req, res) => {
+    const session = requireSession(req, res, { roomId: req.params.roomId, role: "customer" });
+    if (!session) return;
+    const { roomId } = session;
+    const actor: unknown = res.locals.v3?.actor;
+    const batch = activeV3Batch();
+    // 会话核验之后、读取旧回执之前，再以活动批次和客户席位校验。
+    if (typeof actor !== "string" || !batch || !getDb().prepare(`SELECT 1 FROM group_v3_rooms
+      WHERE room_id=? AND batch=? AND active=1 AND customer=?`).get(roomId, batch, actor)) {
+      return void res.status(403).json({ error: "当前席位无权评价" });
+    }
+    const run = getJourney(roomId);
+    if (run?.stopAfterIntakeConfirmation === undefined || !run.events.some(event => event.key === "joined")) {
+      return void res.status(403).json({ error: "请先进入已授权的 V5 合成案件" });
+    }
+    if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
+    const body = req.body ?? {};
+    const { messageId, requestId, sentiment, comment, expectedVersion } = body;
+    if (Object.keys(body).some(key => !["messageId", "requestId", "sentiment", "comment", "expectedVersion"].includes(key)) ||
+        typeof messageId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(messageId) ||
+        typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId) ||
+        (sentiment !== undefined && sentiment !== null && sentiment !== "up" && sentiment !== "down") ||
+        (comment !== undefined && (typeof comment !== "string" || containsV5PrivateText(roomId, comment))) ||
+        (expectedVersion !== undefined && (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1))) {
+      return void res.status(400).json({ error: "评价参数无效" });
+    }
+    const result = submitMessageFeedback({ roomId, messageId, requestId, sentiment, comment, expectedVersion,
+      actorStandIn: run.standIn === "customer" ? "customer_stand_in" : "real" });
+    if (!result.ok) return void res.status(result.status).json({ code: result.code, error: result.message });
+    if (!result.idempotentReplay) realtime.notifyRoom(roomId);
+    const view = publicMessageFeedback(result.feedback, Date.now());
+    res.json({ ok: true, idempotentReplay: result.idempotentReplay, feedback: {
+      ...result.feedback, comment: view.commentText ?? "", ...(view.redactedReason && { redactedReason: view.redactedReason }),
+    } });
   });
 
   router.post("/api/journeys/:roomId/talk", (req, res) => {
@@ -189,7 +242,8 @@ export function createGroupRouter(
     if (!session) return;
     const reqBody = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
     const job = talkInJourney(session.roomId, session.role, reqBody);
-    if (session.role === "customer" && typeof reqBody.requestId === "string") {
+    if (session.role === "customer" && typeof reqBody.requestId === "string" &&
+        getJourney(session.roomId)?.stopAfterIntakeConfirmation === undefined) {
       const saved = findMessageByTransaction(session.roomId, "customer", reqBody.requestId);
       if (saved) {
         try {
@@ -204,7 +258,13 @@ export function createGroupRouter(
     }
     realtime.notifyRoom(session.roomId);
     res.json(journeyResponse(session, res));
-    if (job) void finishAnswer(job).then(changed => {
+    const question = session.role === "customer" && getJourney(session.roomId)?.stopAfterIntakeConfirmation !== undefined
+      && typeof reqBody.requestId === "string"
+      ? findMessageByTransaction(session.roomId, "customer", reqBody.requestId)
+      : null;
+    const pending = question && getQuestionResolution(session.roomId, question.id);
+    const work = pending ? finishV5Question(pending) : job ? finishAnswer(job) : undefined;
+    if (work) void work.then(changed => {
       if (changed) realtime.notifyRoom(session.roomId);
     }).catch(() => console.error("演练知识答复写入失败"));
   });
@@ -835,7 +895,21 @@ export function createGroupRouter(
   const handleGetProposals: express.RequestHandler = (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
     if (!session) return;
-    res.json(getAdjusterProposalsPayload(session.roomId));
+    const proposalId = req.query.proposalId;
+    if (proposalId === undefined) {
+      res.json(getAdjusterProposalsPayload(session.roomId));
+      return;
+    }
+    if (typeof proposalId !== "string" || !/^prop_[0-9a-f-]{36}$/i.test(proposalId)) {
+      res.status(400).json({ error: "无效的协同提案编号", code: "INVALID_PROPOSAL_ID" });
+      return;
+    }
+    const receipt = getAdjusterProposalReceipt(session.roomId, proposalId);
+    if (!receipt) {
+      res.status(404).json({ error: "协同提案不存在", code: "PROPOSAL_NOT_FOUND" });
+      return;
+    }
+    res.json(receipt);
   };
 
   function finishProposalResolution(
@@ -863,6 +937,7 @@ export function createGroupRouter(
       proposalId,
       action: normalizedAction as ProposalResolutionAction,
       operatorId: session.displayName || "专属理赔顾问",
+      operatorHash: res.locals.v3?.actor,
       editedBody: typeof body.editedBody === "string" ? body.editedBody : undefined,
       rejectReason: typeof body.rejectReason === "string" ? body.rejectReason : undefined,
       externalMessageId: typeof body.externalMessageId === "string" ? body.externalMessageId : undefined,

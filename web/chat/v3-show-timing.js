@@ -63,3 +63,21 @@ export function toSourceTime(playback) {
     ? pause.start + (shortened - pause.shortenedStart) * (pause.end - pause.start) / retainedPause
     : shortened + pause.offset;
 }
+
+export function originalPlayback(anchors) {
+  function map(time, from, to) {
+    const index = anchors.findLastIndex(point => point[from] <= time);
+    if (index < 0) return anchors[0][to];
+    const point = anchors[index];
+    const next = anchors[index + 1];
+    if (!next) return point[to];
+    const fraction = (time - point[from]) / (next[from] - point[from]);
+    return point[to] + fraction * (next[to] - point[to]);
+  }
+  return {
+    duration: anchors.at(-1)[1],
+    trackSpeed: 1,
+    toPlaybackTime: time => map(time, 0, 1),
+    toSourceTime: time => map(time, 1, 0),
+  };
+}

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { callChat, sendCustomerSafeMessage, type ChatChannel } from "./agent";
-import type { AnswerEvidence } from "./knowledge";
+import { loadV5Library, lookup, type AnswerEvidence } from "./knowledge";
 import { filterOutbound } from "./outbound-filter";
 import { claimsReceipt } from "./v3-service";
 import { createAnswerQueue } from "./v3-service-queue";
@@ -8,7 +8,7 @@ import { getDb } from "../store";
 import { appendAuditLog, appendMessage, getRoom, inGroupTransaction, isLatestMessage } from "./store";
 
 // 专项群通道独立开启，不能让旧版聊天自动获得新通道的凭据。
-function channel(): ChatChannel | null {
+export function knowledgeChannel(): ChatChannel | null {
   const keyFile = process.env.CLAIM_KNOWLEDGE_KEY_FILE;
   const baseUrl = process.env.CLAIM_KNOWLEDGE_BASE?.trim().replace(/\/+$/, "");
   const model = process.env.CLAIM_KNOWLEDGE_MODEL?.trim();
@@ -35,13 +35,23 @@ export interface AnswerJob {
 export const photoQuestion = /^(?:请问)?(?:现场|查勘|理赔|报案)?(?:照片(?:需要|要)?怎么拍|怎么拍照|如何拍照|拍照有(?:什么|哪些)?要求)(?:吗|呢)?$/;
 const simpleMaterialsQuestion = /^(?:请问)?(?:现场|查勘|理赔|报案)?(?:需要(?:哪些|什么)材料|材料(?:清单|有哪些))(?:吗|呢)?$/;
 
+export const mentionsPhoto = /拍照|照片|拍摄|影像|车损照|现场照|近照|补拍/;
+// 保留既有手册格式，只接受摘要中明确给出的拍摄顺序、取景或清晰度要求。
+const photoMethodEvidence = /由远及近|先.{0,6}(?:全景|整体).{0,16}(?:局部|近照|特写|受损)|(?:拍全|拍清|拍摄|拍到|对准|看清).{0,12}(?:全景|近照|四(?:个)?角|受损部位)|四(?:个)?角.{0,8}拍到|(?:避免|避开)反光/;
+
 export function prepareAnswer(roomId: string, referenceId: string, text: string, evidence?: AnswerEvidence): AnswerJob | undefined {
-  if (!channel() || !evidence) return;
+  if (!evidence) return;
+  const question = text.normalize("NFKC").replace(/[\s\p{Cf}\p{P}]/gu, "");
+  const asksPhotoMethod = photoQuestion.test(question);
+  if (asksPhotoMethod || mentionsPhoto.test(question) || mentionsPhoto.test(evidence.topic)) {
+    const summary = evidence.summary.normalize("NFKC").replace(/\s/g, "");
+    if (!asksPhotoMethod || !photoMethodEvidence.test(summary)) return;
+  }
+  if (!knowledgeChannel()) return;
   // 除部署端明确批准的主题外，一律由理赔岗复核。多意图问题从严处理。
   const allow = process.env.CLAIM_KNOWLEDGE_AUTO_TOPICS?.split("|") ?? [];
-  const question = text.normalize("NFKC").replace(/[\s\p{P}]/gu, "");
   const automatic = !!evidence.approvedReply && allow.includes(evidence.topic)
-    && (photoQuestion.test(question) || simpleMaterialsQuestion.test(question));
+    && (asksPhotoMethod || simpleMaterialsQuestion.test(question));
   return { roomId, referenceId, evidence, automatic };
 }
 
@@ -73,6 +83,53 @@ export async function generateAnswer(evidence: AnswerEvidence, config: ChatChann
 }
 
 const schedule = createAnswerQueue();
+const scheduleV5 = createAnswerQueue<{ answer?: string; reason: string }>(kind => ({
+  reason: kind === "replaced" ? "queue_replaced" : "model_fallback",
+}));
+
+export function v5KnowledgeEvidence(question: string) {
+  const { kind, library } = loadV5Library();
+  const normalized = question.normalize("NFKC").replace(/[\s\p{Cf}\p{P}]/gu, "");
+  const compact = normalized.replace(/^(?:请问)?(?:车尾灯|尾灯|前灯|大灯|保险杠|车门|车身)(?:被撞了?|撞坏了?|划伤了?|刮擦了?|坏了?)/, "");
+  const result = lookup(compact, library);
+  const mixed = /责任|金额|赔付|报销|4s|定损|价格|投诉|时限|多久|什么时候/i.test(normalized);
+  const allowedTopics = kind === "synthetic" ? ["现场拍照规范", "理赔所需材料"]
+    : process.env.CLAIM_KNOWLEDGE_AUTO_TOPICS?.split("|") ?? [];
+  const reason = kind === "broken_local" ? "broken_local" : mixed ? "policy_restricted"
+    : result.reason ?? (!result.evidence?.approvedReply || !allowedTopics.includes(result.evidence.topic)
+      || !(photoQuestion.test(compact) || simpleMaterialsQuestion.test(compact)) ? "policy_restricted" : null);
+  return { ...result, kind, version: library?.version, reason };
+}
+
+export async function verifyV5Knowledge(roomId: string, evidence: AnswerEvidence, kind: "local" | "synthetic") {
+  const expected = evidence.approvedReply!;
+  if (expected.includes(evidence.summary) || claimsReceipt(expected) ||
+      /[0-9@¥￥<>]|https?:|手册|调研|内部|保证|一定赔|拒赔|已到账|已收到|已核实|已通过|无需核实|免审核|赔付金额|全责/u.test(expected) ||
+      !filterOutbound({ body: expected }, { assessmentApproved: false }).allowed) return { reason: "outbound_blocked" };
+  const modelConfigured = Boolean(process.env.CLAIM_KNOWLEDGE_KEY_FILE || process.env.CLAIM_KNOWLEDGE_BASE ||
+    process.env.CLAIM_KNOWLEDGE_MODEL);
+  if (!modelConfigured) return kind === "synthetic" || process.env.CLAIM_KNOWLEDGE_DETERMINISTIC_AUTO === "1"
+    ? { answer: expected, reason: "deterministic_handbook" }
+    : { reason: "policy_restricted" };
+  const channel = knowledgeChannel();
+  if (!channel) return { reason: "model_fallback" };
+
+  const verified = await scheduleV5(roomId, async signal => {
+    const { topic, terms, summary } = evidence;
+    const prompt = instruction + "能够依据手册核准时原样返回候选答复，否则返回空答案。";
+    const result = await callChat({ ...channel, signal }, prompt, JSON.stringify({ topic, terms, summary, candidate: expected }));
+    if (!result.ok) return { reason: result.reason.includes("空内容") ? "model_empty" : "model_fallback" };
+    try {
+      const raw: unknown = JSON.parse(result.text)?.answer;
+      const body = typeof raw === "string" ? raw.normalize("NFKC").trim() : "";
+      if (!body) return { reason: "model_empty" };
+      return body === expected ? { answer: body, reason: "model_verified_handbook" } : { reason: "model_mismatch" };
+    } catch {
+      return { reason: "model_mismatch" };
+    }
+  });
+  return verified ?? { reason: "model_fallback" };
+}
 const auditRule = "KNOWLEDGE_ANSWER";
 
 export function answerStats(roomId: string) {
@@ -94,7 +151,7 @@ const failed = "暂时无法生成有依据的答复，请理赔顾问核实。"
 // 不跨网络等待持有数据库事务。新消息、人工接手均使迟到的结果失效。
 export async function finishAnswer(job: AnswerJob): Promise<boolean> {
   const { roomId, referenceId, evidence } = job;
-  const config = channel();
+  const config = knowledgeChannel();
   if (!isLatestMessage(roomId, referenceId)) return false;
   const startedAt = Date.now();
   const answer = !config ? null : await schedule(roomId, async signal => {

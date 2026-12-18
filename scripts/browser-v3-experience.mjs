@@ -35,7 +35,7 @@ try {
   await manager.context().addCookies([{ name: "demoSeat", value: "manager", url: f.base }]);
   await manager.route(url => url.pathname.endsWith("/api/v3/quality") && url.searchParams.get("view") === "manager", route =>
     route.continue({ headers: { ...route.request().headers(), "x-claim-platform-mode": "regular" } }));
-  await manager.goto(f.base + "manager.html");
+  await manager.goto(f.base + "manager-workspace.html");
   const metric = manager.getByText("客户逐条已读", { exact: true }).locator("..");
   await metric.getByText("暂无分母", { exact: true }).waitFor();
   assert.equal(await manager.locator("#groups button").count(), 10);

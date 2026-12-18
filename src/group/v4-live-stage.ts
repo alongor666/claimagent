@@ -1,0 +1,134 @@
+import { createHash } from "node:crypto";
+import type { Request, Response, Router } from "express";
+import { getDb } from "../store";
+import { journeyManagerSnapshot } from "./journey";
+import { resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
+import { readPrivateV3Config } from "./v3-improvement-access";
+import { v3Packs } from "./v3-packs";
+import { buildMirrorProjection, isMirrorReadableMedia, type ObservationRoom } from "./v5-observation";
+
+interface StageConfig {
+  session: PlatformSession;
+  ownerSubjectHash: string;
+}
+
+type StageRoom = ObservationRoom & { session: string; active: number };
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+const validSession = (value: string) => /^[\w-]{1,64}$/.test(value);
+
+function stageConfig(): StageConfig | null {
+  const bytes = readPrivateV3Config(process.env.CLAIM_V4_LIVE_STAGE_CONFIG);
+  if (!bytes) return null;
+  try {
+    const config = JSON.parse(bytes.toString("utf8")) as Partial<StageConfig> | null;
+    if (!config || !validPlatformSession(config.session) ||
+        typeof config.ownerSubjectHash !== "string" || !/^[a-f0-9]{64}$/.test(config.ownerSubjectHash)) return null;
+    return { session: config.session, ownerSubjectHash: config.ownerSubjectHash };
+  } catch {
+    return null;
+  }
+}
+
+function forbidden(res: Response) {
+  res.status(403).json({ error: "当前会话无法查看项目演练镜像" });
+  return null;
+}
+
+export async function authenticateLiveStage(req: Request, res: Response) {
+  const bind = process.env.HOST ?? "127.0.0.1";
+  const mode = req.headers["x-claim-platform-mode"];
+  // The existing gateway sets this header on the old quality route only. The
+  // platform session is verified over the trusted socket on every stage read.
+  if (!["127.0.0.1", "::1"].includes(bind) || (mode !== undefined && mode !== "regular")) return forbidden(res);
+  const before = stageConfig();
+  if (!before) return forbidden(res);
+
+  try {
+    const identity = await resolveProjectIdentity(before.session, req.headers.cookie);
+    if (!identity) {
+      res.status(401).json({ error: "请使用有效的普通平台会话" });
+      return null;
+    }
+    const current = stageConfig();
+    const subject = digest(JSON.stringify(identity.subject));
+    if (!current || before.ownerSubjectHash !== current.ownerSubjectHash || current.ownerSubjectHash !== subject ||
+        current.session.socketPath !== before.session.socketPath || current.session.path !== before.session.path ||
+        current.session.cookie !== before.session.cookie) return forbidden(res);
+    const account = digest(identity.username);
+    if (getDb().prepare("SELECT 1 FROM group_v3_rooms WHERE active=1 AND (customer=? OR adjuster=?)").get(account, account)) {
+      return forbidden(res);
+    }
+    return subject;
+  } catch {
+    res.status(503).json({ error: "平台会话核验暂不可用" });
+    return null;
+  }
+}
+
+function listSessions(activeBatch: string | undefined) {
+  const rows = getDb().prepare(`SELECT batch AS session, pack_id AS packId, active FROM group_v3_rooms
+    ORDER BY active DESC, batch, pack_id`).all() as unknown as Pick<StageRoom, "session" | "packId" | "active">[];
+  const sessions = new Map<string, { id: string; title: string; active: boolean; cases: { pack: string; title: string }[] }>();
+  for (const { session, packId, active } of rows) {
+    if (!validSession(session) || !Object.hasOwn(v3Packs, packId)) continue;
+    let entry = sessions.get(session);
+    if (!entry) {
+      entry = { id: session, title: session, active: false, cases: [] };
+      sessions.set(session, entry);
+    }
+    entry.active ||= active === 1 && session === activeBatch;
+    entry.cases.push({ pack: packId, title: v3Packs[packId].title });
+  }
+  return { sessions: [...sessions.values()] };
+}
+
+export function mountLiveStage(router: Router, getBatch: () => string | undefined) {
+  router.all(["/api/v4/live-stage/sessions", "/api/v4/live-stage/snapshot", "/api/v4/live-stage/media/:mediaId"],
+    async (req, res) => {
+      if (req.method !== "GET") {
+        res.set("Allow", "GET").status(405).json({ error: "镜像仅支持读取" });
+        return;
+      }
+      const actor = await authenticateLiveStage(req, res);
+      if (!actor) return;
+
+      const path = req.path;
+      const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
+      try {
+        const batch = getBatch();
+        if (path === "/api/v4/live-stage/sessions" && query.size === 0) {
+          res.json(listSessions(batch));
+          return;
+        }
+        const session = query.get("session");
+        const pack = query.get("pack");
+        if ((!req.params.mediaId && path !== "/api/v4/live-stage/snapshot") || query.size !== 2 || !session || !pack ||
+            !validSession(session) || !Object.hasOwn(v3Packs, pack)) {
+          res.status(400).json({ error: "无效的场次或案件参数" });
+          return;
+        }
+        const room = getDb().prepare(`SELECT room_id AS roomId, pack_id AS packId, active, batch AS session
+          FROM group_v3_rooms WHERE batch=? AND pack_id=?`).get(session, pack) as StageRoom | undefined;
+        if (!room) {
+          forbidden(res);
+          return;
+        }
+        const asOf = Date.now();
+        const active = room.active === 1 && room.session === batch;
+        if (req.params.mediaId) {
+          const media = active ? isMirrorReadableMedia(room.roomId, req.params.mediaId, asOf) : null;
+          if (!media) {
+            res.status(404).json({ error: "找不到可展示的合成媒体" });
+            return;
+          }
+          res.set("X-Content-Type-Options", "nosniff").type(media.mimeType).send(media.data);
+          return;
+        }
+        const mirror = buildMirrorProjection(room, session, actor, asOf, !active);
+        const { events, workOrders, promises } = journeyManagerSnapshot(room.roomId, pack, asOf, true);
+        res.json({ session, pack, active, asOf, mirror, evidence: { events, workOrders, promises } });
+      } catch {
+        res.status(503).json({ error: "合成演练镜像暂不可用" });
+      }
+    });
+}

@@ -64,7 +64,9 @@ function eventRows(items, names) {
     const source = [role, standIn].filter(Boolean).join(" · ");
     const row = el("li");
     row.dataset.event = event.key;
-    row.append(el("time", "", time.format(event.at)), el("div", "", names[event.key]), el("small", "", source));
+    const name = event.key === "photoCheck" && event.label === "DeepSeek Flash 影像预检：近照反光，仅补一张"
+      ? event.label : names[event.key];
+    row.append(el("time", "", time.format(event.at)), el("div", "", name), el("small", "", source));
     return row;
   });
 }
@@ -80,6 +82,19 @@ export function mountLiveStage(section) {
   const customer = section.querySelector(".live-customer ol");
   const desk = section.querySelector(".live-desk ol");
   const feedback = section.querySelector(".live-promises ol");
+  const focus = section.querySelector(".live-focus");
+  const histories = [
+    { list: customer, key: "customer", limit: 3, label: "客户历史回执" },
+    { list: desk, key: "desk", limit: 3, label: "岗位历史回执" },
+    { list: feedback, key: "manager", limit: 1, label: "历史承诺" },
+  ];
+  for (const history of histories) {
+    history.toggle = section.querySelector('[data-timeline="' + history.key + '"]');
+    history.toggle.onclick = () => {
+      history.expanded = !history.expanded;
+      updateHistory(history);
+    };
+  }
   let active = false;
   let selection;
   let signature;
@@ -87,6 +102,13 @@ export function mountLiveStage(section) {
   let pending;
   let pollTimer;
   let expiryTimer;
+
+  function updateHistory({ list, limit, label, toggle, expanded = false }) {
+    for (const [index, row] of [...list.children].entries()) row.hidden = !expanded && index >= limit;
+    toggle.hidden = list.childElementCount <= limit;
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.textContent = (expanded ? "收起" : "查看") + label;
+  }
 
   function clear(message) {
     clearTimeout(pollTimer);
@@ -98,9 +120,13 @@ export function mountLiveStage(section) {
     select.value = "";
     connect.disabled = true;
     display.hidden = true;
-    packLabel.textContent = observed.textContent = "";
+    packLabel.textContent = observed.textContent = focus.textContent = "";
     observed.removeAttribute("datetime");
     for (const list of [customer, desk, feedback]) list.replaceChildren();
+    for (const history of histories) {
+      history.expanded = false;
+      updateHistory(history);
+    }
     status.textContent = message;
   }
 
@@ -121,6 +147,10 @@ export function mountLiveStage(section) {
       return row;
     }));
     if (!feedback.childElementCount) feedback.append(el("li", "", "暂无反馈约定"));
+    for (const history of histories) updateHistory(history);
+    const latest = snapshot.events.findLast(event => Object.hasOwn(deskEvents, event.key) || Object.hasOwn(customerEvents, event.key));
+    const latestRow = [...deskRows, ...customerRows].find(row => row.dataset.event === latest?.key);
+    focus.textContent = latestRow?.querySelector("div")?.textContent ?? "等待办理回执";
     packLabel.textContent = "合成演练 · " + selection + " 组";
     observed.textContent = "服务端观察至 " + time.format(snapshot.asOf) + "（北京时间）";
     observed.dateTime = new Date(snapshot.asOf).toISOString();
@@ -192,12 +222,14 @@ export function mountLiveStage(section) {
     enter() {
       active = true;
       section.hidden = false;
+      document.body.classList.add("v4-live-mode");
       section.querySelector("h1").focus();
     },
     leave() {
       active = false;
       clear("请核对两部手机打开同一合成案，再选择演练组。");
       section.hidden = true;
+      document.body.classList.remove("v4-live-mode");
     },
   };
 }

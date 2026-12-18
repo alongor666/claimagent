@@ -12,14 +12,14 @@ const stages = [
   { seconds: 120, target: "上级值守岗" },
 ] as const;
 
-export function dueEscalations(events: { key: string; at: number }[], previous: Escalation[], now: number): Escalation[] {
+export function dueEscalations(events: { key: string; at: number }[], previous: Escalation[], now: number, stopOnlyAfterReply = false): Escalation[] {
   const requested = events.find(e => e.key === "human");
   if (!requested) return [];
   const claimed = events.find(e => e.key === "humanClaim");
   const replied = events.find(e => e.key === "humanReply");
   return stages.flatMap(stage => {
     const due = requested.at + stage.seconds * 1000;
-    const completed = stage.seconds === 30 ? claimed : replied;
+    const completed = stage.seconds === 30 && !stopOnlyAfterReply ? claimed : replied;
     if (now < due || (completed && completed.at <= due) || previous.some(e => e.seconds === stage.seconds)) return [];
     return [{ ...stage, at: now }];
   });
@@ -64,7 +64,16 @@ const notes: Record<string, string> = {
   low: "到账回执等得有些久，希望有人跟进。",
 };
 
-export function simulatedStep(packId: string, customer: string[], staff: string[], elapsedMs: number) {
+export const FORBIDDEN_AFTER_INTAKE = new Set([
+  "plan", "assessment", "approved", "bill", "payout", "receipt", "closed",
+]);
+
+export function simulatedStep(packId: string, customer: string[], staff: string[], elapsedMs: number,
+  stopAfterIntakeConfirmation = false) {
+  if (stopAfterIntakeConfirmation) {
+    customer = customer.filter(action => !FORBIDDEN_AFTER_INTAKE.has(action));
+    staff = staff.filter(action => !FORBIDDEN_AFTER_INTAKE.has(action));
+  }
   if (elapsedMs < 4000) return;
   // 给真人留出检查方案、发起复核以及体验回执延迟的时间。
   const rank = [

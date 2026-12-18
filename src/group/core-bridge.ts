@@ -13,15 +13,19 @@ import {
 } from "../core/proposal-engine";
 import { reviewRoomConversation, type QualityReviewSummary } from "../core/quality-judge";
 import { getDb } from "../store";
-import { getJourney } from "./journey";
+import { currentV5Adjuster, getJourney, recordProposalReplyInTx } from "./journey";
+import { hasArrangement } from "./v3-service";
 import { isActiveJourneyTrigger } from "./proactive-bridge";
 import {
   appendAuditLog,
   appendMessage,
+  containsV5PrivateText,
+  sanitizeUserTextForStorage,
   findMessageByTransaction,
   getLatestCustomerMessageId,
   getRoom,
   getRoomSnapshot,
+  isMessageVisible,
 } from "./store";
 import type { GroupMessage } from "./types";
 
@@ -37,6 +41,7 @@ export interface ResolveProposalInput {
   proposalId: string;
   action: ProposalResolutionAction;
   operatorId: string;
+  operatorHash?: string;
   editedBody?: string;
   rejectReason?: string;
   externalMessageId?: string;
@@ -112,7 +117,8 @@ function checkJourneyPreconditions(roomId: string): { ok: true } | { ok: false; 
     return { ok: false, status: 409, code: "NOT_JOINED", message: "请先接受入群邀请" };
   }
   const hasHuman = journey.events.some((e) => e.key === "human");
-  const hasClaim = journey.events.some((e) => e.key === "humanClaim");
+  const hasClaim = journey.stopAfterIntakeConfirmation === undefined
+    ? journey.events.some((e) => e.key === "humanClaim") : Boolean(journey.claimedAdjuster);
   if (hasHuman && !hasClaim) {
     return {
       ok: false,
@@ -159,7 +165,37 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
     const journey = getJourney(input.roomId);
     const receiptReceived = Boolean(journey?.events.some((e) => e.key === "receipt"));
     const manualTakeover = room.agentMode === "human_takeover";
-    const effectiveTakeover = existing.category === "handover" ? false : manualTakeover;
+    const v5 = journey?.stopAfterIntakeConfirmation !== undefined;
+    const human = journey?.events.find(event => event.key === "human");
+    const currentAdjuster = v5 ? currentV5Adjuster(input.roomId) : undefined;
+    const authorizedAssist = Boolean(currentAdjuster && input.operatorHash === currentAdjuster &&
+      journey?.claimedAdjuster === currentAdjuster && human && existing.handoffEventAt === human.at &&
+      existing.handoffOperator === currentAdjuster &&
+      (existing.category === "handover" || existing.category === "takeover_assist") &&
+      currentMessageId && existing.expiresOnMessageId === currentMessageId &&
+      isMessageVisible(input.roomId, currentMessageId, "customer"));
+    const effectiveTakeover = v5 ? manualTakeover && !authorizedAssist : existing.category === "handover" ? false : manualTakeover;
+    const closed = Boolean(journey?.events.some(event => event.key === "closed"));
+    if (v5 && existing.category === "repair_referral" && (!room.assessmentApproved || closed) &&
+        (existing.status === "pending" || existing.status === "awaiting_callback")) {
+      stores.agentProposals.review({ proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId }, {
+        currentMessageId, manualTakeover: true, reviewerId: input.operatorId, reviewedAt: now,
+        decision: { status: "rejected", rejectReason: "repair_not_available" },
+      });
+      return { ok: false, status: 409, code: "PROPOSAL_STALE", message: "案件状态已变化，正式推修提案失效" };
+    }
+    const requiresArrangement = v5 && Boolean(human) && !journey?.events.some(event => event.key === "humanReply");
+    const outboundBodyError = (body: string): ResolveProposalOutcome | null => {
+      if (v5) {
+        const clean = sanitizeUserTextForStorage(body, 800);
+        if (!clean.ok || clean.text !== body || containsV5PrivateText(input.roomId, body)) {
+          return { ok: false, status: 400, code: "OUTBOUND_CONTENT_BLOCKED", message: "正文含不可对客披露的内容" };
+        }
+      }
+      return requiresArrangement && !hasArrangement(body)
+        ? { ok: false, status: 400, code: "HANDOFF_ARRANGEMENT_REQUIRED", message: "请写明具体事项及下一步处理安排" }
+        : null;
+    };
 
     // 1. 驳回（严格受乐观锁保护，若本已过期则落盘 expired 不误计入 rejected）
     if (input.action === "reject") {
@@ -242,10 +278,13 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
     if (input.action === "prefill") {
       const hasExplicitEdit = input.editedBody !== undefined;
       const bodyToPrefill = hasExplicitEdit ? input.editedBody!.trim() : existing.suggestedBody.trim();
+      const invalid = outboundBodyError(bodyToPrefill);
+      if (invalid) return invalid;
       const verdict = validateProposalOutbound(bodyToPrefill, {
         assessmentApproved: room.assessmentApproved,
         receiptReceived,
         category: existing.category,
+        enforceV5Referral: v5,
       });
       if (!verdict.allowed) {
         blockedAuditRef.value = {
@@ -267,7 +306,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
         proposalId: existing.id,
         finalBody: bodyToPrefill,
         operatorId: input.operatorId,
-        readLiveState: () => ({ currentMessageId, manualTakeover }),
+        readLiveState: () => ({ currentMessageId, manualTakeover: effectiveTakeover }),
         now,
       });
       if (!res.ok) {
@@ -345,10 +384,13 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       }
 
       const finalBody = (existing.finalBody ?? existing.suggestedBody).trim();
+      const invalid = outboundBodyError(finalBody);
+      if (invalid) return invalid;
       const verdict = validateProposalOutbound(finalBody, {
         assessmentApproved: room.assessmentApproved,
         receiptReceived,
         category: existing.category,
+        enforceV5Referral: v5,
       });
       if (!verdict.allowed) {
         blockedAuditRef.value = {
@@ -404,11 +446,13 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
         roomId: input.roomId,
         clientTxnId: cbKey,
         senderRole: "adjuster",
+        senderStandIn: v5 ? "real" : undefined,
         senderName: input.operatorId || "专属理赔顾问",
         visibility: "all",
         body: finalBody,
       });
 
+      recordProposalReplyInTx(input.roomId, finalBody, synced.id, existing.expiresOnMessageId);
       const executed: string[] = [];
       const skipped: string[] = [];
       runBundledActions(existing, input.operatorId, executed, skipped);
@@ -421,6 +465,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
         detail: {
           proposalId: existing.id,
           externalMessageId: extId,
+          sentMessageId: synced.id,
           executedBundledActions: executed,
           skippedBundledActions: skipped,
         },
@@ -448,11 +493,14 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       input.action === "edit_send"
         ? (input.editedBody ?? "").trim()
         : existing.suggestedBody.trim();
+    const invalid = outboundBodyError(finalBody);
+    if (invalid) return invalid;
 
     const verdict = validateProposalOutbound(finalBody, {
       assessmentApproved: room.assessmentApproved,
       receiptReceived,
       category: existing.category,
+      enforceV5Referral: v5,
     });
     if (!verdict.allowed) {
       blockedAuditRef.value = {
@@ -496,11 +544,13 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       roomId: input.roomId,
       clientTxnId: `prop-send:${existing.id}`,
       senderRole: "adjuster",
+      senderStandIn: v5 ? "real" : undefined,
       senderName: input.operatorId || "专属理赔顾问",
       visibility: "all",
       body: finalBody,
     });
 
+    recordProposalReplyInTx(input.roomId, finalBody, sent.id, existing.expiresOnMessageId);
     const executed: string[] = [];
     const skipped: string[] = [];
     runBundledActions(existing, input.operatorId, executed, skipped);
@@ -565,6 +615,29 @@ function runBundledActions(
       skipped.push(`${action.type}: ${receipt.detail}`);
     }
   }
+}
+
+export function getAdjusterProposalReceipt(roomId: string, proposalId: string): {
+  proposal: ProposalView;
+  sentMessageId: string | null;
+} | null {
+  const db = getDb();
+  const proposal = getRoomProposal(db, roomId, proposalId);
+  if (!proposal) return null;
+  const audit = db.prepare(`
+    SELECT json_extract(detail_json, '$.sentMessageId') AS sentMessageId,
+      json_extract(detail_json, '$.externalMessageId') AS externalMessageId
+    FROM group_audit_logs
+    WHERE room_id = ? AND json_extract(detail_json, '$.proposalId') = ?
+      AND rule_id IN ('PROPOSAL_APPROVED', 'PROPOSAL_EDITED_AND_SENT', 'PROPOSAL_CALLBACK_CONFIRMED')
+    ORDER BY created_at DESC, rowid DESC LIMIT 1
+  `).get(roomId, proposalId);
+  if (typeof audit?.sentMessageId === "string") return { proposal, sentMessageId: audit.sentMessageId };
+  // 兼容原先只在审计中记录外部消息编号的回调。
+  const sentMessageId = typeof audit?.externalMessageId === "string"
+    ? findMessageByTransaction(roomId, "adjuster", `cb:${roomId}:${proposalId}:${audit.externalMessageId}`)?.id
+    : undefined;
+  return { proposal, sentMessageId: sentMessageId ?? null };
 }
 
 export function getAdjusterProposalsPayload(roomId: string): {

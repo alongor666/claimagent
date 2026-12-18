@@ -546,5 +546,39 @@ describe("Phase 1 L2 提案流端到端 HTTP 闭环与主干 STRICT 表集成（
     const qc = (await qcRes.json()) as { highRiskCount: number; findings: unknown[] };
     expect(qc.findings.length).toBe(4);
     expect(qc.highRiskCount).toBe(0);
+
+    // 更新最近 20 条后仍可使用真实发送编号回查已处理提案。
+    const { getDb } = await import("../src/store");
+    const { openAgentProposals } = await import("../src/core/agent-proposals");
+    const db = getDb();
+    const room = db.prepare("SELECT case_id FROM group_rooms WHERE id = ?").get(roomId)!;
+    const newer = openAgentProposals(db);
+    for (let i = 0; i < 21; i++) {
+      newer.create({
+        proposalId: `prop_${crypto.randomUUID()}`, caseId: String(room.case_id), roomId,
+        diagnosis: "合成诊断", suggestedBody: "合成建议", evidenceJson: "[]", actionsJson: "[]",
+        intervention: "advisor", expiresOnMessageId: null, createdAt: Date.now() + 1000 + i,
+      });
+    }
+    const direct = (await approveOk.json()) as { sentMessageId: string };
+    const proposalUrl = `${baseUrl}/api/journeys/${roomId}/proposals`;
+    const adjusterHeaders = { authorization: `Bearer ${adjusterToken}` };
+    const recent = await (await fetch(proposalUrl, { headers: adjusterHeaders })).json();
+    expect(recent.proposals).toHaveLength(20);
+    expect(recent.proposals.map((proposal: { id: string }) => proposal.id)).not.toContain(referralId);
+    for (const [id, sentMessageId] of [
+      [referralId, cb1Json.sentMessageId], [list3.activeProposal.id, direct.sentMessageId],
+    ]) {
+      const lookup = await fetch(`${proposalUrl}?proposalId=${id}`, { headers: adjusterHeaders });
+      expect(lookup.status).toBe(200);
+      expect(await lookup.json()).toMatchObject({ proposal: { id }, sentMessageId });
+    }
+    const customerLookup = await fetch(`${proposalUrl}?proposalId=${referralId}`, {
+      headers: { authorization: `Bearer ${customerToken}` },
+    });
+    expect(customerLookup.status).toBe(403);
+    expect((await fetch(`${proposalUrl}?proposalId=prop_${crypto.randomUUID()}`, { headers: adjusterHeaders })).status).toBe(404);
+    expect((await fetch(`${proposalUrl}?proposalId=${referralId}&proposalId=${referralId}`, { headers: adjusterHeaders })).status).toBe(400);
+
   });
 });

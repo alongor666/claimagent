@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#0a1924">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'">
   <title>ClaimAgent V3 · 智能理赔全景演示</title>
+  <link rel="stylesheet" href="typography.css">
   <link rel="stylesheet" href="v3-show.css">
   <script type="module" src="v3-show.js"></script>
 </head>
@@ -58,6 +59,7 @@
       <select id="rate">
         <option value="auto" selected>按分钟自动</option>
         <option value="0.8">0.8×</option>
+        <option value="1">1× 原速</option>
         <option value="1.5">1.5×</option>
         <option value="2">2×</option>
       </select>
@@ -65,6 +67,7 @@
     <label id="targetLabel">目标 <input id="targetMinutes" type="number" value="10" min="3.75" max="60" step="any" inputmode="decimal" required> 分钟</label>
     <output id="actualRate" aria-live="polite"></output>
   </div>
+  <p><a href="v3-show.html?edition=original" id="otherEdition">打开原速版</a></p>
 </dialog>
 <aside id="presenterTip" class="presenter-tip" hidden aria-label="讲解要点与业务价值">
   <strong id="tipHeading">讲解要点</strong>

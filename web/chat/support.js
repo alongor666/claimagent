@@ -72,6 +72,25 @@ function checkList(state) {
 
 export function materials(state, submit, send) {
   const panel = el("section", "sheet-content materials");
+  if (state.v5Enabled) {
+    const intake = state.intakeMaterials;
+    panel.append(el("h3", "", intake?.confirmation ? "收单确认（材料齐备待定损）" : "合成收单清单"));
+    const list = el("ul", "material-checks");
+    const rows = [
+      ["现场全景", intake?.panorama, intake?.panorama?.confirmedAt],
+      ["受损近照", intake?.closeup, intake?.closeup?.confirmedAt],
+      ["驾驶证", intake?.documents.driver_license, intake?.documents.driver_license?.verification?.at],
+      ["行驶证", intake?.documents.vehicle_license, intake?.documents.vehicle_license?.verification?.at],
+    ];
+    for (const [title, data, verified] of rows) {
+      const row = el("li", "material-check");
+      row.append(el("span", "", title), el("span", "", verified ? "已核验" : data?.clear === false
+        ? "反光，待补拍" : data ? "已提交" : "待提交"));
+      list.append(row);
+    }
+    panel.append(list, el("p", "muted", "请通过群内办理按钮提交或核验合成资料。"));
+    return panel;
+  }
   const { title, hint, round, action } = materialStatus(state);
   const summary = el("div", "materials-summary");
   summary.append(el("small", "", round ? "核损补件 · 第 " + round + " 轮" : "本案材料"),

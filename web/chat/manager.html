@@ -4,65 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>理赔服务实时看板 · ClaimAgent</title>
-  <link rel="stylesheet" href="manager.css">
-  <script type="module" src="manager-live.js"></script>
+  <title>案件看板 · ClaimAgent</title>
+  <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="v4-live-stage.css">
+  <script type="module" src="manager-board.js"></script>
 </head>
-<body>
-<main>
-  <header>
-    <a href="./">← 演练中心</a>　<a href="manager-replay.html">三案教学回放</a>
-    <p class="tag">当前合成批次 · 管理视角</p>
-    <h1>理赔服务实时看板</h1>
-    <p id="live-status" role="status">正在核验平台会话与本批权限…</p>
-    <p><time id="observed"></time></p>
-  </header>
-
-  <section id="script-panel" class="panel" aria-labelledby="script-title" hidden>
-    <h2 id="script-title">合成话术工作台</h2>
-    <label class="script-field" for="script-case">合成案件
-      <select id="script-case"></select>
-    </label>
-    <p id="script-status" role="status"></p>
-    <p id="script-notice" hidden></p>
-    <div id="script-detail"></div>
-  </section>
-
-  <div id="live" hidden>
-    <section aria-labelledby="queue-title">
-      <h2 id="queue-title">待办与时限</h2>
-      <div id="measures" class="measures" aria-label="演练时效"></div>
-      <div class="panel">
-        <p>30 秒未认领提醒替班，60 秒无有效回应升级主管，120 秒仍无回应继续上报。升级提醒目标为到期后 1 秒内。</p>
-        <p id="waiting-basis"></p>
-        <div id="queue" class="controls" aria-label="待跟进案件"></div>
+<body class="claim-manager-page">
+  <main class="claim-frame claim-frame--manager">
+    <div class="claim-frame-base">
+      <header class="claim-frame-head">
+        <div>
+          <h1>管理端</h1>
+          <span>案件监看 · 只读</span>
+        </div>
+        <a href="./">演练中心</a>
+      </header>
+      <div class="claim-manager-toolbar">
+        <p id="board-status" role="status">正在核验管理权限…</p>
+        <a href="manager-workspace.html" id="board-workspace" hidden>管理工作台</a>
       </div>
-    </section>
-
-    <div class="split">
-      <section class="panel" aria-labelledby="experience-title">
-        <h2 id="experience-title">客户体验</h2>
-        <p id="feedback-summary"></p>
-        <dl id="ratings" class="score-list"></dl>
-        <p id="receipt-basis">评分以自愿提交的有效样本计算。</p>
-      </section>
-      <section class="panel" aria-labelledby="needs-title">
-        <h2 id="needs-title">需求与改进</h2>
-        <p>已留痕的服务请求按群去重，待解决项可打开对应的办理记录。</p>
-        <ul id="needs"></ul>
-        <p id="customer-needs-basis">客户自由提问的派生统计未启用。</p>
-        <ul id="customer-needs-rates"></ul>
-      </section>
+      <div id="board-picker" hidden>
+        <label for="board-case">选择合成案件</label>
+        <select id="board-case"></select>
+      </div>
+      <div id="board-content" class="claim-frame-scroll"></div>
+      <nav id="board-actions" class="claim-frame-actions" aria-label="案件证据" hidden></nav>
     </div>
-
-    <section class="panel" aria-labelledby="flow-title">
-      <h2 id="flow-title">流程与授权</h2>
-      <div id="groups" class="controls" aria-label="选择合成演练群"></div>
-      <div id="detail"></div>
-      <div id="improvement-panel" hidden></div>
-    </section>
-  </div>
-  <footer>本页读取演练服务端的办理记录。岗位仅展示职责名称，后台模拟动作单列。</footer>
-</main>
+    <dialog id="board-evidence" class="claim-overlay" aria-label="案件证据"></dialog>
+  </main>
 </body>
 </html>

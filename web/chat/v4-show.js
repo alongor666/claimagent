@@ -2,7 +2,7 @@ import { el } from "./client.js";
 import { scenes } from "./v3-show-scenes.js";
 import { productionBonus, walkthrough } from "./v3-show-extension.js";
 import { renderStage } from "./v3-show-stage.js";
-import { mountLiveStage } from "./v4-live.js";
+import { createKeySound, mountSummaryBoard, renderPresenterTip } from "./show-host-controls.js";
 import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "./v4-show-media.js";
 
 const byId = id => document.getElementById(id);
@@ -12,7 +12,22 @@ const seek = byId("seek");
 const play = byId("play");
 const status = byId("status");
 const directory = byId("directory");
-const live = mountLiveStage(byId("live-stage"));
+const rateOptions = byId("rateOptions");
+const summaryDialog = byId("summaryDialog");
+const presenterTip = byId("presenterTip");
+const keySound = createKeySound();
+const liveStage = byId("live-stage");
+const liveStatus = byId("live-load-status");
+const liveUrl = new URL("v4-live-stage.html", location.href);
+const showParams = new URLSearchParams(location.search);
+for (const key of ["session", "pack"]) {
+  const value = showParams.get(key);
+  if (value) liveUrl.searchParams.set(key, value);
+}
+byId("open-direct-mirror").href = liveUrl.href;
+const liveOptions = Object.fromEntries(liveUrl.searchParams);
+let live;
+let liveEntry;
 const speakers = { n: "解说", c: "客户", a: "精灵 AI", w: "理赔顾问" };
 const compactSource = source => source < walkthrough.start ? source : source - walkthrough.duration;
 
@@ -49,15 +64,30 @@ let currentChapter;
 let currentCue;
 let frame;
 let playAttempt;
+let playbackRate = 1;
+let keys = true;
+let voice = true;
+let stepByStep = false;
+let clockStart;
+let clockPosition;
+let audioFailure = "";
 let showingLive = false;
 let liveReturnPosition = 0;
-let unusable = false;
+
+
+const displayedTime = seconds => seconds / playbackRate;
+const rateLabel = () => Number(playbackRate.toFixed(3)) + "×";
+const resetClock = () => {
+  clockStart = performance.now();
+  clockPosition = position;
+};
+const openSummary = mountSummaryBoard(summaryDialog, byId("summaryBoard"), stop);
 
 const chapterButtons = chapters.map((chapter, i) => {
   const button = el("button");
   button.type = "button";
   button.append(el("b", "", String(i + 1).padStart(2, "0")), el("span", "", chapter.title),
-    el("small", "", stamp(toPlayback(chapter.source))));
+    el("small", "", stamp(displayedTime(toPlayback(chapter.source)))));
   button.addEventListener("click", () => {
     directory.close();
     moveToChapter(chapter);
@@ -74,6 +104,7 @@ function paint(seconds) {
   const next = cues.find(item => item.source > source + 1e-8);
   if (chapter !== currentChapter) {
     currentChapter = chapter;
+    if (stepByStep) renderPresenterTip(presenterTip, chapter.index, chapter);
     stage.dataset.scene = String(chapter.index + 1);
     byId("prev").disabled = chapter === chapters[0];
     byId("next").disabled = chapter === chapters.at(-1);
@@ -90,16 +121,26 @@ function paint(seconds) {
   const originalSource = Math.min(v4SourceDuration, source) + (chapter.start >= walkthrough.start ? walkthrough.duration : 0);
   byId("cueProgress").value = (source - cue.source) / ((next?.source ?? v4SourceDuration) - cue.source);
   renderStage(stage, chapter.index, cue, next, originalSource, cues, { v4: true });
-  byId("elapsed").textContent = stamp(position);
-  seek.value = position;
-  seek.setAttribute("aria-valuetext", stamp(position));
+  const elapsed = displayedTime(position);
+  byId("elapsed").textContent = stamp(elapsed);
+  seek.value = elapsed;
+  seek.setAttribute("aria-valuetext", stamp(elapsed));
 }
 
 function setPlaying(playing) {
   play.textContent = playing ? "暂停" : position > 0 ? "继续" : "开始路演";
 }
 
+function soundStatus(loading = cast.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+  play.disabled = Boolean(audioFailure && voice);
+  if (!voice) status.textContent = "仅字幕 · " + rateLabel();
+  else if (audioFailure) status.textContent = audioFailure;
+  else if (loading) status.textContent = "正在加载配音…";
+  else status.textContent = "录制配音 · " + rateLabel() + (playbackRate === 1 ? " 原速" : "");
+}
+
 function stop() {
+  if (playAttempt?.usingCast && !cast.paused && !cast.seeking && castMatchesTimeline()) paint(cast.currentTime);
   playAttempt = undefined;
   cast.pause();
   cancelAnimationFrame(frame);
@@ -107,67 +148,142 @@ function stop() {
 }
 
 function frameUpdate() {
-  if (!playAttempt || cast.paused) return;
-  paint(cast.currentTime);
+  if (!playAttempt) return;
+  const usingCast = playAttempt.usingCast;
+  if (!usingCast || (castMatchesTimeline() && !cast.paused && !cast.seeking)) {
+    const nextPosition = usingCast ? cast.currentTime : clockPosition + (performance.now() - clockStart) * playbackRate / 1000;
+    const nextCue = cues[cues.indexOf(currentCue) + 1];
+    const tap = nextCue ? toPlayback(nextCue.source) - .3 : Infinity;
+    if (keys && nextCue && "cw".includes(nextCue.role) && position < tap && nextPosition >= tap) keySound.tap();
+    paint(nextPosition);
+    if (!usingCast && position >= v4Duration) return finish();
+  }
   frame = requestAnimationFrame(frameUpdate);
 }
 
 function fail(message) {
-  stop();
-  unusable = true;
-  status.textContent = message;
-  play.disabled = true;
+  audioFailure = message;
+  if (voice || playAttempt?.usingCast) {
+    stop();
+    if (!voice) void start();
+  }
+  soundStatus();
 }
 
 function leaveLive() {
   if (!showingLive) return;
-  live.leave();
+  liveEntry = undefined;
+  live?.leave();
+  liveStage.hidden = true;
+  document.body.classList.remove("v4-live-mode");
   showingLive = false;
   byId("playback").hidden = false;
+  presenterTip.hidden = !stepByStep;
   stage.hidden = false;
   move(liveReturnPosition);
   byId("open-live").focus();
 }
 
-function enterLive(returnPosition) {
+async function enterLive(returnPosition) {
   liveReturnPosition = returnPosition;
   stop();
   showingLive = true;
   stage.hidden = true;
   byId("playback").hidden = true;
-  live.enter();
+  presenterTip.hidden = true;
+  liveStage.hidden = false;
+  document.body.classList.add("v4-live-mode");
+  byId("live-title").focus();
+  const entry = {};
+  liveEntry = entry;
+  liveStatus.hidden = false;
+  liveStatus.textContent = "正在打开三端镜像…";
+  try {
+    const { mountLiveMirror } = await import("./v4-live-stage.js");
+    if (liveEntry !== entry) return;
+    live ??= mountLiveMirror(byId("live-mirror"), liveOptions);
+    liveStatus.hidden = true;
+    await live.enter();
+  } catch {
+    if (liveEntry !== entry) return;
+    liveStatus.hidden = false;
+    liveStatus.textContent = "暂时无法载入三端镜像。请重试，或直接打开三端镜像。";
+  }
 }
 
 function finish() {
-  if (!playAttempt || unusable || !castMatchesTimeline()) return;
+  if (!playAttempt || (playAttempt.usingCast && (audioFailure || !castMatchesTimeline()))) return;
   paint(v4Duration);
-  enterLive(0);
+  void enterLive(0);
 }
 
 async function start() {
-  if (unusable || showingLive || playAttempt) return;
-  const attempt = {};
+  if ((voice && audioFailure) || showingLive || playAttempt) return;
+  const attempt = { usingCast: !audioFailure && (voice || cast.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) };
   playAttempt = attempt;
-  cast.playbackRate = 1;
   setPlaying(true);
-  try {
-    await cast.play();
-  } catch {
-    if (playAttempt !== attempt) return;
-    stop();
-    status.textContent = "原速配音暂未播放，请重试。";
-    return;
+  if (keys) keySound.enable();
+  resetClock();
+  if (attempt.usingCast) {
+    cast.playbackRate = playbackRate;
+    cast.muted = !voice;
+    if (castMatchesTimeline()) cast.currentTime = position;
+    try {
+      await cast.play();
+    } catch {
+      if (playAttempt !== attempt) return;
+      stop();
+      status.textContent = "录制配音暂未播放，请重试。";
+      return;
+    }
   }
   if (playAttempt !== attempt) return;
-  cancelAnimationFrame(frame);
   frameUpdate();
 }
 
 function move(seconds) {
   const target = Math.max(0, Math.min(v4Duration - .05, seconds));
-  if (cast.readyState >= HTMLMediaElement.HAVE_METADATA) cast.currentTime = target;
+  if (castMatchesTimeline()) cast.currentTime = target;
   paint(target);
+  resetClock();
   setPlaying(Boolean(playAttempt));
+}
+
+function updateRate() {
+  const rate = byId("rate");
+  const automatic = rate.value === "auto";
+  const target = byId("targetMinutes");
+  byId("targetLabel").hidden = !automatic;
+  if (automatic && !target.reportValidity()) return;
+  playbackRate = automatic ? v4Duration / (target.valueAsNumber * 60) : Number(rate.value);
+  cast.playbackRate = playbackRate;
+  byId("actualRate").textContent = automatic ? rateLabel() : "";
+  seek.max = displayedTime(v4Duration);
+  byId("total").textContent = stamp(automatic ? target.valueAsNumber * 60 : displayedTime(v4Duration));
+  chapterButtons.forEach((button, i) => {
+    button.lastElementChild.textContent = stamp(displayedTime(toPlayback(chapters[i].source)));
+  });
+  resetClock();
+  paint(position);
+  soundStatus();
+}
+
+function toggle() {
+  if (playAttempt) stop();
+  else void start();
+}
+
+function toggleStep() {
+  stepByStep = !stepByStep;
+  const step = byId("stepMode");
+  step.setAttribute("aria-pressed", String(stepByStep));
+  step.textContent = stepByStep ? "退出步进" : "步进";
+  byId("stepNext").hidden = !stepByStep;
+  presenterTip.hidden = !stepByStep || showingLive;
+  if (stepByStep) {
+    stop();
+    renderPresenterTip(presenterTip, currentChapter.index, currentChapter);
+  }
 }
 
 function moveToChapter(chapter) {
@@ -181,47 +297,78 @@ function moveRelative(offset) {
 }
 
 cast.addEventListener("loadedmetadata", () => {
-  if (!castMatchesTimeline()) return fail("原速配音与时间轴不匹配，请核对本次发布产物。");
+  if (!castMatchesTimeline()) return fail("录制配音与时间轴不匹配，可关闭配音继续。");
   cast.currentTime = position;
 });
-cast.addEventListener("canplay", () => {
-  if (!unusable) status.textContent = "录制配音 · 1× 原速";
-});
-cast.addEventListener("waiting", () => {
-  if (!unusable) status.textContent = "正在加载原速配音…";
-});
-cast.addEventListener("playing", () => {
-  if (!unusable) status.textContent = "录制配音 · 1× 原速";
-});
+for (const type of ["canplay", "playing"]) cast.addEventListener(type, () => soundStatus(false));
+cast.addEventListener("waiting", () => soundStatus(true));
 cast.addEventListener("ended", finish);
-cast.addEventListener("error", () => fail("原速配音不可用，请核对本次发布产物。"));
+cast.addEventListener("error", () => fail("录制配音不可用，可关闭配音继续。"));
 for (const [id, chapter] of marks) byId(id).addEventListener("click", () => moveToChapter(chapter));
-byId("open-live").addEventListener("click", () => enterLive(position));
+byId("open-live").addEventListener("click", () => { void enterLive(position); });
 byId("leave-live").addEventListener("click", leaveLive);
 byId("catalog").addEventListener("click", () => directory.showModal());
 byId("close").addEventListener("click", () => directory.close());
+byId("openRate").addEventListener("click", () => rateOptions.showModal());
+byId("closeRate").addEventListener("click", () => rateOptions.close());
+byId("rate").addEventListener("change", updateRate);
+byId("targetMinutes").addEventListener("change", updateRate);
 byId("prev").addEventListener("click", () => moveRelative(-1));
 byId("next").addEventListener("click", () => moveRelative(1));
-byId("fullscreen").addEventListener("click", () => {
-  if (document.fullscreenElement) document.exitFullscreen()?.catch(() => {});
-  else document.documentElement.requestFullscreen?.().catch(() => {});
+byId("keys").addEventListener("click", event => {
+  keys = !keys;
+  event.currentTarget.textContent = keys ? "键音开" : "键音关";
+  event.currentTarget.setAttribute("aria-pressed", String(keys));
+  if (keys) keySound.enable();
 });
-play.addEventListener("click", () => playAttempt ? stop() : void start());
-seek.addEventListener("input", () => move(seek.valueAsNumber));
+byId("voice").addEventListener("click", event => {
+  voice = !voice;
+  event.currentTarget.textContent = voice ? "配音开" : "配音关";
+  event.currentTarget.setAttribute("aria-pressed", String(voice));
+  cast.muted = !voice;
+  if (playAttempt && ((voice && !playAttempt.usingCast) ||
+    (!voice && playAttempt.usingCast && cast.readyState < HTMLMediaElement.HAVE_FUTURE_DATA))) {
+    stop();
+    void start();
+  }
+  soundStatus();
+});
+byId("stepMode").addEventListener("click", toggleStep);
+byId("stepNext").addEventListener("click", () => {
+  stop();
+  const next = cues[cues.indexOf(currentCue) + 1];
+  if (next) move(toPlayback(next.source));
+  else openSummary();
+});
+byId("reset").addEventListener("click", () => {
+  stop();
+  moveToChapter(currentChapter);
+  if (!stepByStep) void start();
+});
+byId("fullscreen").addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { status.textContent = "当前浏览器无法全屏"; }
+});
+play.addEventListener("click", toggle);
+seek.addEventListener("input", () => move(seek.valueAsNumber * playbackRate));
 document.addEventListener("keydown", event => {
-  if (event.altKey || event.ctrlKey || event.metaKey || directory.open || showingLive ||
-      event.target.closest("button,a,input,select,textarea,summary")) return;
-  if (event.key === " ") {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
+      directory.open || rateOptions.open || summaryDialog.open || showingLive ||
+      event.target.closest("input,select,textarea,summary")) return;
+  if (event.code === "Space" && !event.target.closest("a,button:focus-visible")) {
     event.preventDefault();
-    if (playAttempt) stop(); else void start();
+    toggle();
   } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
     event.preventDefault();
     moveRelative(event.key === "ArrowLeft" ? -1 : 1);
-  }
+  } else if (event.code === "KeyF") byId("fullscreen").click();
+});
+window.addEventListener("pagehide", () => {
+  if (showingLive) leaveLive();
+  stop();
 });
 
-seek.max = v4Duration;
-byId("total").textContent = stamp(v4Duration);
-paint(0);
-play.disabled = false;
+updateRate();
 cast.src = v4AudioFile;

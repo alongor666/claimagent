@@ -40,9 +40,21 @@ try {
   await act(adjuster, "firstReply", { note: "我负责核实查勘安排，再在群里回复下一步。" });
   await feedback();
 
-  await manager.goto(f.base + "manager.html");
+  await manager.goto(f.base + "manager-workspace.html");
   const panel = manager.locator("#improvement-panel");
   await panel.getByRole("button", { name: "登记并指派给本案顾问" }).waitFor();
+  for (const viewport of [{ width: 1920, height: 1080 }, { width: 440, height: 956 }, { width: 390, height: 844 }]) {
+    await manager.setViewportSize(viewport);
+    const navigation = manager.getByRole("navigation", { name: "管理端快捷查看" });
+    const bounds = await navigation.boundingBox();
+    assert.ok(bounds && Math.abs(bounds.y + bounds.height - viewport.height) < 1);
+    const [cases, experience] = await Promise.all([".manager-cases", "#live > .split"].map(selector => manager.locator(selector).boundingBox()));
+    assert.equal(experience.x > cases.x, viewport.width >= 1100);
+    assert.equal(await manager.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+    await navigation.getByRole("link", { name: "案件与办理证据" }).click();
+    assert.equal(new URL(manager.url()).hash, "#flow-title");
+  }
+  await manager.setViewportSize({ width: 1440, height: 900 });
   assert.equal(await manager.locator("#groups button").count(), 10);
   await panel.getByLabel("按约反馈基线").selectOption({ index: 1 });
   await panel.getByRole("button", { name: "登记并指派给本案顾问" }).click();

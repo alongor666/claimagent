@@ -7,8 +7,8 @@
 .evidence-panel__visibility {
   margin: 0;
   color: var(--blue);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--ca-meta);
+  font-weight: var(--ca-bold);
 }
 
 .evidence-section {
@@ -19,7 +19,7 @@
 
 .evidence-section h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--ca-section);
 }
 
 .evidence-section__hint,
@@ -27,7 +27,7 @@
 .evidence-card__meta {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--ca-meta);
   line-height: 1.55;
 }
 
@@ -54,20 +54,22 @@
 
 .evidence-card__heading {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
   gap: 10px;
 }
 
 .evidence-card__heading strong {
-  font-size: 13px;
+  font-size: var(--ca-label);
+  font-weight: var(--ca-semibold);
 }
 
 .evidence-card__heading time,
 .evidence-card__note {
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--ca-meta);
 }
 
 .evidence-reference {
@@ -79,18 +81,18 @@
 
 .evidence-reference__kind {
   color: var(--blue);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--ca-meta);
+  font-weight: var(--ca-bold);
 }
 
 .evidence-reference__source {
-  font-size: 12px;
+  font-size: var(--ca-meta);
 }
 
 .evidence-reference p {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: var(--ca-label);
+  line-height: var(--ca-body-leading);
 }
 
 .evidence-reference--keywords {
@@ -110,8 +112,8 @@
   border-radius: 10px;
   color: var(--muted);
   background: var(--glass);
-  font-size: 12px;
+  font-size: var(--ca-meta);
 }
-.evidence-history summary { color: var(--blue); font-size: 13px; padding: 10px 0; }
+.evidence-history summary { color: var(--blue); font-size: var(--ca-compact); padding: 10px 0; }
 .evidence-history .evidence-card { margin-bottom: 8px; }
-.evidence-rule-row { display: grid; grid-template-columns: 62px 1fr; gap: 6px; align-items: baseline; font-size: 13px; }
+.evidence-rule-row { display: grid; grid-template-columns: 62px 1fr; gap: 6px; align-items: baseline; font-size: var(--ca-compact); }
