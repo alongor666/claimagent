@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -908,6 +908,79 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         .toMatchObject({ proposal: { id: q3.proposalId }, sentMessageId: synced.sentMessageId });
 
     }, true, true);
+  });
+
+  it.each(["conflicting", "replaced", "revoked"] as const)("V5 知识依据 %s 时岗位保留参考、客户收到转接回执", async scenario => {
+    const root = mkdtempSync(join(dir, "knowledge-"));
+    mkdirSync(join(root, "data"));
+    const file = join(root, "data", "knowledge.local.json");
+    const key = join(root, "synthetic.key");
+    const title = "现场拍照规范";
+    const version = "synthetic-evidence-1";
+    const original = { kind: "handbook", ref: "SYN-ORIGINAL", summary: "模拟车辆先拍整体，供岗位看原始次序。", approvedReply: "请先拍车辆全景。" };
+    const changed = { ...original, approvedReply: "请先拍受损部位。" };
+    const conflicting = { ...changed, ref: "SYN-CONFLICT", summary: "模拟车辆先拍受损局部，供岗位核对。" };
+    const writeLibrary = (refs: typeof original[]) => writeFileSync(file, JSON.stringify({ version, topics: [{ title, terms: ["照片怎么拍"], refs }] }));
+    writeLibrary(scenario === "conflicting" ? [original, conflicting] : [original]);
+    writeFileSync(key, "synthetic-key");
+    const modelBase = "https://synthetic.invalid/v1";
+    const env = { CLAIM_KNOWLEDGE_AUTO_TOPICS: title, CLAIM_KNOWLEDGE_BASE: modelBase,
+      CLAIM_KNOWLEDGE_MODEL: "synthetic", CLAIM_KNOWLEDGE_KEY_FILE: key };
+    const prior = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]));
+    Object.assign(process.env, env);
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    const nativeFetch = globalThis.fetch;
+    let releaseModel: (() => void) | undefined;
+    const delayed = new Promise<Response>(resolve => {
+      const content = JSON.stringify({ answer: original.approvedReply });
+      releaseModel = () => resolve(Response.json({ choices: [{ message: { content } }] }));
+    });
+    const model = vi.fn(() => {
+      if (scenario === "conflicting") releaseModel?.();
+      return delayed;
+    });
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
+      if (url === modelBase + "/chat/completions") return model();
+      if (typeof url === "string" && url.startsWith("http://127.0.0.1:")) return nativeFetch(url, init);
+      return Promise.reject(new Error("合成验收禁止联网"));
+    });
+    try {
+      await verify(`synthetic-v5-knowledge-${scenario}`, [demo[2]], async call => {
+        const { endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "03");
+        await call(client, endpoint + "/talk", { token: customerToken, body: {
+          text: "照片怎么拍？", requestId: crypto.randomUUID(),
+        } });
+        if (scenario !== "conflicting") {
+          await vi.waitFor(() => expect(model).toHaveBeenCalledTimes(1));
+          if (scenario === "replaced") writeLibrary([changed]);
+          else delete process.env.CLAIM_KNOWLEDGE_AUTO_TOPICS;
+          releaseModel?.();
+        }
+        await vi.waitFor(() => expect(group.listRoomQuestionResolutions(roomId)).toMatchObject([{
+          resolutionType: "knowledge_gap_handoff", reason: "policy_restricted", knowledgeVersion: version,
+          replyMessageId: null, handoffMessageId: expect.any(String), handoffEventAt: expect.any(Number), proposalId: expect.any(String),
+        }]));
+        const [receipt] = group.listRoomQuestionResolutions(roomId);
+        const customer = await call(client, endpoint, { token: customerToken });
+        expect(customer.messages).toContainEqual(expect.objectContaining({ id: receipt.handoffMessageId,
+          replyToId: receipt.customerMessageId, body: expect.stringContaining("已请专属理赔管家") }));
+        expect(JSON.stringify(customer.messages)).not.toMatch(/SYN-ORIGINAL|供岗位|请先拍车辆全景|请先拍受损部位/);
+        const adjuster = await call(staff, endpoint, { token: adjusterToken });
+        expect(JSON.stringify(adjuster.messages)).toContain(original.summary);
+        if (scenario === "conflicting") {
+          expect(model).not.toHaveBeenCalled();
+          expect(JSON.stringify(adjuster.messages)).toContain(conflicting.summary);
+        }
+      }, true, true);
+    } finally {
+      releaseModel?.();
+      fetch.mockRestore();
+      cwd.mockRestore();
+      for (const [name, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 
   it("独立 01 组核准前仅备料，核准五分钟才定时推修，正式发送并单列模拟动作回执", async () => {

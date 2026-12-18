@@ -32,6 +32,26 @@ describe("合成问答的检索和生成", () => {
     expect(lookup(question, { ...library, topics: [{ ...topic, refs: topic.refs.slice(1) }] }).evidence).toBeUndefined();
     expect(lookup(question, { ...library, topics: [topic, topic] }).evidence).toBeUndefined();
   });
+  it("两份手册相互冲突时，调换顺序也不准答，两份资料仍在岗位卡中", () => {
+    const topic = library.topics[0];
+    const first = topic.refs[0];
+    const second = { ...first, ref: "H-example-2", summary: "合成蓝卡只需拍中央。", approvedReply: "请只拍蓝卡中央。" };
+    for (const refs of [[first, second], [second, first]]) {
+      const result = lookup(question, { ...library, topics: [{ ...topic, refs }] });
+      expect(result.evidence).toBeUndefined();
+      expect(result.reason).toBe("policy_restricted");
+      expect(result.card.rows?.map(row => row.value)).toEqual(["拍照", ...refs.map(ref => ref.summary)]);
+    }
+  });
+  it("同名主题的匹配得分不同时也不能凭排名准答", () => {
+    const topic = library.topics[0];
+    const duplicate = { ...topic, title: "示例 拍照", terms: ["蓝卡拍照"], refs: [
+      { ...topic.refs[0], ref: "H-example-2", approvedReply: "请只拍蓝卡中央。" },
+    ] };
+    const result = lookup(question, { ...library, topics: [topic, duplicate] });
+    expect(result.reason).toBe("policy_restricted");
+    expect(result.evidence).toBeUndefined();
+  });
   it("岗位卡只列出实际命中的检索词", () => {
     const topic = library.topics[0];
     const source = { ...library, topics: [{ ...topic, terms: [...topic.terms, "上传附件"] }] };

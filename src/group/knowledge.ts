@@ -81,7 +81,7 @@ export interface AnswerEvidence {
 export function lookup(question: string, source = library): {
   card: ClaimCard;
   evidence?: AnswerEvidence;
-  reason?: "no_match" | "survey_only" | "tie_score" | "knowledge_unavailable";
+  reason?: "no_match" | "survey_only" | "tie_score" | "knowledge_unavailable" | "policy_restricted";
 } {
   const card: ClaimCard = {
     type: "internal_alert", title: "岗位知识参考", badge: "仅理赔岗可见",
@@ -107,11 +107,17 @@ export function lookup(question: string, source = library): {
       }))),
     ];
   }
-  // 只把排名第一的主题交给模型。只有调研或主题并列时，留给理赔岗判断。
+  // 主题白名单按标题批准。重复标题或多份手册不能由数组顺序决定对客依据。
   const best = hits[0];
-  const handbook = best?.topic.refs.find(item => item.kind === "handbook");
   if (!best) return { card, reason: "no_match" };
   if (hits[1]?.score === best.score) return { card, reason: "tie_score" };
+  const title = normalize(best.topic.title);
+  const handbooks = best.topic.refs.filter(item => item.kind === "handbook");
+  if (handbooks.length > 1 || source.topics.some(topic => topic !== best.topic && normalize(topic.title) === title)) {
+    card.subtitle = "手册依据不唯一或主题重复，请理赔岗核实。";
+    return { card, reason: "policy_restricted" };
+  }
+  const [handbook] = handbooks;
   if (!handbook) return { card, reason: "survey_only" };
   return { card, evidence: {
     topic: best.topic.title, terms: best.terms.slice(0, 4),
