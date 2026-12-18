@@ -71,7 +71,7 @@ async function desktopLayout(page) {
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
-async function open(who, size) {
+async function open(who, size, base = app.base) {
   const page = await browser.newPage({
     viewport: size ?? { width: 1440, height: 900 },
     isMobile: Boolean(size),
@@ -87,7 +87,7 @@ async function open(who, size) {
       return createOscillator.call(this);
     };
   });
-  if (who) await page.context().addCookies([{ name: "demoSeat", value: who, url: app.base }]);
+  if (who) await page.context().addCookies([{ name: "demoSeat", value: who, url: base }]);
   return page;
 }
 const move = (page, seconds) => page.locator("#seek").evaluate((node, value) => {
@@ -108,6 +108,54 @@ const expectCleared = async page => {
 };
 const proxyHeaders = route => ({ ...route.request().headers(), "x-claim-platform-mode": "regular" });
 const withProxy = route => route.continue({ headers: proxyHeaders(route) });
+
+async function stopBeforeReport() {
+  const rehearsal = await fixture({ liveStage: true, singleCaseRehearsal: true });
+  const longBase = new URL("/demos/claimagent/chat/", rehearsal.base).href;
+  const pages = [];
+  const observers = [];
+  try {
+    for (const [base, entry] of [[rehearsal.base, "v4-live-stage.html"], [longBase, "v4-show.html"]]) {
+      const observer = await open(rehearsal.liveStageLogin, undefined, base);
+      pages.push(observer);
+      observers.push(observer);
+      await observer.goto(base + entry);
+      if (entry === "v4-show.html") await button(observer, "进入现场互动").click();
+      await choose(observer, "02", rehearsal.liveStageSession);
+      await waitText(snapshotStatus(observer), "已验权 · 等待客户提交合成报案");
+      await expectCleared(observer);
+      await button(observer, "停止展示").click({ timeout: 3000 });
+      await waitText(snapshotStatus(observer), "已停止展示");
+      assert.equal(await button(observer, "停止展示").isVisible(), false);
+    }
+
+    const customer = await open("c02", viewport, rehearsal.base);
+    pages.push(customer);
+    await customer.goto(rehearsal.base + "v3.html");
+    await customer.getByRole("checkbox", { name: /确认现场安全/ }).check();
+    const submitted = customer.waitForResponse(response =>
+      response.url().endsWith("/single-case/report") && response.request().method() === "POST");
+    await button(customer, "提交合成报案").click();
+    const response = await submitted;
+    assert.equal(response.status(), 201);
+    const { caseId } = await response.json();
+    // Stop must leave no background polling after the customer publishes the report.
+    await Promise.all(observers.map(observer => assert.rejects(
+      observer.waitForRequest(request => isSnapshot(new URL(request.url())), { timeout: 2500 }),
+      { name: "TimeoutError" },
+    )));
+    for (const observer of observers) {
+      await expectCleared(observer);
+      await choose(observer, "02", rehearsal.liveStageSession);
+      await observer.locator(".claim-live-case").filter({ hasText: caseId }).waitFor();
+      await result(observer).waitFor();
+    }
+    console.log("待报案时两挂载均可停止。实际提交后未重新轮询，重新确认才显示同案。");
+  } finally {
+    await Promise.all(pages.map(page => page.close()));
+    await rehearsal.stop();
+  }
+}
 
 async function enterLive(page) {
   if (liveOnly) {
@@ -612,6 +660,7 @@ try {
     await Promise.all([manager.close(), unauthorized.close()]);
     await longLabelLayout();
     console.log("两个入口的长场次名和案号通过四种原型窗口及 125% 缩放等效尺寸核验，三栏底部操作完整。");
+    await stopBeforeReport();
   }
   if (process.env.V4_NATURAL === "1") await natural();
   assert.deepEqual(errors, []);
