@@ -2,6 +2,14 @@ import { el } from "./client.js";
 
 const focusable = "button, input, select, textarea, a[href], summary, [tabindex]";
 
+function controlKey(node) {
+  const label = node.getAttribute("aria-label")
+    || (node.matches("button, a[href], summary") ? node.textContent.trim() : "");
+  const identity = node.id || node.getAttribute("data-action") || node.getAttribute("data-material")
+    || node.getAttribute("name") || node.getAttribute("href") || label;
+  return identity ? JSON.stringify([node.tagName, node.getAttribute("type"), identity]) : null;
+}
+
 export function createClaimOverlay(dialog, { background, fallbackFocus }) {
   const layers = [];
   const initialInert = new Map();
@@ -85,11 +93,16 @@ export function createClaimOverlay(dialog, { background, fallbackFocus }) {
     const layer = layers.at(-1);
     if (!layer || !dialog.open) return;
     const previous = layer.content;
-    const oldTargets = [...previous.querySelectorAll(focusable)];
-    const focused = oldTargets.indexOf(document.activeElement);
+    const active = document.activeElement;
+    const hadFocus = previous.contains(active);
+    const key = hadFocus ? controlKey(active) : null;
     previous.replaceWith(content);
     layer.content = content;
-    if (focused !== -1) content.querySelectorAll(focusable)[focused]?.focus({ preventScroll: true });
+    if (hadFocus) {
+      const matches = key ? [...content.querySelectorAll(focusable)].filter(node =>
+        !node.matches(":disabled, [aria-disabled='true']") && node.getClientRects().length && controlKey(node) === key) : [];
+      (matches.length === 1 ? matches[0] : dialog.querySelector("h2"))?.focus({ preventScroll: true });
+    }
   }
 
   dialog.addEventListener("keydown", event => {

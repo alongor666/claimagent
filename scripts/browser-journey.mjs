@@ -92,12 +92,16 @@ async function verifyShortcuts(customer, worker) {
   await worker.getByRole("button", { name: "关闭", exact: true }).click();
   assert.doesNotMatch(JSON.stringify((await readState(customer, "customer")).data), /岗位知识参考|群内规则执行/);
   const original = customer.viewportSize();
-  await customer.setViewportSize({ width: 1280, height: 900 });
+  await customer.setViewportSize({ width: 1920, height: 1080 });
   await customer.locator(".overview").getByText(caseId).waitFor();
   await capture(customer, "desktop");
   await materials.click();
   await dialog.waitFor({ state: "visible" });
-  assert.ok((await dialog.boundingBox()).width <= 430);
+  const panel = await dialog.boundingBox();
+  const frame = await customer.locator("#mobile").boundingBox();
+  assert.ok(panel.width <= 430);
+  assert.ok(panel.y >= frame.y && panel.y + panel.height <= frame.y + frame.height,
+    "桌面尺寸的弹层上下边界须留在手机主屏内");
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   await customer.setViewportSize(original);
@@ -380,7 +384,22 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
       suffix: "/actions", json: { action: "approved", requestId: crypto.randomUUID() },
     })).status, 409);
 
-    if (id === "quick") await act(customer, "self");
+    if (id === "quick") {
+      await customer.getByRole("button", { name: "补传资料", exact: true }).click();
+      const materials = customer.getByRole("dialog");
+      const question = materials.getByRole("button", { name: "照片要怎么拍？", exact: true });
+      await question.focus();
+      assert.equal((await readState(customer, "customer", {
+        suffix: "/actions", json: { action: "self", requestId: crypto.randomUUID() },
+      })).status, 200);
+      await materials.locator('[data-material="photo"]').waitFor();
+      assert.equal(await question.evaluate(node => node === document.activeElement), true,
+        "新出现的材料办理按钮不能抢走原提问的焦点");
+      await customer.keyboard.press("Enter");
+      await materials.waitFor({ state: "hidden" });
+      assert.ok(!(await readState(customer, "customer")).data.events.some(event => event.key === "photo"),
+        "键盘发送问题时不得误提交照片");
+    }
     else await act(worker, "onsite");
     await act(customer, "photo");
     await seen(worker, "上传了合成车损照");

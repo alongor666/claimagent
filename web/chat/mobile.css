@@ -25,10 +25,19 @@ button, summary { cursor: pointer; }
 [hidden] { display: none !important; }
 h1, h2, h3, p { margin: 0; }
 p { line-height: var(--ca-body-leading); }
+.claim-live { display: flow-root; }
+.phone, .claim-live-shell {
+  height: min(100dvh, 932px);
+  margin: max(0px, calc((100dvh - 932px) / 2)) auto;
+}
 .claim-live-shell {
   position: relative;
   display: flow-root;
   --claim-overlay-max-width: 414px;
+}
+.claim-live-shell > .phone {
+  height: 100%;
+  margin: 0 auto;
 }
 .claim-live-shell:has(.phone--customer) {
   --claim-overlay-accent: #1f604c;
@@ -37,8 +46,6 @@ p { line-height: var(--ca-body-leading); }
 }
 .phone {
   width: min(100%, 430px);
-  height: min(100dvh, 932px);
-  margin: max(0px, calc((100dvh - 932px) / 2)) auto;
   display: flex;
   flex-direction: column;
   overflow: hidden;
