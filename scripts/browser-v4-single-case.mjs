@@ -80,6 +80,48 @@ async function receiveAfterChangingSheet(page, actionId, submitLabel, confirmati
   }
 }
 
+async function verifyFeedbackReloadFocus(page, reply) {
+  await button(reply, "已赞 · 修改评价").click();
+  await page.getByLabel("态度").selectOption("down");
+  await button(page, "保存逐条评价").click();
+  await page.waitForFunction(() => document.activeElement?.textContent === "已踩 · 修改评价");
+  await page.locator("#announcement.visible").waitFor({ state: "hidden" });
+
+  await button(reply, "已踩 · 修改评价").click();
+  await page.getByLabel("态度").selectOption("up");
+  const fetched = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const snapshot = url => /\/api\/journeys\/[^/]+$/.test(url.pathname);
+  const holdSnapshot = async route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    fetched.resolve(response);
+    await release.promise;
+    await route.fulfill({ response });
+  };
+  await page.route(snapshot, holdSnapshot);
+  try {
+    await button(page, "保存逐条评价").click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    const response = await fetched.promise;
+    assert.equal(response.status(), 200, await response.text());
+
+    const details = button(page, "群详情");
+    await details.click();
+    await button(page.getByRole("dialog", { name: "群详情" }), "关闭").click();
+    assert.equal(await details.evaluate(node => node === document.activeElement), true);
+
+    release.resolve();
+    await page.waitForFunction(() => document.querySelector("#announcement.visible")?.textContent === "逐条评价已保存");
+    await button(reply, "已赞 · 修改评价").waitFor();
+    assert.equal(await details.evaluate(node => node === document.activeElement), true,
+      "已保存评价的晚回读取不得把焦点抢回评价入口");
+  } finally {
+    release.resolve();
+    await page.unroute(snapshot, holdSnapshot);
+  }
+}
+
 async function run(browser, { embedded = false, keepOpen = false } = {}) {
   const app = await fixture({ liveStage: true, singleCaseRehearsal: true, vision: true });
   const base = embedded ? app.base.replace("/demos/chat/", "/demos/claimagent/chat/") : app.base;
@@ -161,6 +203,7 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
       const rating = await receiveAfterChangingSheet(customer, null, "保存逐条评价", "逐条评价已保存", "feedback");
       assert.equal(rating.idempotentReplay, false);
       await button(reply, "已赞 · 修改评价").waitFor();
+      await verifyFeedbackReloadFocus(customer, reply);
     }
     mark("名片、添加、邀请、入群及理赔管家自我介绍");
 

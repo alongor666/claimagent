@@ -1001,9 +1001,16 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         if (current !== generation) return;
         const closeRating = ownsOpenSheet(form);
         if (closeRating) overlay.close();
-        await reload();
+        let focusMoved = false;
+        const recordFocus = () => { focusMoved = true; };
+        if (closeRating) document.addEventListener("focusin", recordFocus, { once: true });
+        try {
+          await reload();
+        } finally {
+          document.removeEventListener("focusin", recordFocus);
+        }
         if (current !== generation) return;
-        if (closeRating && !sheet.open) {
+        if (closeRating && !focusMoved && !sheet.open) {
           messages.querySelector(`[data-message-id="${CSS.escape(item.id)}"] .message-feedback`)?.focus({ preventScroll: true });
         }
         announce("逐条评价已保存");
