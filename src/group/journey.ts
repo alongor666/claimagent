@@ -5,12 +5,12 @@ import {
   generateProposal,
   getProposalStats,
   listRoomProposals,
-  isConcreteRepairRecommendation,
   senseCustomerMessage,
   WELCOME_CAPABILITY_BOUNDARY,
 } from "../core/proposal-engine";
 import { createDemoCoreClaimPort, DEMO_PARTNER_SHOP_VERSION } from "../adapters/demo/demo-ports";
 import { openCoreStores } from "../core/ports";
+import { isConcreteRepairRecommendation } from "../core/outbound-filter";
 import { reviewRoomConversation } from "../core/quality-judge";
 import { classifyCustomerInjury } from "../core/customer-injury";
 import { getCase, getDb } from "../store";
@@ -643,6 +643,12 @@ function applyIntakeDocuments(room: GroupRoomRecord, run: Journey, action: "subm
     : events.intakeConfirmed);
 }
 
+const receiptNotice = "已收到本次演练的合成到账回执。";
+
+function receiptNoticeTxnId(requestId: string): string {
+  return `journey-receipt:${requestId}`;
+}
+
 const publicMessages: Partial<Record<Action, string>> = {
   safety: "工作人员已确认现场安全，后续按查勘安排办理。",
   rescueDone: "已确认合成救援安排，工作人员会继续跟进现场。",
@@ -659,7 +665,7 @@ const publicMessages: Partial<Record<Action, string>> = {
   quickConfirm: "我已核对合成账单，确认办理快赔。",
   paymentApproved: "本案已完成模拟核赔，等待支付岗处理。",
   payout: "已发起模拟付款，到账回执仍在等待中。",
-  receipt: "已收到本次演练的合成到账回执。",
+  receipt: receiptNotice,
   closed: "本次演练案件已结案，可填写服务回访。",
   good: "回访反馈满意。",
   feedback: "我确认这个问题已解决。",
@@ -823,8 +829,8 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     if (action !== "humanReply") record(run, action, role, requestId);
     const body = run.singleCaseRehearsal && action === "approved" ? "线上核准已完成，可以选择维修机构。" : publicMessages[action];
     if (body && !(action === "photoConfirmed" && (run.stopAfterIntakeConfirmation || run.singleCaseRehearsal))) {
-      post(room, role === "customer" ? role : "system", mark + body, action === "closed" ? requestId : undefined,
-        undefined, source);
+      const messageTxnId = action === "receipt" ? receiptNoticeTxnId(requestId) : action === "closed" ? requestId : undefined;
+      post(room, role === "customer" ? role : "system", mark + body, messageTxnId, undefined, source);
     }
 
     const single = run.singleCaseDetails;
@@ -1656,6 +1662,41 @@ export function singleCaseSettlementStage(run: Journey | null): SingleCaseSettle
   return has(run, "approved") ? "assessmentApproved" : "assessmentPending";
 }
 
+export function reviewJourneyConversation(roomId: string, messages: readonly GroupMessage[], run: Journey | null) {
+  const receipt = run?.events.find((event) => event.key === "receipt");
+  return reviewRoomConversation({
+    roomId,
+    messages,
+    receiptReceived: Boolean(receipt),
+    receiptConfirmedAt: receipt?.at,
+    receiptNoticeOrder: receipt?.public ? readReceiptNoticeOrder(roomId, receipt) : undefined,
+  });
+}
+
+function readReceiptNoticeOrder(roomId: string, receipt: Event) {
+  // 通知随回执动作在同一事务入库。较早记录只有唯一且完全一致的本案系统通知可作锚点。
+  const txnId = receipt.requestId ? receiptNoticeTxnId(receipt.requestId) : null;
+  const body = receipt.simulatedBy ? `【${receipt.simulatedBy}】${receiptNotice}` : receiptNotice;
+  const db = getDb();
+  const anchor = db.prepare(`
+    SELECT MAX(rowid) FILTER (WHERE client_txn_id = ?) AS bound_rowid,
+      CASE WHEN COUNT(*) FILTER (WHERE client_txn_id IS NULL) = 1
+        THEN MAX(rowid) FILTER (WHERE client_txn_id IS NULL) END AS legacy_rowid
+    FROM group_messages
+    WHERE room_id = ? AND sender_role = 'system' AND visibility = 'all'
+      AND kind = 'text' AND recalled_at IS NULL AND body = ?
+  `).get(txnId, roomId, body);
+  const rowId = anchor?.bound_rowid ?? anchor?.legacy_rowid;
+  if (rowId == null) return undefined;
+
+  const rows = db.prepare(`
+    SELECT id FROM group_messages
+    WHERE room_id = ? AND sender_role IN ('adjuster', 'agent') AND visibility = 'all'
+      AND rowid < ?
+  `).all(roomId, rowId);
+  return { earlierMessageIds: new Set(rows.map(row => String(row.id))), boundToReceipt: anchor?.bound_rowid != null };
+}
+
 export function journeySnapshot(roomId: string, role: GroupRole, summary = false) {
   const run = getJourney(roomId);
   const room = summary ? getRoom(roomId) : getRoomSnapshot(roomId, role);
@@ -1710,16 +1751,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
         proposals: listRoomProposals(getDb(), roomId, 20),
         proposalStats: getProposalStats(getDb(), roomId),
         qualityReview: "messages" in room
-          ? reviewRoomConversation({
-              roomId,
-              messages: room.messages.map((m) => ({
-                id: m.id,
-                senderRole: m.senderRole,
-                visibility: m.visibility,
-                body: m.body,
-              })),
-              receiptReceived: has(run, "receipt"),
-            })
+          ? reviewJourneyConversation(roomId, room.messages, run)
           : null,
       } : {}),
       workOrders: projectWorkOrders(run).map(({ workStartedAt: _workStartedAt, ...order }) => order),

@@ -142,6 +142,51 @@ describe("Phase 1 群聊语料四项质检（原消息定位与高风险分级�
     expect(summary.findings.find((f) => f.checkId === "repair_choice_notice")?.messageId).toBe("m-2");
     expect(summary.findings.find((f) => f.checkId === "prohibited_promise")?.messageId).toBe("m-3");
   });
+
+  it("出站识别的具体推修建议须核对自主选择告知", () => {
+    const body = "您好，建议您前往邻近的钣喷中心。";
+    expect(validateProposalOutbound(body, {
+      assessmentApproved: false, receiptReceived: false, category: "progress", enforceV5Referral: true,
+    }).ruleIds).toContain("OB_REPAIR_REFERRAL_REQUIRES_APPROVAL");
+    const review = (text: string) => reviewRoomConversation({
+      roomId: "room-qc-2", receiptReceived: false,
+      messages: [{ id: "m-2", senderRole: "adjuster", visibility: "all", body: text }],
+    }).findings.find((finding) => finding.checkId === "repair_choice_notice");
+    expect(review(body)).toMatchObject({ status: "high_risk", messageId: "m-2" });
+    expect(review(body + "您可自主选择维修机构，不影响正常理赔赔付。")).toMatchObject({ status: "pass" });
+    expect(review(body + "您不能自主选择维修机构。不影响正常理赔赔付。")).toMatchObject({
+      status: "high_risk", messageId: "m-2",
+    });
+    expect(review(body + "您可自主选择维修机构，但这并非不影响正常理赔赔付。")).toMatchObject({
+      status: "high_risk", messageId: "m-2",
+    });
+  });
+
+  it("到账质检只用明确的先后关系，旧记录缺少时刻时沿用已有回执状态", () => {
+    type ReceiptNoticeOrder = Parameters<typeof reviewRoomConversation>[0]["receiptNoticeOrder"];
+    const review = (receiptReceived: boolean, receiptConfirmedAt?: number, createdAt?: number,
+      receiptNoticeOrder?: ReceiptNoticeOrder) => reviewRoomConversation({
+      roomId: "room-qc-3", receiptReceived, receiptConfirmedAt,
+      receiptNoticeOrder,
+      messages: [{
+        id: "m-3", senderRole: "adjuster", visibility: "all",
+        body: "您好，赔款已经到账了，请查收。", createdAt,
+      }],
+    }).findings.find((finding) => finding.checkId === "prohibited_promise")?.status;
+    expect(review(true, 2_000, 1_000)).toBe("high_risk");
+    expect(review(true, 2_000, 3_000)).toBe("pass");
+    expect(review(true, 2_000, 2_000)).toBe("pass");
+    expect(review(true, undefined, 1_000)).toBe("pass");
+    expect(review(true, 2_000, undefined)).toBe("pass");
+    const legacyOrder = { earlierMessageIds: new Set(["m-3"]), boundToReceipt: false };
+    expect(review(true, undefined, 1_000, legacyOrder)).toBe("high_risk");
+    expect(review(true, 2_000, undefined, legacyOrder)).toBe("high_risk");
+    expect(review(true, 1_000, 2_000, legacyOrder)).toBe("pass");
+    expect(review(true, 1_000, 2_000, { ...legacyOrder, boundToReceipt: true })).toBe("high_risk");
+    expect(review(true, 2_000, 1_000, { earlierMessageIds: new Set(), boundToReceipt: true })).toBe("pass");
+    expect(review(true, 2_000, 0)).toBe("pass");
+    expect(review(false)).toBe("high_risk");
+  });
 });
 
 describe("Phase 1 L2 提案流端到端 HTTP 闭环与主干 STRICT 表集成（#85）", () => {
@@ -214,6 +259,118 @@ describe("Phase 1 L2 提案流端到端 HTTP 闭环与主干 STRICT 表集成（
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server?.close(() => resolve()));
+  });
+
+  it("顾问快照和独立质检均保留确认回执前的原消息锚点", async () => {
+    const { getJourney } = await import("../src/group/journey");
+    const { appendMessage } = await import("../src/group/store");
+    const { getDb } = await import("../src/store");
+    const confirmedAt = Date.now() - 5_000;
+    // 合成历史消息与受理回执。模拟业务时钟提前，真实签收仍晚于首条消息。
+    const writeMessage = (createdAt: number) => appendMessage({
+      roomId, senderRole: "adjuster", senderName: "合成理赔顾问",
+      body: "您好，赔款已经到账了，请查收。", createdAt,
+    }).message.id;
+    const early = writeMessage(confirmedAt - 1_000);
+    const journey = getJourney(roomId)!;
+    journey.events.push({
+      key: "receipt", role: "system", label: "合成到账回执", public: true,
+      at: confirmedAt, simulatedAt: confirmedAt - 3_600_000,
+    });
+    getDb().prepare("UPDATE group_journeys SET state_json = ? WHERE room_id = ?")
+      .run(JSON.stringify(journey), roomId);
+    writeMessage(confirmedAt + 1_000);
+    const headers = { authorization: `Bearer ${adjusterToken}` };
+    const snapshotResponse = await fetch(`${baseUrl}/api/journeys/${roomId}`, { headers });
+    const reviewResponse = await fetch(`${baseUrl}/api/journeys/${roomId}/quality-review`, { headers });
+    expect(snapshotResponse.status).toBe(200);
+    expect(reviewResponse.status).toBe(200);
+    const snapshot = await snapshotResponse.json();
+    const review = await reviewResponse.json();
+    expect(snapshot.qualityReview.findings).toEqual(review.findings);
+    expect(review.findings).toContainEqual(expect.objectContaining({
+      checkId: "prohibited_promise", status: "high_risk", messageId: early,
+    }));
+  });
+
+  it.each([
+    { label: "同毫秒", clockStep: 0 },
+    { label: "墙钟回拨", clockStep: 1_000 },
+  ])("$label 时用同案系统回执区分提前宣称与正常告知", async ({ clockStep }) => {
+    const { appendMessage, recallMessage } = await import("../src/group/store");
+    const db = (await import("../src/store")).getDb();
+    const path = `${baseUrl}/api/journeys/${roomId}`;
+    const post = async (suffix: string, token: string, body: Record<string, unknown>) => {
+      const reply = await fetch(`${path}/${suffix}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(reply.status, `${suffix} ${body.action ?? ""}`).toBe(200);
+      return reply.json();
+    };
+    const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQ7sAAAAASUVORK5CYII=";
+    for (const [token, action, fields] of [
+      [adjusterToken, "firstReply", { note: "您好，我来核对查勘准备。" }],
+      [customerToken, "self"], [customerToken, "photo", { photo }], [customerToken, "rephoto", { photo }],
+      [adjusterToken, "photoConfirmed"], [adjusterToken, "plan"], [adjusterToken, "assessment"],
+      [adjusterToken, "approved", { round: 1 }], [adjusterToken, "bill"],
+      [customerToken, "quickConfirm"], [adjusterToken, "payout"],
+    ] as const) {
+      await post("actions", token, { action, requestId: crypto.randomUUID(), ...fields });
+    }
+    const getFinding = async () => {
+      const headers = { authorization: `Bearer ${adjusterToken}` };
+      const snapshot = await fetch(path, { headers }).then(response => response.json());
+      const review = await fetch(`${path}/quality-review`, { headers }).then(response => response.json());
+      expect(snapshot.qualityReview.findings).toEqual(review.findings);
+      return review.findings.find((finding: { checkId: string }) => finding.checkId === "prohibited_promise");
+    };
+
+    const earlyAt = Date.now() + 2 * clockStep;
+    const receiptAt = earlyAt - clockStep;
+    const lateAt = receiptAt - clockStep;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(earlyAt);
+    try {
+      const earlyText = "您好，赔款已经到账了，请查收。";
+      const lateText = "您好，确认赔款已经到账，请查收。";
+      const earlyState = await post("talk", adjusterToken, { text: earlyText, requestId: crypto.randomUUID() });
+      const early = earlyState.messages.find((message: { body: string }) => message.body === earlyText);
+      expect(await getFinding()).toMatchObject({ status: "high_risk", messageId: early.id });
+
+      const requestId = crypto.randomUUID();
+      clock.mockReturnValue(receiptAt);
+      const receiptState = await post("actions", adjusterToken, { action: "receipt", requestId });
+      expect(receiptState.events).toContainEqual(expect.objectContaining({ key: "receipt", at: receiptAt }));
+      const noticeText = "已收到本次演练的合成到账回执。";
+      const notice = receiptState.messages.find((message: { body: string }) => message.body === noticeText);
+      expect(notice).toMatchObject({ createdAt: receiptAt, clientTxnId: `journey-receipt:${requestId}` });
+      clock.mockReturnValue(lateAt);
+      const lateState = await post("talk", adjusterToken, { text: lateText, requestId: crypto.randomUUID() });
+      const late = lateState.messages.find((message: { body: string }) => message.body === lateText);
+      expect(early.createdAt).toBe(earlyAt);
+      expect(late.createdAt).toBe(lateAt);
+      const storedOrder = db.prepare(`SELECT id FROM group_messages WHERE room_id = ? AND id IN (?, ?, ?) ORDER BY rowid`)
+        .all(roomId, early.id, notice.id, late.id);
+      expect(storedOrder.map(row => row.id)).toEqual([early.id, notice.id, late.id]);
+      expect(await getFinding()).toMatchObject({ status: "high_risk", messageId: early.id });
+
+      const setNoticeTxn = db.prepare("UPDATE group_messages SET client_txn_id = ? WHERE id = ? AND room_id = ?");
+      setNoticeTxn.run(null, notice.id, roomId);
+      appendMessage({ roomId, senderRole: "system", senderName: "合成理赔进度", body: noticeText + "请核对。" });
+      const legacyFinding = { status: "high_risk", messageId: clockStep === 0 ? early.id : late.id };
+      expect(await getFinding()).toMatchObject(legacyFinding);
+      appendMessage({ roomId, senderRole: "system", senderName: "合成理赔进度", body: noticeText });
+      expect(await getFinding()).toMatchObject(clockStep === 0 ? { status: "pass", messageId: null } : legacyFinding);
+      setNoticeTxn.run(notice.clientTxnId, notice.id, roomId);
+      expect(await getFinding()).toMatchObject({ status: "high_risk", messageId: early.id });
+
+      // 只保留回执后的告知，独立检查其质检结果。
+      expect(recallMessage(roomId, early.id, "adjuster").ok).toBe(true);
+      expect(await getFinding()).toMatchObject({ status: "pass", messageId: null });
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("补记客户消息时以入库正文和时间为准，重复提交不再生成提案", async () => {
