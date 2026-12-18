@@ -364,10 +364,96 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
       await ownerTask.getByText(/橙色提醒 · 责任岗位/).waitFor();
       await panel.getByRole("combobox", { name: "筛选工单" }).selectOption("alerts");
       assert.equal(await panel.locator(".work-order").count(), 1);
-      await ownerTask.getByRole("button", { name: "记录处置进展", exact: true }).click();
-      await panel.getByRole("textbox", { name: "处置进展" }).fill("已核对合成联系记录。");
-      await panel.getByRole("button", { name: "保存处置记录" }).click();
-      await ownerTask.getByText(/已核对合成联系记录/).waitFor();
+      const noteOrder = ownerTask.getByRole("button", { name: "记录处置进展", exact: true });
+      await noteOrder.evaluate(button => button.click());
+      await panel.getByRole("button", { name: "返回", exact: true }).click();
+      assert.ok(await noteOrder.evaluate(node => node === document.activeElement));
+      await noteOrder.click();
+      const note = panel.getByRole("textbox", { name: "处置进展" });
+      const save = panel.getByRole("button", { name: "保存处置记录" });
+      const original = "已核对合成联系记录。";
+      const noteRequests = [];
+      const actions = "**/api/journeys/*/actions";
+      const releaseReceipt = Promise.withResolvers();
+      const releaseRetryReceipt = Promise.withResolvers();
+      const loseNoteReceipt = async route => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.fallback();
+        const payload = request.postDataJSON();
+        if (payload?.action !== "noteWorkOrder") return route.fallback();
+        noteRequests.push(payload);
+        if (noteRequests.length === 2) {
+          const response = await route.fetch();
+          if (!response.ok()) return route.fulfill({ response });
+          await releaseReceipt.promise;
+          return route.fulfill({ status: 503, json: { error: "合成处置记录回执丢失" } });
+        }
+        if (noteRequests.length === 3) {
+          const response = await route.fetch();
+          await releaseRetryReceipt.promise;
+          return route.fulfill({ response });
+        }
+        return route.fallback();
+      };
+      await worker.route(actions, loseNoteReceipt);
+      await note.fill("   ");
+      await save.click();
+      await seen(worker, "请输入 1 至 500 字的处置记录");
+      assert.ok(await note.isEditable(), "服务端明确拒绝后，原草稿可以修改");
+      await note.fill(original);
+      await save.click();
+      const pending = panel.getByRole("button", { name: "正在保存…" });
+      try {
+        assert.ok(await pending.isDisabled());
+        assert.equal(await note.isEditable(), false, "处理中冻结载荷，避免发送编辑中的文字");
+        await panel.getByRole("button", { name: "返回", exact: true }).click();
+        await noteOrder.click();
+        assert.equal(await note.inputValue(), original);
+        assert.ok(await pending.isDisabled(), "重新打开处理中工单不得再次发请求");
+      } finally {
+        releaseReceipt.resolve();
+      }
+      await seen(worker, "合成处置记录回执丢失");
+      const workNotes = async () => (await readState(worker, "adjuster")).data.workNotes.map(entry => entry.note);
+      assert.deepEqual(await workNotes(), [original], "回执丢失前原记录已真实落库");
+      assert.equal(await note.isEditable(), false, "回执未知时，原已提交记录不可被改写");
+      await panel.getByText("保存结果待核对，请按原内容重试。", { exact: true }).waitFor();
+      await note.focus();
+      await note.press("ControlOrMeta+a");
+      await note.press("B");
+      assert.equal(await note.inputValue(), original);
+      await panel.getByRole("button", { name: "返回", exact: true }).click();
+      await noteOrder.click();
+      assert.equal(await note.inputValue(), original);
+      assert.equal(await note.isEditable(), false, "重新打开同一工单仍保护原载荷");
+      await panel.getByRole("button", { name: "重试保存原记录" }).click();
+      try {
+        await panel.getByRole("button", { name: "返回", exact: true }).click();
+        await noteOrder.click();
+        assert.ok(await pending.isDisabled());
+      } finally {
+        releaseRetryReceipt.resolve();
+      }
+      await panel.getByText("上一条处置记录已保存，可继续填写。", { exact: true }).waitFor();
+      assert.equal(await note.inputValue(), "");
+      assert.ok(await note.isEditable(), "迟到成功保留重开的表单，并清空已确认内容");
+      await worker.unroute(actions, loseNoteReceipt);
+      assert.equal(noteRequests.length, 3);
+      assert.notEqual(noteRequests[1].requestId, noteRequests[0].requestId, "明确拒绝后修改内容应生成新请求编号");
+      assert.deepEqual(noteRequests[2], noteRequests[1], "回执未知只能按原内容、原编号重试");
+      assert.deepEqual(await workNotes(), [original], "重试后仍只有一条真实处置记录");
+      const next = "已补记合成交接时间。";
+      await note.fill(next);
+      await save.click();
+      await ownerTask.getByText(/已补记合成交接时间/).waitFor();
+      assert.deepEqual(await workNotes(), [original, next]);
+      assert.equal(await panel.getByRole("button", { name: "返回", exact: true }).count(), 0,
+        "保存处置记录后应返回原工单层");
+      assert.ok(await noteOrder.evaluate(node => node === document.activeElement));
+      await noteOrder.click();
+      assert.equal(await note.inputValue(), "");
+      assert.ok(await note.isEditable(), "已收到回执后可以新增处置记录");
+      await panel.getByRole("button", { name: "返回", exact: true }).click();
       assert.equal((await readState(customer, "customer")).data.workOrders, undefined);
       await panel.getByRole("button", { name: "关闭", exact: true }).click();
       console.log("企微名片、跨标签联系页、工单筛选、督办和处置留痕通过");
