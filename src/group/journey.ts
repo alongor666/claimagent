@@ -5,12 +5,12 @@ import {
   generateProposal,
   getProposalStats,
   listRoomProposals,
-  isConcreteRepairRecommendation,
   senseCustomerMessage,
   WELCOME_CAPABILITY_BOUNDARY,
 } from "../core/proposal-engine";
 import { createDemoCoreClaimPort, DEMO_PARTNER_SHOP_VERSION } from "../adapters/demo/demo-ports";
 import { openCoreStores } from "../core/ports";
+import { isConcreteRepairRecommendation } from "../core/outbound-filter";
 import { reviewRoomConversation } from "../core/quality-judge";
 import { classifyCustomerInjury } from "../core/customer-injury";
 import { getCase, getDb } from "../store";
@@ -1656,6 +1656,16 @@ export function singleCaseSettlementStage(run: Journey | null): SingleCaseSettle
   return has(run, "approved") ? "assessmentApproved" : "assessmentPending";
 }
 
+export function reviewJourneyConversation(roomId: string, messages: readonly GroupMessage[], run: Journey | null) {
+  const receipt = run?.events.find((event) => event.key === "receipt");
+  return reviewRoomConversation({
+    roomId,
+    messages,
+    receiptReceived: Boolean(receipt),
+    receiptConfirmedAt: receipt?.at,
+  });
+}
+
 export function journeySnapshot(roomId: string, role: GroupRole, summary = false) {
   const run = getJourney(roomId);
   const room = summary ? getRoom(roomId) : getRoomSnapshot(roomId, role);
@@ -1710,16 +1720,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
         proposals: listRoomProposals(getDb(), roomId, 20),
         proposalStats: getProposalStats(getDb(), roomId),
         qualityReview: "messages" in room
-          ? reviewRoomConversation({
-              roomId,
-              messages: room.messages.map((m) => ({
-                id: m.id,
-                senderRole: m.senderRole,
-                visibility: m.visibility,
-                body: m.body,
-              })),
-              receiptReceived: has(run, "receipt"),
-            })
+          ? reviewJourneyConversation(roomId, room.messages, run)
           : null,
       } : {}),
       workOrders: projectWorkOrders(run).map(({ workStartedAt: _workStartedAt, ...order }) => order),

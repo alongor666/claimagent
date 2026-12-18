@@ -12,11 +12,11 @@ import {
   type ProposalStatsSummary,
   type ProposalView,
 } from "../core/proposal-engine";
-import { reviewRoomConversation, type QualityReviewSummary } from "../core/quality-judge";
+import type { QualityReviewSummary } from "../core/quality-judge";
 import { getDb } from "../store";
 import {
   currentV5Adjuster, getJourney, recordProposalReplyInTx, recordSingleCaseReferral,
-  singleCaseReferralPolicy, singleCaseSettlementStage,
+  reviewJourneyConversation, singleCaseReferralPolicy, singleCaseSettlementStage,
 } from "./journey";
 import { singleCaseSettlementConflict } from "./v4-single-case";
 import { hasArrangement } from "./v3-service";
@@ -738,16 +738,5 @@ export function getAdjusterProposalsPayload(roomId: string): {
 export function buildJourneyQualityReview(roomId: string): QualityReviewSummary | null {
   const snap = getRoomSnapshot(roomId, "adjuster");
   if (!snap) return null;
-  const journey = getJourney(roomId);
-  const receiptReceived = Boolean(journey?.events.some((e) => e.key === "receipt"));
-  return reviewRoomConversation({
-    roomId,
-    messages: snap.messages.map((m) => ({
-      id: m.id,
-      senderRole: m.senderRole,
-      visibility: m.visibility,
-      body: m.body,
-    })),
-    receiptReceived,
-  });
+  return reviewJourneyConversation(roomId, snap.messages, getJourney(roomId));
 }

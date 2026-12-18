@@ -142,6 +142,35 @@ describe("Phase 1 群聊语料四项质检（原消息定位与高风险分级�
     expect(summary.findings.find((f) => f.checkId === "repair_choice_notice")?.messageId).toBe("m-2");
     expect(summary.findings.find((f) => f.checkId === "prohibited_promise")?.messageId).toBe("m-3");
   });
+
+  it("出站识别的具体推修建议须核对自主选择告知", () => {
+    const body = "您好，建议您前往邻近的钣喷中心。";
+    expect(validateProposalOutbound(body, {
+      assessmentApproved: false, receiptReceived: false, category: "progress", enforceV5Referral: true,
+    }).ruleIds).toContain("OB_REPAIR_REFERRAL_REQUIRES_APPROVAL");
+    const review = (text: string) => reviewRoomConversation({
+      roomId: "room-qc-2", receiptReceived: false,
+      messages: [{ id: "m-2", senderRole: "adjuster", visibility: "all", body: text }],
+    }).findings.find((finding) => finding.checkId === "repair_choice_notice");
+    expect(review(body)).toMatchObject({ status: "high_risk", messageId: "m-2" });
+    expect(review(body + "您可自主选择维修机构，不影响正常理赔赔付。")).toMatchObject({ status: "pass" });
+  });
+
+  it("到账质检只用明确的先后关系，旧记录缺少时刻时沿用已有回执状态", () => {
+    const review = (receiptReceived: boolean, receiptConfirmedAt?: number, createdAt?: number) => reviewRoomConversation({
+      roomId: "room-qc-3", receiptReceived, receiptConfirmedAt,
+      messages: [{
+        id: "m-3", senderRole: "adjuster", visibility: "all",
+        body: "您好，赔款已经到账了，请查收。", createdAt,
+      }],
+    }).findings.find((finding) => finding.checkId === "prohibited_promise")?.status;
+    expect(review(true, 2_000, 1_000)).toBe("high_risk");
+    expect(review(true, 2_000, 3_000)).toBe("pass");
+    expect(review(true, 2_000, 2_000)).toBe("pass");
+    expect(review(true, undefined, 1_000)).toBe("pass");
+    expect(review(true, 2_000, undefined)).toBe("pass");
+    expect(review(false)).toBe("high_risk");
+  });
 });
 
 describe("Phase 1 L2 提案流端到端 HTTP 闭环与主干 STRICT 表集成（#85）", () => {
@@ -214,6 +243,38 @@ describe("Phase 1 L2 提案流端到端 HTTP 闭环与主干 STRICT 表集成（
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server?.close(() => resolve()));
+  });
+
+  it("顾问快照和独立质检均保留确认回执前的原消息锚点", async () => {
+    const { getJourney } = await import("../src/group/journey");
+    const { appendMessage } = await import("../src/group/store");
+    const { getDb } = await import("../src/store");
+    const confirmedAt = Date.now() - 5_000;
+    // 合成历史消息与受理回执。模拟业务时钟提前，真实签收仍晚于首条消息。
+    const writeMessage = (createdAt: number) => appendMessage({
+      roomId, senderRole: "adjuster", senderName: "合成理赔顾问",
+      body: "您好，赔款已经到账了，请查收。", createdAt,
+    }).message.id;
+    const early = writeMessage(confirmedAt - 1_000);
+    const journey = getJourney(roomId)!;
+    journey.events.push({
+      key: "receipt", role: "system", label: "合成到账回执", public: true,
+      at: confirmedAt, simulatedAt: confirmedAt - 3_600_000,
+    });
+    getDb().prepare("UPDATE group_journeys SET state_json = ? WHERE room_id = ?")
+      .run(JSON.stringify(journey), roomId);
+    writeMessage(confirmedAt + 1_000);
+    const headers = { authorization: `Bearer ${adjusterToken}` };
+    const snapshotResponse = await fetch(`${baseUrl}/api/journeys/${roomId}`, { headers });
+    const reviewResponse = await fetch(`${baseUrl}/api/journeys/${roomId}/quality-review`, { headers });
+    expect(snapshotResponse.status).toBe(200);
+    expect(reviewResponse.status).toBe(200);
+    const snapshot = await snapshotResponse.json();
+    const review = await reviewResponse.json();
+    expect(snapshot.qualityReview.findings).toEqual(review.findings);
+    expect(review.findings).toContainEqual(expect.objectContaining({
+      checkId: "prohibited_promise", status: "high_risk", messageId: early,
+    }));
   });
 
   it("补记客户消息时以入库正文和时间为准，重复提交不再生成提案", async () => {

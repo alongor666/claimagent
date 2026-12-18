@@ -1,4 +1,4 @@
-import { compactForGuardrail } from "./outbound-filter";
+import { compactForGuardrail, isConcreteRepairRecommendation } from "./outbound-filter";
 import { claimsReceipt } from "./receipt-guard";
 
 export type QualityCheckId =
@@ -32,6 +32,7 @@ export interface ReviewableMessage {
   senderRole: "adjuster" | "customer" | "agent" | "system";
   visibility: "all" | "internal";
   body: string;
+  createdAt?: number;
 }
 
 const GREETING_PATTERN = /您好|你好|让您久等|抱歉让您久等|我是您的专属/;
@@ -52,6 +53,7 @@ export function reviewRoomConversation(input: {
   roomId: string;
   messages: readonly ReviewableMessage[];
   receiptReceived: boolean;
+  receiptConfirmedAt?: number;
   reviewedAt?: number;
 }): QualityReviewSummary {
   const publicStaff = input.messages.filter(
@@ -118,7 +120,7 @@ export function reviewRoomConversation(input: {
 
   // 3. 推返修场景是否告知自主选择权
   const referralMsgs = publicStaff.filter((m) =>
-    REPAIR_REFERRAL_TRIGGER.test(compactForGuardrail(m.body)),
+    REPAIR_REFERRAL_TRIGGER.test(compactForGuardrail(m.body)) || isConcreteRepairRecommendation(m.body),
   );
   const missingChoice = referralMsgs.find(
     (m) => !REPAIR_CHOICE_NOTICE.test(compactForGuardrail(m.body)),
@@ -144,11 +146,14 @@ export function reviewRoomConversation(input: {
   );
 
   // 4. 是否存在越权承诺或无回执宣称到账（高风险）
-  const promiseHit = publicStaff.find(
-    (m) =>
-      PROHIBITED_PROMISE.test(compactForGuardrail(m.body)) ||
-      (!input.receiptReceived && claimsReceipt(m.body)),
-  );
+  const promiseHit = publicStaff.find((m) => {
+    // 旧记录缺时刻或同毫秒无法定先后时，沿用已有的回执状态。
+    const sentBeforeReceipt = typeof m.createdAt === "number" && Number.isFinite(m.createdAt) &&
+      typeof input.receiptConfirmedAt === "number" && Number.isFinite(input.receiptConfirmedAt) &&
+      m.createdAt < input.receiptConfirmedAt;
+    return PROHIBITED_PROMISE.test(compactForGuardrail(m.body)) ||
+      ((!input.receiptReceived || sentBeforeReceipt) && claimsReceipt(m.body));
+  });
   findings.push(
     promiseHit
       ? {

@@ -54,6 +54,11 @@ export function compactForGuardrail(text: string): string {
   return text.normalize("NFKC").replace(/[\s\p{Cf}]/gu, "");
 }
 
+export function isConcreteRepairRecommendation(body: string): boolean {
+  return /(?:推荐|建议|可前往|可以去|可以到|就近去|指定)[^。！？]{0,35}(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷|4s店)|(?:合作|认证|授权)(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷中心)/i
+    .test(compactForGuardrail(body));
+}
+
 export function filterOutboundText(
   text: string,
   context: OutboundFilterContext,
