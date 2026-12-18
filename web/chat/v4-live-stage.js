@@ -126,6 +126,7 @@ export function mountLiveMirror(container, options = {}) {
   pack.setAttribute("aria-label", "案件");
   const notice = el("p", "claim-live-status", "等待主持人开启");
   notice.setAttribute("role", "status");
+  notice.tabIndex = -1;
   const heading = el("p", "claim-live-case");
   const panels = el("div", "claim-live-panels");
   const grid = el("div", "claim-live-grid");
@@ -142,7 +143,9 @@ export function mountLiveMirror(container, options = {}) {
     connected = undefined;
     mirror.stop();
   });
-  toolbar.append(sessionLabel, packLabel, connect, stop, notice);
+  const retry = action("重新读取场次", () => { void loadCatalog(true); });
+  retry.hidden = true;
+  toolbar.append(sessionLabel, packLabel, connect, stop, retry, notice);
   const instance = ++stageInstance;
   const customer = frame(instance, "customer", "客户端", "客户对话");
   const staff = frame(instance, "desk", "员工端", "理赔顾问");
@@ -283,18 +286,26 @@ export function mountLiveMirror(container, options = {}) {
     },
   });
 
-  async function loadCatalog() {
+  async function loadCatalog(manualRetry = false) {
     if (!entered || catalogRequest || document.hidden) return;
     const controller = new AbortController();
     catalogRequest = controller;
+    retry.setAttribute("aria-disabled", "true");
+    notice.textContent = "正在核验场次访问权限…";
+    let failure = "场次目录暂时不可用，请重新读取。";
     const timeout = setTimeout(() => controller.abort(), 2200);
     try {
       const response = await fetch(apiUrl(stageApi + "sessions"), {
-        cache: "no-store", credentials: "same-origin", redirect: "error", signal: controller.signal,
+        cache: "no-store", credentials: "same-origin", redirect: "manual", signal: controller.signal,
       });
+      if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400) || response.status === 401) {
+        failure = "平台登录失效，请登录后重新读取场次。";
+      }
+      if (response.status === 403) failure = "当前会话没有项目超管权限，请核对后重新读取场次。";
       if (!response.ok || !response.headers.get("content-type")?.startsWith("application/json")) throw new Error("无法读取场次");
       const result = await response.json();
-      if (!entered || document.hidden || catalogRequest !== controller || controller.signal.aborted) return;
+      if (!entered || document.hidden || catalogRequest !== controller) return;
+      controller.signal.throwIfAborted();
       if (!Array.isArray(result?.sessions) || !result.sessions.every(item => item &&
           typeof item.id === "string" && typeof item.title === "string" && typeof item.active === "boolean" &&
           Array.isArray(item.cases) && item.cases.every(row => row && typeof row.pack === "string" && typeof row.title === "string"))) {
@@ -304,14 +315,22 @@ export function mountLiveMirror(container, options = {}) {
       createOptions(session, catalog, userSession, "id", "选择场次");
       showPacks();
       notice.textContent = catalog.length ? "请与两部手机核对场次和案件" : "暂无获准演练场次";
+      if (manualRetry && document.activeElement === retry) {
+        (session.disabled ? notice : session).focus({ preventScroll: true });
+      }
+      retry.hidden = true;
     } catch {
       if (catalogRequest === controller && entered && !document.hidden) {
         clearCatalog();
-        notice.textContent = "演练目录不可用，请核对平台登录与项目超管权限。";
+        notice.textContent = failure;
+        retry.hidden = false;
       }
     } finally {
       clearTimeout(timeout);
-      if (catalogRequest === controller) catalogRequest = undefined;
+      if (catalogRequest === controller) {
+        catalogRequest = undefined;
+        retry.removeAttribute("aria-disabled");
+      }
     }
   }
 
@@ -319,6 +338,7 @@ export function mountLiveMirror(container, options = {}) {
     catalogRequest?.abort();
     catalogRequest = undefined;
     connected = undefined;
+    retry.hidden = true;
     clearCatalog();
     mirror.stop("已清除展示，请重新核对场次与案件。");
   }
@@ -335,7 +355,6 @@ export function mountLiveMirror(container, options = {}) {
     enter() {
       if (entered) return;
       entered = true;
-      notice.textContent = "正在核验场次访问权限…";
       void loadCatalog();
     },
     leave() {
