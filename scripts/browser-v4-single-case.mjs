@@ -8,8 +8,8 @@ import { fixture, sampleAnswer } from "./v3-fixture.mjs";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const visible = (page, text) => page.getByText(text).first().waitFor();
 
-async function role(browser, app, login) {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+async function role(browser, app, login, viewport) {
+  const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(27_000);
   await page.context().addCookies([{ name: "demoSeat", value: login, url: app.base }]);
   return page;
@@ -43,9 +43,10 @@ async function mirror(page, app) {
 
 async function run(browser, enforceLimit = false, keepOpen = false) {
   const app = await fixture({ liveStage: true, singleCaseRehearsal: true, vision: true });
-  const customer = await role(browser, app, "c02");
-  const staff = await role(browser, app, "a02");
-  const observer = await role(browser, app, app.liveStageLogin);
+  const viewport = keepOpen ? null : { width: 1440, height: 900 };
+  const customer = await role(browser, app, "c02", viewport);
+  const staff = await role(browser, app, "a02", viewport);
+  const observer = await role(browser, app, app.liveStageLogin, viewport);
   const errors = [];
   for (const page of [customer, staff, observer]) page.on("pageerror", error => errors.push(error.message));
   const observerWrites = [];
@@ -224,8 +225,12 @@ async function run(browser, enforceLimit = false, keepOpen = false) {
       } };
     assert.ok(result.evidence.knowledge, "答疑消息需在授权镜像中可查");
     if (keepOpen) {
-      console.log("电脑静音预览已在独立 Chrome 会话打开：" + observer.url());
       await observer.bringToFront();
+      const display = await observer.locator(".claim-live-grid").evaluate(node => ({
+        width: window.innerWidth, height: window.innerHeight, bottom: Math.round(node.getBoundingClientRect().bottom),
+      }));
+      if (display.width >= 1024) assert.ok(display.height - display.bottom >= 63, "真实窗口内须完整显示机身底边及留白");
+      console.log(`电脑静音预览已在独立 Chrome 会话打开：${observer.url()}（${display.width}×${display.height}）`);
       await new Promise(resolve => {
         observer.once("close", resolve);
         process.once("SIGINT", resolve);
@@ -239,7 +244,11 @@ async function run(browser, enforceLimit = false, keepOpen = false) {
 }
 
 const preview = process.env.V4_SINGLE_CASE_PREVIEW === "1";
-const browser = await chromium.launch({ headless: !preview, ...(process.env.CI ? {} : { channel: "chrome" }) });
+const browser = await chromium.launch({
+  headless: !preview,
+  ...(preview ? { args: ["--start-maximized"] } : {}),
+  ...(process.env.CI ? {} : { channel: "chrome" }),
+});
 try {
   const runs = [await run(browser)];
   runs.push(await run(browser, true, preview));
