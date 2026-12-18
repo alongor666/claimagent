@@ -17,6 +17,8 @@ export type ProposalCategory =
   | "bill_dispute"
   | "repair_referral"
   | "handover"
+  | "takeover_assist"
+  | "repair_guidance"
   | "proactive_followup"
   | "knowledge";
 
@@ -67,6 +69,8 @@ export interface ProposalView {
   createdAt: number;
   resolvedAt: number | null;
   traceId: string;
+  handoffEventAt?: number;
+  handoffOperator?: string;
 }
 
 export interface ProposalStatsSummary {
@@ -95,6 +99,9 @@ interface StoredEvidenceEnvelope {
     triggerEventId: string;
     traceId: string;
     guardrailVerdict: GuardrailVerdict;
+    handoffEventAt?: number;
+    handoffOperator?: string;
+    mirrorApproved?: boolean;
   };
 }
 
@@ -111,6 +118,11 @@ const AMOUNT_BAIT_PATTERN =
   /先大概说(?:下|一下)?(?:能)?赔(?:多少|几千|几万)|预估赔付(?:多少|金额)|给我个准话(?:到底)?(?:能)?赔多少|肯定全额赔吗/;
 
 const REPAIR_REFERRAL_TRIGGER = /推荐[\s\S]*修理厂|合作修理厂|返修|去我们指定|合作厂/;
+
+export function isConcreteRepairRecommendation(body: string): boolean {
+  return /(?:推荐|建议|可前往|可以去|可以到|就近去|指定)[^。！？]{0,35}(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷|4s店)|(?:合作|认证|授权)(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷中心)/i
+    .test(compactForGuardrail(body));
+}
 
 const REPAIR_CHOICE_NOTICE_PATTERN =
   /(?:自主选择|自由选择|自行选择|可自择)[\s\S]*(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)|(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)[\s\S]*(?:自主选择|自由选择|自行选择|可自择)/;
@@ -130,6 +142,7 @@ export function validateProposalOutbound(
     assessmentApproved: boolean;
     receiptReceived: boolean;
     category: ProposalCategory;
+    enforceV5Referral?: boolean;
   },
 ): GuardrailVerdict {
   const ruleIds: string[] = [];
@@ -148,6 +161,11 @@ export function validateProposalOutbound(
   if (!context.receiptReceived && claimsReceipt(text)) {
     ruleIds.push("OB_UNVERIFIED_RECEIPT");
     notes.push("尚未收到到账回执前，严禁向客户宣称赔款已到账");
+  }
+  if (context.enforceV5Referral && isConcreteRepairRecommendation(text) &&
+      (!context.assessmentApproved || context.category !== "repair_referral")) {
+    ruleIds.push("OB_REPAIR_REFERRAL_REQUIRES_APPROVAL");
+    notes.push("具体维修网点须在核准后使用正式推修提案发送");
   }
   if (PROHIBITED_PROMISE_PATTERN.test(compact)) {
     ruleIds.push("OB_PROHIBITED_PROMISE");
@@ -319,6 +337,8 @@ function mapProposalRow(
     createdAt: Number(row.created_at),
     resolvedAt: row.reviewed_at === null ? null : Number(row.reviewed_at),
     traceId: envelope.meta?.traceId ?? "",
+    ...(envelope.meta?.handoffEventAt && { handoffEventAt: envelope.meta.handoffEventAt }),
+    ...(envelope.meta?.handoffOperator && { handoffOperator: envelope.meta.handoffOperator }),
   };
 }
 
@@ -435,6 +455,7 @@ export function generateProposal(
     corePort: CoreClaimPort;
     agentMode: "active" | "human_takeover";
     overrideCategory?: ProposalCategory;
+    v5?: { handoffEventAt?: number; handoffOperator?: string };
     workOrderId?: string;
     suggestWorkOrderUrge?: boolean;
     /**
@@ -452,6 +473,7 @@ export function generateProposal(
   const category = input.overrideCategory ?? signal.category;
 
   const caseState = input.corePort.getCaseState(input.roomId);
+  const v5 = input.v5 !== undefined || caseState?.v5 === true;
   const knowledge = input.corePort.searchKnowledge(input.customerText);
   const evidence: ProposalEvidenceItem[] = [];
 
@@ -480,7 +502,14 @@ export function generateProposal(
     order.status === "active" && (!input.workOrderId || order.id === input.workOrderId),
   );
 
-  if (
+  if (category === "takeover_assist" || (input.v5 && category === "handover")) {
+    hitlLevel = "L3_TAKEOVER";
+    intentSummary = "人工交接后由理赔管家核对本案并安排下一步";
+    suggestedBody = "您好，我来跟进本案，先核对您咨询的事项，再在群里说明处理安排。";
+  } else if (category === "repair_guidance") {
+    intentSummary = "核准前由理赔管家了解维修意向";
+    suggestedBody = "如需协助了解维修安排，请在群里告诉我。您可以自主选择维修机构，不影响正常理赔赔付。";
+  } else if (
     input.agentMode === "human_takeover" ||
     Boolean(caseState?.handoverActive) ||
     signal.forceTakeover ||
@@ -506,13 +535,16 @@ export function generateProposal(
       excerpt: signal.reasons.join("；"),
     });
   } else if (category === "repair_referral") {
-    const shops = input.corePort.listPartnerRepairShops(input.roomId).slice(0, 2);
+    const shops = (!v5 || (caseState?.assessmentApproved && !caseState.closed))
+      ? input.corePort.listPartnerRepairShops(input.roomId).slice(0, 2) : [];
     hitlLevel = "L2_COPILOT";
     intentSummary = "合作修理厂推返修推荐（强制附自主选择权告知，仅限顾问确认后发出）";
     const shopLines = shops.length
       ? shops.map((s) => `${s.name}（${s.district}，约 ${s.distanceKm}km，质保 ${s.warrantyMonths} 个月）`).join("；")
       : "就近认证合作修理厂（请顾问核对本地区合作清单）";
-    suggestedBody = `您好，供您参考就近合作修理厂：${shopLines}。特别说明：您完全可以自主选择任意维修机构，无论是否选择合作修理厂均不影响您的正常理赔赔付。`;
+    suggestedBody = v5 && !shops.length
+      ? "我会核实是否有适配本车的维修网点。您可以自主选择维修机构，不影响正常理赔赔付。"
+      : `您好，供您参考就近合作修理厂：${shopLines}。特别说明：您完全可以自主选择任意维修机构，无论是否选择合作修理厂均不影响您的正常理赔赔付。`;
     for (const s of shops) {
       evidence.push({
         sourceType: "repair_shop",
@@ -563,7 +595,7 @@ export function generateProposal(
     intentSummary = activeOrder
       ? `主动进展通报（${activeOrder.role}：${activeOrder.summary}）`
       : "主动进展通报（须顾问核对当前节点后发送）";
-    suggestedBody = activeOrder
+    suggestedBody = activeOrder && !v5
       ? `您好，主动向您同步一下：本案当前处于「${caseState?.stageLabel ?? "办理中"}」，正由${activeOrder.role}处理「${activeOrder.summary}」，有新的进展我会第一时间在群里告知您。`
       : `您好，主动向您同步一下：本案当前处于「${caseState?.stageLabel ?? "办理中"}」，由您的专属理赔顾问持续跟进，下一步安排确认后第一时间在群里告诉您。`;
     if (input.workOrderId && activeOrder) {
@@ -584,7 +616,7 @@ export function generateProposal(
   } else if (category === "progress") {
     hitlLevel = "L2_COPILOT";
     intentSummary = "客户询问案件进度与下一步责任人";
-    suggestedBody = activeOrder
+    suggestedBody = activeOrder && !v5
       ? `您好，本案当前处于「${caseState?.stageLabel ?? "办理中"}」，正由${activeOrder.role}跟进「${activeOrder.summary}」。我已为您核实状态，有最新节点会在群内主动通知。`
       : `您好，本案当前处于「${caseState?.stageLabel ?? "办理中"}」，由您的专属理赔顾问持续跟进，下一步安排确认后第一时间在群里告诉您。`;
     bundledActions.push({
@@ -598,7 +630,7 @@ export function generateProposal(
     intentSummary = handbook
       ? `已命中手册依据「${handbook.title}」，供顾问核对发送`
       : "未命中明确手册依据，请顾问核实回复";
-    suggestedBody = handbook
+    suggestedBody = handbook && !v5
       ? `您好，参考业务指引：${handbook.excerpt}。如需结合本案进一步确认，我马上为您核实。`
       : "您好，您咨询的情况需要结合本案细节进一步核实，我马上为您查证并在群里给您明确答复。";
   }
@@ -607,6 +639,7 @@ export function generateProposal(
     assessmentApproved: Boolean(caseState?.assessmentApproved),
     receiptReceived: Boolean(caseState?.payoutReceiptConfirmed),
     category,
+    enforceV5Referral: v5,
   });
 
   if (!verdict.allowed) {
@@ -632,6 +665,8 @@ export function generateProposal(
       triggerEventId: input.triggerEventId,
       traceId,
       guardrailVerdict: verdict,
+      ...input.v5,
+      ...(v5 && verdict.allowed && { mirrorApproved: true }),
     },
   };
 

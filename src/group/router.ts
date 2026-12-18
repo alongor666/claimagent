@@ -22,12 +22,13 @@ import {
 } from "./agent";
 import {
   buildJourneyQualityReview,
+  getAdjusterProposalReceipt,
   getAdjusterProposalsPayload,
   onCustomerMessageGenerateProposal,
   resolveJourneyProposal,
   type ProposalResolutionAction,
 } from "./core-bridge";
-import { applyJourneyHttpAction, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
+import { applyJourneyHttpAction, finishV5Question, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
 import { activeV3Batch, isV3Room, markV3Read, mountV3Access, reservedReport } from "./v3-access";
 import { finishAnswer } from "./knowledge-answer";
 import { confirmExperienceDisplay } from "./v3-experience-evidence";
@@ -40,6 +41,7 @@ import {
   getDraft,
   findMessageByTransaction,
   getMedia,
+  getQuestionResolution,
   inGroupTransaction,
   isMediaVisible,
   isMessageVisible,
@@ -153,7 +155,8 @@ export function createGroupRouter(
       if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
       const { proposalId, resolution } = req.body;
       if (typeof proposalId !== "string" || !proposalId || !resolution ||
-          !["approve", "edit_send", "reject"].includes(resolution.action)) {
+          !(getJourney(session.roomId)?.stopAfterIntakeConfirmation === undefined
+            ? ["approve", "edit_send", "reject"] : ["approve", "edit_send", "reject", "prefill", "confirm_callback"]).includes(resolution.action)) {
         return void res.status(400).json({ error: "无效的提案处置动作" });
       }
       return finishProposalResolution(session, proposalId, resolution, res);
@@ -190,7 +193,8 @@ export function createGroupRouter(
     if (!session) return;
     const reqBody = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
     const job = talkInJourney(session.roomId, session.role, reqBody);
-    if (session.role === "customer" && typeof reqBody.requestId === "string") {
+    if (session.role === "customer" && typeof reqBody.requestId === "string" &&
+        getJourney(session.roomId)?.stopAfterIntakeConfirmation === undefined) {
       const saved = findMessageByTransaction(session.roomId, "customer", reqBody.requestId);
       if (saved) {
         try {
@@ -205,7 +209,13 @@ export function createGroupRouter(
     }
     realtime.notifyRoom(session.roomId);
     res.json(journeyResponse(session, res));
-    if (job) void finishAnswer(job).then(changed => {
+    const question = session.role === "customer" && getJourney(session.roomId)?.stopAfterIntakeConfirmation !== undefined
+      && typeof reqBody.requestId === "string"
+      ? findMessageByTransaction(session.roomId, "customer", reqBody.requestId)
+      : null;
+    const pending = question && getQuestionResolution(session.roomId, question.id);
+    const work = pending ? finishV5Question(pending) : job ? finishAnswer(job) : undefined;
+    if (work) void work.then(changed => {
       if (changed) realtime.notifyRoom(session.roomId);
     }).catch(() => console.error("演练知识答复写入失败"));
   });
@@ -836,7 +846,21 @@ export function createGroupRouter(
   const handleGetProposals: express.RequestHandler = (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
     if (!session) return;
-    res.json(getAdjusterProposalsPayload(session.roomId));
+    const proposalId = req.query.proposalId;
+    if (proposalId === undefined) {
+      res.json(getAdjusterProposalsPayload(session.roomId));
+      return;
+    }
+    if (typeof proposalId !== "string" || !/^prop_[0-9a-f-]{36}$/i.test(proposalId)) {
+      res.status(400).json({ error: "无效的协同提案编号", code: "INVALID_PROPOSAL_ID" });
+      return;
+    }
+    const receipt = getAdjusterProposalReceipt(session.roomId, proposalId);
+    if (!receipt) {
+      res.status(404).json({ error: "协同提案不存在", code: "PROPOSAL_NOT_FOUND" });
+      return;
+    }
+    res.json(receipt);
   };
 
   function finishProposalResolution(
@@ -864,6 +888,7 @@ export function createGroupRouter(
       proposalId,
       action: normalizedAction as ProposalResolutionAction,
       operatorId: session.displayName || "专属理赔顾问",
+      operatorHash: res.locals.v3?.actor,
       editedBody: typeof body.editedBody === "string" ? body.editedBody : undefined,
       rejectReason: typeof body.rejectReason === "string" ? body.rejectReason : undefined,
       externalMessageId: typeof body.externalMessageId === "string" ? body.externalMessageId : undefined,

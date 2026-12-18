@@ -7,7 +7,7 @@ import { openCoreStores } from "../../core/ports";
 import { drainDueProactiveTriggers } from "../../core/proactive-worker";
 import { activeV3Batch } from "../../group/v3-access";
 import { isActiveJourneyTrigger, reconcileProactiveTriggers } from "../../group/proactive-bridge";
-import { scanWorkOrders, scanV3Services } from "../../group/journey";
+import { recoverV5Questions, scanWorkOrders, scanV3Services } from "../../group/journey";
 import { attachGroupRealtime } from "../../group/realtime";
 import { createGroupRouter } from "../../group/router";
 import { getRoomSnapshot, initGroupStore } from "../../group/store";
@@ -116,6 +116,22 @@ export function mountDemoHttp(
     const timer = setInterval(tick, 1000).unref();
     server.on("close", () => clearInterval(timer));
   }
+
+  let recoveringQuestions = false;
+  const recoverQuestions = async () => {
+    if (recoveringQuestions) return;
+    recoveringQuestions = true;
+    try {
+      await recoverV5Questions(roomId => realtime.notifyRoom(roomId));
+    } catch {
+      console.error("逐问裁定恢复巡检失败");
+    } finally {
+      recoveringQuestions = false;
+    }
+  };
+  void recoverQuestions();
+  const recoverTimer = setInterval(recoverQuestions, 5000).unref();
+  server.on("close", () => clearInterval(recoverTimer));
 
   const workOrderScan = setInterval(() => {
     try {
