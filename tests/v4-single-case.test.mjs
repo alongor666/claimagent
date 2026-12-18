@@ -161,7 +161,7 @@ test("受控推修按核准版本统一主动、问修与定时入口的活动�
   const corePort = {
     getCaseState: () => ({
       caseId: "SIM-REFERRAL", roomId: "RM-SYNTHETIC", stageLabel: "合成核准",
-      assessmentApproved: scope.allowed, v5: true, singleCaseReferral: scope,
+      assessmentApproved: scope.allowed, v5: true, singleCaseReferral: scope, pendingWorkOrders: [],
     }),
     searchKnowledge: () => [],
     listPartnerRepairShops: () => [{
