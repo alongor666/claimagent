@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#081722">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'">
   <title>ClaimAgent V4 · 理赔服务管家路演</title>
   <link rel="stylesheet" href="typography.css">
   <link rel="stylesheet" href="v3-show.css">
   <link rel="stylesheet" href="v4-show.css">
+  <link rel="stylesheet" href="v4-live-stage.css">
   <script type="module" src="v4-show.js"></script>
 </head>
 <body>
@@ -27,62 +28,23 @@
   <section id="stage" aria-label="合成演练画面"></section>
   <section id="live-stage" class="live-stage" aria-labelledby="live-title" hidden>
     <div class="live-heading">
-      <div>
-        <p class="eyebrow">合成演练 · 经理只读</p>
-        <h1 id="live-title" tabindex="-1">三端同案实操</h1>
+      <h1 id="live-title" tabindex="-1">三端同案实操</h1>
+      <div class="live-navigation">
+        <a id="open-direct-mirror" href="v4-live-stage.html">直接打开三端镜像</a>
+        <button type="button" id="leave-live">返回路演</button>
       </div>
-      <button type="button" id="leave-live">返回路演</button>
     </div>
-    <p class="live-intro">客户与顾问用各自账号在手机办理。大屏三端显示同案回执和承诺。</p>
-    <p class="v4-rehearsal-boundary">未接入公司业务系统，案情、资料与回执均为合成。影像提交以手机上的上传凭证为准。</p>
+    <p class="v4-rehearsal-boundary">客户与顾问用各自账号办理同一合成案。项目超管只读观察消息、节点和回执。</p>
     <details class="live-guide">
       <summary>查看五分钟实操顺序</summary>
       <ol>
-        <li>会前准备：客户与顾问在 02 组「倒车碰柱」合成案完成入群和首次回应，客户确认自助查勘。经理核对同一编号。</li>
-        <li>前 2 分钟：客户提交合成反光近照，看到提示后只补一张。顾问打开「案件工单」核对补拍是否完成。</li>
-        <li>中间 2 分钟：客户点「转人工」，顾问接手、说明下一步并发送反馈约定。客户查看回复，经理核对接手和承诺。</li>
-        <li>最后 1 分钟：对照手机与大屏的结果。有余量时，顾问发送一次进展。</li>
+        <li>准备 05 组修换复核合成案。让客户停在待交首照，项目超管在大屏核对场次和案号。</li>
+        <li>客户提交合成反光近照，按提示补一张清晰近照。顾问核对工单，大屏查看同案补拍回执。</li>
+        <li>顾问约定反馈时间并发送实际进展。客户核对收到的消息，项目超管展开证据核对按约发送。</li>
       </ol>
     </details>
-    <form class="live-choice">
-      <label for="live-group">演练组</label>
-      <select id="live-group" required>
-        <option value="">选择两部手机所在组</option>
-        <option value="01">01 组</option><option value="02">02 组 · 倒车碰柱</option>
-        <option value="03">03 组</option><option value="04">04 组</option>
-        <option value="05">05 组</option><option value="06">06 组</option>
-        <option value="07">07 组</option><option value="08">08 组</option>
-        <option value="09">09 组</option><option value="10">10 组</option>
-      </select>
-      <button type="submit" disabled>确认同案并展示</button>
-    </form>
-    <p class="live-status" role="status"></p>
-    <div class="live-result" hidden>
-      <div class="live-grid">
-        <section class="live-column live-customer" aria-labelledby="customer-title">
-          <div class="live-column-head"><h2 id="customer-title">客户端</h2><small>微信 · 办理回执</small></div>
-          <div class="live-column-content"><h3>客户办理进度</h3><ol id="customer-receipts"></ol></div>
-          <div class="live-column-foot"><button type="button" data-timeline="customer" aria-controls="customer-receipts" aria-expanded="false" hidden>查看客户历史回执</button></div>
-        </section>
-        <section class="live-column live-desk" aria-labelledby="desk-title">
-          <div class="live-column-head"><h2 id="desk-title">员工端</h2><small>企业微信 · 岗位回执</small></div>
-          <div class="live-column-content"><h3>岗位办理证据</h3><ol id="staff-receipts"></ol></div>
-          <div class="live-column-foot"><button type="button" data-timeline="desk" aria-controls="staff-receipts" aria-expanded="false" hidden>查看岗位历史回执</button></div>
-        </section>
-        <section class="live-column live-manager" aria-labelledby="manager-title">
-          <div class="live-column-head"><h2 id="manager-title">管理端</h2><small>同案监看 · 只读</small></div>
-          <div class="live-column-content">
-            <div class="live-meta"><strong class="live-pack"></strong><time class="live-observed"></time></div>
-            <p class="live-focus"></p>
-            <section class="live-promises" aria-labelledby="promises-title">
-              <h3 id="promises-title">顾问反馈承诺</h3>
-              <ol id="manager-promises"></ol>
-            </section>
-          </div>
-          <div class="live-column-foot"><button type="button" data-timeline="manager" aria-controls="manager-promises" aria-expanded="false" hidden>查看历史承诺</button></div>
-        </section>
-      </div>
-    </div>
+    <p id="live-load-status" role="status" hidden></p>
+    <div id="live-mirror"></div>
   </section>
 </main>
 <footer id="playback">
@@ -144,7 +106,7 @@
   </div>
   <div id="summaryKpis" class="summary-kpis"></div>
   <div id="summaryActions" class="summary-actions"></div>
-  <p class="summary-foot">示例指标来自固定的合成演示数据。现场同案记录由具备只读授权的经理在「三端同案实操」中核对。</p>
+  <p class="summary-foot">示例指标来自固定的合成演示数据。现场同案记录由获准的项目超管在「三端同案实操」中核对。</p>
 </dialog>
 <audio id="cast" preload="auto"></audio>
 </body>

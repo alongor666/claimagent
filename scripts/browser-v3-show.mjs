@@ -130,6 +130,7 @@ try {
     assert.equal(await page.locator(".case-info__status--complete").count(), 7);
     assert.equal(await page.locator(".message.a").count(), aiAtHandoff, "接手后数字客服不再对客发言");
     await seek(474);
+    await page.getByText(/连播将展示合成双端操作。现场实操请打开工作台/).waitFor();
     assert.equal(await page.locator(".live-link").getAttribute("href"), "v3.html");
     assert.equal(await page.locator("#live").evaluate(node => node.href), live);
     assert.equal(await page.locator("#live").getAttribute("target"), "_blank");
