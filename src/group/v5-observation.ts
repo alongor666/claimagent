@@ -2,7 +2,7 @@ import { getDb } from "../store";
 import { readRoomProposals, type ProposalView } from "../core/proposal-engine";
 import { compactForGuardrail, hasRepairChoiceNotice, isConcreteRepairRecommendation } from "../core/outbound-filter";
 import { createDemoCoreClaimPort } from "../adapters/demo/demo-ports";
-import { getJourney, singleCaseCurrentStage } from "./journey";
+import { getJourney, repairPreparationRuleId, singleCaseCurrentStage } from "./journey";
 import {
   getRoom, listRoomMessageFeedback, listRoomQuestionResolutions, sanitizeUserTextForStorage,
   stableJsonSha256, verifyStoredMediaSyntheticIntegrity, v5PrivateTextCheck,
@@ -175,6 +175,31 @@ function confirmsRepairReferral(proposal: ProposalView, body: string, receiptSho
   });
 }
 
+function hasRepairPreparation(row: ReturnType<typeof recordFor>, asOf: number) {
+  if (row.journey.stopAfterIntakeConfirmation === undefined) return Boolean(row.repairCandidates?.length);
+  const survey = row.journey.events.find(event => event.key === "photoConfirmed" && event.at <= asOf);
+  if (!survey) return false;
+  const endAt = row.first("closed") ?? asOf;
+  const receipt = survey.requestId && getDb().prepare(`
+    SELECT json_array_length(detail_json, '$.shopIds') AS shopCount
+    FROM group_audit_logs WHERE room_id = ? AND rule_id = ?
+      AND created_at BETWEEN ? AND ? AND json_extract(detail_json, '$.surveyRequestId') = ?
+      AND length(json_extract(detail_json, '$.catalogVersion')) > 0
+      AND json_type(detail_json, '$.shopIds') = 'array'
+    ORDER BY created_at, rowid LIMIT 1
+  `).get(row.room.id, repairPreparationRuleId, survey.at, endAt, survey.requestId);
+  if (receipt && Number(receipt.shopCount) > 0) return true;
+  // 升级前的案件以当时实际留存的合成提案为证，结案后不按当前目录反推。
+  const historicalCandidates = row.proposals.some(proposal => {
+    if (proposal.category !== "repair_referral" || proposal.createdAt < survey.at || proposal.createdAt > endAt) return false;
+    const shopIds = proposal.bundledActions.find(action => action.type === "schedule_repair_referral")?.params.shopIds;
+    return Array.isArray(shopIds) && proposal.evidence.some(item =>
+      item.sourceType === "repair_shop" && item.ref && shopIds.includes(item.ref));
+  });
+  // 历史记录尚未补齐的在途案，复盘沿用目前镜像可见的备料状态。
+  return historicalCandidates || (!receipt && Boolean(row.repairCandidates?.length));
+}
+
 export function buildRecap(rooms: ObservationRoom[], batch: string, actor: string, asOf: number, scope: "case" | "batch") {
   const rows = rooms.map(room => ({ ...room, ...recordFor(room, asOf) }));
   const policy = new Map(rows.map(row => [row.roomId, row.blocked]));
@@ -214,7 +239,7 @@ export function buildRecap(rooms: ObservationRoom[], batch: string, actor: strin
     for (const message of row.messages) if (row.eligible.has(message.id)) messageSources[sourceOf(message.source)]++;
     for (const proposal of row.proposals) { proposals[proposal.status]++; proposals.total++; }
     if (row.first("photoConfirmed") !== null) repair.surveyed++;
-    if (row.repairCandidates?.length) repair.prepared++;
+    if (hasRepairPreparation(row, asOf)) repair.prepared++;
     const audit = getDb().prepare(`SELECT
       json_extract(detail_json, '$.proposalId') AS proposalId,
       json_extract(detail_json, '$.sentMessageId') AS messageId,

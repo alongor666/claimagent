@@ -58,6 +58,8 @@ import {
 } from "./store";
 import type { GroupMessage, GroupRole, GroupRoomRecord, IssuedToken, QuestionResolutionRecord } from "./types";
 
+export const repairPreparationRuleId = "V5_REPAIR_PREPARATION";
+
 export const journeyScenarios = {
   quick: { title: "小额自助快赔", summary: "日间轻微刮擦 · 自助拍照与透明赔款", seed: "C-DAY-001" },
   onsite: { title: "常规车损现场查勘", summary: "现场查勘 · 修换复核与核损补件", seed: "C-SLA-003" },
@@ -956,6 +958,10 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
             reject(409, "须核实同案现场全景及一张清晰受损近照");
           }
           panorama.confirmedAt = closeup.confirmedAt = Date.now();
+          const shopIds = createDemoCoreClaimPort().listPartnerRepairShops(roomId).map(shop => shop.shopId);
+          appendAuditLog({ roomId, category: "route", ruleId: repairPreparationRuleId,
+            effect: shopIds.length ? "ready" : "pending_manual_verify", summary: "合成维修网点备料",
+            detail: { surveyRequestId: requestId, catalogVersion: DEMO_PARTNER_SHOP_VERSION, shopIds } });
           if (run.stopAfterIntakeConfirmation || single) {
             post(room, "system", "现场全景和受损近照已核实，请提交两项合成证件。", undefined, undefined, source);
           }
