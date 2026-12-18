@@ -27,12 +27,6 @@
 - 未解决的严重正确性、安全或数据问题阻塞合并；作者不得单方降级或关闭。
 - 合并后检查实际合并提交；主干 CI 绿才算完成。
 
-### 可信 PR 入口的 GitHub CLI 核验
-
-- 在实际创建或合并 PR 的入口运行 `gh api --hostname github.com user --jq .login`，核对返回身份与获准维护账号一致。提示登录或返回 `401` 时，对照可用会话的 `HOME`、`GH_CONFIG_DIR`、`XDG_CONFIG_HOME`、钥匙串会话，以及 `GH_TOKEN`、`GITHUB_TOKEN` 是否覆盖已存凭据。记录身份和诊断结果，凭据值不得输出。
-- 环境缺项时，给 `gh` 子进程显式传入执行账号的 `HOME` 和实际 `GH_CONFIG_DIR`。macOS/Linux 上未配置目录时，依次取 `$XDG_CONFIG_HOME/gh`、`$HOME/.config/gh`。从原入口复验身份，分别记录桌面会话和远程入口的结果。
-- 身份通过后，沿 [ADR 0006](docs/decisions/0006-production-drift-pr-gates.md) 验证防漂移回执。可信入口明确判定缺少必需创建回执时，按授权通过可信入口重开 PR。
-
 ## 3. 工作方式
 
 - 动手前先搜现有实现与文档，禁止凭空假设「不存在」。
@@ -91,6 +85,17 @@ python3 scripts/check-governance.py     # 治理门禁；Windows 用 python
 | **frozen** | `AGENTS.md`、`docs/governance/**`、`src/rules/engine.ts` 阈值、`scripts/check-sanitization.py` | 修改须 owner 显式授权，PR 标题或提交信息含 `[policy-override]` |
 | **append-only** | `docs/decisions/**` | 只新增，不改历史；编号递增，五要素齐全 |
 | **user-only** | `private/**`、本机共享记忆、本机配置 | 永不提交、永不外发 |
+
+### AGENTS.md 变更验收
+
+新增、修改或撤销 `AGENTS.md` 条目时，写入前逐项核验，写入后复核实际差异。
+
+- **防重复。** 查阅适用的全局、仓库和目录指令，以及相关治理正本。有同义条款时，更新正本或引用原条款。
+- **防冲突。** 对照上位指令、现行决策和权限边界。发现冲突时列明具体条款，按原有授权流程裁定后处理。
+- **防漂移。** 对照最新主干、现行正本和实际入口，核对拟写入的事实、命令和流程。流程细则引用正本。撤销后确认目标文件已移除指定条目。
+- **验有效性。** 通过获准的实际入口或可复现用例验证条目，记录动作、判据及结果。缺少证据的条目留在任务讨论，实证通过后再写入。
+
+交付时向用户展示最终差异及文件位置，说明条目的价值、必要性和四项核验的证据与结论。撤销时同时列明移除范围和保留的相关规则。
 
 ## 9. 变更闸门（CHANGE GATE）
 
