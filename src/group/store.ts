@@ -1189,25 +1189,32 @@ export function stableJsonSha256(value: unknown): string {
 }
 
 function stripOrdinaryHttpUrls(rawText: string): string {
-  const urlStart = /https?:\/\//gi;
-  const delimiter = /[\s，。；：！？（）【】“”‘’、,'"<>]/u;
+  const urlStart = /[hｈ][tｔ][tｔ][pｐ][sｓ]?[:：][/／]{2}/giu;
+  const delimiter = /[\s，。；：！？（）【】《》「」『』“”‘’、'"<>\[\]{}]/u;
   const parts: string[] = [];
   let cursor = 0;
   for (let start = urlStart.exec(rawText); start !== null; start = urlStart.exec(rawText)) {
-    let end = urlStart.lastIndex;
+    const authorityStart = urlStart.lastIndex;
+    let end = authorityStart;
     let parenDepth = 0;
     for (; end < rawText.length; end += 1) {
       const char = rawText[end];
-      if (delimiter.test(char)) break;
+      if (delimiter.test(char) || (char === "," && parenDepth === 0)) break;
       if (char === "(") parenDepth += 1;
       if (char === ")") {
         if (parenDepth === 0) break;
         parenDepth -= 1;
       }
     }
+    urlStart.lastIndex = end;
+    const candidate = rawText.slice(start.index, end).normalize("NFKC");
+    const authority = candidate.slice(authorityStart - start.index).split(/[/?#]/u, 1)[0];
+    // 空主机及反斜杠可能被 URL 解析器自动修正，先校验原始主机部分。
+    if (!authority || /[\s\p{Cc}\\]/u.test(authority)) continue;
+    const parsed = URL.parse(candidate);
+    if (!parsed?.hostname || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) continue;
     parts.push(rawText.slice(cursor, start.index), " ");
     cursor = end;
-    urlStart.lastIndex = end;
   }
   parts.push(rawText.slice(cursor));
   return parts.join("");
@@ -1229,9 +1236,12 @@ export function sanitizeUserTextForStorage(raw: string, maxLen: number):
     return { ok: false, reason: "内容含敏感特征" };
   }
   // 先按原文切分链接，避免全角分隔符被归一化成 URL 内字符。
-  const localPathScanText = stripOrdinaryHttpUrls(text).normalize("NFKC");
+  const localPathScanText = stripOrdinaryHttpUrls(text).normalize("NFKC").replace(
+    /\b(?:file:\/\/(?:localhost)?(?=[\\/]|[A-Za-z]:[\\/])|https?:\/\/(?=[\\/]))[\\/]*([A-Za-z]:(?=[\\/]))?/giu,
+    (_prefix, drive: string | undefined) => drive ? ` ${drive}` : " /",
+  );
   const unixPath = /(?<![A-Za-z0-9._/\\-])\/(?:Users|home)\/[^\s/\\,，。；;：:！!？?'"]*[\p{L}\p{N}_]/iu;
-  const windowsPath = /[A-Za-z]:\\Users\\(?=[^\s/\\,，。；;：:！!？?'"]*[\p{L}\p{N}_])[^\s/\\,，。；;：:！!？?'"]+/iu;
+  const windowsPath = /[A-Za-z]:[\\/]Users[\\/][^\s/\\,，。；;：:！!？?'"]*[\p{L}\p{N}_]/iu;
   if (unixPath.test(localPathScanText) || windowsPath.test(localPathScanText)) {
     return { ok: false, reason: "内容含敏感特征" };
   }

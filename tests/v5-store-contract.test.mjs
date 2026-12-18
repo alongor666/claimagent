@@ -307,6 +307,10 @@ it.each([
   "请看 https://example.com/Users/(guide) 说明",
   "https://example.com/Users/(guide)",
   "https://example.com/(guide)/Users/help",
+  "https://example.com/(guide,v2)/Users/help",
+  "https://example.com/guide;v=2/Users/help",
+  "https://example.com/guide's/Users/help",
+  "ｈｔｔｐｓ：／／example.com／Users／help",
   "参考(https://example.com/home/)即可",
   "参考(HTTPS://example.com/((guide))/Users/help)和<http://example.com/home/>",
   "https://example.com/docs/v5",
@@ -324,7 +328,9 @@ it.each([
   expect(resolution.question_excerpt).toBe(text);
 });
 
-const sampleUserPath = ["/Users", "sample", "report.txt"].join("/");
+const sampleUserDirectory = ["/Users", "sample"].join("/");
+const sampleUserPath = `${sampleUserDirectory}/report.txt`;
+const sampleUserFile = `${sampleUserDirectory}/a.txt`;
 
 it.each([
   ["https://example.com/s?share_", "token=", "shr-", "abcdef123456"].join(""),
@@ -341,15 +347,28 @@ it.each([
   String.raw`C:\Users\(test)\a`,
   "请看 https://example.com/docs/v5。/Users/(test)/a",
   "请看（https://example.com/docs/v5）/home/alice/data",
+  `file://${sampleUserFile}`,
+  `file://localhost${sampleUserFile}`,
+  `file:///C:${sampleUserFile}`,
+  "file:///home/sample/a.txt",
+  `C:${sampleUserFile}`,
+  `[https://example.com/help]${sampleUserFile}`,
+  `《https://example.com/help》${sampleUserFile}`,
+  `https://${sampleUserFile}`,
+  `https://example.com/help,${sampleUserFile}`,
+  `https://example.com/a(b ${sampleUserDirectory}/x`,
+  "ｈｔｔｐｓ：／／／Users／sample／a.txt",
+  "ｆｉｌｅ：／／／Users／sample／a.txt",
 ])("R4 分享凭据和独立本机路径无法落入评价、回执和逐问摘录：%s", (text) => {
   const target = message("agent");
-  expect(submitMessageFeedback(feedbackInput(target, { comment: text }), db)).toMatchObject({ code: "INVALID_INPUT" });
+  const feedback = submitMessageFeedback(feedbackInput(target, { comment: text }), db);
   expect(count("group_message_feedback")).toBe(0);
   expect(count("group_feedback_requests")).toBe(0);
   const question = pending({ questionExcerpt: text });
   const resolution = db.prepare("SELECT question_excerpt FROM group_question_resolutions WHERE customer_message_id = ?")
     .get(question.customerMessageId);
   expect(resolution.question_excerpt).toBe("");
+  expect(feedback).toMatchObject({ ok: false, status: 400, code: "INVALID_INPUT" });
 });
 
 it.each(["agent", "adjuster"])("公开 %s 支持赞、踩和独立评论，保存双方独立来源", (senderRole) => {
