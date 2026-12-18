@@ -189,16 +189,14 @@ function hasRepairPreparation(row: ReturnType<typeof recordFor>, asOf: number) {
     ORDER BY created_at, rowid LIMIT 1
   `).get(row.room.id, repairPreparationRuleId, survey.at, endAt, survey.requestId);
   if (receipt) return Number(receipt.shopCount) > 0;
-  // 升级前的案件以当时实际留存的合成提案为证，结案后不按当前目录反推。
-  const historicalCandidates = row.proposals.some(proposal => {
+  // 旧案依据当时留存的合成提案复盘，当前待选网点仅用于在途办理展示。
+  return row.proposals.some(proposal => {
     if (proposal.caseId !== row.room.caseId || proposal.category !== "repair_referral" ||
         proposal.createdAt < survey.at || proposal.createdAt > endAt) return false;
     const shopIds = proposal.bundledActions.find(action => action.type === "schedule_repair_referral")?.params.shopIds;
     return Array.isArray(shopIds) && proposal.evidence.some(item =>
       item.sourceType === "repair_shop" && item.ref && shopIds.includes(item.ref));
   });
-  // 历史记录尚未补齐的在途案，复盘沿用目前镜像可见的备料状态。
-  return historicalCandidates || Boolean(row.repairCandidates?.length);
 }
 
 export function buildRecap(rooms: ObservationRoom[], batch: string, actor: string, asOf: number, scope: "case" | "batch") {

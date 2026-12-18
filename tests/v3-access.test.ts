@@ -1199,6 +1199,46 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
     }, true, false);
   });
 
+  it("V5 旧案无备料证据时在途和结案复盘均为零，在途仍展示当前候选", async () => {
+    const batch = "synthetic-v5-legacy-preparation";
+    await verify(batch, [demo[0]], async call => {
+      const { act, endpoint, staff, adjusterToken, roomId } = await enter(call, "01");
+      const { repairPreparationRuleId, scanV3Services } = await import("../src/group/journey");
+      await act("adjuster", "firstReply", { note: "我来核对本案查勘安排。" });
+      await act("customer", "self");
+      await act("customer", "photo");
+      let now = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+      try {
+        enableRepairRecap(batch, "01");
+        const scan = () => { now += 13_000; scanV3Services(() => {}, batch); };
+        const mode = { managerMode: "regular" };
+        const recap = async () => (await call("manager", "v3/quality?view=recap", mode)).repair;
+        const mirror = async () => (await call("manager", "v3/quality?view=mirror&pack=01", mode)).staffPane;
+        scan();
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 1 });
+        const moved = appStore.getDb().prepare(`UPDATE group_audit_logs SET rule_id='historical-fixture'
+          WHERE room_id=? AND rule_id=?`).run(roomId, repairPreparationRuleId) as { changes: number | bigint };
+        expect(Number(moved.changes)).toBe(1);
+        expect((await call(staff, endpoint + "/proposals", { token: adjusterToken })).activeProposal).toBeNull();
+        expect((await call(staff, endpoint, { token: adjusterToken })).repairPreparation)
+          .toMatchObject({ status: "ready", candidates: [{ shopId: "SHOP-SYN-01" }] });
+        expect((await mirror()).repairPrep).toEqual({ status: "ready", candidateCount: 1 });
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 0 });
+
+        for (let i = 0; i < 4; i++) scan();
+        await act("customer", "quickConfirm");
+        for (let i = 0; i < 4; i++) scan();
+        await act("adjuster", "closed");
+        expect((await mirror()).repairPrep).toBeNull();
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 0 });
+      } finally {
+        vi.restoreAllMocks();
+        vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", undefined);
+      }
+    }, true, false);
+  });
+
   it("V5 无适配网点时只发待核实说明，历史空推修保留跳过证据", async () => {
     const batch = "synthetic-v5-no-shop";
     await verify(batch, [demo[3]], async call => {
