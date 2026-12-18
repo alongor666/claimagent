@@ -93,14 +93,11 @@
 }
 
 .claim-live-grid {
-  --gap: clamp(.75rem, 1.6vw, 1.5rem);
-  --frame-space: calc(100svh - 8.5rem);
-  --phone-width: min(27rem, calc(max(0px, var(--frame-space)) * 78 / 163.4),
-    calc((100% - 2 * var(--gap)) * .27));
+  --gap: clamp(.6rem, 4.5vw, 4rem);
   display: grid;
-  grid-template-columns: repeat(2, var(--phone-width)) minmax(0, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--gap);
-  width: min(100%, 104rem);
+  width: min(100%, calc(3 * min(27rem, (100svh - 8.5rem) * .477356) + 2 * var(--gap)));
   min-width: 0;
   margin-inline: auto;
 }
@@ -110,11 +107,53 @@
   max-width: 100%;
 }
 
-@media (min-width: 741px) {
-  .claim-live-grid .claim-frame--manager {
-    aspect-ratio: auto;
-    /* 回执内容在栏内滚动，两部手机决定同排高度。 */
-    contain: size;
+@media (min-width: 1024px) {
+  .claim-stage-page #v4-live-stage-standalone {
+    box-sizing: border-box;
+    display: flex;
+    height: 100dvh;
+    padding: 0 18px 11px;
+  }
+
+  .claim-live-mirror {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    grid-template:
+      "case toolbar" auto
+      "panels panels" minmax(0, 1fr)
+      / minmax(0, 1fr) minmax(0, max-content);
+    gap: 7px 16px;
+  }
+
+  .claim-live-toolbar {
+    grid-area: toolbar;
+    justify-content: flex-end;
+    min-height: 40px;
+    padding: 2px 0;
+  }
+
+  .claim-live-case {
+    grid-area: case;
+    align-self: center;
+    margin: 0;
+    text-align: start;
+  }
+
+  .claim-live-panels {
+    grid-area: panels;
+    min-width: 0;
+    container-type: size;
+  }
+
+  .claim-live-grid {
+    --gap: clamp(24px, 4.5vw, 72px);
+    --frame-width: min(calc((100% - 2 * var(--gap)) / 3), calc(100cqh * 78 / 163.4));
+    width: 100%;
+    grid-template-columns: repeat(3, var(--frame-width));
+    justify-content: center;
+    align-items: start;
   }
 }
 
