@@ -243,7 +243,7 @@ export function commitment(state, button, show, submit) {
       send.disabled = true;
       try {
         await submit(pending ? {requestId,action:"fulfillPromise",dueAt:pending.dueAt,message:field.value}
-          : {requestId,action:"promise",seconds:Number(field.value)});
+          : {requestId,action:"promise",seconds:Number(field.value)}, form);
       } catch (error) { send.disabled=false; alert.textContent=error.message; }
     };
     show(pending ? "反馈进展 · 北京时间 "+deadline : "下一次主动反馈",form);
