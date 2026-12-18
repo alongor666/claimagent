@@ -21,7 +21,8 @@ import { concreteUpdate, dueTime, remindOverdue, type ServicePromise } from "./v
 import { v3Packs } from "./v3-packs";
 import { buildV5Profile } from "./v5-profile";
 import {
-  independentRepairShop, matchesSingleCaseBill, singleCaseRecipient, singleCaseSettlementConflict,
+  independentRepairShop, matchesSingleCaseBill, readSyntheticSettlement, settleSyntheticPayment,
+  singleCaseRecipient, singleCaseSettlementConflict,
   singleCaseSettlementReplies, singleCaseVehicleModel, type SingleCaseDetails, type SingleCaseSettlementStage,
 } from "./v4-single-case";
 import { customerExperienceTargets, experienceObservation, experienceRating, experienceTarget } from "./v3-experience-evidence";
@@ -785,8 +786,7 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     if (run.packId && backendAction(run, action) && source !== "后台模拟") return reject(403, "由模拟后台岗位办理");
     if (run.events.some(event => event.requestId === requestId && event.key === action && event.role === role)) {
       const prior = run.singleCaseDetails?.receipt;
-      if (action === "receipt" && prior && (!matchesSingleCaseBill(prior, input) ||
-          prior.payoutId !== input.payoutId || prior.receiptId !== input.receiptId)) {
+      if (action === "receipt" && prior && prior.receiptId !== input.receiptId) {
         reject(409, "重试内容与已登记的本案合成到账回执不一致");
       }
       return;
@@ -1034,15 +1034,16 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         break;
       case "receipt":
         if (single) {
+          const receipt = readSyntheticSettlement(roomId);
+          if (!receipt || receipt.receiptId !== input.receiptId || receipt.caseId !== room.caseId) {
+            reject(409, "未找到本案对应的合成结算回执");
+          }
           const payment = single.payment;
-          if (!payment || !matchesSingleCaseBill(payment, input) || payment.payoutId !== input.payoutId ||
-              typeof input.receiptId !== "string" || !/^RCPT-[0-9a-f-]{36}$/i.test(input.receiptId)) {
+          if (!payment || !matchesSingleCaseBill(payment, receipt) || !matchesSingleCaseBill(single.bill, receipt) ||
+              payment.payoutId !== receipt.payoutId) {
             reject(409, "合成到账回执与本案付款流水、账单、收款方或金额不匹配");
           }
-          if (getDb().prepare(`SELECT 1 FROM group_journeys
-            WHERE room_id<>? AND json_extract(state_json, '$.singleCaseDetails.receipt.receiptId')=?`)
-            .get(roomId, input.receiptId)) reject(409, "合成到账回执已关联其他案件");
-          single.receipt = { ...payment, receiptId: input.receiptId };
+          single.receipt = receipt;
         }
         break;
       case "closed":
@@ -1119,6 +1120,11 @@ export function scanV3Services(notify: (roomId: string) => void, batch: string) 
         const run = getJourney(roomId);
         if (!run?.packId) return false;
         const now = Date.now();
+        const payment = run.singleCaseDetails?.payment;
+        const payout = payment && run.events.find(event => event.key === "payout");
+        // 合成结算独立于付款提交和顾问核验。付款记录先落库，结算凭证由后续巡检签发。
+        const settled = Boolean(payment && payout && !has(run, "receipt") && now - payout.at >= 4_000 &&
+          !readSyntheticSettlement(roomId) && settleSyntheticPayment(roomId, payment, now));
         const due = dueEscalations(run.events, run.escalations ?? [], now, run.stopAfterIntakeConfirmation !== undefined);
         for (const notice of due) {
           (run.escalations ??= []).push(notice);
@@ -1132,7 +1138,7 @@ export function scanV3Services(notify: (roomId: string) => void, batch: string) 
         const customer = run.standIn === "customer" ? allowed(run, "customer") : [];
         const staff = allowed(run, "adjuster").filter(action => run.standIn === "adjuster" || backendAction(run, action));
         const step = simulatedStep(run.packId, customer, staff, now - run.events.at(-1)!.at, run.stopAfterIntakeConfirmation);
-        if (!step) return updated;
+        if (!step) return updated || settled;
         performAction(roomId, step.role, {
           action: step.action, requestId: crypto.randomUUID(), note: step.note, round: run.round,
         }, step.source);
@@ -1660,6 +1666,8 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
   const repairPreparation = v5Adjuster && has(run, "photoConfirmed") && !has(run, "closed")
     ? createDemoCoreClaimPort().listPartnerRepairShops(roomId) : undefined;
   const { referral, ...publicSingleCase } = run.singleCaseDetails ?? {};
+  const settlement = !summary && role === "adjuster" && run.singleCaseRehearsal && !has(run, "receipt")
+    ? readSyntheticSettlement(roomId) : undefined;
   const experienceTargets = !summary && role === "customer" && run.packId && run.standIn !== "customer"
     ? customerExperienceTargets(roomId) : undefined;
   const intake = has(run, "joined") ? "joined" : has(run, "groupCreated") ? "invited"
@@ -1671,7 +1679,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
     title: room.title || (run.packId ? v3Packs[run.packId].title : journeyScenarios[run.scenario].title),
     ...(run.stopAfterIntakeConfirmation !== undefined && { v5Enabled: true, intakeStopEnabled: run.stopAfterIntakeConfirmation }),
     ...(run.singleCaseRehearsal && { singleCase: {
-      ...publicSingleCase, ...(role === "adjuster" && referral && { referral }),
+      ...publicSingleCase, ...(role === "adjuster" && referral && { referral }), ...(settlement && { settlement }),
       vehicleModel: singleCaseVehicleModel, stageLabel: singleCaseCurrentStage(run),
       repairShops: referral && has(run, "approved") && !has(run, "selectRepairShop")
         ? createDemoCoreClaimPort().listPartnerRepairShops(roomId).filter(shop => referral.shopIds.includes(shop.shopId))
@@ -1741,7 +1749,8 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
             end === "reviewResult" ? result : batch.find(event => event.key === end)));
       }),
     ],
-    actions: [...allowed(run, role).filter(id => !run.packId || !backendAction(run, id)).map(id => {
+    actions: [...allowed(run, role).filter(id => (!run.packId || !backendAction(run, id)) &&
+      (id !== "receipt" || !run.singleCaseRehearsal || settlement)).map(id => {
       const [, label, note] = controls[id] as [GroupRole, string, string?];
       return { id, label: id === "photo" && !needsRephoto(run) ? "发送合成清晰照片" : label, note, round: ROUND_EVENTS.has(id) || id === "approved" ? run.round : undefined };
     }), ...(role === "adjuster" && !run.singleCaseDetails?.referral && singleCaseReferralPolicy(roomId)?.allowed &&
@@ -1779,7 +1788,8 @@ export function journeyManagerSnapshot(roomId: string, packId: string, asOf: num
       ? "DeepSeek Flash 影像预检：近照反光，仅补一张" : events[key as EventKey];
     const source = !run.singleCaseRehearsal ? undefined : key === "photoCheck" ?
       run.visionPrecheck?.source === "deepseek-flash" ? "视觉模型" : "合成预检规则" :
-      ["repairContact", "repairProgress", "repairComplete"].includes(key) ? "模拟电话" : key === "receipt" ? "合成到账回执" : undefined;
+      ["repairContact", "repairProgress", "repairComplete"].includes(key) ? "模拟电话" : key === "receipt"
+        ? run.singleCaseDetails?.receipt?.source === "synthetic_settlement" ? "合成结算模拟器" : "合成到账回执" : undefined;
     return { key, at, role, simulatedBy, round, label, ...(source && { source }),
       ...(liveStage && run.singleCaseRehearsal && simulatedAt !== at && { simulatedAt }),
       ...(liveStage && requestId && /^[a-f0-9-]{36}$/i.test(requestId) ? { eventId: requestId } : {}) };

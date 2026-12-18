@@ -158,7 +158,27 @@ async function run(browser, enforceLimit = false, keepOpen = false) {
     await action(customer, "confirmRecipient");
     mark("请求人工、安心接手与核对、客户确认收款对象");
 
-    const receipt = await action(staff, "receipt");
+    await staff.locator('[data-action="receipt"]').click();
+    const receiptSheet = staff.getByRole("dialog");
+    await receiptSheet.getByText("来源 · 合成结算模拟器").waitFor();
+    const selectReceipt = receiptSheet.getByRole("checkbox", { name: "1. 选择这份合成回执" });
+    const confirmReceipt = receiptSheet.getByRole("button", { name: "核验并登记" });
+    assert.equal(await confirmReceipt.isDisabled(), true);
+    await selectReceipt.check();
+    assert.equal(await confirmReceipt.isEnabled(), true);
+    const beforeVerification = await mirror(observer, app);
+    assert.equal(beforeVerification.evidence.singleCase.receipt, undefined);
+    assert.equal(beforeVerification.evidence.events.some(event => event.key === "receipt"), false);
+    const verified = staff.waitForResponse(response => response.url().endsWith("/actions") &&
+      response.request().method() === "POST" && response.request().postDataJSON().action === "receipt");
+    await confirmReceipt.click();
+    const receiptResponse = await verified;
+    assert.ok(receiptResponse.ok(), await receiptResponse.text());
+    const receipt = await receiptResponse.json();
+    const submittedReceipt = receiptResponse.request().postDataJSON();
+    assert.deepEqual(Object.keys(submittedReceipt).sort(), ["action", "receiptId", "requestId"]);
+    assert.equal(submittedReceipt.receiptId, receipt.singleCase.receipt.receiptId);
+    assert.equal(receipt.singleCase.receipt.source, "synthetic_settlement");
     assert.equal(receipt.singleCase.payment.payoutId, receipt.singleCase.receipt.payoutId);
     assert.equal(receipt.singleCase.payment.amount, receipt.singleCase.receipt.amount);
     mark("模拟核赔与付款，独立录入匹配的合成到账回执");
@@ -182,6 +202,7 @@ async function run(browser, enforceLimit = false, keepOpen = false) {
     assert.equal(final.evidence.singleCase.referral.messageId, sending.sentMessageId);
     assert.equal(final.evidence.singleCase.referral.source, "staff");
     assert.equal(final.evidence.singleCase.receipt.receiptId, receipt.singleCase.receipt.receiptId);
+    assert.equal(evidence("receipt")?.source, "合成结算模拟器");
     assert.equal(evidence("photoCheck")?.source, "视觉模型");
     assert.ok(evidence("humanClaim") && evidence("humanReply"));
     assert.ok(evidence("intakeConfirmed") && evidence("approved") && evidence("closed"));

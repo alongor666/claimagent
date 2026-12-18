@@ -134,6 +134,8 @@ test("单案从现场报案、双证和核准走到维修、支付及只读回�
     await perform(staff, "humanClaim");
     await perform(staff, "humanReply", { note: "我已接手，接下来核对收款对象和支付安排。" });
     await perform(staff, "confirmRecipientCheck", { note: "已核对本案合成赔款收款对象，确认后提交模拟支付。" });
+    const unissued = { receiptId: "RCPT-" + crypto.randomUUID() };
+    await perform(staff, "receipt", unissued, 409);
     await perform(customer, "confirmRecipient", billed.singleCase.bill);
     const authorizedPayment = await until(state => has(state, "paymentApproved"));
     expect(has(authorizedPayment, "payout")).toBe(false);
@@ -155,11 +157,43 @@ test("单案从现场报案、双证和核准走到维修、支付及只读回�
     await read("journeys/" + room + "/talk", staff, {
       text: "本案已发起模拟付款，正在等待合成到账回执。", requestId: crypto.randomUUID(),
     });
-    const receipt = { ...paid.singleCase.payment, receiptId: "RCPT-" + crypto.randomUUID() };
-    await perform(staff, "receipt", { ...receipt, caseId: "SIM-OTHER" }, 409);
-    await perform(staff, "receipt", { ...receipt, amount: receipt.amount + 1 }, 409);
+    expect(paid.singleCase.settlement).toBeUndefined();
+    expect(paid.actions.some(action => action.id === "receipt")).toBe(false);
+    await perform(staff, "receipt", { ...paid.singleCase.payment, ...unissued }, 409);
     await perform(staff, "closed", {}, 409);
-    await perform(staff, "receipt", receipt);
+    const settled = await until(state => Boolean(state.singleCase.settlement));
+    const receipt = settled.singleCase.settlement;
+    expect(receipt).toMatchObject({ ...paid.singleCase.payment, source: "synthetic_settlement" });
+    expect(receipt.settledAt).toBeGreaterThan(paid.events.find(event => event.key === "payout").at);
+    expect((await snapshot(customer)).singleCase).not.toHaveProperty("settlement");
+    const reference = { receiptId: receipt.receiptId };
+    await perform(customer, "receipt", reference, 403);
+    await perform(staff, "receipt", unissued, 409);
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+    const db = new DatabaseSync(app.liveStageDb);
+    try {
+      const original = db.prepare("SELECT * FROM group_synthetic_settlement_receipts WHERE room_id=?").get(room);
+      for (const [field, wrongValue] of [
+        ["case_id", "SIM-OTHER"], ["payout_id", "PAY-OTHER"], ["bill_version", "BILL-OTHER"],
+        ["recipient_id", "SYN-OTHER"], ["amount", receipt.amount + 1],
+      ]) {
+        const update = db.prepare(`UPDATE group_synthetic_settlement_receipts SET ${field}=? WHERE room_id=?`);
+        update.run(wrongValue, room);
+        await perform(staff, "receipt", { ...paid.singleCase.payment, ...reference }, 409);
+        update.run(original[field], room);
+      }
+    } finally {
+      db.close();
+    }
+    const waitingCustomer = await snapshot(customer);
+    expect(waitingCustomer.bill.payment).toBe("已发起付款，等待回执");
+    expect(has(waitingCustomer, "receipt")).toBe(false);
+    await perform(staff, "closed", {}, 409);
+    const confirmed = { ...reference, requestId: crypto.randomUUID() };
+    await perform(staff, "receipt", confirmed);
+    await perform(staff, "receipt", confirmed);
+    await perform(staff, "receipt", { ...confirmed, ...unissued }, 409);
+    expect((await snapshot(customer)).events.filter(event => event.key === "receipt")).toHaveLength(1);
     await perform(staff, "closed");
     await perform(customer, "good");
     const finished = await mirror();

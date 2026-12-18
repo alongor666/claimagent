@@ -1,4 +1,5 @@
 import { compactForGuardrail } from "../core/outbound-filter";
+import { getDb } from "../store";
 
 // The dedicated synthetic scene stores the evidence needed to verify the next action.
 export const singleCaseVehicleModel = "常见乘用车（合成示例）";
@@ -16,16 +17,24 @@ export interface SingleCasePayment extends SingleCaseBillEvidence {
   payoutId: string;
 }
 
+export interface SyntheticSettlementReceipt extends SingleCasePayment {
+  receiptId: string;
+  source: "synthetic_settlement";
+  settledAt: number;
+}
+
 export interface SingleCaseDetails {
   shopId?: string;
   repairEvidenceId?: string;
   bill?: SingleCaseBillEvidence;
   payment?: SingleCasePayment;
-  receipt?: SingleCasePayment & { receiptId: string };
+  // Earlier completed rehearsals may lack the independent settlement source.
+  receipt?: SingleCasePayment & { receiptId: string } & Partial<Pick<SyntheticSettlementReceipt, "source" | "settledAt">>;
   referral?: { version: string; source: "staff" | "question" | "scheduled"; proposalId: string; messageId: string; shopIds: string[] };
 }
 
-export function matchesSingleCaseBill(bill: SingleCaseBillEvidence | undefined, input: Record<string, unknown>): boolean {
+export function matchesSingleCaseBill(bill: SingleCaseBillEvidence | undefined,
+  input: Partial<Record<keyof SingleCaseBillEvidence, unknown>>): boolean {
   return Boolean(bill && bill.caseId === input.caseId && bill.billVersion === input.billVersion &&
     bill.recipientId === input.recipientId && bill.amount === input.amount);
 }
@@ -57,4 +66,21 @@ export function singleCaseSettlementConflict(stage: SingleCaseSettlementStage | 
   const reached = settlementOrder.indexOf(stage);
   return settlementClaims.some(claim => reached < settlementOrder.indexOf(claim.requires) && claim.text.test(text)) ||
     waitingClaims.some(claim => reached >= settlementOrder.indexOf(claim.before) && claim.text.test(text));
+}
+
+export function settleSyntheticPayment(roomId: string, payment: SingleCasePayment, settledAt: number): boolean {
+  const result = getDb().prepare(`INSERT INTO group_synthetic_settlement_receipts
+    (room_id, receipt_id, case_id, payout_id, bill_version, recipient_id, amount, settled_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(room_id) DO NOTHING`)
+    .run(roomId, "RCPT-" + crypto.randomUUID(), payment.caseId, payment.payoutId, payment.billVersion,
+      payment.recipientId, payment.amount, settledAt);
+  return Number((result as { changes: number | bigint }).changes) === 1;
+}
+
+export function readSyntheticSettlement(roomId: string): SyntheticSettlementReceipt | undefined {
+  const result = getDb().prepare(`SELECT receipt_id AS receiptId, case_id AS caseId, payout_id AS payoutId,
+    bill_version AS billVersion, recipient_id AS recipientId, amount, settled_at AS settledAt
+    FROM group_synthetic_settlement_receipts WHERE room_id = ?`).get(roomId) as
+    Omit<SyntheticSettlementReceipt, "source"> | undefined;
+  if (result) return { ...result, source: "synthetic_settlement" };
 }
