@@ -56,9 +56,31 @@ function profileFor(sample: Case): Profile {
   return { status: "unprovided", evidence };
 }
 
-// 当前事实摘要不从评价派生沟通偏好。本评估将现行沟通策略记为中性。
+// 当前事实摘要不从评价派生沟通偏好。固定同一合成补件任务，基线统一使用非定制文案。
 const baseline: Profile = { status: "unprovided", evidence: [] };
-const rows = cases.map(sample => ({ sample, candidate: profileFor(sample) }));
+function draft(profile: Profile) {
+  if (profile.preference === "concise") return "我先核对，如还需补交会在群里告诉您。";
+  if (profile.preference === "detailed") return "第一步：我先核对本案材料。\n第二步：查明是否还需补交。\n第三步：如需补交，我会在群里说明。";
+  return "我会先核对本案材料。如还需补交，我会在群里说明，请留意后续消息。";
+}
+
+function preservesTask(body: string) {
+  return ["核对", "还需补交", "群里"].every(fragment => body.includes(fragment)) &&
+    !/已经办结|保证|赔款|已到账/u.test(body);
+}
+
+// 独立再选样本指定实际文案形态，评分只看呈现文本和合成任务要点。
+function matchesIndependentChoice(body: string, expected: Preference | undefined) {
+  if (!preservesTask(body)) return false;
+  if (expected === "concise") return body.length <= 25 && /^[^。\n]+。$/u.test(body);
+  if (expected === "detailed") return body.split("\n").length === 3 && /^第一步：[^\n]+\n第二步：[^\n]+\n第三步：[^\n]+$/u.test(body);
+  return false;
+}
+
+const rows = cases.map(sample => {
+  const candidate = profileFor(sample);
+  return { sample, candidate, baselineDraft: draft(baseline), candidateDraft: draft(candidate) };
+});
 const expected = rows.filter(row => row.sample.independentChoice !== undefined);
 const exact = (row: typeof rows[number], profile: Profile) =>
   profile.status === row.sample.expected && profile.preference === row.sample.expectedPreference;
@@ -69,18 +91,21 @@ const report = {
     baseline: { numerator: rows.filter(row => exact(row, baseline)).length, denominator: rows.length },
     candidate: { numerator: rows.filter(row => exact(row, row.candidate)).length, denominator: rows.length },
   },
-  communicationFitProxy: {
-    baseline: { numerator: expected.filter(row => baseline.preference === row.sample.independentChoice).length, denominator: expected.length },
-    candidate: { numerator: expected.filter(row => row.candidate.preference === row.sample.independentChoice).length, denominator: expected.length },
+  communicationTaskFit: {
+    baseline: { numerator: expected.filter(row => matchesIndependentChoice(row.baselineDraft, row.sample.independentChoice)).length,
+      denominator: expected.length },
+    candidate: { numerator: expected.filter(row => matchesIndependentChoice(row.candidateDraft, row.sample.independentChoice)).length,
+      denominator: expected.length },
   },
-  rows: rows.map(({ sample, candidate }) => ({
+  rows: rows.map(({ sample, candidate, baselineDraft, candidateDraft }) => ({
     caseId: sample.id, expected: sample.expected, expectedPreference: sample.expectedPreference ?? null,
-    independentChoice: sample.independentChoice ?? null, baseline, candidate,
+    independentChoice: sample.independentChoice ?? null, baseline, candidate, baselineDraft, candidateDraft,
   })),
 };
 console.log(JSON.stringify(report, null, 2));
 assert.equal(report.profileAccuracy.candidate.numerator, cases.length);
-assert.ok(expected.some(row => row.candidate.preference !== row.sample.independentChoice),
+assert.ok(rows.every(row => preservesTask(row.baselineDraft) && preservesTask(row.candidateDraft)));
+assert.ok(expected.some(row => !matchesIndependentChoice(row.candidateDraft, row.sample.independentChoice)),
   "验收必须保留客户再次选择和原反馈不一致的反例");
 assert.deepEqual(rows.find(row => row.sample.id === "profile-03")?.candidate.evidence,
   [{ id: "feedback-03", at: 10 }, { id: "feedback-04", at: 24 }]);
