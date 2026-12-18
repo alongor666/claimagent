@@ -237,6 +237,9 @@ export function mountLiveMirror(container, options = {}) {
     mediaPath: (id, packId) => stageApi + "media/" + encodeURIComponent(id) + "?" + scope(packId),
     awaitingReport: (payload, packId) =>
       payload?.awaitingReport === true && payload.session === connected?.session && payload.pack === packId,
+    onAwaitingReport() {
+      stop.hidden = false;
+    },
     project(payload, _view, packId) {
       if (!payload || payload.session !== connected?.session || payload.pack !== packId ||
           payload.mirror?.batch !== payload.session || payload.mirror?.asOf !== payload.asOf ||
