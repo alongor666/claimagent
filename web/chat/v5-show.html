@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>V5 同案观察 · ClaimAgent</title>
+  <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="v5-show.css">
+  <script type="module" src="v5-show.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a href="./">ClaimAgent</a>
+    <span>合成演练 · 只读观察</span>
+  </header>
+  <main>
+    <div class="intro">
+      <div>
+        <h1>同案理赔演练</h1>
+        <p>客户与理赔管家在各自的办理端操作。</p>
+      </div>
+      <nav aria-label="路演环节">
+        <a href="v4-show.html">开发过程</a>
+        <a href="v3.html">进入办理端</a>
+      </nav>
+    </div>
+    <section class="toolbar" aria-label="观察范围">
+      <label for="pack">合成资料包</label>
+      <select id="pack"><option value="">全部获准组</option></select>
+      <button id="mirror" type="button" disabled>同屏演练</button>
+      <button id="recap" type="button">实时复盘</button>
+      <button id="stop" type="button" disabled>停止展示</button>
+      <p id="view-status" role="status">选择资料包后开始同屏演练，或查看批次复盘。</p>
+    </section>
+    <section id="observation" aria-label="实时观察" hidden></section>
+  </main>
+</body>
+</html>

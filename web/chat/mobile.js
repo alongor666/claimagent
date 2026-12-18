@@ -453,6 +453,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   proposalPanel.hidden = true;
   proposalPanel.append(el("summary", "", "查看协同提案"), proposalSlot);
   let editingProposalId = null;
+  let expiredDraft = "";
+  let quickChoice = null;
+  let recentSend = null;
   let proposalBusy = false;
   const overview = el("aside", "overview scroll");
   overview.setAttribute("aria-label", "案件信息");
@@ -480,7 +483,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const headingLabel = heading.querySelector(".bar-title").firstChild;
   heading.querySelector(".bar-title").append(el("small", "", roleName[role]));
   const suggestions = el("div", "action-grid suggestions");
-  stream.append(messages, suggestions);
+  const sendStatus = el("p", "v5-send-status");
+  sendStatus.hidden = true;
+  sendStatus.setAttribute("role", "status");
+  stream.append(messages, suggestions, sendStatus);
   phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, form, shortcuts, overview);
 
   function jumpToMessage(messageId) {
@@ -549,8 +555,20 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }));
   }
 
-  async function sendQuick(text) {
+  async function sendQuick(text, choice = null) {
     if (sending) return;
+    if (state.v5Enabled && inDesk) {
+      if (editingProposalId || talkRequest) return announce("请先核对当前草稿或待确认发送");
+      if (input.value.trim() && input.value.trim() !== quickChoice?.text && input.value.trim() !== text) {
+        return announce("请先处理正在编辑的草稿");
+      }
+      if (sheet.open) sheet.close();
+      quickChoice = { text, choice };
+      input.value = text;
+      renderSuggestions();
+      input.focus();
+      return;
+    }
     sheet.close();
     const id = quickRequests.get(text) ?? crypto.randomUUID();
     quickRequests.set(text, id);
@@ -648,6 +666,24 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   function serviceView(view) {
     if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter, reportImprovement);
     if (view === "references") return renderEvidence(state, role);
+    if (view === "profile" && role === "adjuster") {
+      const panel = el("div", "sheet-content");
+      const list = el("ul");
+      for (const item of state.v5Profile ?? []) {
+        const row = el("li", "");
+        row.append(el("strong", "", item.layer + ". " + item.label + " · " + item.value),
+          el("p", "muted", item.source + " · " + clock.format(item.observedAt)));
+        list.append(row);
+      }
+      panel.append(list);
+      if (state.repairPreparation) {
+        const { vehicleModel, catalogVersion, status, candidates, guidance } = state.repairPreparation;
+        panel.append(el("h3", "", "推修备料"), el("p", "", vehicleModel + " · " + catalogVersion),
+          el("p", "", status === "ready" ? "适配候选 " + candidates.length + " 个" : "待人工核实车型"),
+          el("p", "muted", guidance));
+      }
+      return panel;
+    }
     if (view === "materials") return materials(state, takeAction, sendQuick);
     if (view === "workbench") {
       const snapshot = role === "adjuster" ? state : boardState;
@@ -749,7 +785,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (role === "customer" && state.joined) {
       const help = state.actions.find(action => action.id === "human");
       const label = state.assigned ? "已接手" : state.handover ? "等待接手" : "转人工";
-      const ask = button(label, () => takeAction(help, ask));
+      const ask = button(label, () => state.v5Enabled ? confirmHandover(ask) : takeAction(help, ask));
       ask.disabled = !help;
       if (help) ask.dataset.action = "human";
       entries.unshift(
@@ -761,6 +797,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       entries.unshift(button(attention ? "案件工单 · " + attention + " 项督办" : "案件工单", showOrders));
       if (state.joined) {
         entries.push(button("知识参考与规则", () => openSheet("知识参考与规则", serviceView("references"), "references")));
+        if (state.v5Enabled) entries.push(button("四层事实与推修备料",
+          () => openSheet("四层事实与推修备料", serviceView("profile"), "profile")));
         if (state.qualityReview) {
           const badge = state.qualityReview.highRiskCount
             ? `话术质检 · ${state.qualityReview.highRiskCount} 高风险`
@@ -829,6 +867,118 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     openSheet(state.joined ? "群详情" : "接待详情", content);
   }
 
+  function openMessageFeedback(item, trigger) {
+    const prior = state.messageFeedback?.[item.id];
+    const form = el("form", "sheet-content");
+    const label = el("label", "", "态度");
+    const select = el("select");
+    for (const [value, title] of [["", "仅评论"], ["up", "赞"], ["down", "踩"]]) {
+      const option = el("option", "", title);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = prior?.sentiment ?? "";
+    label.append(select);
+    const comment = el("textarea", "composer-input");
+    comment.setAttribute("aria-label", "独立评论");
+    comment.placeholder = "可填写独立评论，最多 200 字";
+    comment.maxLength = 200;
+    comment.value = prior?.commentText ?? "";
+    const submit = el("button", "btn btn--primary", "保存逐条评价");
+    const line = el("p", "muted");
+    line.setAttribute("role", "status");
+    let attempt;
+    form.append(label, comment, submit, line);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const body = { messageId: item.id, sentiment: select.value || null, comment: comment.value,
+        ...(prior && { expectedVersion: prior.version }) };
+      const key = JSON.stringify(body);
+      if (attempt?.key !== key) attempt = { key, requestId: crypto.randomUUID() };
+      submit.disabled = true;
+      try {
+        await api(endpoint + "/feedback", { method: "POST", json: { ...body, requestId: attempt.requestId } });
+        if (current !== generation) return;
+        sheet.close();
+        await reload();
+        messages.querySelector(`[data-message-id="${CSS.escape(item.id)}"] .message-feedback`)?.focus({ preventScroll: true });
+        announce("逐条评价已保存");
+      } catch (error) {
+        if (current !== generation) return;
+        line.textContent = error.status === 409 ? "评价已更新，请关闭后重新打开。" : error.message;
+        if (error.status === 409) await reload();
+        else submit.disabled = false;
+      }
+    };
+    sheet.addEventListener("close", () => { if (trigger.isConnected) trigger.focus({ preventScroll: true }); }, { once: true });
+    openSheet("评价这条回复", form);
+  }
+
+  function renderSuggestions() {
+    suggestions.replaceChildren();
+    if (!state.joined || editingProposalId) return;
+    if (state.v5Enabled && inDesk) {
+      const options = role === "customer"
+        ? ["我的案件到哪一步了？", "照片怎么拍？", "还需要补哪些材料？"]
+        : ["我已接手，下一步核对查勘安排。", "我会先核对材料，再在群里反馈进度。"];
+      options.forEach((text, index) => {
+        const selected = quickChoice?.choice === index;
+        const confirmed = recentSend?.choice === index && recentSend.id;
+        const option = button(`${index + 1}. ${text}` + (confirmed ? " ✅" : ""), () => {
+          recentSend = null;
+          void sendQuick(text, index);
+        }, "secondary");
+        option.setAttribute("aria-pressed", String(selected));
+        option.disabled = sending || proposalBusy;
+        if (confirmed) option.dataset.sentMessageId = recentSend.id;
+        suggestions.append(option);
+      });
+      if (quickChoice) {
+        const cancel = button("取消草稿", () => {
+          if (talkRequest) return announce("请先核对上次发送结果");
+          quickChoice = null;
+          input.value = "";
+          renderSuggestions();
+          input.focus();
+        }, "text");
+        cancel.disabled = sending;
+        suggestions.append(cancel);
+      }
+      return;
+    }
+    if (role === "customer" && !state.handover && state.messages.length === 1) {
+      const choices = state.reportLine.includes("事故方数待补充")
+        ? ["单方事故", "多方事故"] : ["我的案件到哪一步了？", "照片要怎么拍？"];
+      for (const text of choices) suggestions.append(button(text, () => sendQuick(text), "secondary"));
+    }
+  }
+
+  function archiveProposalDraft() {
+    if (!editingProposalId) return;
+    if (state?.v5Enabled) {
+      expiredDraft = input.value.trim();
+      input.value = "";
+      talkRequest = undefined;
+    }
+    editingProposalId = null;
+  }
+
+  async function submitProposal(proposalId, resolution) {
+    try {
+      return await api(endpoint + "/actions", { method: "POST", json: { action: "resolveProposal", proposalId, resolution } });
+    } catch (error) {
+      if (!state?.v5Enabled || (error.status && error.status < 500)) throw error;
+      const receipt = await api(endpoint + "/proposals?proposalId=" + encodeURIComponent(proposalId)).catch(() => null);
+      const status = receipt?.proposal?.status;
+      if (resolution.action === "prefill" && status === "awaiting_callback") return receipt;
+      if (resolution.action === "reject" && status === "rejected") return receipt;
+      if (receipt?.sentMessageId && ["approved", "edited_and_sent"].includes(status) &&
+          (resolution.action !== "edit_send" || receipt.proposal.finalBody === resolution.editedBody)) return receipt;
+      throw error;
+    }
+  }
+
   function addImage(parent, meta) {
     const photo = el("button", "photo");
     photo.type = "button";
@@ -864,13 +1014,24 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     row.dataset.messageId = item.id;
     if (displayObserver && !mine && !item.recalledAt) row.dataset.experienceMessage = item.id;
     const sender = item.visibility === "internal" ? "理赔岗参考 · 客户不可见"
-      : item.senderRole === "agent" && item.senderName !== "AI 知识答复" ? "AI 理赔管家" : item.senderName;
+      : state.v5Enabled && item.senderRole === "agent" ? "AI Agent 安安"
+        : state.v5Enabled && item.senderRole === "adjuster" ? "专属理赔管家"
+          : item.senderRole === "agent" && item.senderName !== "AI 知识答复" ? "AI 理赔管家" : item.senderName;
     const name = el("span", "sender", sender);
     const at = el("time", "", clock.format(item.createdAt));
     at.dateTime = new Date(item.createdAt).toISOString();
     name.append(at);
     const bubble = el("div", "bubble");
     if (item.body) bubble.append(el("div", "", item.body));
+    if (state.v5Enabled && role === "customer" && item.visibility === "all" && !item.recalledAt &&
+        ["agent", "adjuster"].includes(item.senderRole)) {
+      const report = state.messageFeedback?.[item.id];
+      const label = report?.sentiment === "up" ? "已赞 · 修改评价" : report?.sentiment === "down"
+        ? "已踩 · 修改评价" : report?.hasComment ? "已评论 · 修改评价" : "评价这条回复";
+      const review = button(label, () => openMessageFeedback(item, review), "text");
+      review.classList.add("message-feedback");
+      bubble.append(review);
+    }
     if (displayObserver && state.experienceTargets?.some(target => target.kind === "invitation" && target.messageId === item.id)) {
       bubble.append(button("通过此邀评评价", async () => {
         await pendingDisplays.get(item.id);
@@ -881,7 +1042,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       bubble.append(el("strong", "", item.card.title));
       if (item.card.subtitle) bubble.append(el("p", "", item.card.subtitle));
       if (item.visibility === "internal" && item.card.note) bubble.append(el("small", "muted", item.card.note));
-      if (role === "adjuster" && item.visibility === "internal" && item.card.title === "AI 建议回复 · 仅顾问可见") {
+      if (!state.v5Enabled && role === "adjuster" && item.visibility === "internal" && item.card.title === "AI 建议回复 · 仅顾问可见") {
         bubble.append(button("填入输入框，核对后发送", () => {
           if (state.handover) return announce("已转人工，请自行核实并回复");
           if (state.messages.at(-1)?.id !== item.id) return announce("已有新消息，请重新核实答复");
@@ -910,7 +1071,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     more.textContent = state.joined ? "群详情" : "接待详情";
     form.hidden = !state.joined;
     stage.replaceChildren();
-    const step = el("span", "stage-label", stages[state.stage - 1]);
+    const step = el("span", "stage-label", state.intakeMaterials?.confirmation
+      ? "收单确认（材料齐备待定损）" : stages[state.stage - 1]);
+    const roleCaption = heading.querySelector(".bar-title small");
+    if (state.v5Enabled && role === "adjuster") roleCaption.textContent = "企业微信 · 专属理赔管家";
     const progress = el("div", "mini-progress");
     for (let index = 1; index <= stages.length; index++) {
       progress.append(el("i", index <= state.stage ? "filled" : ""));
@@ -918,10 +1082,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     step.append(progress);
     stage.append(step);
     const signature = items => items.map(item => item.id + (item.recalledAt || "")).join(" ");
-    const changed = !prior || signature(prior.messages) !== signature(state.messages);
+    const reviewsChanged = JSON.stringify(prior?.messageFeedback ?? {}) !== JSON.stringify(state.messageFeedback ?? {});
+    const changed = !prior || reviewsChanged || signature(prior.messages) !== signature(state.messages);
     if (changed) {
       const previous = prior?.messages || [];
-      const incremental = previous.length <= state.messages.length &&
+      const incremental = !reviewsChanged && previous.length <= state.messages.length &&
         signature(previous) === signature(state.messages.slice(0, previous.length));
       if (!incremental) messages.replaceChildren();
       for (const item of state.messages.slice(incremental ? previous.length : 0)) {
@@ -929,12 +1094,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       }
     }
     observeExperienceTargets();
-    suggestions.replaceChildren();
-    if (role === "customer" && state.joined && !state.handover && state.messages.length === 1) {
-      const choices = state.reportLine.includes("事故方数待补充")
-        ? ["单方事故", "多方事故"] : ["我的案件到哪一步了？", "照片要怎么拍？"];
-      for (const text of choices) suggestions.append(button(text, () => sendQuick(text), "secondary"));
-    }
+    renderSuggestions();
     tasks.replaceChildren();
     if (state.packId) {
       if (state.standIn) tasks.append(el("p","flag",(state.standIn === "customer" ? "客户" : "顾问")+"由系统代演 · 真人进入后停止"));
@@ -1000,8 +1160,23 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (state.joined) panel.append(el("strong", "", label));
       const items = el("div", "action-grid");
       for (const item of direct) {
+        if (state.v5Enabled && ["submitIntakeDocs", "verifyIntakeDocs"].includes(item.id)) {
+          for (const [kind, title] of [["driver_license", "驾驶证"], ["vehicle_license", "行驶证"]]) {
+            const document = state.intakeMaterials?.documents?.[kind];
+            const verify = item.id === "verifyIntakeDocs";
+            if (verify ? !document || document.verification : document) continue;
+            const task = button((verify ? "核验合成" : "提交合成") + title, () => takeAction(item, task, kind), "secondary");
+            task.dataset.action = item.id;
+            task.dataset.documentKind = kind;
+            items.append(task);
+          }
+          continue;
+        }
         const first = item.id === "humanReply";
-        const task = button(first ? "发送并记录首次有效回应" : item.label, () => {
+        const label = state.v5Enabled && item.id === "photo" ? "提交合成全景和近照"
+          : state.v5Enabled && item.id === "rephoto" ? "补提交清晰近照"
+            : first ? "发送并记录首次有效回应" : item.label;
+        const task = button(label, () => {
           if (first && input.value.trim()) return sendMessage(true);
           return takeAction(item, task);
         }, direct.length === 1 ? "primary" : "secondary");
@@ -1014,25 +1189,33 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     renderServices();
     if (role === "adjuster" && state.joined) {
       const activeProposal = (state.proposals || []).find((p) => p.status === "pending" || p.status === "awaiting_callback") || null;
-      if (editingProposalId && activeProposal?.id !== editingProposalId) {
-        editingProposalId = null;
-      }
+      if (editingProposalId && activeProposal?.id !== editingProposalId) archiveProposalDraft();
       renderProposalBar(proposalSlot, {
         proposal: activeProposal,
         busy: proposalBusy || sending,
         editing: Boolean(activeProposal && editingProposalId === activeProposal.id),
+        allowPrefill: state.v5Enabled === true,
+        allowSimulatedCallback: state.v5Enabled === true,
+        onCopy: state.v5Enabled ? async text => announce(await copyText(text) ? "建议已复制" : "复制失败") : undefined,
         onResolve: async (proposal, payload) => {
           if (proposalBusy || sending) return;
           proposalBusy = true;
           send.disabled = true;
           const request = ++sequence;
           try {
-            const result = await api(endpoint + "/actions", {
-              method: "POST",
-              json: { action: "resolveProposal", proposalId: proposal.id, resolution: payload },
-            });
+            const editIsCurrent = state.v5Enabled && editingProposalId === proposal.id;
+            const resolution = editIsCurrent && payload.action === "prefill"
+              ? { ...payload, editedBody: input.value.trim() } : payload;
+            const result = await submitProposal(proposal.id, resolution);
             if (current !== generation) return;
+            if (editIsCurrent && payload.action === "reject") archiveProposalDraft();
+            else if (editIsCurrent) input.value = "";
             editingProposalId = null;
+            if (state.v5Enabled && result?.sentMessageId) {
+              sendStatus.hidden = false;
+              sendStatus.textContent = "✅ 已发送";
+              sendStatus.dataset.messageId = result.sentMessageId;
+            }
             if (result?.snapshot) render(result.snapshot, request);
             else await reload();
             if (current !== generation) return;
@@ -1054,14 +1237,16 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           }
         },
         onEditLoad: (proposal) => {
+          if (state.v5Enabled && (input.value.trim() || talkRequest)) return announce("请先处理当前草稿");
           editingProposalId = proposal.id;
+          quickChoice = null;
           input.value = proposal.suggestedBody;
           input.focus();
           render(state, sequence);
           announce("已载入提案正文，微调后点击发送将记录改写差异；也可点击“退出微调”恢复普通发言");
         },
         onCancelEdit: () => {
-          editingProposalId = null;
+          archiveProposalDraft();
           render(state, sequence);
           announce("已退出提案微调，恢复普通发送");
         },
@@ -1069,7 +1254,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           if (current !== generation) return;
           announce(msg);
           if (meta?.stale || meta?.status === 409) {
-            editingProposalId = null;
+            archiveProposalDraft();
             void reload();
           }
         },
@@ -1078,6 +1263,13 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       editingProposalId = null;
       proposalSlot.hidden = true;
       proposalSlot.replaceChildren();
+    }
+    if (expiredDraft) {
+      const draft = el("div", "v5-expired-draft");
+      draft.append(el("strong", "", "已退出提案的只读草稿"), el("p", "", expiredDraft),
+        button("复制草稿", async () => announce(await copyText(expiredDraft) ? "草稿已复制" : "复制失败"), "text"),
+        button("关闭草稿", () => { expiredDraft = ""; render(state, sequence); }, "text"));
+      tasks.append(draft);
     }
     proposalPanel.hidden = proposalSlot.hidden;
     if (proposalPanel.hidden) proposalPanel.open = false;
@@ -1107,23 +1299,60 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     const request = ++sequence;
     const next = await api(endpoint + "/" + action, { method: "POST", json: payload });
     render(next, request);
+    return next;
   }
 
   const retries = new Map();
   const inFlight = new Set();
 
-  async function takeAction(item, trigger) {
+  function confirmHandover(trigger) {
+    const pane = el("div", "sheet-content");
+    const confirm = button("确认请求理赔管家", async () => {
+      if (confirm.disabled) return;
+      confirm.disabled = true;
+      const key = "human";
+      const payload = retries.get(key) ?? { requestId: crypto.randomUUID(), action: key };
+      retries.set(key, payload);
+      try {
+        const snapshot = await mutate("actions", payload);
+        if (!snapshot.handover) throw new Error("求助结果待核对，请按原请求重试");
+        retries.delete(key);
+        if (current === generation) { sheet.close(); showLatest(); }
+      } catch (error) {
+        if (current !== generation) return;
+        result.textContent = error.message;
+        confirm.disabled = false;
+      }
+    }, "primary");
+    const result = el("p", "muted");
+    result.setAttribute("role", "status");
+    pane.append(el("p", "", "提交后，专属理赔管家将在同一个服务群接手。"),
+      confirm, button("取消", () => sheet.close(), "secondary"), result);
+    sheet.addEventListener("close", () => {
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+      else shortcuts.querySelector('[data-action="human"]')?.focus({ preventScroll: true });
+    }, { once: true });
+    openSheet("请求人工协助", pane);
+  }
+
+  async function takeAction(item, trigger, documentKind) {
+    const actionKey = documentKind ? item.id + ":" + documentKind : item.id;
     async function sendAction(note, submit, status) {
-      if (inFlight.has(item.id)) return;
-      inFlight.add(item.id);
+      if (inFlight.has(actionKey)) return;
+      inFlight.add(actionKey);
       const fromMaterials = sheet.open && sheet.contains(submit) && sheet.dataset.view === "materials";
       submit.disabled = true;
       if (status) status.textContent = "";
       try {
-        let payload = retries.get(item.id);
+        let payload = retries.get(actionKey);
         if (!payload || payload.note !== note || payload.round !== item.round) {
           payload = { requestId: crypto.randomUUID(), action: item.id, note, round: item.round };
-          if (item.id === "photo" && state.visionDemo) {
+          if (documentKind) {
+            payload.documentKind = documentKind;
+            if (item.id === "verifyIntakeDocs") payload.documentId = state.intakeMaterials?.documents?.[documentKind]?.id;
+          } else if (state.v5Enabled && ["photo", "rephoto"].includes(item.id)) {
+            payload.visionSample = item.id === "rephoto" || !state.needsRephoto ? "clear" : "glare";
+          } else if (item.id === "photo" && state.visionDemo) {
             payload.visionSample = state.needsRephoto ? "glare" : "clear";
           } else if (["photo", "rephoto", "clientSupply"].includes(item.id)) {
             payload.photo = await generateSyntheticClaimPhoto({
@@ -1132,10 +1361,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
                 item.id === "photo" && state.needsRephoto ? "模拟反光" : "清晰近照",
             });
           }
-          retries.set(item.id, payload);
+          retries.set(actionKey, payload);
         }
         await mutate("actions", payload);
-        retries.delete(item.id);
+        retries.delete(actionKey);
         if (current !== generation) return;
         if (item.note && sheet.contains(submit)) sheet.close();
         if (fromMaterials && sheet.dataset.view === "materials") {
@@ -1151,7 +1380,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         else announce(error.message);
         if (error.status === 409) void reload();
       } finally {
-        inFlight.delete(item.id);
+        inFlight.delete(actionKey);
         submit.disabled = false;
       }
     }
@@ -1160,7 +1389,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     const note = el("textarea", "composer-input");
     note.placeholder = item.note;
     note.setAttribute("aria-label", item.note);
-    note.value = retries.get(item.id)?.note || "";
+    note.value = retries.get(actionKey)?.note || "";
     note.required = true;
     note.maxLength = 500;
     const submit = el("button", "btn btn--primary block", "提交");
@@ -1193,36 +1422,64 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       await reload();
       return;
     }
-    if (talkRequest?.text !== text) talkRequest = { requestId: crypto.randomUUID(), text, first };
+    if (talkRequest?.text !== text) talkRequest = { requestId: crypto.randomUUID(), text, first, choice: quickChoice?.choice };
+    if (state.v5Enabled) {
+      recentSend = null;
+      sendStatus.hidden = false;
+      sendStatus.textContent = "正在等待消息回执…";
+    }
     sending = send.disabled = true;
     const request = ++sequence;
     try {
-      const { requestId } = talkRequest;
+      const { requestId, choice } = talkRequest;
+      let messageId;
       if (role === "adjuster" && editingProposalId && !talkRequest.first) {
         const pid = editingProposalId;
-        const result = await api(endpoint + "/actions", {
-          method: "POST",
-          json: { action: "resolveProposal", proposalId: pid, resolution: { action: "edit_send", editedBody: text, requestId } },
-        });
+        const result = await submitProposal(pid, { action: "edit_send", editedBody: text, requestId });
+        messageId = result?.sentMessageId;
         if (current !== generation) return;
         editingProposalId = null;
         if (result?.snapshot) render(result.snapshot, request);
         else await reload();
-      } else if (talkRequest.first) await mutate("actions", { action: "humanReply", requestId, note: text });
-      else await mutate("talk", { text, requestId });
+      } else {
+        const action = talkRequest.first ? "actions" : "talk";
+        const payload = talkRequest.first ? { action: "humanReply", requestId, note: text } : { text, requestId };
+        let snapshot;
+        try {
+          snapshot = await mutate(action, payload);
+        } catch (error) {
+          if (!state.v5Enabled || (error.status && error.status < 500)) throw error;
+          snapshot = await api(endpoint + "?peek=1").catch(() => null);
+          if (!snapshot?.messages?.some(message => message.clientTxnId === requestId && message.senderRole === role)) throw error;
+          render(snapshot, ++sequence);
+        }
+        messageId = snapshot.messages?.find(message => message.clientTxnId === requestId && message.senderRole === role)?.id;
+      }
       if (current !== generation) return;
+      if (state.v5Enabled) {
+        if (!messageId) throw new Error("发送结果待核对，请按原草稿重试");
+        recentSend = { choice, id: messageId };
+        sendStatus.textContent = "✅ 已发送";
+        sendStatus.dataset.messageId = messageId;
+      }
+      quickChoice = null;
       if (input.value.trim() === text) input.value = "";
       talkRequest = undefined;
       showLatest();
     } catch (error) {
       if (current !== generation) return;
       announce(error.message);
-      if (error.status === 404 || error.status === 409) editingProposalId = null;
+      if (state.v5Enabled) {
+        sendStatus.textContent = error.status >= 400 && error.status < 500 ? "发送未完成" : "发送结果待核对，请保留草稿";
+        delete sendStatus.dataset.messageId;
+      }
+      if (error.status === 404 || error.status === 409) archiveProposalDraft();
       if (error.status >= 400 && error.status < 500) talkRequest = undefined;
       if (error.status === 409) await reload();
     } finally {
       sending = false;
       if (current === generation && state) {
+        renderSuggestions();
         send.disabled = proposalBusy || (role === "adjuster" && state.handover && !state.assigned);
       }
     }

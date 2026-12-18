@@ -49,6 +49,9 @@ jobs:
       - name: Chat browser smoke
         run: npm run test:browser:chat
 
+      - name: V5 dual-mount rehearsal
+        run: node scripts/browser-v5-show.mjs
+
       - name: Three-case mobile journey
         run: npm run test:browser:journey
 

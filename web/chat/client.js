@@ -99,6 +99,7 @@ export function createApiClient(getToken) {
       const payload = await response.json().catch(() => ({}));
       const err = new Error(payload.error || `请求失败（${response.status}）`);
       err.status = response.status;
+      err.code = payload.code;
       err.ruleId = payload.ruleId;
       err.matched = payload.matched;
       throw err;
