@@ -55,7 +55,7 @@ DeepSeek Flash 读图判断反光。反光时数字人只要求补一张近照�
 现场在转人工前用「照片怎么拍」检查知识答疑。环境已有获准的脱敏知识摘要时，可以按顾问端草稿路线展示模型结果。客户自动答复沿用既有白名单和逐字校验，需要当前环境已批准的主题及话术。
 
 ```bash
-npm test -- tests/vision-precheck.test.mjs
+bun test tests/vision-precheck.test.mjs
 V4_LIVE_ONLY=1 V4_VISION_DEMO=1 node scripts/browser-v4-show.mjs
 ```
 
@@ -72,7 +72,7 @@ node scripts/build-v4-roadshow-voice.mjs <V3原速母带> <Cola目录> <V4定稿
 本机复验使用与发布清单同一摘要的音轨。上线前先核对媒体、时轴和回滚清单。
 
 ```bash
-npm run check
+bun run check
 python3 scripts/check-governance.py
 python3 scripts/check-sanitization.py
 V4_LIVE_ONLY=1 node scripts/browser-v4-show.mjs
@@ -81,7 +81,7 @@ node scripts/browser-v4-show.mjs
 V4_NATURAL=1 node scripts/browser-v4-show.mjs
 ```
 
-只跑现场互动时，不需要原速音轨。浏览器用三个独立合成会话连接本机项目，核对两段必演操作、提交到大屏的六秒目标及清屏。只查播放和同页切换时使用 `V4_PLAYBACK_ONLY=1`。默认命令还检查音轨冷启动、选段和彩蛋末尾同页衔接。可用完整自然播放选项从头验收。正常办理入口用 `npm run test:browser:journey` 和 `node scripts/browser-v3-desk.mjs` 回归。
+只跑现场互动时，不需要原速音轨。浏览器用三个独立合成会话连接本机项目，核对两段必演操作、提交到大屏的六秒目标及清屏。只查播放和同页切换时使用 `V4_PLAYBACK_ONLY=1`。默认命令还检查音轨冷启动、选段和彩蛋末尾同页衔接。可用完整自然播放选项从头验收。正常办理入口用 `bun run test:browser:journey` 和 `node scripts/browser-v3-desk.mjs` 回归。
 
 已有 V3 十分钟路演可在本机服务启动后执行 `node scripts/browser-v3-show.mjs` 复验。V4 随批授权发布时，在实际平台分别核对未登录拦截（302 或 401）、获准会话打开页面（200）、两部手机授权办理及项目超管只读展示。候选、演练和上线证据各自按提交与音轨摘要核对。
 
