@@ -82,7 +82,7 @@ export type NeedObservation = EventScope & (
   | { kind: "resolved" | "reopened"; label: CustomerNeed; openedBy: string }
 );
 
-interface NeedEpisode {
+export interface NeedEpisode {
   caseId: string;
   label: CustomerNeed;
   openedBy: string;
@@ -105,40 +105,46 @@ function recordKey(event: NeedObservation) {
     : JSON.stringify([event.at, event.kind, event.label, event.openedBy]);
 }
 
-/** 离线复算同一批次从记录起点到观察截止时刻的需求。输入顺序决定同毫秒的先后。 */
-export function projectCustomerNeeds(observations: readonly NeedObservation[], observedThrough: number) {
-  if (!Number.isSafeInteger(observedThrough) || observedThrough < 0) {
-    throw new Error("观察截止时刻无效");
-  }
+export function createNeedEpisodeTracker() {
   const cases = new Map<string, CaseNeeds>();
   const episodes: NeedEpisode[] = [];
   const abstained = { messages: 0, cases: new Set<string>() };
-  const ordered = observations.filter(event => {
-    if (!Number.isSafeInteger(event.at) || event.at < 0) throw new Error("需求事件时刻无效");
-    return event.at <= observedThrough;
-  }).sort((left, right) => left.at - right.at);
-  for (const event of ordered) {
-    if (!event.caseId.trim() || !event.eventId.trim()) throw new Error("需求事件标识缺失");
-    const history: CaseNeeds = cases.get(event.caseId) ?? {
-      events: new Map(), active: new Map(), episodes: new Map(), observed: false,
-    };
-    cases.set(event.caseId, history);
-    const payload = recordKey(event);
-    const previous = history.events.get(event.eventId);
-    if (previous !== undefined) {
-      if (previous !== payload) throw new Error("同案需求事件标识冲突");
-      continue;
-    }
-    history.events.set(event.eventId, payload);
-    const evidence = { at: event.at, eventId: event.eventId, kind: event.kind };
 
-    if (event.kind === "message") {
+  function ensureCase(caseId: string): CaseNeeds {
+    let history = cases.get(caseId);
+    if (!history) {
+      history = { events: new Map(), active: new Map(), episodes: new Map(), observed: false };
+      cases.set(caseId, history);
+    }
+    return history;
+  }
+
+  function registerEvent(history: CaseNeeds, eventId: string, payloadKey: string): "new" | "duplicate" | "conflict" {
+    const previous = history.events.get(eventId);
+    if (previous !== undefined) {
+      return previous === payloadKey ? "duplicate" : "conflict";
+    }
+    history.events.set(eventId, payloadKey);
+    return "new";
+  }
+
+  return {
+    observe(
+      caseId: string,
+      eventId: string,
+      at: number,
+      labels: readonly CustomerNeed[],
+      payloadKey = JSON.stringify([at, "message", labels]),
+    ): "applied" | "duplicate" | "conflict" {
+      const history = ensureCase(caseId);
+      const status = registerEvent(history, eventId, payloadKey);
+      if (status !== "new") return status;
       history.observed = true;
-      const { labels } = identifyCustomerNeeds(event.text);
       if (labels.length === 0) {
         abstained.messages++;
-        abstained.cases.add(event.caseId);
+        abstained.cases.add(caseId);
       }
+      const evidence = { at, eventId, kind: "message" as const };
       for (const label of labels) {
         const current = history.active.get(label);
         if (current?.status === "open") {
@@ -146,41 +152,99 @@ export function projectCustomerNeeds(observations: readonly NeedObservation[], o
           current.evidence.push(evidence);
         } else {
           const episode: NeedEpisode = {
-            caseId: event.caseId, label, openedBy: event.eventId, status: "open",
+            caseId, label, openedBy: eventId, status: "open",
             followUps: 0, reopens: 0, evidence: [evidence],
           };
           episodes.push(episode);
           history.active.set(label, episode);
-          const openedHere = history.episodes.get(event.eventId) ?? new Map();
+          const openedHere = history.episodes.get(eventId) ?? new Map();
           openedHere.set(label, episode);
-          history.episodes.set(event.eventId, openedHere);
+          history.episodes.set(eventId, openedHere);
         }
       }
-    } else {
-      const episode = history.episodes.get(event.openedBy)?.get(event.label);
-      if (!episode) throw new Error("需求处置证据未匹配事项");
-      if (event.kind === "resolved" && episode.status === "open") {
+      return "applied";
+    },
+
+    applyDisposition(
+      caseId: string,
+      eventId: string,
+      at: number,
+      kind: "resolved" | "reopened",
+      label: CustomerNeed,
+      openedBy: string,
+      payloadKey = JSON.stringify([at, kind, label, openedBy]),
+    ): { ok: true; status: "applied" | "duplicate"; episode?: NeedEpisode } | { ok: false; reason: "conflict" | "unmatched" | "status_conflict" } {
+      const history = ensureCase(caseId);
+      const status = registerEvent(history, eventId, payloadKey);
+      if (status === "conflict") return { ok: false, reason: "conflict" };
+      if (status === "duplicate") return { ok: true, status: "duplicate" };
+      const episode = history.episodes.get(openedBy)?.get(label);
+      if (!episode) return { ok: false, reason: "unmatched" };
+      if (kind === "resolved" && episode.status === "open") {
         episode.status = "resolved";
-        history.active.delete(event.label);
-      } else if (event.kind === "reopened" && episode.status === "resolved" && !history.active.has(event.label)) {
+        history.active.delete(label);
+      } else if (kind === "reopened" && episode.status === "resolved" && !history.active.has(label)) {
         episode.status = "open";
         episode.reopens++;
-        history.active.set(event.label, episode);
-      } else throw new Error("需求处置状态冲突");
-      episode.evidence.push(evidence);
+        history.active.set(label, episode);
+      } else {
+        return { ok: false, reason: "status_conflict" };
+      }
+      episode.evidence.push({ at, eventId, kind });
+      return { ok: true, status: "applied", episode };
+    },
+
+    episodeOf(caseId: string, openedBy: string, label: CustomerNeed): NeedEpisode | undefined {
+      return cases.get(caseId)?.episodes.get(openedBy)?.get(label);
+    },
+
+    activeOf(caseId: string, label: CustomerNeed): NeedEpisode | undefined {
+      return cases.get(caseId)?.active.get(label);
+    },
+
+    summarize(observedThrough: number) {
+      const observedCases = [...cases.values()].filter(scope => scope.observed).length;
+      const counts = customerNeeds.map(label => {
+        const matching = episodes.filter(episode => episode.label === label);
+        const numerator = new Set(matching.map(episode => episode.caseId)).size;
+        return {
+          label, cases: { numerator, denominator: observedCases, ratio: observedCases ? numerator / observedCases : null },
+          demands: matching.length, open: matching.filter(episode => episode.status === "open").length,
+          followUps: matching.reduce((sum, episode) => sum + episode.followUps, 0),
+          reopens: matching.reduce((sum, episode) => sum + episode.reopens, 0),
+        };
+      });
+      return { observedThrough, observedCases, counts, episodes, abstainedCases: abstained.cases.size, abstainedMessages: abstained.messages };
+    },
+  };
+}
+
+/** 离线复算同一批次从记录起点到观察截止时刻的需求。输入顺序决定同毫秒的先后。 */
+export function projectCustomerNeeds(observations: readonly NeedObservation[], observedThrough: number) {
+  if (!Number.isSafeInteger(observedThrough) || observedThrough < 0) {
+    throw new Error("观察截止时刻无效");
+  }
+  const tracker = createNeedEpisodeTracker();
+  const ordered = observations.filter(event => {
+    if (!Number.isSafeInteger(event.at) || event.at < 0) throw new Error("需求事件时刻无效");
+    return event.at <= observedThrough;
+  }).sort((left, right) => left.at - right.at);
+  for (const event of ordered) {
+    if (!event.caseId.trim() || !event.eventId.trim()) throw new Error("需求事件标识缺失");
+    const payload = recordKey(event);
+    if (event.kind === "message") {
+      const { labels } = identifyCustomerNeeds(event.text);
+      if (tracker.observe(event.caseId, event.eventId, event.at, labels, payload) === "conflict") {
+        throw new Error("同案需求事件标识冲突");
+      }
+    } else {
+      const result = tracker.applyDisposition(event.caseId, event.eventId, event.at, event.kind, event.label, event.openedBy, payload);
+      if (!result.ok) {
+        if (result.reason === "conflict") throw new Error("同案需求事件标识冲突");
+        if (result.reason === "unmatched") throw new Error("需求处置证据未匹配事项");
+        throw new Error("需求处置状态冲突");
+      }
     }
   }
-
-  const observedCases = [...cases.values()].filter(scope => scope.observed).length;
-  const counts = customerNeeds.map(label => {
-    const matching = episodes.filter(episode => episode.label === label);
-    const numerator = new Set(matching.map(episode => episode.caseId)).size;
-    return {
-      label, cases: { numerator, denominator: observedCases, ratio: observedCases ? numerator / observedCases : null },
-      demands: matching.length, open: matching.filter(episode => episode.status === "open").length,
-      followUps: matching.reduce((sum, episode) => sum + episode.followUps, 0),
-      reopens: matching.reduce((sum, episode) => sum + episode.reopens, 0),
-    };
-  });
-  return { observedThrough, observedCases, counts, episodes, abstainedCases: abstained.cases.size, abstainedMessages: abstained.messages };
+  return tracker.summarize(observedThrough);
 }

@@ -665,6 +665,129 @@ describe("实时管理视图", () => {
     });
   });
 
+  it("HTTP 逐条办结与重开：凭同案 v5-intake-1 或核验回执办结，凭原办结+新证据重开并严格拦截越权与泄露", async () => {
+    const batch = "experience-material-http";
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+    access(batch, [codename]);
+    const { scanV3Services } = await import("../src/group/journey");
+    await verify(batch, [demo[1], demo[2]], async call => {
+      const { rooms: [room02] } = await call("c02", "v3/rooms");
+      const { rooms: [room03] } = await call("c03", "v3/rooms");
+      const { token: cus02 } = await call("c02", `v3/rooms/${room02.roomId}/session`, { body: {} });
+      const { token: adj02 } = await call("a02", `v3/rooms/${room02.roomId}/session`, { body: {} });
+      const { token: cus03 } = await call("c03", `v3/rooms/${room03.roomId}/session`, { body: {} });
+      const { token: adj03 } = await call("a03", `v3/rooms/${room03.roomId}/session`, { body: {} });
+      const act = (who: string, roomId: string, token: string, action: string, payload: object = {}, status = 200) =>
+        call(who, `journeys/${roomId}/actions`, { token, status, body: { action, requestId: crypto.randomUUID(), ...payload } });
+
+      for (const [who, roomId, token, staff, adjToken] of [
+        ["c02", room02.roomId, cus02, "a02", adj02],
+        ["c03", room03.roomId, cus03, "a03", adj03],
+      ] as const) {
+        await act(who, roomId, token, "contacted");
+        await act(staff, roomId, adjToken, "groupCreated");
+        await act(who, roomId, token, "joined");
+        await act(staff, roomId, adjToken, "firstReply", { note: "我来核对本案查勘和材料清单。" });
+      }
+
+      const secretQuestion = "还要补传哪些资料？HTTP白名单校验句";
+      await call("c02", `journeys/${room02.roomId}/talk`, { token: cus02, body: { requestId: crypto.randomUUID(), text: secretQuestion } });
+      await call("c02", `journeys/${room02.roomId}/talk`, { token: cus02, body: { requestId: crypto.randomUUID(), text: "可不可以给我发补件清单？" } });
+      await call("c03", `journeys/${room03.roomId}/talk`, { token: cus03, body: { requestId: crypto.randomUUID(), text: "理赔进度到哪一步？" } });
+      await vi.waitFor(() => expect(group.listRoomQuestionResolutions(room02.roomId)).toHaveLength(2));
+      if (group.getRoom(room02.roomId)?.agentMode === "human_takeover") {
+        await act("a02", room02.roomId, adj02, "humanClaim");
+        await act("a02", room02.roomId, adj02, "humanReply", { note: "我来核对本案材料清单和后续进度。" });
+      }
+
+      // 完成 02 组 v5-intake-1 收单核验（时钟单调递增，避免 photoConfirmed 时间晚于证件核验）
+      let mockTime = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => mockTime);
+      try {
+        mockTime += 100;
+        await act("c02", room02.roomId, cus02, "self");
+        await act("c02", room02.roomId, cus02, "photo");
+        await act("c02", room02.roomId, cus02, "rephoto");
+        mockTime += 5000;
+        scanV3Services(() => {}, batch);
+        mockTime += 100;
+        const driver = (await act("c02", room02.roomId, cus02, "submitIntakeDocs", { documentKind: "driver_license" }))
+          .intakeMaterials.documents.driver_license;
+        const vehicle = (await act("c02", room02.roomId, cus02, "submitIntakeDocs", { documentKind: "vehicle_license" }))
+          .intakeMaterials.documents.vehicle_license;
+        await act("a02", room02.roomId, adj02, "verifyIntakeDocs", { documentKind: "driver_license", documentId: driver.id });
+        await act("a02", room02.roomId, adj02, "verifyIntakeDocs", { documentKind: "vehicle_license", documentId: vehicle.id });
+
+        const adjView02 = await call("a02", `journeys/${room02.roomId}`, { token: adj02 });
+        const cusView02 = await call("c02", `journeys/${room02.roomId}`, { token: cus02 });
+        expect(cusView02.experienceMaterials).toBeUndefined();
+        expect(adjView02.experienceMaterials.demands).toHaveLength(1);
+        const openedBy02 = adjView02.experienceMaterials.demands[0].openedBy;
+        const intakeCred = adjView02.experienceMaterials.credentials.find((c: { kind: string }) => c.kind === "v5-intake-1");
+        expect(intakeCred).toBeDefined();
+
+        // 客户与跨室顾问均不得办理；缺凭证或跨室均拒收
+        await act("c02", room02.roomId, cus02, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: intakeCred.kind, credentialId: intakeCred.id,
+        }, 403);
+        await act("a03", room02.roomId, adj03, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: intakeCred.kind, credentialId: intakeCred.id,
+        }, 403);
+        await act("a02", room02.roomId, adj02, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: "v5-intake-1", credentialId: "0".repeat(64),
+        }, 404);
+
+        // 用同案 v5-intake-1 凭证办结并做幂等重试
+        mockTime += 100;
+        const resolved = await act("a02", room02.roomId, adj02, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: intakeCred.kind, credentialId: intakeCred.id,
+        });
+        expect(resolved).toMatchObject({ ok: true, idempotent: false, openedBy: openedBy02 });
+        expect(await act("a02", room02.roomId, adj02, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: intakeCred.kind, credentialId: intakeCred.id,
+        })).toMatchObject({ ok: true, idempotent: true, resolvedId: resolved.resolvedId });
+
+        // 03 组仅是 progress 诉求，用 03 组核验动作凭证关联 progress 必须拒绝
+        const check03 = await act("a03", room03.roomId, adj03, "verifyMaterials", { materialsCount: 1 });
+        const report1 = await call(codename, route, normal);
+        const progressOpened03 = report1.experience.cases.find((c: { id: string }) => c.id === "03")
+          .needs.find((n: { label: string }) => n.label === "案件进度").episodes[0].openedBy;
+        await act("a03", room03.roomId, adj03, "resolveMaterialDemand", {
+          openedBy: progressOpened03, credentialKind: "adjuster_material_check", credentialId: check03.credentialId,
+        }, 400);
+
+        // 客户上传新媒体并登记补件回执 -> 凭原办结 + 新证据重开 02 组 materials
+        mockTime += 100;
+        const media = group.saveVerifiedSyntheticMedia({ roomId: room02.roomId, uploaderRole: "customer",
+          source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear" });
+        const reopenReceipt = await act("a02", room02.roomId, adj02, "recordMaterialReopenReceipt", {
+          sourceKind: "customer_media", sourceId: media.id,
+        });
+        expect(reopenReceipt).toMatchObject({ ok: true, evidenceKind: "supplement_receipt" });
+        const reopened = await act("a02", room02.roomId, adj02, "reopenMaterialDemand", {
+          openedBy: openedBy02, resolvedId: resolved.resolvedId,
+          evidenceKind: reopenReceipt.evidenceKind, evidenceId: reopenReceipt.evidenceId,
+        });
+        expect(reopened).toMatchObject({ ok: true, idempotent: false, reopens: 1 });
+
+        const report2 = await call(codename, route, normal);
+        const matTotal = report2.experience.totals.demandCounts.find((d: { key: string }) => d.key === "materials");
+        expect(matTotal).toMatchObject({ demands: 1, open: 1, resolved: 0, followUps: 1, reopens: 1 });
+        const serialized = JSON.stringify(report2.experience);
+        expect(serialized).not.toContain(secretQuestion);
+        expect(serialized).not.toContain(room02.roomId);
+        expect(serialized).not.toContain(room03.roomId);
+        expect(serialized).not.toContain(driver.id);
+        expect(serialized).not.toContain(vehicle.id);
+        expect(serialized).not.toContain("MED-");
+        expect(serialized).not.toContain("DOC-");
+      } finally {
+        vi.restoreAllMocks();
+      }
+    }, true, true);
+  });
+
   it("单独授予普通会话本批只读权限，拒绝所有席位、替代模式、旧批及非精确查询", async () => {
     vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
     access("cohort-before", [codename]);
