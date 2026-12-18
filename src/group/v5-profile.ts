@@ -10,10 +10,12 @@ export function buildV5Profile(room: GroupRoomRecord, packId: string, collision:
   const self = events.find(event => event.key === "self" && event.role === "customer" && !event.simulatedBy);
   const onsite = events.find(event => event.key === "requestOnsite" && event.role === "customer" && !event.simulatedBy);
   const preference = onsite ?? self;
+  const submitted = events.find(event => event.key === "reported" && event.role === "customer" && !event.simulatedBy);
   const item = (layer: number, label: string, value: string | undefined, source: string, observedAt: number, status: Status) =>
     ({ layer, label, value: value ?? "未提供", source, observedAt, status });
   return [
-    item(1, "报案时间", room.facts.reportedAt, "本案报案记录", room.createdAt, "verified"),
+    item(1, "报案时间", submitted ? new Date(submitted.at).toISOString() : room.facts.reportedAt, "本案报案记录",
+      submitted?.at ?? room.createdAt, "verified"),
     item(1, "出险时段", facts?.incidentTimeLabel, "合成案情模板", room.createdAt, facts ? "verified" : "unprovided"),
     item(1, "报案人与驾驶人关系", facts?.reporterDriverRelation, "合成案情模板", room.createdAt, facts ? "verified" : "unprovided"),
     item(2, "本案查勘偏好", preference ? onsite ? "已选择现场查勘" : "已选择线上自助" : undefined,

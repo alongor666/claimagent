@@ -36,7 +36,7 @@ async function read(path, signal, accepts) {
 }
 
 export function createMirror({ render, clear, status, snapshotPath, mediaPath,
-  project = data => data, onFailure }) {
+  project = data => data, awaitingReport, onFailure }) {
   let generation = 0;
   let selection = null;
   let inFlight;
@@ -88,6 +88,11 @@ export function createMirror({ render, clear, status, snapshotPath, mediaPath,
       const response = await read(snapshotPath?.(view, pack) ?? "api/v3/quality?" + query,
         controller.signal, type => type === "application/json");
       const payload = await response.json();
+      if (usable() && !lease && awaitingReport?.(payload, pack)) {
+        status("已验权 · 等待客户提交合成报案");
+        pollTimer = setTimeout(() => void refresh(), POLL_INTERVAL_MS);
+        return;
+      }
       const data = project(payload, view, pack);
       if (!usable() || !validSnapshot(data, view, pack) ||
           (lease && (lease.signature !== data.signature || lease.batch !== data.batch || lease.asOf > data.asOf))) {

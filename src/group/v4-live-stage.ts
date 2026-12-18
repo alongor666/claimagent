@@ -34,7 +34,8 @@ function forbidden(res: Response) {
   return null;
 }
 
-export async function authenticateLiveStage(req: Request, res: Response) {
+export async function authenticateLiveStage(req: Request, res: Response,
+  isDedicatedSeat?: (subject: string) => boolean) {
   const bind = process.env.HOST ?? "127.0.0.1";
   const mode = req.headers["x-claim-platform-mode"];
   // The existing gateway sets this header on the old quality route only. The
@@ -55,7 +56,8 @@ export async function authenticateLiveStage(req: Request, res: Response) {
         current.session.socketPath !== before.session.socketPath || current.session.path !== before.session.path ||
         current.session.cookie !== before.session.cookie) return forbidden(res);
     const account = digest(identity.username);
-    if (getDb().prepare("SELECT 1 FROM group_v3_rooms WHERE active=1 AND (customer=? OR adjuster=?)").get(account, account)) {
+    if (isDedicatedSeat?.(identity.subject) ||
+      getDb().prepare("SELECT 1 FROM group_v3_rooms WHERE active=1 AND (customer=? OR adjuster=?)").get(account, account)) {
       return forbidden(res);
     }
     return subject;
@@ -65,7 +67,7 @@ export async function authenticateLiveStage(req: Request, res: Response) {
   }
 }
 
-function listSessions(activeBatch: string | undefined) {
+function listSessions(activeBatch: string | undefined, singleCasePack?: string) {
   const rows = getDb().prepare(`SELECT batch AS session, pack_id AS packId, active FROM group_v3_rooms
     ORDER BY active DESC, batch, pack_id`).all() as unknown as Pick<StageRoom, "session" | "packId" | "active">[];
   const sessions = new Map<string, { id: string; title: string; active: boolean; cases: { pack: string; title: string }[] }>();
@@ -79,25 +81,31 @@ function listSessions(activeBatch: string | undefined) {
     entry.active ||= active === 1 && session === activeBatch;
     entry.cases.push({ pack: packId, title: v3Packs[packId].title });
   }
+  if (activeBatch && singleCasePack && !sessions.has(activeBatch)) {
+    sessions.set(activeBatch, { id: activeBatch, title: activeBatch, active: true,
+      cases: [{ pack: singleCasePack, title: v3Packs[singleCasePack].title }] });
+  }
   return { sessions: [...sessions.values()] };
 }
 
-export function mountLiveStage(router: Router, getBatch: () => string | undefined) {
+export function mountLiveStage(router: Router, getBatch: () => string | undefined,
+  isDedicatedSeat?: (subject: string) => boolean, getSingleCasePack?: () => string | undefined) {
   router.all(["/api/v4/live-stage/sessions", "/api/v4/live-stage/snapshot", "/api/v4/live-stage/media/:mediaId"],
     async (req, res) => {
       if (req.method !== "GET") {
         res.set("Allow", "GET").status(405).json({ error: "镜像仅支持读取" });
         return;
       }
-      const actor = await authenticateLiveStage(req, res);
+      const actor = await authenticateLiveStage(req, res, isDedicatedSeat);
       if (!actor) return;
 
       const path = req.path;
       const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
       try {
         const batch = getBatch();
+        const singleCasePack = getSingleCasePack?.();
         if (path === "/api/v4/live-stage/sessions" && query.size === 0) {
-          res.json(listSessions(batch));
+          res.json(listSessions(batch, singleCasePack));
           return;
         }
         const session = query.get("session");
@@ -110,6 +118,10 @@ export function mountLiveStage(router: Router, getBatch: () => string | undefine
         const room = getDb().prepare(`SELECT room_id AS roomId, pack_id AS packId, active, batch AS session
           FROM group_v3_rooms WHERE batch=? AND pack_id=?`).get(session, pack) as StageRoom | undefined;
         if (!room) {
+          if (path === "/api/v4/live-stage/snapshot" && session === batch && pack === singleCasePack) {
+            res.json({ session, pack, awaitingReport: true });
+            return;
+          }
           forbidden(res);
           return;
         }
@@ -125,8 +137,8 @@ export function mountLiveStage(router: Router, getBatch: () => string | undefine
           return;
         }
         const mirror = buildMirrorProjection(room, session, actor, asOf, !active);
-        const { events, workOrders, promises } = journeyManagerSnapshot(room.roomId, pack, asOf, true);
-        res.json({ session, pack, active, asOf, mirror, evidence: { events, workOrders, promises } });
+        const { events, workOrders, promises, singleCase } = journeyManagerSnapshot(room.roomId, pack, asOf, true);
+        res.json({ session, pack, active, asOf, mirror, evidence: { events, workOrders, promises, singleCase } });
       } catch {
         res.status(503).json({ error: "合成演练镜像暂不可用" });
       }

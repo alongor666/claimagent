@@ -25,6 +25,7 @@ import {
   getAdjusterProposalReceipt,
   getAdjusterProposalsPayload,
   onCustomerMessageGenerateProposal,
+  requestSingleCaseReferral,
   resolveJourneyProposal,
   type ProposalResolutionAction,
 } from "./core-bridge";
@@ -161,9 +162,18 @@ export function createGroupRouter(
     const confirmDisplay = req.body?.action === "confirmExperienceDisplay";
     const reportImprovement = req.body?.action === "reportImprovement";
     const resolveProposal = req.body?.action === "resolveProposal";
+    const requestReferral = req.body?.action === "requestRepairReferral";
     const session = requireSession(req, res, { roomId: req.params.roomId,
-      role: confirmDisplay ? "customer" : reportImprovement || resolveProposal ? "adjuster" : undefined });
+      role: confirmDisplay ? "customer" : reportImprovement || resolveProposal || requestReferral ? "adjuster" : undefined });
     if (!session) return;
+    if (requestReferral) {
+      if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
+      if (!proposalEngineEnabled) return void res.status(409).json({ error: "协同提案已暂停" });
+      const outcome = requestSingleCaseReferral(session.roomId, res.locals.v3?.actor, req.body.requestId);
+      if (!outcome.ok) return void res.status(outcome.status).json({ error: outcome.message });
+      realtime.notifyRoom(session.roomId);
+      return void res.json(journeyResponse(session, res));
+    }
     if (resolveProposal) {
       if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
       const { proposalId, resolution } = req.body;

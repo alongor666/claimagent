@@ -72,6 +72,7 @@ export interface ProposalView {
   traceId: string;
   handoffEventAt?: number;
   handoffOperator?: string;
+  singleCaseReferral?: { version: string; source: "staff" | "question" | "scheduled" };
 }
 
 export interface ProposalStatsSummary {
@@ -103,6 +104,7 @@ interface StoredEvidenceEnvelope {
     handoffEventAt?: number;
     handoffOperator?: string;
     mirrorApproved?: boolean;
+    singleCaseReferral?: ProposalView["singleCaseReferral"];
   };
 }
 
@@ -340,6 +342,7 @@ function mapProposalRow(
     traceId: envelope.meta?.traceId ?? "",
     ...(envelope.meta?.handoffEventAt && { handoffEventAt: envelope.meta.handoffEventAt }),
     ...(envelope.meta?.handoffOperator && { handoffOperator: envelope.meta.handoffOperator }),
+    ...(envelope.meta?.singleCaseReferral && { singleCaseReferral: envelope.meta.singleCaseReferral }),
   };
 }
 
@@ -462,6 +465,7 @@ export function generateProposal(
     agentMode: "active" | "human_takeover";
     overrideCategory?: ProposalCategory;
     v5?: { handoffEventAt?: number; handoffOperator?: string };
+    referralSource?: "staff" | "question" | "scheduled";
     workOrderId?: string;
     suggestWorkOrderUrge?: boolean;
     /**
@@ -476,10 +480,18 @@ export function generateProposal(
   const stores = openCoreStores(db);
   const now = input.now ?? Date.now();
   const signal = senseCustomerMessage(input.customerText);
-  const category = input.overrideCategory ?? signal.category;
+  let category = input.overrideCategory ?? signal.category;
 
   const caseState = input.corePort.getCaseState(input.roomId);
   const v5 = input.v5 !== undefined || caseState?.v5 === true;
+  const policy = caseState?.singleCaseReferral;
+  const scopedShops = category === "repair_referral" && policy
+    ? policy.allowed && !signal.forceTakeover && !signal.promptInjectionSuspected
+      ? input.corePort.listPartnerRepairShops(input.roomId).slice(0, 2) : []
+    : undefined;
+  const singleCaseReferral = scopedShops?.length && policy?.version
+    ? { version: policy.version, source: input.referralSource ?? "question" as const } : undefined;
+  if (scopedShops && !singleCaseReferral) category = "repair_guidance";
   const knowledge = input.corePort.searchKnowledge(input.customerText);
   const evidence: ProposalEvidenceItem[] = [];
 
@@ -541,16 +553,13 @@ export function generateProposal(
       excerpt: signal.reasons.join("；"),
     });
   } else if (category === "repair_referral") {
-    const shops = (!v5 || (caseState?.assessmentApproved && !caseState.closed))
-      ? input.corePort.listPartnerRepairShops(input.roomId).slice(0, 2) : [];
+    const shops = scopedShops ?? ((!v5 || (caseState?.assessmentApproved && !caseState.closed))
+      ? input.corePort.listPartnerRepairShops(input.roomId).slice(0, 2) : []);
     hitlLevel = "L2_COPILOT";
     intentSummary = "合作修理厂推返修推荐（强制附自主选择权告知，仅限顾问确认后发出）";
-    const shopLines = shops.length
-      ? shops.map((s) => `${s.name}（${s.district}，约 ${s.distanceKm}km，质保 ${s.warrantyMonths} 个月）`).join("；")
-      : "就近认证合作修理厂（请顾问核对本地区合作清单）";
     suggestedBody = v5 && !shops.length
       ? "我会核实是否有适配本车的维修网点。您可以自主选择维修机构，不影响正常理赔赔付。"
-      : `您好，供您参考就近合作修理厂：${shopLines}。特别说明：您完全可以自主选择任意维修机构，无论是否选择合作修理厂均不影响您的正常理赔赔付。`;
+      : formatRepairReferralBody(shops);
     for (const s of shops) {
       evidence.push({
         sourceType: "repair_shop",
@@ -672,12 +681,30 @@ export function generateProposal(
       traceId,
       guardrailVerdict: verdict,
       ...input.v5,
+      ...(singleCaseReferral && { singleCaseReferral }),
       ...(v5 && verdict.allowed && { mirrorApproved: true }),
     },
   };
 
-  stores.withTransaction(() => {
-    if (input.supersedePending !== false) {
+  const selectedId = stores.withTransaction(() => {
+    if (singleCaseReferral) {
+      const prior = db.prepare(`SELECT proposal_id FROM agent_proposals
+        WHERE room_id=? AND case_id=? AND json_extract(evidence_json,'$.meta.singleCaseReferral.version')=?
+          AND (status='approved' OR (status='pending' AND expires_on_message_id IS ?))
+        ORDER BY (status='approved') DESC, created_at DESC LIMIT 1`)
+        .get(input.roomId, input.caseId, singleCaseReferral.version, input.latestCustomerMessageId);
+      if (prior) return String(prior.proposal_id);
+      const stale = db.prepare(`SELECT proposal_id FROM agent_proposals
+        WHERE room_id=? AND case_id=? AND json_extract(evidence_json,'$.meta.singleCaseReferral.version')=?
+          AND status='pending' AND expires_on_message_id IS NOT ?`)
+        .all(input.roomId, input.caseId, singleCaseReferral.version, input.latestCustomerMessageId);
+      for (const row of stale) stores.agentProposals.review(
+        { proposalId: String(row.proposal_id), caseId: input.caseId, roomId: input.roomId },
+        { currentMessageId: input.latestCustomerMessageId, manualTakeover: false, reviewerId: "system",
+          reviewedAt: now, decision: { status: "rejected", rejectReason: "stale" } },
+      );
+    }
+    if (!singleCaseReferral && input.supersedePending !== false) {
       expirePendingProposalsForRoom(db, stores, input.roomId, now);
     }
     stores.agentProposals.create({
@@ -692,9 +719,17 @@ export function generateProposal(
       expiresOnMessageId: input.latestCustomerMessageId,
       createdAt: now,
     });
+    return proposalId;
   });
 
-  return getRoomProposal(db, input.roomId, proposalId)!;
+  return getRoomProposal(db, input.roomId, selectedId)!;
+}
+
+export function formatRepairReferralBody(shops: ReturnType<CoreClaimPort["listPartnerRepairShops"]>) {
+  const shopLines = shops.length
+    ? shops.map(s => `${s.name}（${s.district}，约 ${s.distanceKm}km，质保 ${s.warrantyMonths} 个月）`).join("；")
+    : "就近认证合作修理厂（请顾问核对本地区合作清单）";
+  return `您好，供您参考就近合作修理厂：${shopLines}。特别说明：您完全可以自主选择任意维修机构，无论是否选择合作修理厂均不影响您的正常理赔赔付。`;
 }
 
 /**

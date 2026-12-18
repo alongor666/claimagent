@@ -45,6 +45,7 @@ export function isActiveJourneyTrigger(input: {
   }
   if (kind === "repair_referral") {
     const approved = run.events.find((event) => event.key === "approved");
+    if (run.singleCaseRehearsal && (run.singleCaseDetails?.shopId || run.singleCaseDetails?.referral)) return false;
     return Boolean(approved && dedupeKey === prefix + approved.at && !run.events.some((event) => event.key === "closed"));
   }
   const order = projectWorkOrders(run).find((item) => item.key === workOrderId && item.status === "active");
@@ -111,7 +112,7 @@ export function reconcileProactiveTriggers(
     // 2. 定损核准后的合作修理厂推返修建议（延迟登记，仍只产出 L2 待批提案）
     const closed = run.events.some((event) => event.key === "closed");
     const approved = run.events.find((event) => event.key === "approved");
-    if (!closed && approved) {
+    if (!closed && approved && !(run.singleCaseRehearsal && (run.singleCaseDetails?.shopId || run.singleCaseDetails?.referral))) {
       const registered = scheduleRepairReferralProposal(db, {
         caseId,
         roomId,
