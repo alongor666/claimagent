@@ -1,0 +1,145 @@
+import { apiUrl, el } from "./client.js";
+import { createClaimOverlay } from "./claim-overlay.js";
+import { evidenceButtons, evidenceDetails, evidenceSummary, evidenceViews } from "./manager-evidence.js";
+
+const route = new URL(location.href);
+if (route.searchParams.has("scriptCase") || route.hash === "#script-panel") {
+  location.replace("manager-workspace.html" + route.search + route.hash);
+} else {
+  mountBoard();
+}
+
+function mountBoard() {
+  const frame = document.querySelector(".claim-frame");
+  const body = document.querySelector("#board-content");
+  const status = document.querySelector("#board-status");
+  const picker = document.querySelector("#board-picker");
+  const select = document.querySelector("#board-case");
+  const actions = document.querySelector("#board-actions");
+  const workspace = document.querySelector("#board-workspace");
+  const dialog = frame.querySelector("dialog");
+  const overlay = createClaimOverlay(dialog, {
+    background: [frame.querySelector(".claim-frame-base")],
+  });
+  let cases = [];
+  let asOf;
+  let selected;
+  let request;
+  let timer;
+  let expiry;
+  let pageActive = true;
+  const choose = () => cases.find(item => item.id === selected);
+
+  evidenceButtons(actions, (view, opener) => {
+    const current = choose();
+    if (current) overlay.open({ title: evidenceViews[view], content: evidenceDetails(current, view), opener, view });
+  });
+
+  function clear(label) {
+    overlay.close();
+    cases = [];
+    selected = undefined;
+    asOf = undefined;
+    body.replaceChildren();
+    select.replaceChildren();
+    delete select.dataset.options;
+    picker.hidden = workspace.hidden = actions.hidden = true;
+    status.textContent = label;
+  }
+
+  function render() {
+    const current = choose();
+    body.replaceChildren(...(current ? [evidenceSummary(current)] : []));
+    actions.hidden = !current;
+    const view = dialog.dataset.view;
+    if (current && view) overlay.replaceContent(evidenceDetails(current, view));
+  }
+
+  select.addEventListener("change", () => {
+    overlay.close();
+    selected = select.value;
+    body.scrollTop = 0;
+    render();
+  });
+
+  async function refresh() {
+    if (request || !pageActive || document.hidden) return;
+    const controller = new AbortController();
+    request = controller;
+    const at = performance.now();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    const usable = () => request === controller && !controller.signal.aborted && !document.hidden && pageActive;
+    try {
+      const response = await fetch(apiUrl("api/v3/quality?view=manager"), {
+        cache: "no-store", credentials: "same-origin", redirect: "manual", signal: controller.signal,
+      });
+      if (!usable()) return;
+      if (response.status === 401 || response.type === "opaqueredirect") {
+        clear("登录已失效。请重新登录平台后查看。");
+      } else if (response.status === 403) {
+        clear("当前会话无权查看管理案件。");
+      } else if (!response.ok) {
+        clear("管理数据暂不可用。");
+      } else {
+        const result = await response.json();
+        if (!usable()) return;
+        if (!Number.isSafeInteger(result?.asOf) || (asOf && result.asOf < asOf) ||
+            !Array.isArray(result.cases) || !result.cases.every(item => item && typeof item.id === "string" &&
+            Array.isArray(item.events) && Array.isArray(item.promises) && Array.isArray(item.workOrders))) {
+          throw new Error("管理数据无法核对");
+        }
+        const sameCase = result.cases.some(item => item.id === selected && item.batch === choose()?.batch);
+        if (!sameCase) overlay.close();
+        cases = result.cases.map(item => ({ id: item.id, batch: item.batch, pack: item.id, title: item.title,
+          caseId: item.caseId, asOf: result.asOf, evidence: item }));
+        asOf = result.asOf;
+        if (!sameCase) {
+          selected = cases[0]?.id;
+          body.scrollTop = 0;
+        }
+        const signature = JSON.stringify(cases.map(item => [item.id, item.title]));
+        if (signature !== select.dataset.options) {
+          select.replaceChildren(...cases.map(item => {
+            const option = el("option", "", item.id + " 组 · " + item.title);
+            option.value = item.id;
+            return option;
+          }));
+          select.dataset.options = signature;
+        }
+        if (selected) select.value = selected;
+        picker.hidden = cases.length < 2;
+        workspace.hidden = false;
+        status.textContent = cases.length ? "授权案件 · 实时更新" : "当前无可查看的合成案";
+        render();
+        clearTimeout(expiry);
+        expiry = setTimeout(() => clear("管理记录已过期，正在重新核验。"),
+          Math.max(0, 6000 - (performance.now() - at)));
+      }
+    } catch {
+      if (request === controller && !document.hidden) clear("实时读取中断，正在重试。");
+    } finally {
+      clearTimeout(timeout);
+      if (request === controller) {
+        request = undefined;
+        if (pageActive && !document.hidden) timer = setTimeout(refresh, Math.max(0, 5000 - (performance.now() - at)));
+      }
+    }
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    clearTimeout(expiry);
+    const active = request;
+    request = undefined;
+    active?.abort();
+    clear("已暂停读取，回到页面后重新核验。");
+  }
+
+  document.addEventListener("visibilitychange", () => document.hidden ? stop() : void refresh());
+  window.addEventListener("pagehide", () => { pageActive = false; stop(); });
+  window.addEventListener("pageshow", event => {
+    pageActive = true;
+    if (event.persisted) void refresh();
+  });
+  void refresh();
+}

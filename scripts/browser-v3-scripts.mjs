@@ -75,7 +75,7 @@ try {
   await orders.getByText("已复制。在普通平台账号窗口打开即可。", { exact: true }).waitFor();
   const caseAddress = await orders.evaluate(() => navigator.clipboard.readText());
   assert.equal(caseAddress, new URL("manager.html?scriptCase=01#script-panel", f.base).href);
-  const open = async (id, base, address = base + "manager.html") => {
+  const open = async (id, base, address = base + "manager-workspace.html") => {
     const page = await browser.newPage();
     await page.context().addCookies([{ name: "demoSeat", value: id, url: base }]);
     await page.route(url => url.pathname.endsWith("/api/v3/quality") && url.searchParams.get("view") === "script",
