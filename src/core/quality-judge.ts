@@ -54,7 +54,7 @@ export function reviewRoomConversation(input: {
   messages: readonly ReviewableMessage[];
   receiptReceived: boolean;
   receiptConfirmedAt?: number;
-  messagesBeforeReceipt?: ReadonlySet<string>;
+  receiptNoticeOrder?: { earlierMessageIds: ReadonlySet<string>; boundToReceipt: boolean };
   reviewedAt?: number;
 }): QualityReviewSummary {
   const publicStaff = input.messages.filter(
@@ -152,14 +152,17 @@ export function reviewRoomConversation(input: {
     if (!claimsReceipt(m.body)) return false;
     if (!input.receiptReceived) return true;
 
+    const order = input.receiptNoticeOrder;
+    if (order?.boundToReceipt) return order.earlierMessageIds.has(m.id);
+
     const messageAt = m.createdAt;
     const receiptAt = input.receiptConfirmedAt;
     if (typeof messageAt === "number" && Number.isSafeInteger(messageAt) && messageAt > 0 &&
         typeof receiptAt === "number" && Number.isSafeInteger(receiptAt) && receiptAt > 0 && messageAt !== receiptAt) {
       return messageAt < receiptAt;
     }
-    // 同毫秒或缺时刻时，只有同案回执通知能提供可核实的入库顺序。
-    return input.messagesBeforeReceipt?.has(m.id) === true;
+    // 旧回执通知没有直接关联，只有墙钟无法判定时才用它的入库顺序。
+    return order?.earlierMessageIds.has(m.id) === true;
   });
   findings.push(
     promiseHit

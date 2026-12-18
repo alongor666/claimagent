@@ -1669,30 +1669,32 @@ export function reviewJourneyConversation(roomId: string, messages: readonly Gro
     messages,
     receiptReceived: Boolean(receipt),
     receiptConfirmedAt: receipt?.at,
-    messagesBeforeReceipt: receipt?.public ? messagesBeforeReceiptNotice(roomId, receipt) : undefined,
+    receiptNoticeOrder: receipt?.public ? readReceiptNoticeOrder(roomId, receipt) : undefined,
   });
 }
 
-function messagesBeforeReceiptNotice(roomId: string, receipt: Event): ReadonlySet<string> {
+function readReceiptNoticeOrder(roomId: string, receipt: Event) {
   // 通知随回执动作在同一事务入库。较早记录只有唯一且完全一致的本案系统通知可作锚点。
   const txnId = receipt.requestId ? receiptNoticeTxnId(receipt.requestId) : null;
   const body = receipt.simulatedBy ? `【${receipt.simulatedBy}】${receiptNotice}` : receiptNotice;
-  const rows = getDb().prepare(`
-    WITH anchor AS (
-      SELECT COALESCE(
-        MAX(rowid) FILTER (WHERE client_txn_id = ?),
-        CASE WHEN COUNT(*) FILTER (WHERE client_txn_id IS NULL) = 1
-          THEN MAX(rowid) FILTER (WHERE client_txn_id IS NULL) END
-      ) AS message_rowid
-      FROM group_messages
-      WHERE room_id = ? AND sender_role = 'system' AND visibility = 'all'
-        AND kind = 'text' AND recalled_at IS NULL AND body = ?
-    )
-    SELECT id FROM group_messages CROSS JOIN anchor
+  const db = getDb();
+  const anchor = db.prepare(`
+    SELECT MAX(rowid) FILTER (WHERE client_txn_id = ?) AS bound_rowid,
+      CASE WHEN COUNT(*) FILTER (WHERE client_txn_id IS NULL) = 1
+        THEN MAX(rowid) FILTER (WHERE client_txn_id IS NULL) END AS legacy_rowid
+    FROM group_messages
+    WHERE room_id = ? AND sender_role = 'system' AND visibility = 'all'
+      AND kind = 'text' AND recalled_at IS NULL AND body = ?
+  `).get(txnId, roomId, body);
+  const rowId = anchor?.bound_rowid ?? anchor?.legacy_rowid;
+  if (rowId == null) return undefined;
+
+  const rows = db.prepare(`
+    SELECT id FROM group_messages
     WHERE room_id = ? AND sender_role IN ('adjuster', 'agent') AND visibility = 'all'
-      AND rowid < anchor.message_rowid
-  `).all(txnId, roomId, body, roomId);
-  return new Set(rows.map(row => String(row.id)));
+      AND rowid < ?
+  `).all(roomId, rowId);
+  return { earlierMessageIds: new Set(rows.map(row => String(row.id))), boundToReceipt: anchor?.bound_rowid != null };
 }
 
 export function journeySnapshot(roomId: string, role: GroupRole, summary = false) {
