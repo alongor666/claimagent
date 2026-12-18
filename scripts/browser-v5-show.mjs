@@ -90,6 +90,117 @@ async function waitCleared(page) {
   assert.equal(await observerData(page).locator("*").count(), 0);
 }
 
+async function verifyAuthorizedPicker(base) {
+  app.allowMirrorPacks(["02"]);
+  const observer = await session(base, "manager");
+  const picker = observer.locator("#pack");
+  const methods = [];
+  const batchRecap = "**/api/v3/quality?view=recap";
+  const scopeHeld = Promise.withResolvers();
+  const releaseScope = Promise.withResolvers();
+  const departedScopeHeld = Promise.withResolvers();
+  const releaseDepartedScope = Promise.withResolvers();
+  const departedScopeReleased = Promise.withResolvers();
+  const returnScopeHeld = Promise.withResolvers();
+  const releaseReturnScope = Promise.withResolvers();
+  observer.on("request", req => { if (req.url().startsWith(base)) methods.push(req.method()); });
+  const waitForPacks = expected => observer.waitForFunction(values => {
+    const actual = Array.from(document.querySelector("#pack").options, item => item.value).filter(Boolean);
+    return JSON.stringify(actual) === JSON.stringify(values);
+  }, expected);
+  try {
+    await observer.route(batchRecap, async route => {
+      const response = await route.fetch();
+      scopeHeld.resolve();
+      await releaseScope.promise;
+      await route.fulfill({ response }).catch(() => {});
+    }, { times: 1 });
+    await observer.goto(base + "v5-show.html");
+    assert.equal(await picker.locator('option[value]:not([value=""])').count(), 0, "未验权时不应显示资料组");
+    await scopeHeld.promise;
+    releaseScope.resolve();
+    await waitForPacks(["02"]);
+    await picker.selectOption("02");
+    await button(observer, "同屏演练").click();
+    await observerData(observer).locator(".case-heading").getByText(/^02 组 · /).waitFor();
+
+    app.allowMirrorPacks(["02", "03"]);
+    await waitForPacks(["02", "03"]);
+    await picker.selectOption("03");
+    await observerData(observer).locator(".case-heading").getByText(/^03 组 · /).waitFor();
+    assert.equal(await observerData(observer).locator(".case-heading").getByText(/^02 组 · /).count(), 0);
+    await picker.selectOption("02");
+    await observerData(observer).locator(".case-heading").getByText(/^02 组 · /).waitFor();
+    app.allowMirrorPacks(["02"]);
+    await waitForPacks(["02"]);
+    assert.equal(await picker.inputValue(), "02");
+    await observerData(observer).locator(".case-heading").getByText(/^02 组 · /).waitFor();
+
+    app.allowMirrorPacks(["03"]);
+    await waitCleared(observer);
+    await waitForPacks(["03"]);
+    assert.equal(await picker.inputValue(), "");
+    assert.equal(await button(observer, "同屏演练").isDisabled(), true);
+    await button(observer, "实时复盘").click();
+    await observerData(observer).locator(".case-heading").getByText(/^03 组 · 截至/).waitFor();
+    await picker.selectOption("03");
+    await button(observer, "同屏演练").click();
+    await observerData(observer).locator(".case-heading").getByText(/^03 组 · /).waitFor();
+
+    app.revokeManager();
+    await waitCleared(observer);
+    await waitForPacks([]);
+    app.allowMirrorPacks(["02"]);
+    await button(observer, "实时复盘").click();
+    await observerData(observer).locator(".case-heading").getByText(/^02 组 · 截至/).waitFor();
+    await waitForPacks(["02"]);
+    await button(observer, "停止展示").click();
+    await observer.route(batchRecap, async route => {
+      const response = await route.fetch();
+      departedScopeHeld.resolve();
+      await releaseDepartedScope.promise;
+      await route.fulfill({ response }).catch(() => {});
+      departedScopeReleased.resolve();
+    }, { times: 1 });
+    await observer.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await departedScopeHeld.promise;
+    app.allowMirrorPacks(["03"]);
+    const holdReturns = async route => {
+      const response = await route.fetch();
+      returnScopeHeld.resolve();
+      await releaseReturnScope.promise;
+      await route.fulfill({ response }).catch(() => {});
+    };
+    await observer.route(batchRecap, holdReturns);
+    await observer.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    await returnScopeHeld.promise;
+    assert.deepEqual(await picker.locator("option").evaluateAll(options => options.map(option => option.value)), [""]);
+    assert.equal(await picker.isDisabled(), true);
+    releaseDepartedScope.resolve();
+    await departedScopeReleased.promise;
+    await observer.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await picker.locator("option").evaluateAll(options => options.map(option => option.value)), [""]);
+    releaseReturnScope.resolve();
+    await waitForPacks(["03"]);
+    await observer.unroute(batchRecap, holdReturns);
+    await waitCleared(observer);
+    app.revokeManager();
+    await waitForPacks([]);
+    assert.equal(await picker.isDisabled(), true);
+    await waitCleared(observer);
+    assert.ok(methods.length > 0 && methods.every(method => method === "GET"));
+    console.log(`${new URL(base).pathname} · V5 只显示获准组，换组重选、撤权清屏和批次复盘通过`);
+  } finally {
+    releaseScope.resolve();
+    releaseDepartedScope.resolve();
+    releaseReturnScope.resolve();
+    await observer.context().close();
+  }
+}
+
 async function verifyMount(base, pack, full) {
   const customer = await session(base, "c" + pack, 390);
   const advisor = await session(base, "a" + pack, 430);
@@ -384,8 +495,12 @@ async function verifyRepairPreparation() {
 
 try {
   browser = await chromium.launch({ headless: true });
-  await verifyRepairPreparation();
   if (process.env.V5_REPAIR_PREP_ONLY !== "1") {
+    for (const base of [app.base, new URL("/demos/claimagent/chat/", app.base).href]) await verifyAuthorizedPicker(base);
+  }
+  if (process.env.V5_PICKER_ONLY !== "1") await verifyRepairPreparation();
+  if (process.env.V5_REPAIR_PREP_ONLY !== "1" && process.env.V5_PICKER_ONLY !== "1") {
+    app.allowMirrorPacks(["02", "03"]);
     await verifyMount(app.base, "02", true);
     await verifyMount(new URL("/demos/claimagent/chat/", app.base).href, "03", false);
   }
