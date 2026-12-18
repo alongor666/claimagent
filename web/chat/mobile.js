@@ -713,9 +713,19 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       panel.append(list);
       if (state.repairPreparation) {
         const { vehicleModel, catalogVersion, status, candidates, guidance } = state.repairPreparation;
-        panel.append(el("h3", "", "推修备料"), el("p", "", vehicleModel + " · " + catalogVersion),
-          el("p", "", status === "ready" ? "适配候选 " + candidates.length + " 个" : "待人工核实车型"),
-          el("p", "muted", guidance));
+        panel.append(el("h3", "", "推修备料"), el("p", "", vehicleModel + " · 目录版本 " + catalogVersion),
+          el("p", "", status === "ready" ? "适配候选 " + candidates.length + " 个" : "待人工核实车型"));
+        if (status === "ready") {
+          const shops = el("ul", "record-list");
+          shops.setAttribute("aria-label", "合成适配网点");
+          for (const candidate of candidates) {
+            const row = el("li");
+            row.append(el("strong", "", candidate.name), el("span", "muted", "适配品牌 " + candidate.brands.join("、")));
+            shops.append(row);
+          }
+          panel.append(shops);
+        }
+        panel.append(el("p", "muted", guidance));
       }
       return panel;
     }

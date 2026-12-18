@@ -277,10 +277,72 @@ async function verifyMount(base, pack, full) {
   }
 }
 
+async function verifyRepairPreparation() {
+  const prep = await fixture({ v5: true });
+  const shop = "示例甲号认证钣喷中心（高新区店）";
+  const title = "四层事实与推修备料";
+  try {
+    prep.allowMirrorPacks(["01", "02"]);
+    const observer = await session(prep.base, "manager");
+    for (const pack of ["01", "02"]) {
+      const customer = await session(prep.base, "c" + pack, 390);
+      const staff = await session(prep.base, "a" + pack, 430);
+      try {
+        await customer.goto(prep.base + "v3.html");
+        await staff.goto(prep.base + "v3.html");
+        await act(customer, "contacted");
+        await act(staff, "groupCreated");
+        await act(customer, "joined");
+        await act(staff, "firstReply", "我来核对本案查勘安排。");
+        await act(customer, "self");
+        await act(customer, "photo");
+        if (pack === "02") await act(customer, "rephoto");
+        await customer.locator('[data-action="submitIntakeDocs"]').first().waitFor({ timeout: 20000 });
+
+        const writes = [];
+        staff.on("request", req => { if (req.method() !== "GET") writes.push(req.method()); });
+        await button(staff, title).click();
+        const sheet = staff.getByRole("dialog", { name: title });
+        await sheet.getByText(/目录版本 synthetic-shops-1/).waitFor();
+        await sheet.getByText(/自主选择维修机构不影响正常理赔赔付/).waitFor();
+        const shops = sheet.getByRole("list", { name: "合成适配网点" });
+        const ready = pack === "01";
+        if (ready) {
+          const item = shops.getByRole("listitem");
+          assert.equal(await item.count(), 1);
+          await item.getByText(shop, { exact: true }).waitFor();
+          await item.getByText("适配品牌 新能源通用、常见乘用车", { exact: true }).waitFor();
+        } else {
+          await sheet.getByText("待人工核实车型", { exact: true }).waitFor();
+          assert.equal(await shops.count(), 0);
+        }
+        assert.deepEqual(writes, []);
+        assert.equal(await button(customer, title).count(), 0);
+        assert.doesNotMatch(await customer.locator("body").innerText(), /示例甲号认证钣喷中心|synthetic-shops-1/);
+        const mirror = await request(observer, prep.base, "api/v3/quality?view=mirror&pack=" + pack);
+        assert.equal(mirror.status(), 200);
+        const projection = await mirror.json();
+        assert.deepEqual(projection.staffPane.repairPrep,
+          ready ? { status: "ready", candidateCount: 1 } : { status: "pending_manual_verify", candidateCount: 0 });
+        assert.doesNotMatch(JSON.stringify(projection), /示例甲号认证钣喷中心|SHOP-SYN-01|synthetic-shops-1/);
+      } finally {
+        await Promise.all([customer, staff].map(page => page.context().close()));
+      }
+    }
+    await observer.context().close();
+    console.log("V5 01/02 组成案查勘后备料验证通过：适配详情只供顾问，缺车型待人工核实，镜像仅展示数量。");
+  } finally {
+    await prep.stop();
+  }
+}
+
 try {
   browser = await chromium.launch({ headless: true });
-  await verifyMount(app.base, "02", true);
-  await verifyMount(new URL("/demos/claimagent/chat/", app.base).href, "03", false);
+  await verifyRepairPreparation();
+  if (process.env.V5_REPAIR_PREP_ONLY !== "1") {
+    await verifyMount(app.base, "02", true);
+    await verifyMount(new URL("/demos/claimagent/chat/", app.base).href, "03", false);
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
