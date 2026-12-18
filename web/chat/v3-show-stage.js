@@ -252,8 +252,8 @@ function desk(panel, index, t, v4) {
       caseId: "示例", title: "小额刮擦", reportLine: "单方事故" }, "customer");
     panel.append(el("h2", "", "合成到账回执已收到"), info.querySelector(".case-info__steps"));
   } else if (v4) {
-    panel.append(el("h2", "", "下一环节 · 开发复盘"),
-      el("p", "footnote", "同案手机实操在制作彩蛋之后开启。"));
+    panel.append(el("h2", "", "下一环节 · 项目复盘"),
+      el("p", "footnote", "先以同案回执与失权门禁复盘，再进制作彩蛋与手机实操。"));
   } else {
     panel.append(el("h2", "", "下一环节 · 双端演练"), el("p", "", "连播将展示合成双端操作。现场实操请打开工作台，由 WorkBuddy 专家分别操作客户和顾问窗口。"),
       el("a", "live-link", "打开实时工作台 ↗"));
@@ -320,18 +320,19 @@ export function renderStage(stage, index, cue, next, t, cues, { v4 = false } = {
       stage.replaceChildren(introduction(index, cue.index, v4));
     }
   } else if (index < originalScenes.length) {
-    if (lastIndex == null || lastIndex < 4 || lastIndex >= originalScenes.length) {
+    const needsLayout = !stage.querySelector(".simulation") || lastIndex == null || lastIndex < 4 || lastIndex >= originalScenes.length;
+    if (needsLayout) {
       stage.replaceChildren(stageLayout(v4));
       observe.observe(stage.querySelector(".stream"));
     }
-    if (changed || cue !== lastCue || step !== lastStep) {
-      stage.querySelector(".scene-heading .eyebrow").textContent = String(index + 1).padStart(2, "0") + "　/　" + (scenes.length - Number(v4));
+    if (needsLayout || changed || cue !== lastCue || step !== lastStep) {
+      stage.querySelector(".scene-heading .eyebrow").textContent = String(index + 1).padStart(2, "0") + "　/　" + (v4 ? 17 : scenes.length);
       stage.querySelector("h1").textContent = scenes[index].title;
       chatContent(stage, cues, t, v4);
       desk(stage.querySelector(".desk"), index, t, v4);
     }
     typing(stage, next, t);
-  } else if (changed || (scenes[index] === walkthrough && cue !== lastCue)) {
+  } else if (changed || !stage.querySelector(".show-panel") || (scenes[index] === walkthrough && cue !== lastCue)) {
     observe.disconnect();
     stage.replaceChildren(scenes[index] === walkthrough
       ? walkthroughStage(cue.index)
