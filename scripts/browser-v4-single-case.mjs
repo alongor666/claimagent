@@ -292,6 +292,11 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     const beforeVerification = await mirror(observer, mirrorUrl);
     assert.equal(beforeVerification.evidence.singleCase.receipt, undefined);
     assert.equal(beforeVerification.evidence.events.some(event => event.key === "receipt"), false);
+    const management = grid.locator('[data-pane="manager"]');
+    await button(management, "查看完整证据").click();
+    const fullEvidence = management.getByRole("dialog", { name: "查看完整证据" });
+    assert.equal(await fullEvidence.getByText("匹配的合成到账回执", { exact: true }).count(), 0,
+      "结算待核对时不能显示到账凭证");
     const verified = staff.waitForResponse(response => response.url().endsWith("/actions") &&
       response.request().method() === "POST" && response.request().postDataJSON().action === "receipt");
     await confirmReceipt.click();
@@ -334,6 +339,26 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     assert.equal(evidence("photoCheck")?.source, "视觉模型");
     assert.ok(evidence("humanClaim") && evidence("humanReply"));
     assert.ok(evidence("intakeConfirmed") && evidence("approved") && evidence("closed"));
+    const receiptsCard = fullEvidence.locator("section").filter({
+      has: observer.getByRole("heading", { name: "同案关键回执", exact: true }),
+    });
+    for (const [label, id] of [
+      ["合作网点推荐", final.evidence.singleCase.referral.messageId],
+      ["合成维修凭证", final.evidence.singleCase.repairEvidenceId],
+      ["模拟付款流水", final.evidence.singleCase.payment.payoutId],
+      ["匹配的合成到账回执", final.evidence.singleCase.receipt.receiptId],
+    ]) {
+      assert.ok(id, label + "缺少同案编号");
+      const displayed = receiptsCard.locator("[data-evidence-id]").filter({ hasText: label });
+      await displayed.first().waitFor({ timeout: 5000 });
+      assert.deepEqual(await displayed.evaluateAll(rows => rows.map(row => row.dataset.evidenceId)), [id]);
+    }
+    await fullEvidence.getByText(report.caseId, { exact: false }).first().waitFor();
+    const displayedReceipt = receiptsCard.locator("[data-evidence-id]").filter({ hasText: "匹配的合成到账回执" });
+    assert.equal(await displayedReceipt.getByText("合成结算模拟器", { exact: true }).count(), 1);
+    assert.equal(await displayedReceipt.locator("time").getAttribute("datetime"),
+      new Date(final.evidence.singleCase.receipt.settledAt).toISOString());
+    await button(fullEvidence, "关闭").click();
     assert.deepEqual(observerWrites, []);
     assert.ok(mirrorResponses.length >= 2 && mirrorResponses.every(status => status === 200),
       "待报案和后续同案展示均读取当前挂载的实际快照");

@@ -79,7 +79,11 @@ function singleCaseReceipts(data) {
   if (details.referral) rows.push(row("合作网点推荐", undefined, "理赔管家已发送", details.referral.messageId));
   if (details.repairEvidenceId) rows.push(row("合成维修凭证", undefined, "", details.repairEvidenceId));
   if (details.payment) rows.push(row("模拟付款流水", undefined, "", details.payment.payoutId));
-  if (details.receipt) rows.push(row("匹配的合成到账回执", undefined, "", details.receipt.receiptId));
+  if (details.receipt) {
+    const { receiptId, settledAt, source } = details.receipt;
+    rows.push(row("匹配的合成到账回执", settledAt,
+      source === "synthetic_settlement" ? "合成结算模拟器" : "历史合成回执", receiptId));
+  }
   return rows.length ? card("同案关键回执", rows, "") : null;
 }
 
@@ -106,6 +110,9 @@ export function evidenceDetails(data, view) {
   } else if (view === "staff") {
     box.append(staffCard(evidence.events, Infinity));
   } else if (view === "full") {
+    if (data.caseId) box.append(el("p", "claim-evidence-reference", "合成案件 " + data.caseId));
+    const receipts = singleCaseReceipts(data);
+    if (receipts) box.append(receipts);
     box.append(promisesCard(evidence.promises, asOf, Infinity),
       card("同案办理时间线", eventRows(evidence.events, Infinity), "暂无办理记录"),
       card("工单与责任岗位", evidence.workOrders.map(item => row(
