@@ -9,7 +9,7 @@ Closes #N
 <!-- 填写所验完整提交号、命令与结果，未运行项说明原因。页面改动列浏览器、视口、操作与可见结果。复审在评论中记录对应提交、范围、结论和未解决项。 -->
 
 ```bash
-npm run check
+bun run check
 python3 scripts/check-governance.py   # Windows 用 python
 python3 scripts/check-sanitization.py # Windows 用 python
 ```

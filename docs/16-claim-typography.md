@@ -44,4 +44,4 @@
 
 字号、字体栈、字重、行高由 [typography.css](../web/chat/typography.css) 统一定义。页面样式选择对应语义变量，新增页面沿用同一文件。客户绿色会话、员工蓝色工作区、浅色管理台各自保留角色识别。
 
-运行 `node scripts/browser-claim-typography.mjs` 检查各页面载入同一规范、桌面和手机的文字层级、办理弹层与三端投影。业务烟测沿用 `npm run test:browser:journey`、`node scripts/browser-v3-improvements.mjs` 和 `V4_LIVE_ONLY=1 node scripts/browser-v4-show.mjs`。
+运行 `node scripts/browser-claim-typography.mjs` 检查各页面载入同一规范、桌面和手机的文字层级、办理弹层与三端投影。业务烟测沿用 `bun run test:browser:journey`、`node scripts/browser-v3-improvements.mjs` 和 `V4_LIVE_ONLY=1 node scripts/browser-v4-show.mjs`。

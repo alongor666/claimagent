@@ -7,9 +7,9 @@
 在仓库根目录使用支持 `node:sqlite` 的 Node.js 运行。
 
 ```bash
-npm ci
-PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chromium
-npm run test:browser
+bun install --frozen-lockfile
+PLAYWRIGHT_SKIP_BROWSER_GC=1 bunx playwright install --only-shell chromium
+bun run test:browser
 ```
 
 脚本为本次运行启动独立临时端口和 SQLite 内存数据库，退出时关闭服务及浏览器。浏览器视口为 1440×960。合成报案时间固定为业务时区上午 10 点，避免夜间分流影响日间断言。
@@ -34,4 +34,4 @@ npm run test:browser
 
 ## 手机端理赔专项群
 
-`npm run test:browser:journey` 使用 iPhone 15 Pro Max 竖屏网页视口 430×739。每案由两个独立会话完成报案、入群、现场或自助查勘、定损、核损、赔付与回访。核验真实 WebSocket 消息、重复补件轮次、账单金额复算、异议答复、夜间接管静默、低分未解决继续回访、切案隔离和返回原案。运行 `CLAIM_JOURNEY_ENGINE=webkit npm run test:browser:journey` 可用本机 WebKit 重跑。演练口径和现场操作见 [全流程作业说明](11-claim-chat-sop.md)。
+`bun run test:browser:journey` 使用 iPhone 15 Pro Max 竖屏网页视口 430×739。每案由两个独立会话完成报案、入群、现场或自助查勘、定损、核损、赔付与回访。核验真实 WebSocket 消息、重复补件轮次、账单金额复算、异议答复、夜间接管静默、低分未解决继续回访、切案隔离和返回原案。运行 `CLAIM_JOURNEY_ENGINE=webkit bun run test:browser:journey` 可用本机 WebKit 重跑。演练口径和现场操作见 [全流程作业说明](11-claim-chat-sop.md)。
