@@ -119,7 +119,24 @@ async function verifyMount(base, pack, full) {
 
     await act(customer, "self");
     await act(customer, "photo");
-    if (pack === "02") await act(customer, "rephoto");
+    if (pack === "02") {
+      let firstSubmission;
+      await customer.route("**/api/journeys/*/actions", async route => {
+        firstSubmission = route.request();
+        await route.fetch();
+        await route.abort();
+      }, { times: 1 });
+      await act(customer, "rephoto");
+      assert.equal(firstSubmission.postDataJSON().action, "rephoto");
+      const response = await customer.request.post(firstSubmission.url(), {
+        headers: { "X-Claim-Token": firstSubmission.headers()["x-claim-token"] },
+        data: firstSubmission.postDataJSON(),
+      });
+      assert.equal(response.status(), 200);
+      const snapshot = await response.json();
+      assert.equal(snapshot.events.filter(event => event.key === "rephoto").length, 1);
+      assert.equal(new Set([snapshot.intakeMaterials.panorama.mediaId, snapshot.intakeMaterials.closeup.mediaId]).size, 2);
+    }
     await customer.locator('[data-action="submitIntakeDocs"]').first().waitFor({ timeout: 20000 });
     for (const kind of ["driver_license", "vehicle_license"]) {
       await act(customer, "submitIntakeDocs", undefined, kind);
@@ -139,6 +156,23 @@ async function verifyMount(base, pack, full) {
     assert.equal((await request(observer, base, "api/v3/mirror/media/" + mediaId + "?pack=01")).status(), 403);
 
     if (full) {
+      const actions = [];
+      customer.on("request", req => { if (req.method() === "POST" && req.url().endsWith("/actions")) actions.push(req); });
+      await button(customer, "转人工").click();
+      await button(customer, "取消").click();
+      assert.equal(actions.length, 0);
+      await button(advisor, "约定下次反馈").click();
+      await button(advisor, "关闭").click();
+      await button(advisor, "约定下次反馈").click();
+      await button(advisor, "发送反馈约定").click();
+      await shown(customer, "下次反馈约定");
+      await advisor.getByRole("button", { name: /^反馈进展/ }).click();
+      const followup = "我已核对四项合成材料，下一步会在群里说明查勘安排。";
+      await advisor.locator("dialog textarea").fill(followup);
+      await button(advisor, "发送跟进结果").click();
+      await shown(customer, followup);
+      await observerData(observer).getByText(followup, { exact: false }).first().waitFor();
+
       await customer.locator("#mobile .composer-input").fill("4S 店喷漆能按原厂件全额报销吗？");
       await customer.locator("#mobile .send").click();
       await shown(customer, "知识不足");

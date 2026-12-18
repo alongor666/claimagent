@@ -785,7 +785,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (role === "customer" && state.joined) {
       const help = state.actions.find(action => action.id === "human");
       const label = state.assigned ? "已接手" : state.handover ? "等待接手" : "转人工";
-      const ask = button(label, () => takeAction(help, ask));
+      const ask = button(label, () => state.v5Enabled ? confirmHandover(ask) : takeAction(help, ask));
       ask.disabled = !help;
       if (help) ask.dataset.action = "human";
       entries.unshift(
@@ -1304,6 +1304,36 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   const retries = new Map();
   const inFlight = new Set();
+
+  function confirmHandover(trigger) {
+    const pane = el("div", "sheet-content");
+    const confirm = button("确认请求理赔管家", async () => {
+      if (confirm.disabled) return;
+      confirm.disabled = true;
+      const key = "human";
+      const payload = retries.get(key) ?? { requestId: crypto.randomUUID(), action: key };
+      retries.set(key, payload);
+      try {
+        const snapshot = await mutate("actions", payload);
+        if (!snapshot.handover) throw new Error("求助结果待核对，请按原请求重试");
+        retries.delete(key);
+        if (current === generation) { sheet.close(); showLatest(); }
+      } catch (error) {
+        if (current !== generation) return;
+        result.textContent = error.message;
+        confirm.disabled = false;
+      }
+    }, "primary");
+    const result = el("p", "muted");
+    result.setAttribute("role", "status");
+    pane.append(el("p", "", "提交后，专属理赔管家将在同一个服务群接手。"),
+      confirm, button("取消", () => sheet.close(), "secondary"), result);
+    sheet.addEventListener("close", () => {
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+      else shortcuts.querySelector('[data-action="human"]')?.focus({ preventScroll: true });
+    }, { once: true });
+    openSheet("请求人工协助", pane);
+  }
 
   async function takeAction(item, trigger, documentKind) {
     const actionKey = documentKind ? item.id + ":" + documentKind : item.id;
