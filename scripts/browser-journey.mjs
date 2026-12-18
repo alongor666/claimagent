@@ -40,7 +40,44 @@ async function capture(page, name) {
   if (dir) await page.screenshot({ path: dir + "/" + name + ".png" });
 }
 
+async function verifyRemovedWorkOrderFocus(worker) {
+  const result = await worker.evaluate(async () => {
+    const { createClaimOverlay } = await import(new URL("claim-overlay.js", location.href).href);
+    const { workOrders } = await import(new URL("work-orders.js", location.href).href);
+    const dialog = document.createElement("dialog");
+    document.body.append(dialog);
+    const overlay = createClaimOverlay(dialog, { background: [] });
+    const submissions = [];
+    const build = records => workOrders({
+      caseId: "SIM-FOCUS", title: "合成焦点验证",
+      improvements: { records, categories: { demo: { label: "合成", action: "回填" } }, evidence: [] },
+    }, () => {}, () => {}, (text, handle) => {
+      const button = document.createElement("button");
+      button.textContent = text;
+      button.onclick = handle;
+      return button;
+    }, { value: "all" }, id => submissions.push(id));
+    const first = { id: "synthetic-a", state: "assigned", category: "demo", dueAt: 0 };
+    const second = { ...first, id: "synthetic-b" };
+    const submit = () => [...dialog.querySelectorAll("button")].find(node => node.textContent === "提交整改回填");
+    try {
+      overlay.open({ title: "案件工单", content: build([first]) });
+      submit().focus();
+      overlay.replaceContent(build([{ ...first, state: "submitted" }, second]));
+      const titleFocused = document.activeElement === dialog.querySelector("h2");
+      document.activeElement.click();
+      return { titleFocused, submissions };
+    } finally {
+      overlay.close();
+      dialog.remove();
+    }
+  });
+  assert.deepEqual(result, { titleFocused: true, submissions: [] },
+    "已回填工单消失后，同名余项不能继承焦点或收到提交动作");
+}
+
 async function verifyShortcuts(customer, worker) {
+  await verifyRemovedWorkOrderFocus(worker);
   const bar = customer.getByRole("navigation", { name: "客户快捷服务" });
   for (const name of ["查看我的案件", "补传资料", "转人工", "群详情", "进度与时间 ›"]) {
     assert.equal(await bar.getByRole("button", { name, exact: true }).count(), 1);

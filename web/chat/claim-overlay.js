@@ -3,11 +3,15 @@ import { el } from "./client.js";
 const focusable = "button, input, select, textarea, a[href], summary, [tabindex]";
 
 function controlKey(node) {
-  const label = node.getAttribute("aria-label")
-    || (node.matches("button, a[href], summary") ? node.textContent.trim() : "");
-  const identity = node.id || node.getAttribute("data-action") || node.getAttribute("data-material")
-    || node.getAttribute("name") || node.getAttribute("href") || label;
+  const identity = node.getAttribute("data-overlay-focus") || node.id || node.getAttribute("data-action")
+    || node.getAttribute("data-material") || node.getAttribute("name") || node.getAttribute("href");
   return identity ? JSON.stringify([node.tagName, node.getAttribute("type"), identity]) : null;
+}
+
+function uniqueControl(content, key) {
+  if (!key) return null;
+  const matches = [...content.querySelectorAll(focusable)].filter(node => controlKey(node) === key);
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export function createClaimOverlay(dialog, { background, fallbackFocus }) {
@@ -96,12 +100,13 @@ export function createClaimOverlay(dialog, { background, fallbackFocus }) {
     const active = document.activeElement;
     const hadFocus = previous.contains(active);
     const key = hadFocus ? controlKey(active) : null;
+    const sameControl = uniqueControl(previous, key) === active ? uniqueControl(content, key) : null;
     previous.replaceWith(content);
     layer.content = content;
     if (hadFocus) {
-      const matches = key ? [...content.querySelectorAll(focusable)].filter(node =>
-        !node.matches(":disabled, [aria-disabled='true']") && node.getClientRects().length && controlKey(node) === key) : [];
-      (matches.length === 1 ? matches[0] : dialog.querySelector("h2"))?.focus({ preventScroll: true });
+      const visible = sameControl && !sameControl.matches(":disabled, [aria-disabled='true']")
+        && sameControl.getClientRects().length;
+      (visible ? sameControl : dialog.querySelector("h2"))?.focus({ preventScroll: true });
     }
   }
 

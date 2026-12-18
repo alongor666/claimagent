@@ -107,6 +107,7 @@ export function materials(state, submit, send) {
     const prompts = el("div", "action-grid");
     for (const text of ["照片要怎么拍？", "我还要补什么资料？"]) {
       const question = el("button", "btn btn--secondary", text);
+      question.dataset.overlayFocus = text;
       question.onclick = () => send(text);
       prompts.append(question);
     }
