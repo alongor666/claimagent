@@ -18,6 +18,7 @@ import type {
 } from "../../core/ports";
 import { applyJourneyAction, getJourney, journeySnapshot, registerAdapterPromise } from "../../group/journey";
 import { lookup } from "../../group/knowledge";
+import { v3Packs } from "../../group/v3-packs";
 import { filterOutbound } from "../../group/outbound-filter";
 import {
   appendAuditLog,
@@ -32,6 +33,7 @@ import { resolveIdentity, type PlatformSession } from "../../group/v3-access-ide
 const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
 
 /** 合成示范合作修理厂清单（仅演练态提供，明确标注 synthetic: true）。 */
+export const DEMO_PARTNER_SHOP_VERSION = "synthetic-shops-1";
 const DEMO_PARTNER_SHOPS: ReadonlyArray<RepairShopCandidate> = [
   {
     shopId: "SHOP-SYN-01",
@@ -182,6 +184,8 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
             !journey?.events.some((e) => e.key === "humanReply"),
         ),
         payoutReceiptConfirmed: Boolean(journey?.events.some((e) => e.key === "receipt")),
+        v5: journey?.stopAfterIntakeConfirmation !== undefined,
+        closed: Boolean(journey?.events.some(event => event.key === "closed")),
         pendingWorkOrders: (jSnap?.workOrders ?? [])
           .filter((item) => item.status === "active" || item.status === "waiting")
           .map((item) => ({
@@ -209,8 +213,11 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
       ];
     },
 
-    listPartnerRepairShops(): RepairShopCandidate[] {
-      return [...DEMO_PARTNER_SHOPS];
+    listPartnerRepairShops(roomId): RepairShopCandidate[] {
+      const journey = getJourney(roomId);
+      if (journey?.stopAfterIntakeConfirmation === undefined) return [...DEMO_PARTNER_SHOPS];
+      const model = journey.packId ? v3Packs[journey.packId]?.v5?.packFacts.vehicleModel : undefined;
+      return model ? DEMO_PARTNER_SHOPS.filter(shop => shop.brands.some(brand => model.includes(brand))) : [];
     },
 
     executeAction(request: CoreActionRequest): CoreActionReceipt {
@@ -218,6 +225,18 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
       if (!room) return { ok: false, detail: "案件专项群不存在" };
       if (room.caseId !== request.caseId) {
         return { ok: false, detail: "案件编号与专项群归属不一致" };
+      }
+      if (request.kind === "schedule_repair_referral" && getJourney(request.roomId)?.stopAfterIntakeConfirmation !== undefined) {
+        const journey = getJourney(request.roomId);
+        const shopIds = request.params.shopIds;
+        const candidates = this.listPartnerRepairShops(request.roomId);
+        if (!room.assessmentApproved || room.agentMode !== "active" || journey?.events.some(event => event.key === "closed") ||
+            !Array.isArray(shopIds) || !shopIds.length || shopIds.some(id => !candidates.some(shop => shop.shopId === id))) {
+          return { ok: false, skipped: true, detail: "本案状态或车型不满足合成网点跟进登记条件" };
+        }
+        appendAuditLog({ roomId: room.id, category: "hitl", ruleId: "CORE_ACTION_SCHEDULE_REPAIR_REFERRAL",
+          effect: "executed", summary: "已登记合成网点跟进", detail: { operatorId: request.operatorId, shopIds } });
+        return { ok: true, detail: "已登记合成网点跟进" };
       }
       if (request.kind === "urge_work_order" && request.params.source === "sla_overdue") {
         try {

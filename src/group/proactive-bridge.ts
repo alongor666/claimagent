@@ -80,6 +80,8 @@ export function reconcileProactiveTriggers(
   const rooms = db.prepare(`
     SELECT rooms.id AS roomId, rooms.case_id AS caseId
     FROM group_journeys AS journeys JOIN group_rooms AS rooms ON rooms.id = journeys.room_id
+    LEFT JOIN group_v3_rooms AS assignment ON assignment.room_id = rooms.id
+    WHERE assignment.room_id IS NULL OR assignment.active = 1
   `).all() as Array<{ roomId: string; caseId: string }>;
   for (const { roomId, caseId } of rooms) {
     let run: ReturnType<typeof getJourney>;

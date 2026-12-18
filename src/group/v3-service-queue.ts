@@ -1,14 +1,16 @@
 // 每群最多一个在途调用和一个待处理问题。新问题替换同群排队项并移至队尾。
-type Pending = {
-  start: (signal: AbortSignal) => Promise<string | null>;
-  resolve: (text: string | null) => void;
+type Pending<T> = {
+  start: (signal: AbortSignal) => Promise<T | null>;
+  resolve: (text: T | null) => void;
   deadline: number;
   timer: ReturnType<typeof setTimeout>;
 };
 
-export function createAnswerQueue() {
+export function createAnswerQueue<T = string>(
+  onDiscard: (reason: "timeout" | "replaced" | "failed") => T | null = () => null,
+) {
   const running = new Set<string>();
-  const waiting = new Map<string, Pending>();
+  const waiting = new Map<string, Pending<T>>();
   let minute = -1;
   let calls = 0;
   let wake: ReturnType<typeof setTimeout> | undefined;
@@ -29,15 +31,15 @@ export function createAnswerQueue() {
       waiting.delete(roomId);
       if (now >= task.deadline) {
         clearTimeout(task.timer);
-        task.resolve(null);
+        task.resolve(onDiscard("timeout"));
         continue;
       }
       running.add(roomId);
       calls++;
       const signal = AbortSignal.timeout(task.deadline - now);
       void task.start(signal).then(
-        text => task.resolve(Date.now() < task.deadline ? text : null),
-        () => task.resolve(null),
+        text => task.resolve(Date.now() < task.deadline ? text : onDiscard("timeout")),
+        () => task.resolve(onDiscard("failed")),
       ).finally(() => {
         clearTimeout(task.timer);
         running.delete(roomId);
@@ -46,16 +48,16 @@ export function createAnswerQueue() {
     }
   }
 
-  return (roomId: string, start: Pending["start"]) => new Promise<string | null>(resolve => {
+  return (roomId: string, start: Pending<T>["start"]) => new Promise<T | null>(resolve => {
     const prior = waiting.get(roomId);
     if (prior) {
       clearTimeout(prior.timer);
-      prior.resolve(null);
+      prior.resolve(onDiscard("replaced"));
       waiting.delete(roomId);
     }
     const timer = setTimeout(() => {
       if (waiting.get(roomId)?.timer === timer) waiting.delete(roomId);
-      resolve(null);
+      resolve(onDiscard("timeout"));
     }, 8000);
     waiting.set(roomId, { start, resolve, deadline: Date.now() + 8000, timer });
     drain();

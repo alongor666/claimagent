@@ -136,6 +136,7 @@ export function sendCustomerSafeMessage(
     replyToId?: string | null;
     clientTxnId?: string | null;
     mediaIds?: string[];
+    senderStandIn?: Parameters<typeof appendMessage>[0]["senderStandIn"];
   },
 ): { ok: true; message: GroupMessage } | { ok: false; ruleId: string; reason: string; matched?: string } {
   if (input.senderRole === "agent" && room.agentMode === "human_takeover") {
@@ -190,6 +191,7 @@ export function sendCustomerSafeMessage(
     clientTxnId: input.clientTxnId,
     senderRole: input.senderRole,
     senderName: input.senderName,
+    senderStandIn: input.senderStandIn,
     agentKind: input.agentKind,
     visibility: "all",
     kind: input.card ? "card" : input.mediaIds?.length ? "image" : "text",
@@ -540,7 +542,7 @@ export function handleCustomerPreferenceChange(
   return getRoom(roomId)!;
 }
 
-export function triggerHumanTakeover(roomId: string, triggerReason: string): GroupRoomRecord {
+export function triggerHumanTakeover(roomId: string, triggerReason: string, replyToId?: string): GroupRoomRecord {
   const room = getRoom(roomId);
   if (!room) throw new Error("room not found");
 
@@ -560,6 +562,8 @@ export function triggerHumanTakeover(roomId: string, triggerReason: string): Gro
     senderRole: "system",
     senderName: CARE_AGENT_NAME,
     agentKind: "care",
+    replyToId,
+    senderStandIn: replyToId ? "real" : undefined,
     card: {
       type: "handover_notice",
       title: "已发出人工接手请求",

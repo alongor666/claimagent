@@ -929,7 +929,7 @@ it("R6 服务端样例拒绝外部 PNG、未知样例及类别错配，读回核
   const modified = Buffer.concat([image.subarray(0, -12), length, chunkBody, crc, image.subarray(-12)]);
   expect(() => media({ buffer: modified })).toThrow("不接受调用方字节");
   for (const patch of [
-    { sampleId: "not-generated" }, { assetKind: "closeup_glare" }, { sampleId: "panorama", assetKind: "panorama" },
+    { sampleId: "not-generated" }, { assetKind: "closeup_glare" }, { sampleId: "clear", assetKind: "panorama" },
   ]) expect(() => media(patch)).toThrow("批准依据无效");
   expect(count("group_media")).toBe(0);
 
@@ -947,6 +947,17 @@ it("R6 服务端样例拒绝外部 PNG、未知样例及类别错配，读回核
       .run(data, JSON.stringify({ syntheticVerification: { ...verified.verification, ...patch } }), id);
     expect(verify()).toBeNull();
   }
+});
+
+it("现场全景独立保存并核验，不能复用清晰或反光近照的字节", () => {
+  const panorama = media({ sampleId: "panorama", assetKind: "panorama" });
+  const closeup = media();
+  message("customer", { mediaIds: [panorama, closeup] });
+  const verified = verifyStoredMediaSyntheticIntegrity(roomId, panorama, undefined, db);
+  expect(verified?.verification).toMatchObject({ assetKind: "panorama", sampleId: "panorama" });
+  expect(verified?.data).toEqual(samplePng("panorama"));
+  expect(verified?.data.equals(samplePng("clear"))).toBe(false);
+  expect(verified?.data.equals(samplePng("glare"))).toBe(false);
 });
 
 it("服务器合成媒体须同房公开绑定且字节完整，篡改后拒绝", () => {
