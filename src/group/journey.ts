@@ -521,12 +521,13 @@ function welcomeMessage(run: Journey, needsHandover: boolean): string {
 
 function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: string, mediaIds?: string[],
   source?: Simulation): { ok: boolean; messageId?: string } {
+  const run = getJourney(room.id);
   if (role === "customer") {
     const { message } = appendMessage({ roomId: room.id, senderRole: role, senderName: room.customerName,
-      body, clientTxnId: requestId, mediaIds });
+      body, clientTxnId: requestId, mediaIds, senderStandIn: run?.stopAfterIntakeConfirmation === undefined ? undefined
+        : source === "客户代演" ? "customer_stand_in" : "real" });
     return { ok: true, messageId: message.id };
   }
-  const run = getJourney(room.id);
   if (role === "adjuster" && run?.stopAfterIntakeConfirmation !== undefined && isConcreteRepairRecommendation(body)) {
     return reject(422, "具体维修网点推荐须经核准并由正式推修提案发送");
   }
@@ -583,14 +584,14 @@ function makeBill(scenario: Scenario) {
 function addPhoto(room: GroupRoomRecord, data: unknown, label: string, source?: Simulation) {
   // 代演只记合成资料提交事件，不伪造用户媒体或外部上传回执。
   if (source === "客户代演") {
-    post(room, "customer", label + "（合成资料示意）");
+    post(room, "customer", label + "（合成资料示意）", undefined, undefined, source);
     return;
   }
   if (typeof data !== "string" || data.length > 850_000 || !data.startsWith("data:image/")) {
     return reject(400, "请在演练页面生成并发送合成照片");
   }
   const image = saveMedia({ roomId: room.id, uploaderRole: "customer", buffer: Buffer.from(data.split(",")[1] ?? "", "base64") });
-  post(room, "customer", label, undefined, [image.id]);
+  post(room, "customer", label, undefined, [image.id], source);
 }
 
 function saveIntakePhoto(room: GroupRoomRecord, sampleId: "panorama" | "clear" | "glare", source?: Simulation): IntakePhoto {
@@ -816,7 +817,8 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     if (action !== "humanReply") record(run, action, role, requestId);
     const body = run.singleCaseRehearsal && action === "approved" ? "线上核准已完成，可以选择维修机构。" : publicMessages[action];
     if (body && !(action === "photoConfirmed" && (run.stopAfterIntakeConfirmation || run.singleCaseRehearsal))) {
-      post(room, role === "customer" ? role : "system", mark + body, action === "closed" ? requestId : undefined);
+      post(room, role === "customer" ? role : "system", mark + body, action === "closed" ? requestId : undefined,
+        undefined, source);
     }
 
     const single = run.singleCaseDetails;
@@ -842,7 +844,7 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
       case "supervisor":
       case "low":
         post(room, source === "后台模拟" ? "system" : role, mark +
-          (single && action === "firstReply" ? "您好，我是本案的理赔管家安心。" : "") + note);
+          (single && action === "firstReply" ? "您好，我是本案的理赔管家安心。" : "") + note, undefined, undefined, source);
         break;
       case "humanClaim":
         if (run.stopAfterIntakeConfirmation !== undefined) run.claimedAdjuster = currentV5Adjuster(roomId);
@@ -942,7 +944,9 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
             reject(409, "须核实同案现场全景及一张清晰受损近照");
           }
           panorama.confirmedAt = closeup.confirmedAt = Date.now();
-          if (run.stopAfterIntakeConfirmation || single) post(room, "system", "现场全景和受损近照已核实，请提交两项合成证件。");
+          if (run.stopAfterIntakeConfirmation || single) {
+            post(room, "system", "现场全景和受损近照已核实，请提交两项合成证件。", undefined, undefined, source);
+          }
         }
         break;
       case "submitIntakeDocs":
