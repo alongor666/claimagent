@@ -48,7 +48,7 @@
 .live-guide li + li { margin-top: .25em; }
 .live-stage .v4-rehearsal-boundary { font-size: var(--ca-compact); }
 #live-mirror { display: flex; flex: 1; min-height: 0; flex-direction: column; }
-@media (min-width: 901px) {
+@media (901px <= width < 1024px) {
   #live-mirror .claim-live-mirror {
     flex: 1;
     min-height: 0;
@@ -57,4 +57,7 @@
   #live-mirror .claim-live-grid {
     width: min(100%, calc(3 * min(27rem, max(0px, 100cqh - 5.25rem) * 78 / 163.4) + 2 * var(--gap)));
   }
+}
+@media (min-width: 1024px) {
+  .v4-live-mode { padding-inline: var(--stage-gutter); }
 }
