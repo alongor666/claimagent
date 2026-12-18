@@ -61,7 +61,9 @@ function classify(pr, policy) {
 }
 
 // receipt 绑定可信侧的当前取证轮次，ownerReview 为完整平台取证中的有效所有者评审。
-export function evaluateOwnerHandoff({ pr, policy, receipt, now, intent }) {
+export function evaluateOwnerHandoff(input) {
+  if (!input || typeof input !== "object") return "blocked";
+  const { pr, policy, receipt, now, intent } = input;
   if (!pr || !policy || !isId(policy.repositoryId) || pr.repositoryId !== policy.repositoryId ||
       !isId(pr.number) || pr.baseRef !== "main" || !isSha(pr.base) || !isSha(pr.head) ||
       pr.state !== "OPEN" || pr.draft !== false) return "blocked";
@@ -77,8 +79,9 @@ export function evaluateOwnerHandoff({ pr, policy, receipt, now, intent }) {
   if (!review || !isId(review.id) || review.authorId !== policy.ownerId || review.authorType !== "User" ||
       review.state !== "APPROVED" || review.commit !== pr.head) return "blocked";
 
+  // 平台时间相等时无法证明评审晚于本轮取证开始。
   if (!receipt || ![now, receipt.openedAt, receipt.expiresAt, review.submittedAt].every(isId) ||
-      review.submittedAt < receipt.openedAt || review.submittedAt > now || now >= receipt.expiresAt ||
+      review.submittedAt <= receipt.openedAt || review.submittedAt > now || now >= receipt.expiresAt ||
       !isId(pr.generation) || !isDigest(pr.evidenceDigest)) return "blocked";
 
   const binding = {

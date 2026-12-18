@@ -96,6 +96,10 @@ test.each(["app-merge", "owner-api", "merge-queue", "auto-merge", undefined])("�
   expect(evaluateOwnerHandoff({ ...fixture(), intent })).toBe("blocked");
 });
 
+test.each([undefined, null])("缺少顶层证据 %s 时阻断", input => {
+  expect(evaluateOwnerHandoff(input)).toBe("blocked");
+});
+
 test.each([
   ["不全的文件清单", input => input.pr.changedFiles++],
   ["重复文件名", input => {
@@ -118,6 +122,7 @@ test.each([
   ["评审读数不全", input => input.pr.reviewReadComplete = false],
   ["评审基于旧提交", input => input.pr.ownerReview.commit = base],
   ["评审早于取证轮次", input => input.pr.ownerReview.submittedAt = 99],
+  ["评审时间与取证轮次开始时间相同", input => input.pr.ownerReview.submittedAt = input.receipt.openedAt],
   ["评审时间晚于当前时间", input => input.pr.ownerReview.submittedAt = 121],
   ["交接到期", input => input.now = input.receipt.expiresAt],
   ["另一 PR 共用同一提交", input => input.pr.number++],
