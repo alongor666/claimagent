@@ -43,6 +43,9 @@ jobs:
       - name: Governance gate
         run: python3 scripts/check-governance.py
 
+      - name: Mirror access contract
+        run: node scripts/verify-mirror-contract.mjs
+
       - name: Install Chromium
         env:
           PLAYWRIGHT_SKIP_BROWSER_GC: "1"
