@@ -2,6 +2,8 @@ import type { CaseFacts, Decision, PhotoMeta, Track } from "../types";
 
 export type GroupRole = "adjuster" | "customer";
 export type SenderRole = "adjuster" | "customer" | "agent" | "system";
+export type MessageStandInSource = "real" | "customer_stand_in" | "adjuster_stand_in" | "backend_sim" | "unknown";
+export type CustomerStandInSource = "real" | "customer_stand_in" | "unknown";
 export type AgentKind = "care" | "orchestrator" | "survey" | "repair";
 export type MessageVisibility = "all" | "internal";
 export type MessageKind = "text" | "image" | "card";
@@ -23,6 +25,122 @@ export type AuditCategory =
   | "fuse"
   | "hitl"
   | "finance";
+
+export type FeedbackSentiment = "up" | "down";
+
+export interface MessageFeedbackRecord {
+  id: string;
+  roomId: string;
+  messageId: string;
+  actorRole: "customer";
+  targetSenderRole: "agent" | "adjuster";
+  sentiment: FeedbackSentiment | null;
+  comment: string;
+  version: number;
+  actorStandIn: CustomerStandInSource;
+  messageStandIn: MessageStandInSource;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SubmitMessageFeedbackInput {
+  roomId: string;
+  messageId: string;
+  requestId: string;
+  sentiment?: FeedbackSentiment | null;
+  comment?: string;
+  expectedVersion?: number;
+  actorStandIn: CustomerStandInSource;
+}
+
+export type SubmitMessageFeedbackOutcome =
+  | { ok: true; idempotentReplay: boolean; feedback: MessageFeedbackRecord }
+  | {
+      ok: false;
+      status: number;
+      code: "ROOM_NOT_FOUND" | "MESSAGE_NOT_FOUND" | "FORBIDDEN_TARGET" | "INVALID_INPUT"
+        | "IDEMPOTENCY_CONFLICT" | "FEEDBACK_VERSION_CONFLICT";
+      message: string;
+    };
+
+export type QuestionResolutionType =
+  | "pending" | "chitchat" | "case_fact" | "knowledge_auto" | "knowledge_gap_handoff"
+  | "repair_inquiry" | "explicit_handover" | "takeover_assist" | "expired";
+export type KnowledgeSourceKind = "local" | "synthetic" | "broken_local" | "none";
+export type KnowledgeLayerKind = "handbook" | "survey";
+
+export interface QuestionResolutionRecord {
+  roomId: string;
+  customerMessageId: string;
+  domainEventId: string;
+  referenceMessageId: string;
+  resolutionType: QuestionResolutionType;
+  reason: string | null;
+  questionExcerpt: string;
+  knowledgeSource: KnowledgeSourceKind;
+  knowledgeVersion: string | null;
+  citationTopic: string | null;
+  citationRef: string | null;
+  citationLayer: KnowledgeLayerKind | null;
+  replyMessageId: string | null;
+  handoffMessageId: string | null;
+  handoffEventAt: number | null;
+  proposalId: string | null;
+  humanReplyMessageId: string | null;
+  actorStandIn: CustomerStandInSource;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CreatePendingQuestionInput {
+  roomId: string;
+  customerMessageId: string;
+  domainEventId: string;
+  referenceMessageId?: string;
+  questionExcerpt: string;
+  actorStandIn: CustomerStandInSource;
+  createdAt?: number;
+}
+
+export interface SettleQuestionResolutionInput {
+  roomId: string;
+  customerMessageId: string;
+  resolutionType: Exclude<QuestionResolutionType, "pending">;
+  reason?: string | null;
+  knowledgeSource?: KnowledgeSourceKind;
+  knowledgeVersion?: string | null;
+  citationTopic?: string | null;
+  citationRef?: string | null;
+  citationLayer?: KnowledgeLayerKind | null;
+  replyMessageId?: string | null;
+  handoffMessageId?: string | null;
+  handoffEventAt?: number | null;
+  proposalId?: string | null;
+  updatedAt?: number;
+}
+
+export interface LinkHumanReplyInput {
+  roomId: string;
+  humanReplyMessageId: string;
+  replyAt: number;
+  targetCustomerMessageId?: string;
+}
+
+export type SyntheticMediaSource = "server_generated_sample" | "managed_synthetic_manifest";
+export type SyntheticMediaAssetKind = "panorama" | "closeup_glare" | "closeup_clear";
+
+export interface SyntheticMediaVerification {
+  source: SyntheticMediaSource;
+  assetKind: SyntheticMediaAssetKind;
+  sampleId: string;
+  contentSha256: string;
+  verifiedByServer: true;
+}
+
+export type GroupMediaMeta = PhotoMeta & {
+  decision?: Decision;
+  syntheticVerification?: SyntheticMediaVerification;
+};
 
 export interface ClaimCardAction {
   id: string;
@@ -69,6 +187,7 @@ export interface GroupMessage {
   roomId: string;
   clientTxnId: string | null;
   senderRole: SenderRole;
+  senderStandIn?: MessageStandInSource;
   senderName: string;
   agentKind: AgentKind | null;
   visibility: MessageVisibility;
@@ -80,7 +199,7 @@ export interface GroupMessage {
   mediaMeta?: Array<{
     id: string;
     mimeType: string;
-    meta?: PhotoMeta & { decision?: Decision };
+    meta?: GroupMediaMeta;
   }>;
   recalledAt: number | null;
   createdAt: number;
