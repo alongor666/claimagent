@@ -10,9 +10,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { GroupRealtimeHub } from "../src/group/realtime";
 
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
+const identityProbe = vi.hoisted(() => ({ onResolve: undefined as undefined | (() => void) }));
 vi.mock("../src/group/v3-access-identity", async () => ({
   ...await vi.importActual<typeof import("../src/group/v3-access-identity")>("../src/group/v3-access-identity"),
-  resolveIdentity: async (_: unknown, cookie?: string) => cookie?.split("=")[1] ?? null,
+  resolveIdentity: async (_: unknown, cookie?: string) => {
+    const hook = identityProbe.onResolve;
+    identityProbe.onResolve = undefined;
+    await Promise.resolve();
+    hook?.();
+    return cookie?.split("=")[1] || null;
+  },
 }));
 
 const demo = Array.from({ length: 10 }, (_, i) => {
@@ -885,4 +892,138 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         reason: "batch_deactivated", replyMessageId: null });
     }, true, false);
   });
+});
+
+describe("V5 只读观察与逐条评价", () => {
+  it("局限在活动授权交集，异步撤权立即生效，观察零写入，评价版本与证据一致", async () => {
+    const batch = "synthetic-v5-observation";
+    const mode = { managerMode: "regular" };
+    const access = (packs?: string[], observer = "observer") => writeFileSync(managerPath, JSON.stringify({
+      batch, managerHashes: ["observer", "manager", "c02"].map(managerHash),
+      session: { socketPath: join(dir, "platform.sock"), path: "/session", cookie: "example" },
+      ...(packs && { mirrorAccess: { observerHashes: [managerHash(observer)], packs } }),
+    }), { mode: 0o600 });
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+    access(["02"]);
+    await verify(batch, demo.slice(0, 2), async call => {
+      const mirror = "v3/quality?view=mirror&pack=02";
+      const recap = "v3/quality?view=recap";
+      const db = appStore.getDb();
+      const row = db.prepare("SELECT room_id FROM group_v3_rooms WHERE batch=? AND pack_id='02'").get(batch);
+      const roomId = String(row?.room_id);
+      const endpoint = "journeys/" + roomId;
+      const session = "v3/rooms/" + roomId + "/session";
+      const { token } = await call("c02", session, { body: {} });
+      const { token: staff } = await call("a02", session, { body: {} });
+      const action = (who: string, token: string, action: string) => call(who, endpoint + "/actions", {
+        token, body: { action, requestId: crypto.randomUUID() },
+      });
+      await action("c02", token, "contacted");
+      await action("a02", staff, "groupCreated");
+      await action("c02", token, "joined");
+      await call("", mirror, { ...mode, status: 401 });
+      await call("manager", mirror, { ...mode, status: 403 });
+      await call("observer", mirror, { status: 403 });
+      await call("observer", mirror.replace("02", "01"), { ...mode, status: 403 });
+      await call("observer", mirror + "&pack=02", { ...mode, status: 400 });
+      await call("observer", recap + "&extra=02", { ...mode, status: 400 });
+      await call("observer", mirror, { ...mode, body: {}, status: 405 });
+      identityProbe.onResolve = () => access(["01"]);
+      await call("observer", mirror, { ...mode, status: 403 });
+      access(["02"], "c02");
+      await call("c02", mirror, { ...mode, status: 403 });
+      access(["02"]);
+
+      const append = (body: string, senderRole: "agent" | "adjuster" = "agent") => group.appendMessage({
+        roomId, senderRole, senderName: "合成参与者", body, senderStandIn: "real",
+      }).message.id;
+      const ai = append("示例答复甲");
+      const advisor = append("示例答复乙", "adjuster");
+      const marker = "合成岗位限定正文";
+      const internal = group.appendMessage({ roomId, senderRole: "agent", senderName: "岗位助手",
+        visibility: "internal", kind: "card", card: {
+          type: "internal_alert", title: "岗位知识参考", rows: [{ label: "手册 · 示例 · SYN-01", value: marker }],
+        } }).message.id;
+      const historical = append(marker);
+      const old = append("到期的示例正文");
+      db.prepare("UPDATE group_messages SET created_at=? WHERE id=?").run(Date.now() - 31 * 86400_000, old);
+
+      const request = { messageId: ai, requestId: crypto.randomUUID(), sentiment: "up", comment: "示例评价" };
+      const feedback = endpoint + "/feedback";
+      const first = await call("c02", feedback, { token, body: request });
+      expect(first.feedback).toMatchObject({ version: 1, actorStandIn: "real", messageStandIn: "real" });
+      const revised = { ...request, requestId: crypto.randomUUID(), sentiment: "down", expectedVersion: 1 };
+      const second = await call("c02", feedback, { token, body: revised });
+      expect(second.feedback.version).toBe(2);
+      expect(await call("c02", feedback, { token, body: request })).toMatchObject({
+        idempotentReplay: true, feedback: { version: 1, sentiment: "up" },
+      });
+      expect((await call("c02", feedback, { token, body: { ...request, sentiment: "down" }, status: 409 })).code)
+        .toBe("IDEMPOTENCY_CONFLICT");
+      expect((await call("c02", feedback, { token, body: { ...revised, requestId: crypto.randomUUID() }, status: 409 })).code)
+        .toBe("FEEDBACK_VERSION_CONFLICT");
+      await call("c01", feedback, { token, body: request, status: 403 });
+      await call("a02", feedback, { token: staff, body: request, status: 403 });
+      await call("c02", feedback, { token, body: { ...request, messageId: internal }, status: 403 });
+      await call("c02", feedback, { token, body: { messageId: advisor, requestId: crypto.randomUUID(), comment: "独立示例评价" } });
+
+      const media = group.saveVerifiedSyntheticMedia({ roomId, uploaderRole: "customer", source: "server_generated_sample",
+        sampleId: "panorama", assetKind: "panorama" });
+      group.appendMessage({ roomId, senderRole: "customer", senderName: "示例客户", mediaIds: [media.id], kind: "image" });
+      const mediaRoute = "v3/mirror/media/" + media.id + "?pack=02";
+      const bytes = await call("observer", mediaRoute, mode);
+      const ordinary = group.saveMedia({ roomId, uploaderRole: "customer", buffer: bytes });
+      group.appendMessage({ roomId, senderRole: "customer", senderName: "示例客户", mediaIds: [ordinary.id], kind: "image" });
+      await call("observer", "v3/mirror/media/" + ordinary.id + "?pack=02", { ...mode, status: 404 });
+      const changes = db.prepare("SELECT total_changes() AS changes").get()?.changes;
+      const projection = await call("observer", mirror, mode);
+      expect(Object.keys(projection.customerPane).sort()).toEqual(["displayName", "messages", "progress", "timer"]);
+      expect(projection.customerPane.messages).toContainEqual(expect.objectContaining({
+        id: historical, body: null, redactedReason: "content_blocked",
+      }));
+      expect(projection.customerPane.messages).toContainEqual(expect.objectContaining({
+        id: old, body: null, redactedReason: "retention_expired",
+      }));
+      expect(JSON.stringify(projection)).not.toContain(marker);
+      expect(JSON.stringify(projection)).not.toContain(ordinary.id);
+      expect(JSON.stringify(projection)).not.toContain(internal);
+      const summary = await call("observer", recap, mode);
+      const independent = db.prepare(`SELECT COUNT(m.id) AS eligible, COUNT(f.id) AS rated,
+        SUM(f.sentiment='up') AS up, SUM(f.sentiment='down') AS down, SUM(length(f.comment)>0) AS comments
+        FROM group_messages m LEFT JOIN group_message_feedback f ON m.room_id=f.room_id AND m.id=f.message_id
+        WHERE m.room_id=? AND m.visibility='all' AND m.recalled_at IS NULL AND m.sender_role IN ('agent','adjuster')`).get(roomId)!;
+      expect(summary).toMatchObject({ packs: ["02"],
+        feedbackCoverage: { numerator: independent.rated, denominator: independent.eligible },
+        feedbackCounts: { up: independent.up, down: independent.down, comments: independent.comments },
+        knowledgeDirect: { numerator: 0, denominator: 0, rate: null },
+        knowledgeGaps: { count: 0, denominator: 0 }, claimTime: { count: 0, totalMs: 0, avgMs: null },
+        replyTime: { count: 0, totalMs: 0, avgMs: null }, longestWait: { count: 0, maxMs: null },
+        proposals: { total: 0 }, repair: { surveyed: 0, prepared: 0, confirmed: 0, executedCount: 0, skippedCount: 0, denominator: 1 },
+      });
+      expect(db.prepare("SELECT total_changes() AS changes").get()?.changes).toBe(changes);
+      db.prepare("UPDATE group_media SET data=? WHERE id=?").run(Buffer.concat([bytes, Buffer.from([0])]), media.id);
+      await call("observer", mediaRoute, { ...mode, status: 404 });
+      access();
+      await call("observer", mediaRoute, { ...mode, status: 403 });
+
+      const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+      const { execFileSync } = await import("node:child_process");
+      const extracted = join(dir, "v5-retention-copy.db");
+      db.prepare("UPDATE group_v3_rooms SET active=0 WHERE room_id=?").run(roomId);
+      db.prepare("VACUUM INTO ?").run(extracted);
+      const cleanup = (...args: string[]) => JSON.parse(execFileSync(process.execPath,
+        ["scripts/cleanup-v5-retention.mjs", extracted, ...args], { encoding: "utf8" }));
+      expect(cleanup()).toMatchObject({ applied: false, counts: { feedbackComments: 2, feedbackReceipts: 3 } });
+      expect(cleanup("--apply")).toMatchObject({ applied: true, counts: { feedbackComments: 2, feedbackReceipts: 3 } });
+      expect(cleanup()).toMatchObject({ counts: { publicMessages: 0, questionExcerpts: 0, feedbackComments: 0, feedbackReceipts: 0 } });
+      const cleaned = new DatabaseSync(extracted);
+      try {
+        expect(cleaned.prepare("SELECT comment, version FROM group_message_feedback WHERE message_id=?").get(ai))
+          .toMatchObject({ comment: "（原话已清理）", version: 2 });
+      } finally {
+        cleaned.close();
+      }
+      await call("c02", feedback, { token, body: request, status: 403 });
+    }, true, true);
+  }, 15000);
 });

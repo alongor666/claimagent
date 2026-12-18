@@ -14,6 +14,7 @@ interface Access {
   batch: string;
   managerHashes: string[];
   session: PlatformSession;
+  mirrorAccess?: unknown;
 }
 
 function readAccess(path: string | undefined, batch: string | undefined): Access | null {
@@ -74,29 +75,60 @@ function snapshot(batch: string, actor: string) {
   };
 }
 
-export async function managerQuality(req: Request, res: Response, batch: string | undefined) {
-  const unavailable = () => res.status(403).json({ error: "当前会话无法查看实时管理数据" });
-  // 由受信任的回环代理覆盖该标记。缺标和体验态均关闭经理入口。
+function mirrorGrant(access: Access) {
+  const value = access.mirrorAccess;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { observerHashes, packs } = value as { observerHashes?: unknown; packs?: unknown };
+  if (Object.keys(value).some(key => key !== "observerHashes" && key !== "packs") ||
+      !Array.isArray(observerHashes) || !observerHashes.length || observerHashes.length > 32 ||
+      observerHashes.some(hash => typeof hash !== "string" || !access.managerHashes.includes(hash)) ||
+      new Set(observerHashes).size !== observerHashes.length ||
+      (packs !== undefined && (!Array.isArray(packs) || !packs.length ||
+        packs.some(pack => typeof pack !== "string" || !Object.hasOwn(v3Packs, pack)) ||
+        new Set(packs).size !== packs.length))) return null;
+  return { observerHashes: observerHashes as string[], packs: packs as string[] | undefined };
+}
+
+export async function authenticateManagerRequest(req: Request, res: Response,
+  getBatch: () => string | undefined, mode: "manager" | "mirror") {
+  const unavailable = () => {
+    res.status(403).json({ error: "当前会话无法查看实时管理数据" });
+    return null;
+  };
   const bind = process.env.HOST ?? "127.0.0.1";
-  if (!["127.0.0.1", "::1"].includes(bind) || req.headers["x-claim-platform-mode"] !== "regular") return void unavailable();
+  if (!["127.0.0.1", "::1"].includes(bind) || req.headers["x-claim-platform-mode"] !== "regular") return unavailable();
+  const batch = getBatch();
   const path = process.env.CLAIM_V3_MANAGER_CONFIG;
   const access = readAccess(path, batch);
-  if (!access || !access.managerHashes.length || !batch) return void unavailable();
+  if (!access?.managerHashes.length || !batch || (mode === "mirror" && !mirrorGrant(access))) return unavailable();
   let name: string | null;
   try {
     name = await resolveIdentity(access.session, req.headers.cookie, true);
   } catch {
-    return void res.status(503).json({ error: "平台会话核验暂不可用" });
+    res.status(503).json({ error: "平台会话核验暂不可用" });
+    return null;
   }
-  if (!name) return void res.status(401).json({ error: "请使用已完成设密的普通平台会话" });
+  if (!name) {
+    res.status(401).json({ error: "请使用已完成设密的普通平台会话" });
+    return null;
+  }
   const actor = createHash("sha256").update(name).digest("hex");
-  // 等待会话核验期间，名单、批次或校验端点可能已经撤销。
-  const current = readAccess(path, batch);
-  if (!current?.managerHashes.includes(actor) || current.session.path !== access.session.path ||
-      current.session.cookie !== access.session.cookie || current.session.socketPath !== access.session.socketPath ||
+  const current = readAccess(process.env.CLAIM_V3_MANAGER_CONFIG, getBatch());
+  if (batch !== getBatch() || !current?.managerHashes.includes(actor) ||
+      current.session.path !== access.session.path || current.session.cookie !== access.session.cookie ||
+      current.session.socketPath !== access.session.socketPath ||
       getDb().prepare("SELECT 1 FROM group_v3_rooms WHERE active=1 AND (customer=? OR adjuster=?)").get(actor, actor)) {
-    return void unavailable();
+    return unavailable();
   }
+  const grant = mode === "mirror" ? mirrorGrant(current) : null;
+  if (mode === "mirror" && !grant?.observerHashes.includes(actor)) return unavailable();
+  return { batch, actor, packs: grant?.packs };
+}
+
+export async function managerQuality(req: Request, res: Response, getBatch: () => string | undefined) {
+  const principal = await authenticateManagerRequest(req, res, getBatch, "manager");
+  if (!principal) return;
+  const { batch, actor } = principal;
   try {
     if (req.method === "POST") {
       // 此基于会话的写入只接受同源页面的 JSON 动作请求。

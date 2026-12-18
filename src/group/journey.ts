@@ -27,6 +27,8 @@ import { syntheticVisionPhoto } from "./vision-samples";
 import {
   appendAuditLog,
   appendMessage,
+  containsV5PrivateText,
+  sanitizeUserTextForStorage,
   createPendingQuestionResolution,
   createRoom,
   findMessageByTransaction,
@@ -709,6 +711,12 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     const note = typeof input.note === "string" ? input.note.trim() : "";
     if (controls[action].length === 3 && (!note || note.length > 500)) return reject(400, "请填写本次处理记录，最多 500 字");
 
+    if (run.stopAfterIntakeConfirmation !== undefined && note) {
+      const clean = sanitizeUserTextForStorage(note, 800);
+      if (!clean.ok || clean.text !== note || containsV5PrivateText(roomId, note)) {
+        return reject(400, "正文含不可披露的内容");
+      }
+    }
     if (run.packId && (action === "humanReply" || action === "firstReply") && !hasArrangement(note)) {
       return reject(400, "请写明具体事项和处理安排，例如“我来核对查勘安排”。");
     }
@@ -1104,7 +1112,7 @@ function caseProgressReply(run: Journey): string {
 }
 
 export function talkInJourney(roomId: string, role: GroupRole, input: Record<string, unknown>) {
-  const body = typeof input.text === "string" ? input.text.trim() : "";
+  let body = typeof input.text === "string" ? input.text.trim() : "";
   const txn = input.requestId;
   if (!body || body.length > 800 || typeof txn !== "string" || !/^[a-f0-9-]{36}$/i.test(txn)) return reject(400, "请输入要发送的消息，最多 800 字");
   return inGroupTransaction(() => {
@@ -1115,6 +1123,11 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
     if (role === "adjuster" && has(run, "human") &&
         (run.stopAfterIntakeConfirmation !== undefined ? !run.claimedAdjuster : !has(run, "humanClaim"))) {
       return reject(409, "请先接手群聊，再回复客户");
+    }
+    if (run.stopAfterIntakeConfirmation !== undefined) {
+      const clean = sanitizeUserTextForStorage(body, 800);
+      if (!clean.ok || !clean.text || containsV5PrivateText(roomId, clean.text)) return reject(400, "正文含不可披露的内容");
+      body = clean.text;
     }
     dispatchWorkOrders(run);
     if (role === "customer" && run.stopAfterIntakeConfirmation !== undefined) {

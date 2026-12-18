@@ -345,6 +345,11 @@ function mapProposalRow(
 /** 只读列出某专项群的提案（基于主干 agent_proposals 与 domain_events 投影，零重复建表）。 */
 export function listRoomProposals(db: DatabaseSync, roomId: string, limit = 20): ProposalView[] {
   openCoreStores(db);
+  return readRoomProposals(db, roomId, limit);
+}
+
+// 观察端使用启动时已装配的表，读取不得触发 DDL 或 PRAGMA。
+export function readRoomProposals(db: DatabaseSync, roomId: string, limit: number): ProposalView[] {
   const prefillMap = readLatestPrefills(db, roomId);
   const rows = db
     .prepare(

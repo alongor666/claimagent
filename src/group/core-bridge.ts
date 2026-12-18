@@ -19,6 +19,8 @@ import { isActiveJourneyTrigger } from "./proactive-bridge";
 import {
   appendAuditLog,
   appendMessage,
+  containsV5PrivateText,
+  sanitizeUserTextForStorage,
   findMessageByTransaction,
   getLatestCustomerMessageId,
   getRoom,
@@ -183,9 +185,17 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       return { ok: false, status: 409, code: "PROPOSAL_STALE", message: "案件状态已变化，正式推修提案失效" };
     }
     const requiresArrangement = v5 && Boolean(human) && !journey?.events.some(event => event.key === "humanReply");
-    const arrangementError = (body: string): ResolveProposalOutcome | null => requiresArrangement && !hasArrangement(body)
-      ? { ok: false, status: 400, code: "HANDOFF_ARRANGEMENT_REQUIRED", message: "请写明具体事项及下一步处理安排" }
-      : null;
+    const outboundBodyError = (body: string): ResolveProposalOutcome | null => {
+      if (v5) {
+        const clean = sanitizeUserTextForStorage(body, 800);
+        if (!clean.ok || clean.text !== body || containsV5PrivateText(input.roomId, body)) {
+          return { ok: false, status: 400, code: "OUTBOUND_CONTENT_BLOCKED", message: "正文含不可对客披露的内容" };
+        }
+      }
+      return requiresArrangement && !hasArrangement(body)
+        ? { ok: false, status: 400, code: "HANDOFF_ARRANGEMENT_REQUIRED", message: "请写明具体事项及下一步处理安排" }
+        : null;
+    };
 
     // 1. 驳回（严格受乐观锁保护，若本已过期则落盘 expired 不误计入 rejected）
     if (input.action === "reject") {
@@ -268,7 +278,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
     if (input.action === "prefill") {
       const hasExplicitEdit = input.editedBody !== undefined;
       const bodyToPrefill = hasExplicitEdit ? input.editedBody!.trim() : existing.suggestedBody.trim();
-      const invalid = arrangementError(bodyToPrefill);
+      const invalid = outboundBodyError(bodyToPrefill);
       if (invalid) return invalid;
       const verdict = validateProposalOutbound(bodyToPrefill, {
         assessmentApproved: room.assessmentApproved,
@@ -374,7 +384,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       }
 
       const finalBody = (existing.finalBody ?? existing.suggestedBody).trim();
-      const invalid = arrangementError(finalBody);
+      const invalid = outboundBodyError(finalBody);
       if (invalid) return invalid;
       const verdict = validateProposalOutbound(finalBody, {
         assessmentApproved: room.assessmentApproved,
@@ -483,7 +493,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       input.action === "edit_send"
         ? (input.editedBody ?? "").trim()
         : existing.suggestedBody.trim();
-    const invalid = arrangementError(finalBody);
+    const invalid = outboundBodyError(finalBody);
     if (invalid) return invalid;
 
     const verdict = validateProposalOutbound(finalBody, {
