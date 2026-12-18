@@ -14,7 +14,11 @@ import {
 } from "../core/proposal-engine";
 import { reviewRoomConversation, type QualityReviewSummary } from "../core/quality-judge";
 import { getDb } from "../store";
-import { currentV5Adjuster, getJourney, recordProposalReplyInTx, recordSingleCaseReferral, singleCaseReferralPolicy } from "./journey";
+import {
+  currentV5Adjuster, getJourney, recordProposalReplyInTx, recordSingleCaseReferral,
+  singleCaseReferralPolicy, singleCaseSettlementStage,
+} from "./journey";
+import { singleCaseSettlementConflict } from "./v4-single-case";
 import { hasArrangement } from "./v3-service";
 import { isActiveJourneyTrigger } from "./proactive-bridge";
 import {
@@ -242,6 +246,10 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
     }
     const requiresArrangement = v5 && Boolean(human) && !journey?.events.some(event => event.key === "humanReply");
     const outboundBodyError = (body: string): ResolveProposalOutcome | null => {
+      if (singleCaseSettlementConflict(singleCaseSettlementStage(journey), body)) {
+        return { ok: false, status: 422, code: "SETTLEMENT_STATUS_MISMATCH",
+          message: "对客说明与本案当前理算、核赔或付款回执不一致，请先核对办理进度。" };
+      }
       if (dedicatedReferral) {
         const candidates = makeCorePort().listPartnerRepairShops(input.roomId).slice(0, 2);
         const action = existing.bundledActions.find(item => item.type === "schedule_repair_referral");

@@ -20,7 +20,10 @@ import { readRatings, saveRatings } from "./v3-quality";
 import { concreteUpdate, dueTime, remindOverdue, type ServicePromise } from "./v3-service-promises";
 import { v3Packs } from "./v3-packs";
 import { buildV5Profile } from "./v5-profile";
-import { independentRepairShop, matchesSingleCaseBill, singleCaseRecipient, singleCaseVehicleModel, type SingleCaseDetails } from "./v4-single-case";
+import {
+  independentRepairShop, matchesSingleCaseBill, singleCaseRecipient, singleCaseSettlementConflict,
+  singleCaseSettlementReplies, singleCaseVehicleModel, type SingleCaseDetails, type SingleCaseSettlementStage,
+} from "./v4-single-case";
 import { customerExperienceTargets, experienceObservation, experienceRating, experienceTarget } from "./v3-experience-evidence";
 import { FORBIDDEN_AFTER_INTAKE, claimsReceipt, dueEscalations, hasArrangement, isBackend, simulatedStep, type Simulation, type Escalation } from "./v3-service";
 import { answerStats, mentionsPhoto, photoQuestion, prepareAnswer, reviewHint, v5KnowledgeEvidence, verifyV5Knowledge } from "./knowledge-answer";
@@ -530,6 +533,9 @@ function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: stri
   }
   if (role === "adjuster" && run?.stopAfterIntakeConfirmation !== undefined && isConcreteRepairRecommendation(body)) {
     return reject(422, "具体维修网点推荐须经核准并由正式推修提案发送");
+  }
+  if (role === "adjuster" && singleCaseSettlementConflict(singleCaseSettlementStage(run), body)) {
+    return reject(422, "对客说明与本案当前理算、核赔或付款回执不一致，请先核对办理进度。");
   }
   if (role === "adjuster" && claimsReceipt(body)) {
     if (run?.packId && !has(run, "receipt")) reject(422, "尚未收到到账回执，请先核实后再告知客户已到账。");
@@ -1499,7 +1505,10 @@ function settleV5Question(question: QuestionResolutionRecord, recovered: boolean
       return true;
     }
 
-    const fact = serviceQuestion.test(compact) || caseProgressQuestion.test(compact) ? caseProgressReply(run)
+    const serviceInquiry = serviceQuestion.test(compact);
+    const settlementStage = serviceInquiry && /到账|赔款/.test(compact) ? singleCaseSettlementStage(run) : undefined;
+    const fact = settlementStage ? singleCaseSettlementReplies[settlementStage]
+      : serviceInquiry || caseProgressQuestion.test(compact) ? caseProgressReply(run)
       : /^(?:请问)?(?:这起事故|本案|这单)?(?:是谁|怎么划分|怎么认定|怎么定)?责任(?:怎么判|怎么划分|怎么认定|是谁的|吗|呢)?$/.test(compact)
         ? "事故责任需由授权岗位核实，当前不能仅凭事故描述认定。"
         : materialsQuestion.test(compact) ? materialsReply(run)
@@ -1629,6 +1638,16 @@ export function singleCaseCurrentStage(run: Journey) {
     ["self", "已选择线上查勘"], ["firstReply", "理赔管家已回应"], ["joined", "已进群"], ["reported", "合成报案已受理"],
   ];
   return stages.find(([key]) => has(run, key))?.[1];
+}
+
+export function singleCaseSettlementStage(run: Journey | null): SingleCaseSettlementStage | undefined {
+  if (!run?.singleCaseRehearsal) return undefined;
+  if (run.singleCaseDetails?.receipt && has(run, "receipt")) return "receiptConfirmed";
+  if (run.singleCaseDetails?.payment && has(run, "payout")) return "paymentSent";
+  if (run.singleCaseDetails?.bill && has(run, "bill")) {
+    return has(run, "paymentApproved") ? "paymentApproved" : "billed";
+  }
+  return has(run, "approved") ? "assessmentApproved" : "assessmentPending";
 }
 
 export function journeySnapshot(roomId: string, role: GroupRole, summary = false) {

@@ -99,6 +99,12 @@ test("单案从现场报案、双证和核准走到维修、支付及只读回�
     const approved = await until(state => has(state, "approved"));
     expect(approved.events.findIndex(event => event.key === "reviewDone")).toBeLessThan(
       approved.events.findIndex(event => event.key === "assessment"));
+    await read("journeys/" + room + "/talk", staff, {
+      text: "本案已进入财务支付流程。", requestId: crypto.randomUUID(),
+    }, 422);
+    await talk("赔款什么时候到账？");
+    await until(state => state.messages.some(message => message.body.includes("线上定损已核准") &&
+      message.body.includes("尚未发起模拟付款")));
     expect((await snapshot(customer)).singleCase.repairShops).toEqual([]);
     await perform(customer, "selectRepairShop", { shopId: "SHOP-SYN-01" }, 409);
 
@@ -129,7 +135,26 @@ test("单案从现场报案、双证和核准走到维修、支付及只读回�
     await perform(staff, "humanReply", { note: "我已接手，接下来核对收款对象和支付安排。" });
     await perform(staff, "confirmRecipientCheck", { note: "已核对本案合成赔款收款对象，确认后提交模拟支付。" });
     await perform(customer, "confirmRecipient", billed.singleCase.bill);
+    const authorizedPayment = await until(state => has(state, "paymentApproved"));
+    expect(has(authorizedPayment, "payout")).toBe(false);
+    await talk("赔款什么时候到账？");
+    const active = await until(state => state.proposals.some(proposal => proposal.category === "takeover_assist"));
+    const settlementProposal = active.proposals.find(proposal => proposal.category === "takeover_assist");
+    const premature = await resolve(settlementProposal.id, {
+      action: "edit_send", editedBody: "本案模拟核赔已通过，已发起模拟付款。",
+    }, 422);
+    expect(premature.code).toBe("SETTLEMENT_STATUS_MISMATCH");
+    const waiting = "本案模拟核赔已通过，尚未发起模拟付款。";
+    await resolve(settlementProposal.id, { action: "prefill", editedBody: waiting });
     const paid = await until(state => has(state, "payout"));
+    const stale = await resolve(settlementProposal.id, {
+      action: "confirm_callback", externalMessageId: "synthetic-settlement-message",
+    }, 422);
+    expect(stale.code).toBe("SETTLEMENT_STATUS_MISMATCH");
+    expect((await snapshot(customer)).messages.some(message => message.body === waiting)).toBe(false);
+    await read("journeys/" + room + "/talk", staff, {
+      text: "本案已发起模拟付款，正在等待合成到账回执。", requestId: crypto.randomUUID(),
+    });
     const receipt = { ...paid.singleCase.payment, receiptId: "RCPT-" + crypto.randomUUID() };
     await perform(staff, "receipt", { ...receipt, caseId: "SIM-OTHER" }, 409);
     await perform(staff, "receipt", { ...receipt, amount: receipt.amount + 1 }, 409);
