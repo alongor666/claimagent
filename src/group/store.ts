@@ -1188,6 +1188,31 @@ export function stableJsonSha256(value: unknown): string {
   return hashToken(canonicalJson(JSON.parse(json) as JsonValue));
 }
 
+function stripOrdinaryHttpUrls(rawText: string): string {
+  const urlStart = /https?:\/\//gi;
+  const delimiter = /[\s，。；：！？（）【】“”‘’、,'"<>]/u;
+  const parts: string[] = [];
+  let cursor = 0;
+  for (let start = urlStart.exec(rawText); start !== null; start = urlStart.exec(rawText)) {
+    let end = urlStart.lastIndex;
+    let parenDepth = 0;
+    for (; end < rawText.length; end += 1) {
+      const char = rawText[end];
+      if (delimiter.test(char)) break;
+      if (char === "(") parenDepth += 1;
+      if (char === ")") {
+        if (parenDepth === 0) break;
+        parenDepth -= 1;
+      }
+    }
+    parts.push(rawText.slice(cursor, start.index), " ");
+    cursor = end;
+    urlStart.lastIndex = end;
+  }
+  parts.push(rawText.slice(cursor));
+  return parts.join("");
+}
+
 export function sanitizeUserTextForStorage(raw: string, maxLen: number):
   { ok: true; text: string } | { ok: false; reason: string } {
   // 保留制表与换行，剔除其余控制字符及不可见格式字符。
@@ -1203,11 +1228,13 @@ export function sanitizeUserTextForStorage(raw: string, maxLen: number):
   if (sensitivePatterns.some((pattern) => pattern.test(normalized))) {
     return { ok: false, reason: "内容含敏感特征" };
   }
-  // 先按原文的中文标点切分链接，保留紧随标点的独立路径。
-  const withoutHttpUrls = text.replace(/https?:\/\/(?:\[[\da-f:.]+\]|[^\s，。；：！？、)\]}）］｝】〕〉》」』])+/giu, " ")
-    .normalize("NFKC");
-  const localPath = /(?<![A-Za-z0-9._:/\\-])(?:\/(?:Users|home)\/|[A-Za-z]:\\Users\\)[^\s/\\,，。；;：:！!？?'"]*[\p{L}\p{N}_]/iu;
-  if (localPath.test(withoutHttpUrls)) return { ok: false, reason: "内容含敏感特征" };
+  // 先按原文切分链接，避免全角分隔符被归一化成 URL 内字符。
+  const localPathScanText = stripOrdinaryHttpUrls(text).normalize("NFKC");
+  const unixPath = /(?<![A-Za-z0-9._/\\-])\/(?:Users|home)\/[^\s/\\,，。；;：:！!？?'"]*[\p{L}\p{N}_]/iu;
+  const windowsPath = /[A-Za-z]:\\Users\\(?=[^\s/\\,，。；;：:！!？?'"]*[\p{L}\p{N}_])[^\s/\\,，。；;：:！!？?'"]+/iu;
+  if (unixPath.test(localPathScanText) || windowsPath.test(localPathScanText)) {
+    return { ok: false, reason: "内容含敏感特征" };
+  }
   if ([...text].length > maxLen) return { ok: false, reason: "内容超过长度上限" };
   return { ok: true, text };
 }

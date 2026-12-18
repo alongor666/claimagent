@@ -305,6 +305,10 @@ it("R7 敏感文本变体无法落入评价、回执和逐问摘录，正常业�
 it.each([
   "请查阅帮助中心（https://example.com/home/）。",
   "请看 https://example.com/Users/(guide) 说明",
+  "https://example.com/Users/(guide)",
+  "https://example.com/(guide)/Users/help",
+  "参考(https://example.com/home/)即可",
+  "参考(HTTPS://example.com/((guide))/Users/help)和<http://example.com/home/>",
   "https://example.com/docs/v5",
   "目录示例（/home/）。",
 ])("R4 普通链接或目录标记在评价、回执和逐问摘录中保留原文：%s", (text) => {
@@ -320,8 +324,15 @@ it.each([
   expect(resolution.question_excerpt).toBe(text);
 });
 
+const sampleUserPath = ["/Users", "sample", "report.txt"].join("/");
+
 it.each([
-  ["https://example.com/share?share_", "token=", "shr-", "abcdef123456"].join(""),
+  ["https://example.com/s?share_", "token=", "shr-", "abcdef123456"].join(""),
+  `本机路径：${sampleUserPath}`,
+  `path:${sampleUserPath}`,
+  "https://example.com/help：/Users/(sample)/a",
+  "https://example.com/help,/home/alice/data",
+  "参考(https://example.com/(guide))/home/alice/data",
   "/Users/(test)/a",
   "/Users/（测试）/a",
   "/Users/alice，请查收",
