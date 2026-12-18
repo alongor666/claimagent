@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "routes": {
+    "chat/v4-live-stage.html": {
+      "enabled": {
+        "anonymousStatus": 401,
+        "anonymousBodySha256": "1e9df6a9a1acdb6834fbfe66eed31b02fe85b56ddd6ba82535baa38a756d15e8",
+        "ordinarySeatStatus": 403,
+        "observerStatus": 200
+      }
+    },
+    "chat/v5-show.html": {
+      "enabled": {
+        "anonymousStatus": 401,
+        "anonymousBodySha256": "309523c4887d3c48117d2ec139528053e43f00bda7494414571bb0d62946215c",
+        "ordinarySeatStatus": 403,
+        "observerStatus": 200
+      },
+      "disabled": {
+        "anonymousStatus": 403,
+        "anonymousBodySha256": "bdcd2a989e81fdd624fb693c9b876dc0480b4eb9aae00f3f589efe587660a9f4",
+        "ordinarySeatStatus": 403,
+        "observerStatus": 403
+      }
+    }
+  }
+}

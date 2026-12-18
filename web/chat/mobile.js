@@ -10,19 +10,21 @@ import { materials } from "./support.js";
 import { workOrders } from "./work-orders.js";
 import { createClaimOverlay } from "./claim-overlay.js";
 
-const inDesk = Boolean(document.querySelector("#inbox"));
+const inbox = document.querySelector("#inbox");
+const inDesk = Boolean(inbox);
 let desk;
 const phone = document.querySelector("#mobile");
 const sheet = document.querySelector("#sheet");
 const announcement = document.querySelector("#announcement");
-const overlay = inDesk ? createClaimOverlay(sheet, {
-  background: [document.querySelector("#inbox"), phone],
+const overlay = createClaimOverlay(sheet, {
+  background: inbox ? [inbox, phone] : [phone],
   fallbackFocus: opener => {
     const name = opener?.dataset.overlayEntry;
     return name && phone.querySelector(`[data-overlay-entry="${CSS.escape(name)}"]`) ||
-      (document.body.hasAttribute("data-active") ? phone.querySelector("header button") : document.querySelector("#rooms button"));
+      (!inDesk || document.body.hasAttribute("data-active")
+        ? phone.querySelector("header button, header a") : inbox.querySelector("#rooms button"));
   },
-}) : null;
+});
 const plainApi = createApiClient();
 const roleName = { customer: "微信 · 客户", adjuster: "企业微信 · 理赔岗" };
 const tileIcon = { quick: "↗", onsite: "◈", night: "☾" };
@@ -99,8 +101,7 @@ function stop() {
   onVisible = undefined;
   channel?.close();
   channel = null;
-  if (overlay) overlay.close();
-  else if (sheet.open) sheet.close();
+  if (sheet.open) overlay.close();
   pendingRefresh = false;
   generation++;
   for (const url of imageUrls.values()) URL.revokeObjectURL(url);
@@ -121,18 +122,7 @@ function actionLink(text, href, variant = "quiet") {
 }
 
 function openSheet(title, content, view = "") {
-  if (overlay) {
-    overlay.open({ title, content, view, push: sheet.open && sheet.querySelector("#sheet-title")?.textContent !== title });
-    return;
-  }
-  sheet.dataset.view = view;
-  const header = el("header", "sheet-head");
-  const heading = el("h2", "", title);
-  heading.id = "sheet-title";
-  header.append(heading, button("关闭", () => sheet.close(), "text"));
-  sheet.replaceChildren(header, content);
-  sheet.scrollTop = 0;
-  if (!sheet.open) sheet.showModal();
+  overlay.open({ title, content, view, push: sheet.open && sheet.querySelector("#sheet-title")?.textContent !== title });
 }
 
 async function join(code) {
@@ -634,7 +624,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       link.target = "_blank";
       link.rel = "noopener";
     }
-    content.append(el("p", "", "企业微信名片 · 专属理赔顾问"),
+    if (state.singleCase) {
+      content.append(el("p", "", "演示名片 · 安心@华安保险"),
+        el("p", "muted", "理赔管家 · 二维码和链接只打开本案演练页面，客户需使用本场授权账号。"), link);
+    } else content.append(el("p", "", "企业微信名片 · 专属理赔顾问"),
       el("p", "muted", role === "customer"
         ? "扫描演练二维码或点击链接打开联系页。确认已添加后，等待顾问发出群邀请。"
         : "将链接发给本案演练客户，客户在原报案浏览器打开。已报案的客户也可直接返回联系页。"),
@@ -643,7 +636,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (role === "adjuster") content.append(button("复制客户添加链接", async () => {
       announce(await copyText(url) ? "客户添加链接已复制" : "复制失败，请使用二维码");
     }, "secondary"));
-    openSheet("添加专属理赔顾问", content);
+    openSheet(state.singleCase ? "添加理赔管家 · 合成演练" : "添加专属理赔顾问", content);
     try {
       const blob = await plainApi("api/qr", { method: "POST", json: { text: url }, blob: true });
       if (current !== generation || !sheet.contains(content)) return;
@@ -801,8 +794,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     overview.setAttribute("aria-label", "理赔岗异常督办");
     overview.replaceChildren(view);
     if (sheet.open && sheet.dataset.view === "workbench") {
-      if (overlay) overlay.replaceContent(serviceView("workbench"));
-      else sheet.lastElementChild.replaceWith(serviceView("workbench"));
+      overlay.replaceContent(serviceView("workbench"));
     }
   }
 
@@ -863,8 +855,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (inDesk && state.joined) {
       const compose = button("发消息", () => showMessageComposer(compose));
       entries.unshift(compose);
-      for (const entry of entries) entry.dataset.overlayEntry = entry.textContent;
     }
+    for (const entry of entries) entry.dataset.overlayEntry = entry.textContent;
     const focused = shortcuts.contains(document.activeElement) ? document.activeElement.textContent : null;
     shortcuts.replaceChildren(...entries);
     shortcuts.hidden = false;
@@ -875,11 +867,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         const expanded = [...sheet.querySelectorAll(".bill-row")].map(row => row.open);
         const next = serviceView(view);
         [...next.querySelectorAll(".bill-row")].forEach((row, index) => { row.open = expanded[index]; });
-        if (overlay) overlay.replaceContent(next);
-        else sheet.lastElementChild.replaceWith(next);
+        overlay.replaceContent(next);
       } else {
-        if (overlay) overlay.replaceContent(serviceView(view));
-        else sheet.lastElementChild.replaceWith(serviceView(view));
+        overlay.replaceContent(serviceView(view));
       }
     }
   }
@@ -1170,7 +1160,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     if (!state.joined) {
       const ticket = el("div", "invitation glass");
-      const title = { contact: "添加专属理赔顾问", contacted: "等待工作人员发出邀请", invited: "企业微信入群邀请" };
+      const title = {
+        contact: state.singleCase ? "添加理赔管家" : "添加专属理赔顾问",
+        contacted: "等待工作人员发出邀请", invited: state.singleCase ? "专属演练群邀请" : "企业微信入群邀请",
+      };
       ticket.append(el("span", "tag", "报案已受理"), el("h2", "", title[state.intake] ?? title.invited),
         el("p", "", state.title), el("small", "", state.caseId));
       if (state.contactStatus === "offered") ticket.append(el("p", "muted", "理赔顾问已提供企业微信名片。"));
@@ -1185,7 +1178,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         ticket.append(el("p", "muted", "客户已确认添加。由理赔顾问建立专属群并邀请客户和数字客服。"));
       }
       if (!state.joined && state.intake === "invited") {
-        ticket.append(el("p", "muted", "邀请人：专属理赔顾问 · 群成员：客户、专属理赔顾问和理赔数字客服。"));
+        ticket.append(el("p", "muted", state.singleCase ? "邀请人：安心@华安保险 · 群成员：客户、理赔管家与安安 Agent。"
+          : "邀请人：专属理赔顾问 · 群成员：客户、专属理赔顾问和理赔数字客服。"));
         if (role === "adjuster") ticket.append(el("p", "muted", "等待客户接受邀请"));
       }
       tasks.append(ticket);
@@ -1209,6 +1203,13 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       tasks.append(card);
       if (state.billReview) tasks.append(el("p", "notice", "账单异议 · " + state.billReview));
     }
+    if (state.singleCase) {
+      const details = state.singleCase;
+      if (details.stageLabel) tasks.append(el("p", "notice", "本案当前 · " + details.stageLabel));
+      if (details.repairEvidenceId) tasks.append(el("p", "notice", "本案合成维修凭证 · " + details.repairEvidenceId));
+      if (details.payment) tasks.append(el("p", "notice", "模拟付款流水 · " + details.payment.payoutId));
+      if (details.receipt) tasks.append(el("p", "notice", "匹配的合成到账回执 · " + details.receipt.receiptId));
+    }
 
     const direct = state.actions.filter(action => action.id !== "human");
     if (direct.length) {
@@ -1217,6 +1218,16 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (state.joined) panel.append(el("strong", "", label));
       const items = el("div", "action-grid");
       for (const item of direct) {
+        if (item.id === "selectRepairShop" && state.singleCase) {
+          const shops = [...state.singleCase.repairShops, { shopId: "independent", name: "自主选择维修机构" }];
+          for (const shop of shops) {
+            const task = button("确认：" + shop.name, () => takeAction(item, task, undefined, { shopId: shop.shopId }), "secondary");
+            task.dataset.action = item.id;
+            task.dataset.shopId = shop.shopId;
+            items.append(task);
+          }
+          continue;
+        }
         if (state.v5Enabled && ["submitIntakeDocs", "verifyIntakeDocs"].includes(item.id)) {
           for (const [kind, title] of [["driver_license", "驾驶证"], ["vehicle_license", "行驶证"]]) {
             const document = state.intakeMaterials?.documents?.[kind];
@@ -1405,9 +1416,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     openSheet("请求人工协助", pane);
   }
 
-  async function takeAction(item, trigger, documentKind) {
-    const actionKey = documentKind ? item.id + ":" + documentKind : item.id;
-    async function sendAction(note, submit, status) {
+  async function takeAction(item, trigger, documentKind, fields) {
+    const actionKey = [item.id, documentKind ?? fields?.shopId].filter(Boolean).join(":");
+    async function sendAction(note, submit, status, receiptId) {
       if (inFlight.has(actionKey)) return;
       inFlight.add(actionKey);
       const fromMaterials = sheet.open && sheet.contains(submit) && sheet.dataset.view === "materials";
@@ -1415,11 +1426,16 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (status) status.textContent = "";
       try {
         let payload = retries.get(actionKey);
-        if (!payload || payload.note !== note || payload.round !== item.round) {
-          payload = { requestId: crypto.randomUUID(), action: item.id, note, round: item.round };
+        if (!payload || payload.note !== note || payload.round !== item.round || payload.receiptId !== receiptId) {
+          payload = { requestId: crypto.randomUUID(), action: item.id, note, round: item.round, ...fields,
+            ...(receiptId && { receiptId }) };
           if (documentKind) {
             payload.documentKind = documentKind;
             if (item.id === "verifyIntakeDocs") payload.documentId = state.intakeMaterials?.documents?.[documentKind]?.id;
+          } else if (item.id === "verifyRepairEvidence") {
+            payload.repairEvidenceId = state.singleCase?.repairEvidenceId;
+          } else if (item.id === "confirmRecipient") {
+            Object.assign(payload, state.singleCase?.bill);
           } else if (state.v5Enabled && ["photo", "rephoto"].includes(item.id)) {
             payload.visionSample = item.id === "rephoto" || !state.needsRephoto ? "clear" : "glare";
           } else if (item.id === "photo" && state.visionDemo) {
@@ -1436,7 +1452,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         await mutate("actions", payload);
         retries.delete(actionKey);
         if (current !== generation) return;
-        if (item.note && sheet.contains(submit)) sheet.close();
+        if ((item.note || receiptId) && sheet.contains(submit)) sheet.close();
         if (fromMaterials && sheet.dataset.view === "materials") {
           sheet.close();
           announce(role === "adjuster" ? "材料处理已记录，请查看群内进展"
@@ -1453,6 +1469,35 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         inFlight.delete(actionKey);
         submit.disabled = false;
       }
+    }
+    if (item.id === "receipt" && state.singleCase) {
+      const receipt = state.singleCase.settlement;
+      if (!receipt) return announce("正在等待合成结算回执");
+      const entry = el("form", "sheet-content entry-form");
+      const detail = el("dl", "metrics settlement-details");
+      for (const [label, value] of [
+        ["回执编号", receipt.receiptId], ["案号", receipt.caseId], ["付款流水", receipt.payoutId],
+        ["账单版本", receipt.billVersion], ["收款方", receipt.recipientId], ["到账金额", fmtMoney(receipt.amount)],
+      ]) {
+        detail.append(el("dt", "muted", label), el("dd", "", value));
+      }
+      const select = el("input");
+      select.type = "checkbox";
+      select.required = true;
+      const option = el("label", "choice-option");
+      option.append(select, " 1. 选择这份合成回执");
+      const submit = el("button", "btn btn--primary block", "核验并登记");
+      submit.disabled = true;
+      select.addEventListener("change", () => { submit.disabled = !select.checked; });
+      const status = el("p", "muted");
+      status.setAttribute("role", "status");
+      entry.append(el("p", "muted", "来源 · 合成结算模拟器"), detail, option, status, submit);
+      entry.onsubmit = event => {
+        event.preventDefault();
+        if (select.checked) void sendAction(undefined, submit, status, receipt.receiptId);
+      };
+      openSheet("核对合成到账回执", entry);
+      return;
     }
     if (!item.note) return sendAction(undefined, trigger);
     const entry = el("form", "sheet-content entry-form");

@@ -1,0 +1,251 @@
+// 三份独立合成平台会话。业务动作从公开的办理页面进入，管理席只读。
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { performance } from "node:perf_hooks";
+import { chromium } from "playwright";
+import { fixture, sampleAnswer } from "./v3-fixture.mjs";
+
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const visible = (page, text) => page.getByText(text).first().waitFor();
+
+async function role(browser, app, login) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(27_000);
+  await page.context().addCookies([{ name: "demoSeat", value: login, url: app.base }]);
+  return page;
+}
+
+async function action(page, id, { note, selector = "" } = {}) {
+  const control = page.locator(`[data-action="${id}"]${selector}`).first();
+  const result = page.waitForResponse(response => response.url().endsWith("/actions") &&
+    response.request().method() === "POST" && response.request().postDataJSON().action === id);
+  await control.click();
+  if (note) {
+    await page.locator("dialog textarea").fill(note);
+    await button(page, "提交").click();
+  }
+  const response = await result;
+  assert.ok(response.ok(), id + " " + await response.text());
+  return response.json();
+}
+
+async function say(page, text) {
+  await page.locator("#mobile .composer-input").fill(text);
+  await page.locator("#mobile .send").click();
+  await visible(page, text);
+}
+
+async function mirror(page, app) {
+  const response = await page.request.get(app.base + "api/v4/live-stage/snapshot?session=fixture&pack=02");
+  assert.ok(response.ok(), await response.text());
+  return response.json();
+}
+
+async function run(browser, enforceLimit = false, keepOpen = false) {
+  const app = await fixture({ liveStage: true, singleCaseRehearsal: true, vision: true });
+  const customer = await role(browser, app, "c02");
+  const staff = await role(browser, app, "a02");
+  const observer = await role(browser, app, app.liveStageLogin);
+  const errors = [];
+  for (const page of [customer, staff, observer]) page.on("pageerror", error => errors.push(error.message));
+  const observerWrites = [];
+  observer.on("request", request => {
+    if (request.method() !== "GET") observerWrites.push(request.method());
+  });
+  const steps = [];
+  let wallAt;
+  const mark = (label) => steps.push({ step: steps.length + 1, label,
+    elapsedMs: wallAt === undefined ? null : Math.round(performance.now() - wallAt) });
+  try {
+    await Promise.all([
+      customer.goto(app.base + "v3.html"), staff.goto(app.base + "v3.html"),
+      observer.goto(app.base + "v4-live-stage.html?session=fixture&pack=02"),
+    ]);
+    await button(observer, "确认同案并展示").click();
+    await visible(observer, "已验权 · 等待客户提交合成报案");
+    await customer.getByRole("checkbox", { name: /确认现场安全/ }).check();
+    mark("核对合成现场安全和车辆情况");
+
+    const reportResponse = customer.waitForResponse(response => response.url().endsWith("/single-case/report") &&
+      response.request().method() === "POST");
+    wallAt = performance.now();
+    await button(customer, "提交合成报案").click();
+    const submitted = await reportResponse;
+    assert.equal(submitted.status(), 201, await submitted.text());
+    const report = await submitted.json();
+    mark("客户现场提交合成报案");
+    await visible(observer, report.caseId);
+    assert.equal((await mirror(observer, app)).mirror.caseId, report.caseId);
+    mark("管理席取得同案报案回执");
+
+    await action(staff, "contactOffered");
+    await button(customer, "查看企微名片和二维码").click();
+    await visible(customer, "演示名片 · 安心@华安保险");
+    await button(customer, "关闭").click();
+    await action(customer, "contacted");
+    await action(staff, "groupCreated");
+    await action(customer, "joined");
+    await visible(customer, "我是安安 Agent");
+    await action(staff, "firstReply", { note: "我来核对查勘准备，再向您说明下一步安排。" });
+    await visible(customer, "我是本案的理赔管家安心");
+    mark("名片、添加、邀请、入群及理赔管家自我介绍");
+
+    await action(customer, "self");
+    mark("客户确认线上查勘");
+    await say(customer, "照片怎么拍？");
+    await visible(customer, sampleAnswer);
+    mark("客户发问并取得答疑");
+
+    const first = await action(customer, "photo");
+    assert.ok(first.intakeMaterials.panorama.mediaId);
+    assert.ok(first.intakeMaterials.closeup.mediaId);
+    mark("客户提交全景与反光近照");
+    await visible(customer, "受损近照有反光，请只补拍一张清晰近照。");
+    mark("查看预检发现的近照缺项");
+    const rephoto = await action(customer, "rephoto");
+    assert.equal(first.intakeMaterials.panorama.mediaId, rephoto.intakeMaterials.panorama.mediaId);
+    assert.notEqual(first.intakeMaterials.closeup.mediaId, rephoto.intakeMaterials.closeup.mediaId);
+    mark("只补一张近照，原全景保留");
+    await customer.locator('[data-action="submitIntakeDocs"][data-document-kind="driver_license"]').waitFor();
+    mark("授权后台模拟核对两张有效影像");
+    await action(customer, "submitIntakeDocs", { selector: '[data-document-kind="driver_license"]' });
+    await action(staff, "verifyIntakeDocs", { selector: '[data-document-kind="driver_license"]' });
+    await say(customer, "我还需要补什么材料？");
+    await visible(customer, "目前只需补交合成行驶证");
+    await action(customer, "submitIntakeDocs", { selector: '[data-document-kind="vehicle_license"]' });
+    await action(staff, "verifyIntakeDocs", { selector: '[data-document-kind="vehicle_license"]' });
+    mark("安安指引只补行驶证，四项资料签收");
+
+    await action(customer, "review");
+    mark("客户就初版方案提出修换复核");
+    await visible(customer, "示例前杠符合修复条件");
+    await visible(customer, "线上核准已完成，可以选择维修机构");
+    mark("复核完成，授权后台模拟线上核准");
+    await action(staff, "requestRepairReferral");
+    const proposals = staff.locator(".proposal-panel");
+    if (await proposals.getAttribute("open") === null) await proposals.locator(":scope > summary").click();
+    mark("安心在核准后主动发起正式推修");
+    const referralResponse = staff.waitForResponse(response => response.url().endsWith("/actions") &&
+      response.request().method() === "POST" && response.request().postDataJSON().action === "resolveProposal");
+    await button(staff, "一键发送并执行").click();
+    const sent = await referralResponse;
+    assert.ok(sent.ok(), await sent.text());
+    const sending = await sent.json();
+    assert.ok(sending.sentMessageId);
+    await visible(customer, "完全可以自主选择任意维修机构");
+    mark("安心审核发送，客户看到网点及选择权");
+    await action(customer, "selectRepairShop", { selector: '[data-shop-id="SHOP-SYN-01"]' });
+    await action(staff, "repairContact", { note: "本场模拟电话已核对接车时段和交接地点。" });
+    mark("客户选店，安心登记模拟接车确认");
+    await action(customer, "startRepair");
+    mark("客户确认按已核准方案开修");
+    await action(staff, "repairProgress", { note: "合作网点模拟反馈：正按已核准方案修复保险杠。" });
+    mark("安心登记模拟维修进展");
+    await action(staff, "repairComplete", { note: "已模拟核对完工结果和客户验车交接。" });
+    mark("登记模拟完工与交车");
+    const submittedRepair = await action(customer, "submitRepairEvidence");
+    assert.ok(submittedRepair.singleCase.repairEvidenceId);
+    mark("提交同案维修凭证");
+    await action(staff, "verifyRepairEvidence");
+    mark("理赔管家核对维修凭证");
+    await visible(customer, "合成赔款账单");
+    mark("客户见到已发布的合成理算账单");
+    await button(customer, "转人工").click();
+    await button(customer, "确认请求理赔管家").click();
+    await action(staff, "humanClaim");
+    await action(staff, "humanReply", { note: "我已接手，下一步为您核对本案赔款和收款安排。" });
+    await action(staff, "confirmRecipientCheck", { note: "我已核对合成赔款收款对象，确认后提交模拟支付。" });
+    await action(customer, "confirmRecipient");
+    mark("请求人工、安心接手与核对、客户确认收款对象");
+
+    await staff.locator('[data-action="receipt"]').click();
+    const receiptSheet = staff.getByRole("dialog");
+    await receiptSheet.getByText("来源 · 合成结算模拟器").waitFor();
+    const selectReceipt = receiptSheet.getByRole("checkbox", { name: "1. 选择这份合成回执" });
+    const confirmReceipt = receiptSheet.getByRole("button", { name: "核验并登记" });
+    assert.equal(await confirmReceipt.isDisabled(), true);
+    await selectReceipt.check();
+    assert.equal(await confirmReceipt.isEnabled(), true);
+    const beforeVerification = await mirror(observer, app);
+    assert.equal(beforeVerification.evidence.singleCase.receipt, undefined);
+    assert.equal(beforeVerification.evidence.events.some(event => event.key === "receipt"), false);
+    const verified = staff.waitForResponse(response => response.url().endsWith("/actions") &&
+      response.request().method() === "POST" && response.request().postDataJSON().action === "receipt");
+    await confirmReceipt.click();
+    const receiptResponse = await verified;
+    assert.ok(receiptResponse.ok(), await receiptResponse.text());
+    const receipt = await receiptResponse.json();
+    const submittedReceipt = receiptResponse.request().postDataJSON();
+    assert.deepEqual(Object.keys(submittedReceipt).sort(), ["action", "receiptId", "requestId"]);
+    assert.equal(submittedReceipt.receiptId, receipt.singleCase.receipt.receiptId);
+    assert.equal(receipt.singleCase.receipt.source, "synthetic_settlement");
+    assert.equal(receipt.singleCase.payment.payoutId, receipt.singleCase.receipt.payoutId);
+    assert.equal(receipt.singleCase.payment.amount, receipt.singleCase.receipt.amount);
+    mark("模拟核赔与付款，独立录入匹配的合成到账回执");
+    await action(staff, "closed");
+    mark("到账后结案并发起回访");
+    await button(customer, "评价本次服务").click();
+    for (const input of await customer.locator("dialog select").all()) await input.selectOption("5");
+    await button(customer, "提交评价").click();
+    const lastEvent = observer.locator('[data-pane="manager"] [data-event="good"]');
+    await lastEvent.first().waitFor();
+    const elapsedMs = Math.round(performance.now() - wallAt);
+    mark("回访提交并在管理席同案可见");
+
+    const final = await mirror(observer, app);
+    assert.equal(final.mirror.caseId, report.caseId);
+    assert.equal(final.mirror.stageLabel, "回访已提交");
+    assert.equal(final.mirror.intakeConfirmed, true);
+    const evidence = key => final.evidence.events.find(event => event.key === key);
+    assert.equal(evidence("reported")?.eventId, report.reportId);
+    assert.equal(evidence("good")?.role, "customer");
+    assert.equal(final.evidence.singleCase.referral.messageId, sending.sentMessageId);
+    assert.equal(final.evidence.singleCase.referral.source, "staff");
+    assert.equal(final.evidence.singleCase.receipt.receiptId, receipt.singleCase.receipt.receiptId);
+    assert.equal(evidence("receipt")?.source, "合成结算模拟器");
+    assert.equal(evidence("photoCheck")?.source, "视觉模型");
+    assert.ok(evidence("humanClaim") && evidence("humanReply"));
+    assert.ok(evidence("intakeConfirmed") && evidence("approved") && evidence("closed"));
+    assert.deepEqual(observerWrites, []);
+    assert.deepEqual(errors, []);
+    assert.equal(steps.length, 26);
+    if (enforceLimit) assert.ok(elapsedMs <= 300_000, "原速耗时 " + elapsedMs + "ms");
+    console.log(`${enforceLimit ? "计时" : "不限时"}：${report.caseId} · 26 步 · ${elapsedMs} ms · 管理席回访可见`);
+
+    const result = { caseId: report.caseId, elapsedMs, steps, reportId: report.reportId, visibility: "independent synthetic platform sessions",
+      evidence: {
+        knowledge: final.mirror.customerPane.messages.find(message => message.body?.includes(sampleAnswer))?.id,
+        photos: { panorama: first.intakeMaterials.panorama.mediaId, glare: first.intakeMaterials.closeup.mediaId,
+          rephoto: rephoto.intakeMaterials.closeup.mediaId },
+        vision: evidence("photoCheck"), referral: final.evidence.singleCase.referral,
+        takeover: [evidence("human"), evidence("humanClaim"), evidence("humanReply")],
+        intake: evidence("intakeConfirmed"), notifications: [evidence("approved"), evidence("bill"), evidence("payout"), evidence("receipt")],
+        feedback: evidence("good"),
+      } };
+    assert.ok(result.evidence.knowledge, "答疑消息需在授权镜像中可查");
+    if (keepOpen) {
+      console.log("电脑静音预览已在独立 Chrome 会话打开：" + observer.url());
+      await observer.bringToFront();
+      await new Promise(resolve => {
+        observer.once("close", resolve);
+        process.once("SIGINT", resolve);
+      });
+    }
+    return result;
+  } finally {
+    await Promise.all([customer.context().close(), staff.context().close(), observer.context().close()]);
+    await app.stop();
+  }
+}
+
+const preview = process.env.V4_SINGLE_CASE_PREVIEW === "1";
+const browser = await chromium.launch({ headless: !preview, ...(process.env.CI ? {} : { channel: "chrome" }) });
+try {
+  const runs = [await run(browser)];
+  runs.push(await run(browser, true, preview));
+  if (process.env.V4_SINGLE_CASE_EVIDENCE_FILE) {
+    await writeFile(process.env.V4_SINGLE_CASE_EVIDENCE_FILE, JSON.stringify(runs, null, 2) + "\n");
+  }
+} finally {
+  await browser.close();
+}

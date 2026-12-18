@@ -34,7 +34,7 @@ if (process.send && process.argv[2] === "--fixture") {
 }
 
 export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false, vision = false, v5 = false,
-  liveStage = false } = {}) {
+  liveStage = false, singleCaseRehearsal = false } = {}) {
   assert(Number.isInteger(port) && port >= 0 && port <= 65535);
   assert(!simulate || ["customer", "adjuster"].includes(simulate));
   assert(!(improvement || scripts) || experience);
@@ -54,7 +54,7 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
       entered();
       await hold;
     }
-    const settled = id.length > 3 || liveStage ? { id, organization: id === "other" ? "test-b" : "test-a",
+    const settled = id.length > 3 || liveStage || singleCaseRehearsal ? { id, organization: id === "other" ? "test-b" : "test-a",
       branchScope: { defaultBranch: "fixture" } } : {};
     res.end(JSON.stringify({ success: true, data: { username: id, tokenType: id === "simulator" ? "experience" : "session",
       mustChangePassword: false, ...settled } }));
@@ -81,7 +81,8 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
     const configureBatch = (batch, packs) => writeFileSync(join(dir, "seats.json"), JSON.stringify({
       session: platformSession, batch,
       ...(v5 && { stopAfterIntakeConfirmation: true }),
-      seats: packs.map(packId => ({ packId, customer: "c" + packId, adjuster: "a" + (shared ? "01" : packId), simulate })),
+      ...(singleCaseRehearsal && { singleCaseRehearsal: true, stopAfterIntakeConfirmation: false }),
+      seats: (singleCaseRehearsal ? ["02"] : packs).map(packId => ({ packId, customer: "c" + packId, adjuster: "a" + (shared ? "01" : packId), simulate })),
     }));
     configureBatch("fixture", seats);
     const managerConfig = join(dir, "manager.json");

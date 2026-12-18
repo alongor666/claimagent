@@ -1,7 +1,7 @@
 import { getDb } from "../store";
 import { readRoomProposals } from "../core/proposal-engine";
 import { createDemoCoreClaimPort } from "../adapters/demo/demo-ports";
-import { getJourney } from "./journey";
+import { getJourney, singleCaseCurrentStage } from "./journey";
 import {
   getRoom, listRoomMessageFeedback, listRoomQuestionResolutions, sanitizeUserTextForStorage,
   stableJsonSha256, verifyStoredMediaSyntheticIntegrity, v5PrivateTextCheck,
@@ -75,7 +75,9 @@ export function buildMirrorProjection(input: ObservationRoom, batch: string, act
   const { roomId, packId } = input;
   const data = recordFor(input, asOf);
   const { room, journey, feedback, messages, first, blocked } = data;
-  const displayNames: Record<string, string> = { customer: room.customerName, adjuster: "专属理赔管家", agent: "安安", system: "办理进度" };
+  const displayNames: Record<string, string> = { customer: room.customerName,
+    adjuster: journey.singleCaseRehearsal ? room.adjusterName : "专属理赔管家",
+    agent: journey.singleCaseRehearsal ? "安安 Agent" : "安安", system: "办理进度" };
   const feedbackByMessage = new Map(feedback.map(item => [item.messageId, item]));
   const mediaCache = new Map<string, boolean>();
   const timeline = messages.filter(message => Object.hasOwn(displayNames, message.senderRole)).map(message => {
@@ -131,7 +133,8 @@ export function buildMirrorProjection(input: ObservationRoom, batch: string, act
   };
   return {
     asOf, batch, packId, title: safeText(blocked, room.title || v3Packs[packId].title, 200), caseId: room.caseId,
-    stage, stageLabel: progress.intakeConfirmed ? "收单确认（材料齐备待定损）" : stageLabels[stage - 1],
+    stage, stageLabel: singleCaseCurrentStage(journey) ??
+      (progress.intakeConfirmed ? "收单确认（材料齐备待定损）" : stageLabels[stage - 1]),
     standIn: journey.standIn ?? null, intakeStopEnabled: journey.stopAfterIntakeConfirmation === true,
     intakeConfirmed: progress.intakeConfirmed, intakeConfirmedAt: intake?.confirmation?.at ?? null,
     signature: stableJsonSha256({ batch, actor, roomId }),

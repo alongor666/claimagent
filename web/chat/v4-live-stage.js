@@ -233,6 +233,8 @@ export function mountLiveMirror(container, options = {}) {
   const mirror = createMirror({
     snapshotPath: (_view, packId) => stageApi + "snapshot?" + scope(packId),
     mediaPath: (id, packId) => stageApi + "media/" + encodeURIComponent(id) + "?" + scope(packId),
+    awaitingReport: (payload, packId) =>
+      payload?.awaitingReport === true && payload.session === connected?.session && payload.pack === packId,
     project(payload, _view, packId) {
       if (!payload || payload.session !== connected?.session || payload.pack !== packId ||
           payload.mirror?.batch !== payload.session || payload.mirror?.asOf !== payload.asOf ||

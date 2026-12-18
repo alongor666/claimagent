@@ -43,11 +43,12 @@ describe("独立正式构件", () => {
     const expectedSource = (path: string) => manifest.dirty
       ? readFileSync(path)
       : execFileSync("git", ["show", `${manifest.commit}:${path}`]);
-    const lock = JSON.parse(expectedSource("package-lock.json").toString("utf8"));
+    const lockText = expectedSource("bun.lock").toString("utf8");
+    const esbuildVersion = /"esbuild":\s*\[\s*"esbuild@([^"@]+)"/.exec(lockText)?.[1];
     expect(manifest).toMatchObject({
       commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
-      lockSha256: digest(expectedSource("package-lock.json")),
-      esbuild: lock.packages["node_modules/esbuild"].version,
+      lockSha256: digest(expectedSource("bun.lock")),
+      esbuild: esbuildVersion,
       bundle: { file: "formal-health.cjs", sha256: digest(readFileSync(join(isolated, bundle))) },
       external: ["node:crypto", "node:http", "node:net"],
     });

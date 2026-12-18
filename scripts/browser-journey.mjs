@@ -40,7 +40,44 @@ async function capture(page, name) {
   if (dir) await page.screenshot({ path: dir + "/" + name + ".png" });
 }
 
+async function verifyRemovedWorkOrderFocus(worker) {
+  const result = await worker.evaluate(async () => {
+    const { createClaimOverlay } = await import(new URL("claim-overlay.js", location.href).href);
+    const { workOrders } = await import(new URL("work-orders.js", location.href).href);
+    const dialog = document.createElement("dialog");
+    document.body.append(dialog);
+    const overlay = createClaimOverlay(dialog, { background: [] });
+    const submissions = [];
+    const build = records => workOrders({
+      caseId: "SIM-FOCUS", title: "合成焦点验证",
+      improvements: { records, categories: { demo: { label: "合成", action: "回填" } }, evidence: [] },
+    }, () => {}, () => {}, (text, handle) => {
+      const button = document.createElement("button");
+      button.textContent = text;
+      button.onclick = handle;
+      return button;
+    }, { value: "all" }, id => submissions.push(id));
+    const first = { id: "synthetic-a", state: "assigned", category: "demo", dueAt: 0 };
+    const second = { ...first, id: "synthetic-b" };
+    const submit = () => [...dialog.querySelectorAll("button")].find(node => node.textContent === "提交整改回填");
+    try {
+      overlay.open({ title: "案件工单", content: build([first]) });
+      submit().focus();
+      overlay.replaceContent(build([{ ...first, state: "submitted" }, second]));
+      const titleFocused = document.activeElement === dialog.querySelector("h2");
+      document.activeElement.click();
+      return { titleFocused, submissions };
+    } finally {
+      overlay.close();
+      dialog.remove();
+    }
+  });
+  assert.deepEqual(result, { titleFocused: true, submissions: [] },
+    "已回填工单消失后，同名余项不能继承焦点或收到提交动作");
+}
+
 async function verifyShortcuts(customer, worker) {
+  await verifyRemovedWorkOrderFocus(worker);
   const bar = customer.getByRole("navigation", { name: "客户快捷服务" });
   for (const name of ["查看我的案件", "补传资料", "转人工", "群详情", "进度与时间 ›"]) {
     assert.equal(await bar.getByRole("button", { name, exact: true }).count(), 1);
@@ -56,9 +93,18 @@ async function verifyShortcuts(customer, worker) {
   const dialog = customer.getByRole("dialog");
   const input = customer.getByRole("textbox", { name: "群消息", exact: true });
   await input.fill("合成草稿");
-  await bar.getByText("补传资料").click();
+  const materials = bar.getByRole("button", { name: "补传资料", exact: true });
+  await materials.click();
   await dialog.getByText("暂时无需上传").waitFor();
+  assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), true);
+  assert.match(await customer.locator("#mobile").evaluate(node => getComputedStyle(node).filter), /blur/);
+  assert.equal(await worker.locator("#mobile").evaluate(node => node.inert), false);
   assert.equal(await dialog.locator("[data-material]").count(), 0);
+  await customer.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), false);
+  assert.equal(await materials.evaluate(node => node === document.activeElement), true);
+  await materials.click();
   await dialog.getByText("照片要怎么拍？").click();
   await seen(worker, "照片要怎么拍？");
   assert.equal(await input.inputValue(), "合成草稿");
@@ -74,6 +120,8 @@ async function verifyShortcuts(customer, worker) {
   await seen(customer, "当前等待理赔顾问");
   await worker.getByRole("button", { name: /^知识参考/ }).click();
   await seen(worker, "本案进度查询");
+  assert.equal(await worker.locator("#mobile").evaluate(node => node.inert), true);
+  assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), false);
   await seen(worker, "执行动作");
   await worker.locator(".evidence-history summary").last().click();
   await seen(worker, "首次入群接待");
@@ -81,9 +129,18 @@ async function verifyShortcuts(customer, worker) {
   await worker.getByRole("button", { name: "关闭", exact: true }).click();
   assert.doesNotMatch(JSON.stringify((await readState(customer, "customer")).data), /岗位知识参考|群内规则执行/);
   const original = customer.viewportSize();
-  await customer.setViewportSize({ width: 1280, height: 900 });
+  await customer.setViewportSize({ width: 1920, height: 1080 });
   await customer.locator(".overview").getByText(caseId).waitFor();
   await capture(customer, "desktop");
+  await materials.click();
+  await dialog.waitFor({ state: "visible" });
+  const panel = await dialog.boundingBox();
+  const frame = await customer.locator("#mobile").boundingBox();
+  assert.ok(panel.width <= 430);
+  assert.ok(panel.y >= frame.y && panel.y + panel.height <= frame.y + frame.height,
+    "桌面尺寸的弹层上下边界须留在手机主屏内");
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
   await customer.setViewportSize(original);
   await worker.getByRole("button", { name: /^知识参考/ }).click();
   const evidence = worker.getByRole("dialog");
@@ -364,7 +421,22 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
       suffix: "/actions", json: { action: "approved", requestId: crypto.randomUUID() },
     })).status, 409);
 
-    if (id === "quick") await act(customer, "self");
+    if (id === "quick") {
+      await customer.getByRole("button", { name: "补传资料", exact: true }).click();
+      const materials = customer.getByRole("dialog");
+      const question = materials.getByRole("button", { name: "照片要怎么拍？", exact: true });
+      await question.focus();
+      assert.equal((await readState(customer, "customer", {
+        suffix: "/actions", json: { action: "self", requestId: crypto.randomUUID() },
+      })).status, 200);
+      await materials.locator('[data-material="photo"]').waitFor();
+      assert.equal(await question.evaluate(node => node === document.activeElement), true,
+        "新出现的材料办理按钮不能抢走原提问的焦点");
+      await customer.keyboard.press("Enter");
+      await materials.waitFor({ state: "hidden" });
+      assert.ok(!(await readState(customer, "customer")).data.events.some(event => event.key === "photo"),
+        "键盘发送问题时不得误提交照片");
+    }
     else await act(worker, "onsite");
     await act(customer, "photo");
     await seen(worker, "上传了合成车损照");

@@ -7,8 +7,8 @@
 ## 1. 构建
 
 ```bash
-npm run check                                   # typecheck + test
-npx esbuild src/server.ts --bundle \
+bun run check                                   # typecheck + test
+bunx esbuild src/server.ts --bundle \
   --platform=node --format=cjs --target=node22 \
   --outfile=dist/server.cjs --external:node:sqlite
 ```

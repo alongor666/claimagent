@@ -180,22 +180,52 @@ export async function verify(number, read = gh) {
   return { repo, number, sha, merged, checks, reasons, ok: !reasons.length && checks.every(c => c.ok) };
 }
 
+async function showMergeStatus(number, read, io) {
+  const { nameWithOwner: repo } = await read("repo", "view", "--json", "nameWithOwner");
+  const pr = await read("pr", "view", String(number), "--repo", repo, "--json",
+    "number,state,isDraft,baseRefName,headRefOid,mergeStateStatus,statusCheckRollup");
+  if (pr.number !== number || !/^[a-f0-9]{40}$/.test(pr.headRefOid) ||
+      !pr.mergeStateStatus || !Array.isArray(pr.statusCheckRollup)) {
+    throw new Error("incomplete merge status");
+  }
+  const context = "Production drift gate";
+  const statuses = pr.statusCheckRollup.filter(check => check.context === context);
+  if (statuses.length > 1 || (statuses.length === 1 && !statuses[0].state)) {
+    throw new Error("ambiguous drift status");
+  }
+  const drift = statuses[0]?.state;
+  io.log(`${repo} #${number} ${pr.headRefOid}`);
+  io.log(`GitHub 合并状态 ${pr.mergeStateStatus}`);
+  if (pr.mergeStateStatus === "BEHIND") io.log("分支落后于主干，同步后须核验新的头提交");
+  if (pr.mergeStateStatus === "DIRTY") io.log("分支与主干有合并冲突，解决后须核验新的头提交");
+  io.log(`${context} ${drift ?? "缺少当前头提交的状态"}`);
+  if (drift !== "SUCCESS") io.log("由可信维护入口核对创建前回执、候选验收和生产证据");
+  if (pr.state !== "OPEN" || pr.isDraft || pr.baseRefName !== "main") {
+    io.log("目标须为面向主干的开放、非草稿 PR");
+    return 1;
+  }
+  return pr.mergeStateStatus === "CLEAN" && drift === "SUCCESS" ? 0 : 1;
+}
+
 export async function runCli(argv, read = gh, io = { log: console.log, error: console.error }) {
   const [flag, value, head, repo, ...extra] = argv;
   const number = Number(value);
   const ci = flag === "--evidence-only";
+  const mergeStatus = flag === "--merge-status";
   const validMode = ci
     ? /^[a-f0-9]{40}$/.test(head) && /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(repo) && !extra.length
-    : flag === "--pr" && head === undefined;
+    : (flag === "--pr" || mergeStatus) && argv.length === 2;
   if (!validMode || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(number)) {
-    io.error("用法：node scripts/verify-pr.mjs --pr <正整数> 或 --evidence-only <正整数> <PR 提交 SHA> <所有者/仓库>");
+    io.error("用法：node scripts/verify-pr.mjs --pr <正整数>、--merge-status <正整数> 或 --evidence-only <正整数> <PR 提交 SHA> <所有者/仓库>");
     return 2;
   }
   try {
+    if (mergeStatus) return await showMergeStatus(number, read, io);
     const result = ci ? await verifyEvidence({ repo, number, head }, read) : await verify(number, read);
     io.log(`${result.repo} #${result.number} ${result.sha}`);
     if (ci) io.log("只读核验当前任务与评审证据，严重问题仍需人工确认");
-    else io.log(result.merged ? "仅核验合并后主干检查，不追认此前审批" : "合并前只读核验，严重问题仍需人工确认");
+    else io.log(result.merged ? "仅核验合并后主干检查，不追认此前审批" :
+      "只读核验任务、评审与 Actions。GitHub 合并状态及漂移回执另用 --merge-status 查看");
     for (const c of result.checks) io.log(`${c.ok ? "PASS" : "BLOCKED"} ${c.name} (${c.id ?? "未找到运行"})`);
     for (const reason of result.reasons) io.log("BLOCKED", reason);
     io.log(result.ok ? "PASS" : "BLOCKED");
