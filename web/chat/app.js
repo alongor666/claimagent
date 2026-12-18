@@ -928,6 +928,8 @@ function mountAdjusterView(roomId, session) {
   // Persistent draft edits in browser memory so refresh doesn't wipe adjuster typing
   const draftEditMap = new Map();
   const draftRewritePreview = new Map();
+  const draftRewriteTargets = new Map();
+  const draftRewriteRequests = new Map();
 
   let latestSnapshot = null;
   let outbox = [];
@@ -966,6 +968,7 @@ function mountAdjusterView(roomId, session) {
 
   function renderDraftTray(drafts) {
     const pending = (drafts || []).filter((d) => d.status === "pending");
+    draftRewriteTargets.clear();
     if (!pending.length) {
       draftTray.hidden = true;
       draftTray.replaceChildren();
@@ -1016,6 +1019,7 @@ function mountAdjusterView(roomId, session) {
         restoreBtn.onclick = () => {
           editor.value = draft.originalBody;
           draftEditMap.set(draft.id, draft.originalBody);
+          draftRewriteRequests.delete(draft.id);
           draftRewritePreview.delete(draft.id);
           renderRewriteBox();
           toast("已恢复原文");
@@ -1023,6 +1027,7 @@ function mountAdjusterView(roomId, session) {
         const closePv = el("button", "btn btn--sm", "关闭预览");
         closePv.type = "button";
         closePv.onclick = () => {
+          draftRewriteRequests.delete(draft.id);
           draftRewritePreview.delete(draft.id);
           renderRewriteBox();
         };
@@ -1030,6 +1035,7 @@ function mountAdjusterView(roomId, session) {
         box.append(row);
         rewriteHost.replaceChildren(box);
       }
+      draftRewriteTargets.set(draft.id, renderRewriteBox);
       renderRewriteBox();
 
       const actions = el("div", "draft-actions");
@@ -1042,17 +1048,25 @@ function mountAdjusterView(roomId, session) {
         const btn = el("button", "btn btn--sm", label);
         btn.type = "button";
         btn.onclick = async () => {
+          const request = Symbol();
+          draftRewriteRequests.set(draft.id, request);
           btn.disabled = true;
           try {
             const res = await api(`api/rooms/${encodeURIComponent(roomId)}/rewrite`, {
               method: "POST",
               json: { text: editor.value, style },
             });
+            // Realtime snapshots may have replaced this draft card while the rewrite ran.
+            const renderCurrent = draftRewriteTargets.get(draft.id);
+            if (draftRewriteRequests.get(draft.id) !== request || !draftTray.isConnected || !renderCurrent) return;
             draftRewritePreview.set(draft.id, res);
-            renderRewriteBox();
+            renderCurrent();
           } catch (err) {
-            toast(err.message);
+            if (draftRewriteRequests.get(draft.id) === request && draftTray.isConnected && draftRewriteTargets.has(draft.id)) {
+              toast(err.message);
+            }
           } finally {
+            if (draftRewriteRequests.get(draft.id) === request) draftRewriteRequests.delete(draft.id);
             btn.disabled = false;
           }
         };
@@ -1067,6 +1081,7 @@ function mountAdjusterView(roomId, session) {
           method: "POST",
         });
         draftEditMap.delete(draft.id);
+        draftRewriteRequests.delete(draft.id);
         draftRewritePreview.delete(draft.id);
         toast("草稿已驳回");
         await refresh();
@@ -1082,6 +1097,7 @@ function mountAdjusterView(roomId, session) {
             json: { body: editor.value },
           });
           draftEditMap.delete(draft.id);
+          draftRewriteRequests.delete(draft.id);
           draftRewritePreview.delete(draft.id);
           toast("已发送至客户微信群");
           await refresh();
