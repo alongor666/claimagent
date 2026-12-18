@@ -93,11 +93,14 @@
 }
 
 .claim-live-grid {
-  --gap: clamp(.6rem, 4.5vw, 4rem);
+  --gap: clamp(.75rem, 1.6vw, 1.5rem);
+  --frame-space: calc(100svh - 8.5rem);
+  --phone-width: min(27rem, calc(max(0px, var(--frame-space)) * 78 / 163.4),
+    calc((100% - 2 * var(--gap)) * .27));
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, var(--phone-width)) minmax(0, 1fr);
   gap: var(--gap);
-  width: min(100%, calc(3 * min(27rem, (100svh - 8.5rem) * .477356) + 2 * var(--gap)));
+  width: min(100%, 104rem);
   min-width: 0;
   margin-inline: auto;
 }
@@ -105,6 +108,14 @@
 .claim-live-grid .claim-frame {
   aspect-ratio: 78 / 163.4;
   max-width: 100%;
+}
+
+@media (min-width: 741px) {
+  .claim-live-grid .claim-frame--manager {
+    aspect-ratio: auto;
+    /* 回执内容在栏内滚动，两部手机决定同排高度。 */
+    contain: size;
+  }
 }
 
 .claim-frame {

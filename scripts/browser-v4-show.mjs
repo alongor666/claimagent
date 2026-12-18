@@ -23,6 +23,26 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const waitText = (locator, expected) => locator.getByText(expected, { exact: true }).waitFor({ timeout: 8000 });
 const headings = ["开发过程", "理赔演练", "开发复盘", "制作彩蛋"];
 
+async function desktopLayout(page) {
+  for (const size of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+    await page.setViewportSize(size);
+    const [client, staff, observer] = await Promise.all(["customer", "desk", "manager"].map(role =>
+      pane(page, role).evaluate(column => column.getBoundingClientRect().toJSON())));
+    for (const phone of [client, staff]) {
+      assert.ok(Math.abs(phone.width / phone.height - 78 / 163.4) < .002, "客户和员工端保留手机机身比例");
+    }
+    for (const panel of [client, staff, observer]) {
+      assert.ok(Math.abs(panel.top - client.top) <= 1 && Math.abs(panel.bottom - client.bottom) <= 1, "三栏同顶同底");
+      assert.ok(panel.top >= 0 && panel.bottom <= size.height + 1 &&
+        panel.left >= 0 && panel.right <= size.width + 1, "宽屏完整呈现三栏");
+    }
+    assert.ok(Math.abs(staff.width - client.width) <= 1, "两个办理端等宽");
+    assert.ok(observer.width >= client.width * 1.5, "右侧管理端留出足够宽度展示同案证据");
+    assert.ok(staff.left - client.right >= 20 && observer.left - staff.right >= 20, "保持客户、员工、管理端顺序和栏间留白");
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
 async function open(who, size) {
   const page = await browser.newPage({
     viewport: size ?? { width: 1440, height: 900 },
@@ -461,18 +481,14 @@ try {
     assert.equal(await result(manager).isVisible(), false);
     await choose(manager);
     await result(manager).waitFor();
-    for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
-      await manager.setViewportSize(size);
-      const [client, staff, observer] = await result(manager).locator("[data-pane]").evaluateAll(columns =>
-        columns.map(column => column.getBoundingClientRect().toJSON()));
-      for (const panel of [client, staff, observer]) {
-        assert.ok(Math.abs(panel.width / panel.height - 78 / 163.4) < .002, "三栏按同一机身比例渲染");
-        assert.equal(panel.y, client.y);
-        assert.ok(panel.bottom <= size.height + 1, "宽屏完整呈现三栏");
-      }
-      assert.ok(staff.x - client.right >= 20 && observer.x - staff.right >= 20, "三栏之间有留白");
-    }
-    await manager.setViewportSize({ width: 1440, height: 900 });
+    await desktopLayout(manager);
+    const direct = await open(app.liveStageLogin);
+    await direct.goto(app.base + "v4-live-stage.html");
+    await choose(direct);
+    await result(direct).waitFor();
+    await desktopLayout(direct);
+    await direct.close();
+    console.log("路演内嵌与独立大屏三栏布局通过 1280×720、1440×900、1920×1080 核验。");
     await pairedPhones(manager);
 
     let requestSeen;

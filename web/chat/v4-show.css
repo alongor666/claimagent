@@ -55,6 +55,6 @@
     container-type: size;
   }
   #live-mirror .claim-live-grid {
-    width: min(100%, calc(3 * min(27rem, max(0px, 100cqh - 5.25rem) * 78 / 163.4) + 2 * var(--gap)));
+    --frame-space: calc(100cqh - 5.25rem);
   }
 }
