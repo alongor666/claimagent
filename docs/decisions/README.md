@@ -34,6 +34,7 @@
 | [0025](0025-v4-project-live-stage.md) | 项目超管跨场次三端只读镜像 | accepted |
 | [0026](0026-bun-package-manager.md) | 包管理器由 npm 切换为 Bun（运行引擎保持 Node） | accepted |
 | [0027](0027-v4-single-case-rehearsal.md) | V4 单案合成实操的受控报案与续办 | accepted |
+| [0028](0028-managed-production-drift-gate.md) | 生产漂移门禁的自动触发与发布联验 | accepted |
 
 ## 规则
 
