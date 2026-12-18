@@ -413,7 +413,7 @@ async function natural() {
 }
 
 try {
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = await chromium.launch({ headless: true, ...(process.env.CI ? {} : { channel: "chrome" }) });
   assert.deepEqual(v4Anchors[0], [0, 0]);
   assert.deepEqual(v4Anchors.at(-1), [v4SourceDuration, v4Duration]);
   assert.ok(v4Anchors.every(([source, media], i) => i === 0 ||
@@ -531,7 +531,10 @@ try {
     }
     assert.equal(await unauthorized.locator("body").evaluate(node => node.scrollWidth > innerWidth), false);
     await enterLive(unauthorized);
-    await snapshotStatus(unauthorized).getByText(/授权|权限/).waitFor();
+    await snapshotStatus(unauthorized).waitFor();
+    await unauthorized.waitForFunction(() => /授权|权限|超管/.test(
+      document.querySelector(".claim-live-status")?.textContent
+    ));
     await expectCleared(unauthorized);
     await Promise.all([manager.close(), unauthorized.close()]);
   }

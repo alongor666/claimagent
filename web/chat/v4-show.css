@@ -28,22 +28,33 @@
   --line: #beced9;
   --orange: #315f8a;
   max-width: none;
+  grid-template-rows: minmax(0, 1fr);
   padding-inline: clamp(14px, 2.5vw, 48px);
   background: radial-gradient(ellipse at left 32%, #e4f0e9, transparent 60%),
     radial-gradient(ellipse at right 63%, #e8edf9, transparent 58%), var(--bg);
 }
-.v4-live-mode > header { padding-block: 7px; }
-.v4-live-mode :is(nav [aria-current="true"], #catalog, #leave-live) { background: #e0ebf2; color: var(--ink); }
+.v4-live-mode > header { display: none; }
+.v4-live-mode #leave-live { background: #e0ebf2; color: var(--ink); }
 .v4-live-mode :is(a,button):not(:disabled):hover { background: #d7e7f0; color: var(--ink); }
 .live-stage { display: flex; flex-direction: column; height: 100%; padding-block: 10px; }
 .live-heading, .live-navigation { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .live-heading { justify-content: space-between; }
-.live-heading h1 { line-height: var(--ca-heading-leading); font-size: var(--ca-page); margin: 2px 0 6px; }
+.live-heading h1 { line-height: var(--ca-heading-leading); font-size: var(--ca-section); margin: 0; }
 .live-heading h1:focus { outline: none; }
-#leave-live, #open-direct-mirror { color: var(--mint); border: 1px solid var(--line); padding: .3rem .5rem; }
+#leave-live, #open-direct-mirror { color: var(--mint); font-size: var(--ca-compact); border: 1px solid var(--line); padding: .3rem .5rem; }
 .live-guide { margin-block: 4px; font-size: var(--ca-compact); }
 .live-guide summary { cursor: pointer; color: var(--mint); }
 .live-guide ol { margin-block: .35em; padding-inline-start: 1.4em; }
 .live-guide li + li { margin-top: .25em; }
 .live-stage .v4-rehearsal-boundary { font-size: var(--ca-compact); }
 #live-mirror { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+@media (min-width: 901px) {
+  #live-mirror .claim-live-mirror {
+    flex: 1;
+    min-height: 0;
+    container-type: size;
+  }
+  #live-mirror .claim-live-grid {
+    width: min(100%, calc(3 * min(27rem, max(0px, 100cqh - 5.25rem) * 78 / 163.4) + 2 * var(--gap)));
+  }
+}
