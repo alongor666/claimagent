@@ -80,11 +80,14 @@ async function shared() {
     };
     await button(customer,"发消息").click();
     const option=customer.locator("#sheet .suggestions button").filter({hasText:"照片怎么拍？"});
+    const own=customer.locator("#sheet .suggestions button").filter({hasText:"自己输入"});
     const editor=customer.locator("#sheet .composer-input");
     await option.click();
     assert.equal(await option.getAttribute("aria-pressed"),"true");
     assert.equal(await option.getAttribute("data-sent-message-id"),null);
     await editor.fill("照片要怎么拍？");
+    assert.equal(await option.getAttribute("aria-pressed"),"false");
+    assert.equal(await own.getAttribute("aria-pressed"),"true");
     let releaseRejectedSend;
     const rejectedSend=new Promise(resolve=>{ releaseRejectedSend=resolve; });
     await customer.route("**/api/journeys/*/talk",async route=>{
@@ -97,10 +100,12 @@ async function shared() {
     releaseRejectedSend();
     await visible(customer,"发送未完成");
     assert.equal(await option.getAttribute("data-sent-message-id"),null);
+    assert.equal(await own.getAttribute("data-sent-message-id"),null);
     assert.equal(await editor.inputValue(),"照片要怎么拍？");
     await customer.locator("#sheet .send").click();
     await customer.locator("#sheet .suggestions button[data-sent-message-id]").waitFor();
-    assert.ok(await option.getAttribute("data-sent-message-id"));
+    assert.equal(await option.getAttribute("data-sent-message-id"),null);
+    assert.ok(await own.getAttribute("data-sent-message-id"));
     await button(customer,"关闭").click();
     await visible(customer,sampleAnswer);
     await ask("拍几张照片？");
