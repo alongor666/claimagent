@@ -229,7 +229,7 @@ async function run(browser, enforceLimit = false, keepOpen = false) {
       const display = await observer.locator(".claim-live-grid").evaluate(node => ({
         width: window.innerWidth, height: window.innerHeight, bottom: Math.round(node.getBoundingClientRect().bottom),
       }));
-      if (display.width >= 1024) assert.ok(display.bottom <= display.height, "预览三栏底边须在实际窗口内");
+      if (display.width >= 1024) assert.ok(display.height - display.bottom >= 63, "真实窗口内须完整显示机身底边及留白");
       console.log(`电脑静音预览已在独立 Chrome 会话打开：${observer.url()}（${display.width}×${display.height}）`);
       await new Promise(resolve => {
         observer.once("close", resolve);

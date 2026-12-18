@@ -23,34 +23,24 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const waitText = (locator, expected) => locator.getByText(expected, { exact: true }).waitFor({ timeout: 8000 });
 const headings = ["开发过程", "理赔演练", "开发复盘", "制作彩蛋"];
 
-async function desktopLayout(page, standalone = false) {
-  // 审定原型中三栏的起点、首栏宽高与顶部位置，单位为 CSS 像素。
-  const prototype = [
-    { width: 1280, height: 654, left: [156, 498, 840], top: 47, panelWidth: 285, panelHeight: 596 },
-    { width: 1280, height: 720, left: [108, 482, 856], top: 47, panelWidth: 316, panelHeight: 662 },
-    { width: 1440, height: 900, left: [52, 519, 986], top: 47, panelWidth: 402, panelHeight: 842 },
-    { width: 1920, height: 1080, left: [156, 716, 1276], top: 47, panelWidth: 488, panelHeight: 1022 },
-  ];
-  for (const size of prototype) {
-    await page.setViewportSize({ width: size.width, height: size.height });
+async function desktopLayout(page) {
+  for (const size of [
+    { width: 1280, height: 654 }, { width: 1280, height: 720 },
+    { width: 1440, height: 900 }, { width: 1920, height: 1080 },
+  ]) {
+    await page.setViewportSize(size);
     const [client, staff, observer] = await Promise.all(["customer", "desk", "manager"].map(role =>
       pane(page, role).evaluate(column => column.getBoundingClientRect().toJSON())));
-    for (const [index, panel] of [client, staff, observer].entries()) {
-      assert.ok(Math.abs(panel.width / panel.height - 78 / 163.4) < .002, "三栏保留原型的机身比例");
+    for (const panel of [client, staff, observer]) {
+      assert.ok(Math.abs(panel.width / panel.height - 78 / 163.4) < .002, "三栏采用 iPhone 18 Pro Max 机身比例");
       assert.ok(Math.abs(panel.width - client.width) <= 1 &&
         Math.abs(panel.top - client.top) <= 1 && Math.abs(panel.bottom - client.bottom) <= 1, "三栏等宽且上下对齐");
-      assert.ok(panel.top >= 0 && panel.bottom <= size.height + 1 &&
-        panel.left >= 0 && panel.right <= size.width + 1, "宽屏完整呈现三栏");
-      if (standalone) {
-        const actual = [panel.left, panel.top, panel.width, panel.height].map(Math.round);
-        const expected = [size.left[index], size.top, size.panelWidth, size.panelHeight];
-        assert.ok(actual.every((value, coordinate) => Math.abs(value - expected[coordinate]) <= 1),
-          `${size.width}×${size.height} 第 ${index + 1} 栏原型坐标 ${expected}，实际 ${actual}`);
-      }
+      assert.ok(panel.top >= 60 && size.height - panel.bottom >= 63 &&
+        panel.left >= 55 && size.width - panel.right >= 55, "完整机身上下及两侧均留白");
     }
-    const gap = Math.min(72, size.width * .045);
+    const gap = Math.min(88, size.width * .05);
     assert.ok(Math.abs(staff.left - client.right - gap) <= 1 &&
-      Math.abs(observer.left - staff.right - gap) <= 1, "按原型顺序与间距呈现三栏");
+      Math.abs(observer.left - staff.right - gap) <= 1, "客户、员工和管理端按相同间距排布");
     assert.ok(Math.abs(client.left + observer.right - size.width) <= 1, "三栏整体居中");
   }
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -499,9 +489,9 @@ try {
     await direct.goto(app.base + "v4-live-stage.html");
     await choose(direct);
     await result(direct).waitFor();
-    await desktopLayout(direct, true);
+    await desktopLayout(direct);
     await direct.close();
-    console.log("路演内嵌三栏比例和独立大屏原型坐标通过 1280×654、1280×720、1440×900、1920×1080 核验。");
+    console.log("路演内嵌和独立大屏等尺寸、栏间距及外侧留白通过 1280×654、1280×720、1440×900、1920×1080 核验。");
     await pairedPhones(manager);
 
     let requestSeen;

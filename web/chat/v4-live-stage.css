@@ -108,11 +108,16 @@
 }
 
 @media (min-width: 1024px) {
+  .claim-stage-page,
+  .v4-live-mode {
+    --stage-gutter: clamp(56px, 9vw, 144px);
+  }
+
   .claim-stage-page #v4-live-stage-standalone {
     box-sizing: border-box;
     display: flex;
     height: 100dvh;
-    padding: 0 18px 11px;
+    padding: 8px var(--stage-gutter) 0;
   }
 
   .claim-live-mirror {
@@ -123,8 +128,9 @@
     grid-template:
       "case toolbar" auto
       "panels panels" minmax(0, 1fr)
-      / minmax(0, 1fr) minmax(0, max-content);
-    gap: 7px 16px;
+      / minmax(11rem, 1fr) minmax(0, max-content);
+    gap: 18px 16px;
+    padding-block-end: clamp(64px, 9dvh, 96px);
   }
 
   .claim-live-toolbar {
@@ -148,12 +154,18 @@
   }
 
   .claim-live-grid {
-    --gap: clamp(24px, 4.5vw, 72px);
+    --gap: clamp(36px, 5vw, 88px);
+    /* Apple iPhone 18 Pro Max 外部机身宽高，单位为毫米。 */
     --frame-width: min(calc((100% - 2 * var(--gap)) / 3), calc(100cqh * 78 / 163.4));
     width: 100%;
     grid-template-columns: repeat(3, var(--frame-width));
     justify-content: center;
     align-items: start;
+  }
+
+  .claim-live-grid .claim-frame {
+    border-width: 3px;
+    border-radius: clamp(18px, 3.6cqh, 27px);
   }
 }
 
