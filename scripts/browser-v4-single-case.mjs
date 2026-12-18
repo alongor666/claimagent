@@ -41,6 +41,167 @@ async function mirror(page, mirrorUrl) {
   return response.json();
 }
 
+async function verifyReportRecovery(browser, embedded = false) {
+  const app = await fixture({ liveStage: true, singleCaseRehearsal: true });
+  const base = embedded ? app.base.replace("/demos/chat/", "/demos/claimagent/chat/") : app.base;
+  const handset = { width: 440, height: 956 };
+  const customer = await role(browser, base, "c02", handset);
+  const staff = await role(browser, base, "a02", handset);
+  const observer = await role(browser, base, app.liveStageLogin, { width: 1440, height: 900 });
+  const path = "**/api/v3/single-case/report";
+  const requests = [];
+  const firstRequest = Promise.withResolvers();
+  const releaseFirst = Promise.withResolvers();
+  const staleLookup = Promise.withResolvers();
+  const releaseLookup = Promise.withResolvers();
+  const reported = Promise.withResolvers();
+  let holdLookup = false;
+  let failLookup = false;
+  const submit = button(customer, "提交合成报案");
+  const scope = new URLSearchParams({ session: app.liveStageSession, pack: "02" });
+  const mirrorUrl = base + "api/v4/live-stage/snapshot?" + scope;
+  const intercept = async route => {
+    const payload = route.request().postDataJSON();
+    requests.push(payload);
+    if (requests.length === 1) {
+      firstRequest.resolve();
+      await releaseFirst.promise;
+      await route.abort().catch(() => {});
+      return;
+    }
+    try {
+      const response = await route.fetch();
+      assert.equal(response.status(), 201, await response.text());
+      reported.resolve(await response.json());
+      // 已经入案，手机故意收不到提交回包。
+      await route.abort();
+    } catch (error) {
+      reported.reject(error);
+    }
+  };
+  await customer.route(path, intercept);
+  await customer.route("**/api/v3/rooms", async route => {
+    if (holdLookup) {
+      holdLookup = false;
+      const response = await route.fetch();
+      staleLookup.resolve(await response.json());
+      await releaseLookup.promise;
+      await route.fulfill({ response }).catch(() => {});
+    } else if (failLookup) {
+      failLookup = false;
+      await route.fulfill({ status: 503, json: { error: "合成演练连接暂不可用" } });
+    } else {
+      await route.continue();
+    }
+  });
+  try {
+    await Promise.all([
+      customer.goto(base + "v3.html?case=old-synthetic-case"),
+      staff.goto(base + "v3.html"),
+      observer.goto(base + "v4-live-stage.html?" + scope),
+    ]);
+    await button(observer, "确认同案并展示").click();
+    await visible(observer, "已验权 · 等待客户提交合成报案");
+    await customer.getByRole("checkbox", { name: /确认现场安全/ }).check();
+    await submit.click();
+    await firstRequest.promise;
+    await customer.waitForFunction(() => document.querySelector("#rooms form button[type=submit]:enabled"),
+      undefined, { timeout: 12_000 });
+    await visible(customer, "暂未核对到报案回执");
+    assert.equal(requests.length, 1, "待核对时不能自动补提");
+    assert.equal((await mirror(observer, mirrorUrl)).awaitingReport, true, "未到服务端时没有案");
+    releaseFirst.resolve();
+
+    holdLookup = true;
+    await customer.locator("#sync").click();
+    assert.equal((await staleLookup.promise).singleCase.awaitingReport, true);
+    await submit.evaluate(node => {
+      window.prematureReportRetry = false;
+      new MutationObserver(() => {
+        if (node.isConnected && !node.disabled && document.querySelector("#connection").textContent.includes("暂未核对到报案回执")) {
+          window.prematureReportRetry = true;
+        }
+      }).observe(node, { attributeFilter: ["disabled"] });
+    });
+    await submit.click();
+    const receipt = await reported.promise;
+    assert.deepEqual(requests, [requests[0], requests[0]], "同一次报案重试沿用原请求编号");
+    await visible(customer, "正在核对本案报案回执");
+    if (embedded) {
+      failLookup = true;
+      const outage = customer.waitForResponse(response => response.url().endsWith("/api/v3/rooms") && response.status() === 503);
+      releaseLookup.resolve();
+      await outage;
+      await visible(customer, "暂时无法核对报案，请刷新。");
+      await customer.locator("#sync").click();
+    } else {
+      releaseLookup.resolve();
+    }
+    await Promise.all([customer, staff].map(page => page.waitForURL(url => url.searchParams.get("case") === receipt.roomId)));
+    await observer.locator(".claim-live-case").filter({ hasText: receipt.caseId }).waitFor();
+    const snapshot = await mirror(observer, mirrorUrl);
+    assert.equal(snapshot.mirror.caseId, receipt.caseId);
+    assert.deepEqual(snapshot.evidence.events.filter(event => event.key === "reported").map(event => event.eventId),
+      [requests[0].requestId]);
+    await submit.waitFor({ state: "hidden" });
+    assert.equal(await customer.evaluate(() => window.prematureReportRetry), false, "旧列表不能裁决已提交的请求");
+    assert.equal(requests.length, 2, "回包丢失后恢复读同案，不额外报案");
+    console.log(new URL(base).pathname + " · 报案超时同号重试、丢回包与过期列表后恢复三端通过" +
+      (embedded ? "，覆盖核对时 503" : ""));
+  } finally {
+    releaseFirst.resolve();
+    releaseLookup.resolve();
+    await Promise.all([customer.context().close(), staff.context().close(), observer.context().close()]);
+    await app.stop();
+  }
+}
+
+async function verifyRevokedReport(browser) {
+  const app = await fixture({ liveStage: true, singleCaseRehearsal: true });
+  const page = await role(browser, app.base, "c02", { width: 440, height: 956 });
+  const stored = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const path = "**/api/v3/single-case/report";
+  await page.route(path, async route => {
+    try {
+      const response = await route.fetch();
+      assert.equal(response.status(), 201, await response.text());
+      stored.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    } catch (error) {
+      stored.reject(error);
+    }
+  });
+  try {
+    await page.goto(app.base + "v3.html");
+    await page.getByRole("checkbox", { name: /确认现场安全/ }).check();
+    await button(page, "提交合成报案").click();
+    await stored.promise;
+    await page.context().clearCookies();
+    await page.locator("#sync").click();
+    await visible(page, "请重新登录平台。");
+    await page.locator("#connection").evaluate(node => {
+      window.reportOverwroteLogin = false;
+      new MutationObserver(() => {
+        if (node.textContent !== "请重新登录平台。") window.reportOverwroteLogin = true;
+      }).observe(node, { childList: true, characterData: true, subtree: true });
+    });
+    const original = page.waitForResponse(response => response.url().endsWith("/single-case/report") && response.status() === 201);
+    release.resolve();
+    await (await original).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(() => window.reportOverwroteLogin), false, "迟到受理回包不得改写登录提示");
+    assert.equal(await page.locator("#rooms form").count(), 0);
+    assert.equal(await page.locator("body[data-active]").count(), 0);
+    console.log("会话失效后旧报案回包不恢复表单、案件或受理提示");
+  } finally {
+    release.resolve();
+    await page.context().close();
+    await app.stop();
+  }
+}
+
 async function receiveAfterChangingSheet(page, actionId, submitLabel, confirmation, endpoint = "actions") {
   const committed = Promise.withResolvers();
   const release = Promise.withResolvers();
@@ -400,16 +561,24 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
 }
 
 const preview = process.env.V4_SINGLE_CASE_PREVIEW === "1";
+const recoveryOnly = process.env.V4_REPORT_RECOVERY_ONLY === "1";
 const browser = await chromium.launch({
   headless: !preview,
   ...(preview ? { args: ["--start-maximized"] } : {}),
   ...(process.env.CI ? {} : { channel: "chrome" }),
 });
 try {
-  const runs = [await run(browser)];
-  runs.push(await run(browser, { embedded: true, keepOpen: preview }));
-  if (process.env.V4_SINGLE_CASE_EVIDENCE_FILE) {
-    await writeFile(process.env.V4_SINGLE_CASE_EVIDENCE_FILE, JSON.stringify(runs, null, 2) + "\n");
+  if (!preview || recoveryOnly) {
+    await verifyReportRecovery(browser);
+    await verifyReportRecovery(browser, true);
+    await verifyRevokedReport(browser);
+  }
+  if (!recoveryOnly) {
+    const runs = [await run(browser)];
+    runs.push(await run(browser, { embedded: true, keepOpen: preview }));
+    if (process.env.V4_SINGLE_CASE_EVIDENCE_FILE) {
+      await writeFile(process.env.V4_SINGLE_CASE_EVIDENCE_FILE, JSON.stringify(runs, null, 2) + "\n");
+    }
   }
 } finally {
   await browser.close();

@@ -14,8 +14,9 @@ export function startDesk({ open, close, openSheet }) {
   const status = byId("connection");
   const query = byId("find");
   const filter = byId("filter");
-  let rows = [], active, signature, revision = 0, refreshing = false;
-  let singleCase, reportRequestId;
+  let rows = [], active, signature, revision = 0, refreshing;
+  let singleCase, waitingReportRole, reportRequestId, reportSubmit;
+  let reporting = false;
   const url = new URL(location.href);
   const initialRoom = url.searchParams.get("case");
   let first = true;
@@ -54,24 +55,47 @@ export function startDesk({ open, close, openSheet }) {
     facts.append(confirm, " 确认现场安全、无人伤、车辆可行驶且无需救援");
     const submit = el("button", "btn btn--primary", "提交合成报案");
     submit.type = "submit";
+    submit.disabled = reporting;
+    reportSubmit = submit;
     form.append(el("strong", "", "单案实操 · 现场报案"),
       el("p", "", "合成案情：地库倒车碰柱，前保险杠受损，柱体无损。"), facts, submit);
     form.onsubmit = async event => {
       event.preventDefault();
+      if (reporting || singleCase?.role !== "customer" || !singleCase.awaitingReport) return;
+      const openedAt = revision;
+      const stillWaiting = () => openedAt === revision && singleCase?.role === "customer" && singleCase.awaitingReport;
+      reporting = true;
       submit.disabled = true;
       reportRequestId ??= crypto.randomUUID();
       status.textContent = "正在提交合成报案…";
       try {
-        await api("api/v3/single-case/report", {
-          method: "POST", json: { requestId: reportRequestId, safe: true, injury: false, drivable: true, rescue: false, collision: "single" },
-        });
-        status.textContent = "合成报案已受理，正在打开本案…";
-        await refresh();
-      } catch (error) {
-        status.textContent = error.message;
-        if (error.status === 409) await refresh();
+        let failure;
+        try {
+          await api("api/v3/single-case/report", {
+            method: "POST",
+            json: { requestId: reportRequestId, safe: true, injury: false, drivable: true, rescue: false, collision: "single" },
+            signal: AbortSignal.timeout(7000),
+          });
+        } catch (error) {
+          failure = error;
+        }
+        if (!stillWaiting()) return;
+        if (failure?.status >= 400 && failure.status < 500 &&
+            ![401, 403, 408, 409, 425, 429].includes(failure.status)) {
+          status.textContent = failure.message;
+          return;
+        }
+        status.textContent = "正在核对本案报案回执…";
+        // 报案前发出的列表请求可能仍是待报案，不能用于裁决本次提交。
+        if (refreshing) await refreshing;
+        if (stillWaiting()) await refresh();
+        if (stillWaiting()) {
+          status.textContent = [401, 403].includes(failure?.status) ? failure.message :
+            "暂未核对到报案回执，可用原请求重试。";
+        }
       } finally {
-        submit.disabled = false;
+        reporting = false;
+        if (reportSubmit) reportSubmit.disabled = false;
       }
     };
     return form;
@@ -99,14 +123,18 @@ export function startDesk({ open, close, openSheet }) {
     byId("identity").textContent = "仅显示本账号已分配的案件";
     leave();
   }
-  async function refresh() {
-    if (refreshing) return;
-    refreshing = true;
+  function refresh() {
+    refreshing ??= readDesk().finally(() => { refreshing = undefined; });
+    return refreshing;
+  }
+  async function readDesk() {
     try {
       const {rooms, singleCase: current} = await api("api/v3/rooms", {signal:AbortSignal.timeout(7000)});
       if (!Array.isArray(rooms)) throw new Error("请重新登录");
-      const reportArrived = singleCase?.awaitingReport && current && !current.awaitingReport;
+      const reportArrived = current && current.role === waitingReportRole && !current.awaitingReport;
+      waitingReportRole = current?.awaitingReport ? current.role : undefined;
       singleCase = current;
+      if (current?.role !== "customer" || !current.awaitingReport) reportRequestId = undefined;
       rows = sortByNbaPriority(rooms);
       if (active && !rows.some(r => r.roomId===active.roomId && r.role===active.role)) leave();
       const isStaff = rows.some(r=>r.role==="adjuster");
@@ -121,18 +149,23 @@ export function startDesk({ open, close, openSheet }) {
       render();
       if (first || reportArrived) {
         first = false;
-        if (initialRoom) {
+        if (reportArrived && rows.length === 1) await choose(rows[0]);
+        else if (initialRoom && !singleCase?.awaitingReport) {
           const room = rows.find(r=>r.roomId===initialRoom);
           if (room) await choose(room);
           else status.textContent = "当前账号无此案件，请核对邀请。";
         } else if (rows.length === 1) await choose(rows[0]);
       }
     } catch (error) {
+      if (error.status === 401 || error.status === 403 || error instanceof SyntaxError) {
+        waitingReportRole = reportRequestId = undefined;
+      }
       if (error.status || error instanceof SyntaxError) clear();
       status.dataset.offline = "1";
-      status.textContent = error.status===503 || error.status===404 ? "本环境尚未启用体验席位。可返回演练中心参加双人实时对练。" :
+      status.textContent = error.status === 503 && waitingReportRole ? "暂时无法核对报案，请刷新。" :
+        error.status===503 || error.status===404 ? "本环境尚未启用体验席位。可返回演练中心参加双人实时对练。" :
         error.status === 403 ? "当前平台账号尚未分配体验席位。" : error.status === 401 || error instanceof SyntaxError ? "请重新登录平台。" : "分配刷新失败，请重试。";
-    } finally { refreshing = false; }
+    }
   }
   byId("quality").onclick = async () => {
     const mine = revision;
