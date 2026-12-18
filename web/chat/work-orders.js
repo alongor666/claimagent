@@ -109,7 +109,7 @@ export function workOrders(state, check, addNote, button, selected, reportImprov
         item.append(el("p", "notice", "处置记录 · " + formatTime(entry.at) + "　" + entry.note));
       }
       if (row.status === "active") {
-        const note = button("记录处置进展", () => addNote(row), "secondary");
+        const note = button("记录处置进展", event => addNote(row, event.currentTarget), "secondary");
         note.dataset.overlayFocus = "work-order-note-" + row.key;
         item.append(note);
       }
