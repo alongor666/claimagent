@@ -34,6 +34,57 @@ async function act(page, id, note, kind) {
   await target.waitFor({ state: "hidden" });
 }
 
+// 先让指定提案实际发送，再丢弃浏览器收到的响应，按同一提案和消息编号验收回执。
+async function verifyProposalReceipt(advisor, customer, proposalId, resolution, text, trigger) {
+  assert.ok(proposalId, `${resolution} 缺少提案编号`);
+  const actions = "**/api/journeys/*/actions";
+  const saved = Promise.withResolvers();
+  let receiptUrl;
+  let submissions = 0;
+  const dropResponse = async route => {
+    const req = route.request();
+    if (req.method() !== "POST" || !req.headers()["content-type"]?.startsWith("application/json")) {
+      return route.fallback();
+    }
+    const payload = req.postDataJSON();
+    if (payload?.action !== "resolveProposal" || payload.proposalId !== proposalId ||
+        payload.resolution?.action !== resolution) return route.fallback();
+    if (++submissions !== 1) return route.fallback();
+    receiptUrl = new URL("proposals", req.url());
+    receiptUrl.searchParams.set("proposalId", proposalId);
+    try {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200, `${resolution} 提案提交未成功`);
+      const result = await response.json();
+      assert.ok(result.sentMessageId, `${resolution} 提案提交未返回消息编号`);
+      await route.abort();
+      saved.resolve(result.sentMessageId);
+    } catch (error) {
+      saved.reject(error);
+      await route.abort().catch(() => {});
+    }
+  };
+  await advisor.route(actions, dropResponse);
+  try {
+    const receipt = advisor.waitForResponse(res => res.request().method() === "GET" && res.url() === receiptUrl?.href)
+      .catch(error => { throw new Error(`${resolution} 未收到指定提案回执，匹配的提交次数 ${submissions}`, { cause: error }); });
+    const [response, messageId] = await Promise.all([receipt, saved.promise, trigger.click()]);
+    assert.equal(response.status(), 200, `${resolution} 提案回执读取未成功`);
+    const result = await response.json();
+    assert.equal(result.proposal.id, proposalId);
+    assert.equal(result.proposal.finalBody, text);
+    assert.equal(result.sentMessageId, messageId);
+    const sent = advisor.locator(`.v5-send-status[data-message-id="${messageId}"]`);
+    await sent.filter({ hasText: /^✅ 已发送$/ }).waitFor();
+    const delivered = customer.locator(`.message[data-message-id="${messageId}"]`).getByText(text, { exact: true });
+    await delivered.waitFor();
+    assert.equal(await customer.locator(".message").getByText(text, { exact: true }).count(), 1);
+    assert.equal(submissions, 1);
+  } finally {
+    await advisor.unroute(actions, dropResponse);
+  }
+}
+
 async function waitCleared(page) {
   await observerData(page).waitFor({ state: "hidden" });
   assert.equal(await observerData(page).locator("*").count(), 0);
@@ -188,17 +239,14 @@ async function verifyMount(base, pack, full) {
       const copy = button(advisor, "复制建议");
       await copy.click();
       assert.equal(writes.length, 0);
-      await button(advisor, "载入微调").click();
-      await advisor.locator("#mobile .composer-input").fill("我已接手，下一步核对维修范围与办理材料。");
-      const receiptRead = advisor.waitForRequest(req => req.method() === "GET" && req.url().includes("proposals?proposalId="));
-      await advisor.route("**/api/journeys/*/actions", async route => {
-        await route.fetch();
-        await route.abort();
-      }, { times: 1 });
-      await advisor.locator("#mobile .send").click();
-      await receiptRead;
-      await shown(advisor, "✅ 已发送");
-      await shown(customer, "下一步核对维修范围与办理材料");
+      const activeProposal = advisor.locator(".proposal-panel [data-proposal-id]");
+      const proposalId = await activeProposal.getAttribute("data-proposal-id");
+      const proposal = advisor.locator(`[data-proposal-id="${proposalId}"]`);
+      const edited = "我已接手，下一步核对维修范围与办理材料。";
+      await button(proposal, "载入微调").click();
+      await advisor.locator("#mobile .composer-input").fill(edited);
+      await verifyProposalReceipt(advisor, customer, proposalId, "edit_send", edited, advisor.locator("#mobile .send"));
+
       // 接管后的新提案从同一个办案页编辑、回填和核对实际回调回执。
       await customer.locator("#mobile .composer-input").fill("接下来怎么核对材料？");
       await customer.locator("#mobile .send").click();
@@ -206,19 +254,17 @@ async function verifyMount(base, pack, full) {
       const head = proposalPanel.locator(":scope > summary");
       await head.waitFor();
       if (!await proposalPanel.evaluate(panel => panel.open)) await head.click();
-      await button(advisor, "载入微调").click();
-      await advisor.locator("#mobile .composer-input").fill("我会核对本案材料清单，再向您反馈需要补交的资料。");
-      await button(advisor, "回填并等待回执").click();
-      await button(advisor, "确认演练回执").waitFor();
+      const nextId = await advisor.locator(`.proposal-panel [data-proposal-id]:not([data-proposal-id="${proposalId}"])`)
+        .getAttribute("data-proposal-id");
+      const nextProposal = advisor.locator(`[data-proposal-id="${nextId}"]`);
+      const prefilled = "我会核对本案材料清单，再向您反馈需要补交的资料。";
+      await button(nextProposal, "载入微调").click();
+      await advisor.locator("#mobile .composer-input").fill(prefilled);
+      await button(nextProposal, "回填并等待回执").click();
+      const confirm = button(nextProposal, "确认演练回执");
+      await confirm.waitFor();
       assert.equal(await advisor.locator("#mobile .composer-input").inputValue(), "");
-      const callbackRead = advisor.waitForRequest(req => req.method() === "GET" && req.url().includes("proposals?proposalId="));
-      await advisor.route("**/api/journeys/*/actions", async route => {
-        await route.fetch();
-        await route.abort();
-      }, { times: 1 });
-      await button(advisor, "确认演练回执").click();
-      await callbackRead;
-      await shown(customer, "再向您反馈需要补交的资料");
+      await verifyProposalReceipt(advisor, customer, nextId, "confirm_callback", prefilled, confirm);
 
     }
     await button(observer, "实时复盘").click();
