@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -55,10 +56,14 @@ def render(blocks: list[str], title: str) -> str:
     lines: list[str] = []
     seen_title = False
     for text in blocks:
-        if not seen_title and squeeze(text) == squeeze(title):
+        article = ARTICLE.match(text)
+        if article and article[2]:
+            # 同行条款是可引用条文。索引将 Markdown 标题用作路径，不能把条文放进标题。
+            lines.append(text)
+        elif not seen_title and squeeze(text) == squeeze(title):
             lines.append("# " + text)
             seen_title = True
-        elif ATTACHMENT.match(text) or ARTICLE.match(text):
+        elif ATTACHMENT.match(text) or article:
             lines.append("## " + text)
         elif SECTION.match(text) and len(text) <= 20 and "。" not in text:
             lines.append("### " + text)
@@ -73,6 +78,14 @@ def read_optional(path: Path | None) -> str:
     if path is None:
         return ""
     return path.read_text(encoding="utf-8").strip()
+
+
+def output_path(path: Path) -> Path:
+    out = path.parent.resolve(strict=True) / path.name
+    if os.path.lexists(out):
+        raise FileExistsError(out)
+    require_local(out)
+    return out
 
 
 def build(pdf: Path, out: Path, title: str, overview: str, caption: str) -> None:
@@ -124,7 +137,9 @@ def self_test() -> int:
         source.write_bytes(b"synthetic test input")
         out = base / "out.md"
         title, repeated = '合成"示例"制度标题', "合成占位文字。"
-        blocks = [title, "第一条 总则", repeated, "0042", "第二条 附则"]
+        first = "第一条 核对合成事项甲。"
+        second = "第二条 登记合成事项乙。"
+        blocks = [title, first, repeated, "0042", second, "第三条"]
         with patch.object(sys.modules[__name__], "collect", return_value=blocks):
             build(source, out, title, repeated, repeated)
             try:
@@ -138,7 +153,7 @@ def self_test() -> int:
         assert json.loads(header.removeprefix("title: ")) == title
         assert f"<!-- 导读·起 -->\n{repeated}\n<!-- 导读·止 -->" in got
         assert f"<!-- 配图说明·起 -->\n{repeated}\n<!-- 配图说明·止 -->" in got
-        assert f"<!-- 原文正文·起 -->\n# {title}\n\n## 第一条 总则\n\n{repeated}\n\n0042\n\n## 第二条 附则\n<!-- 原文正文·止 -->" in got
+        assert f"<!-- 原文正文·起 -->\n# {title}\n\n{first}\n\n{repeated}\n\n0042\n\n{second}\n\n## 第三条\n<!-- 原文正文·止 -->" in got
         empty = base / "empty.md"
         with patch.object(sys.modules[__name__], "collect", return_value=[]):
             try:
@@ -148,6 +163,16 @@ def self_test() -> int:
             else:
                 raise AssertionError("空文本提取未被拒绝")
         assert not empty.exists()
+        if os.name != "nt":
+            alias = base / "dangling.md"
+            alias.symlink_to(empty)
+            try:
+                output_path(alias)
+            except FileExistsError:
+                pass
+            else:
+                raise AssertionError("已有悬空链接未被拒绝")
+            assert alias.is_symlink() and not empty.exists()
     print("self-test ok")
     return 0
 
@@ -173,7 +198,7 @@ def main() -> int:
         print("请使用已安装 pypdf 的 Python 执行转换", file=sys.stderr)
         return 1
     try:
-        out = require_local(args.out)
+        out = output_path(args.out)
         title = args.title or args.pdf.stem
         overview = read_optional(args.overview_file)
         caption = read_optional(args.caption_file)
