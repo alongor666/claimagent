@@ -80,6 +80,9 @@ jobs:
       - name: Three-case mobile journey
         run: bun run test:browser:journey
 
+      - name: Mobile message recovery after a network interruption
+        run: node scripts/browser-v3-message-recovery.mjs
+
   windows:
     # 可见性检查：暴露 Windows 回归；不是 branch protection 的必需检查。
     name: Windows check

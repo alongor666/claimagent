@@ -8,7 +8,7 @@ import { getDb } from "../store";
 import { getJourney, journeyQualitySnapshot, journeySnapshot, releaseV5Claim, setStandIn, startJourney } from "./journey";
 import { authenticateToken, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens, settleQuestionResolution } from "./store";
 import type { AuthSession, GroupRole } from "./types";
-import { resolveIdentity, resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
+import { messageDraftKey, resolveIdentity, resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { v3Packs } from "./v3-packs";
 import { initV3Experience } from "./v3-experience-evidence";
 import { managerQuality } from "./v3-manager";
@@ -290,7 +290,8 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
       if (getJourney(roomId)?.standIn === role) setStandIn(roomId, null);
       return issueRoleToken(roomId, role, displayName);
     });
-    res.json({ roomId, role, token, expiresAt, displayName, packId });
+    const draftKey = config && messageDraftKey(config.session, req.headers.cookie, res.locals.v3.actor, roomId, role);
+    res.json({ roomId, role, token, expiresAt, displayName, packId, draftKey });
   });
   router.use((req, res, next) => {
     const session = authenticateToken(bearer(req));

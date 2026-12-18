@@ -62,6 +62,54 @@ function base() {
   return new URL(inDesk ? "v3.html" : "live.html", baseDirectoryUrl());
 }
 
+// 每个标签页保留发出后仍待核对的稿件，密钥只来自当前已验权的案件会话。
+function createMessageDraftStore(storage, roomId, role, keyHex) {
+  if (!globalThis.crypto?.subtle || !/^[a-f0-9]{64}$/.test(keyHex ?? "")) return null;
+  const slot = `journey:pending-message:${roomId}:${role}`;
+  const key = crypto.subtle.importKey("raw", Uint8Array.from(keyHex.match(/../g), byte => parseInt(byte, 16)),
+    "AES-GCM", false, ["encrypt", "decrypt"]);
+  const unpack = bytes => Uint8Array.from(atob(bytes), char => char.charCodeAt(0));
+  const pack = bytes => btoa(String.fromCharCode(...bytes));
+
+  function clear() {
+    try { storage.removeItem(slot); } catch { /* 存储被浏览器禁用时，原发送仍可继续。 */ }
+  }
+
+  return {
+    clear,
+    async load() {
+      try {
+        const raw = storage.getItem(slot);
+        if (!raw) return undefined;
+        const { iv, body } = JSON.parse(raw);
+        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unpack(iv) }, await key, unpack(body));
+        const request = JSON.parse(new TextDecoder().decode(plain));
+        if (request?.recoverable !== true || request.first !== false ||
+          !/^[a-f0-9-]{36}$/i.test(request.requestId) || typeof request.text !== "string" ||
+          !request.text.trim() || request.text.length > 800) {
+          clear();
+          return undefined;
+        }
+        return request;
+      } catch {
+        clear();
+        return undefined;
+      }
+    },
+    async save(request) {
+      try {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const plain = new TextEncoder().encode(JSON.stringify(request));
+        const body = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key, plain);
+        storage.setItem(slot, JSON.stringify({ iv: pack(iv), body: pack(new Uint8Array(body)) }));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 function sessionKey(roomId, role) {
   return `journey:${roomId}:${role}`;
 }
@@ -432,6 +480,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const ownsOpenSheet = element => Boolean(element && current === generation && sheet.open && sheet.contains(element));
   const session = assigned ?? load(roomId, role);
   if (!session) return lobby();
+  const draft = inDesk ? createMessageDraftStore(store, roomId, role, session.draftKey) : null;
   go(restoreUrl(roomId, role));
   phone.className = `phone phone--${role}`;
   const api = createApiClient(() => session.token);
@@ -498,6 +547,18 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   stream.append(sendStatus);
   phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, form, shortcuts);
   if (!inDesk) phone.append(overview);
+
+  function confirmMessage({ text, choice }, messageId) {
+    recentSend = { choice, id: messageId };
+    sendStatus.hidden = false;
+    sendStatus.textContent = "✅ 已发送";
+    sendStatus.dataset.messageId = messageId;
+    quickChoice = null;
+    if (input.value.trim() === text) input.value = "";
+    input.readOnly = false;
+    talkRequest = undefined;
+    draft?.clear();
+  }
 
   function showMessageComposer(opener) {
     const content = el("div", "sheet-content");
@@ -1171,6 +1232,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     const prior = state;
     state = next;
     rendered = request;
+    if (!sending && talkRequest?.recoverable) {
+      const receipt = state.messages.find(message => message.senderRole === role && message.clientTxnId === talkRequest.requestId);
+      if (receipt) confirmMessage(talkRequest, receipt.id);
+    }
     if (!prior && !inDesk) {
       const history = JSON.parse(store.getItem("journey:rooms") || "[]").filter(item => item.roomId !== roomId);
       history.unshift({ roomId, role, title: state.title, caseId: state.caseId });
@@ -1369,7 +1434,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           }
         },
         onEditLoad: (proposal) => {
-          if (state.v5Enabled && (input.value.trim() || talkRequest)) return announce("请先处理当前草稿");
+          if (talkRequest?.recoverable || (state.v5Enabled && (input.value.trim() || talkRequest))) {
+            return announce("请先处理当前草稿");
+          }
           editingProposalId = proposal.id;
           quickChoice = null;
           input.value = proposal.suggestedBody;
@@ -1599,7 +1666,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   async function sendMessage(first) {
     const text = input.value.trim();
-    if (!text || send.disabled || proposalBusy) return;
+    if (!state || !text || send.disabled || proposalBusy) return;
     if (first && !talkRequest?.first && !state.actions.some(action => action.id === "humanReply")) {
       announce("当前已无待记录的首次有效回应");
       return;
@@ -1614,7 +1681,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       announce("请恢复上次未确认的草稿，并按原方式重试");
       return;
     }
-    if (talkRequest?.text !== text) talkRequest = { requestId: crypto.randomUUID(), text, first, choice: quickChoice?.choice };
+    if (talkRequest?.text !== text) talkRequest = {
+      requestId: crypto.randomUUID(), text, first, choice: quickChoice?.choice,
+      recoverable: Boolean(inDesk && !first && !editingProposalId),
+    };
     if (inDesk || state.v5Enabled) {
       recentSend = null;
       sendStatus.hidden = false;
@@ -1624,11 +1694,17 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     sending = send.disabled = true;
     input.readOnly = inDesk;
     renderSuggestions();
+    const pending = talkRequest;
+    const definitelyRejected = error => error.status >= 400 && error.status < 500 &&
+      (!pending.recoverable || ![408, 425, 429].includes(error.status));
     const request = ++sequence;
+    let saved = false;
     try {
-      const { requestId, choice } = talkRequest;
+      if (pending.recoverable && draft) saved = await draft.save(pending);
+      if (current !== generation) return;
+      const { requestId } = pending;
       let messageId;
-      if (role === "adjuster" && editingProposalId && !talkRequest.first) {
+      if (role === "adjuster" && editingProposalId && !pending.first) {
         const pid = editingProposalId;
         const result = await submitProposal(pid, { action: "edit_send", editedBody: text, requestId });
         messageId = result?.sentMessageId;
@@ -1637,13 +1713,13 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         if (result?.snapshot) render(result.snapshot, request);
         else await reload();
       } else {
-        const action = talkRequest.first ? "actions" : "talk";
-        const payload = talkRequest.first ? { action: "humanReply", requestId, note: text } : { text, requestId };
+        const action = pending.first ? "actions" : "talk";
+        const payload = pending.first ? { action: "humanReply", requestId, note: text } : { text, requestId };
         let snapshot;
         try {
           snapshot = await mutate(action, payload);
         } catch (error) {
-          if ((!inDesk && !state.v5Enabled) || (error.status && error.status < 500)) throw error;
+          if ((!inDesk && !state.v5Enabled) || definitelyRejected(error)) throw error;
           snapshot = await api(endpoint + "?peek=1").catch(() => null);
           if (!snapshot?.messages?.some(message => message.clientTxnId === requestId && message.senderRole === role)) throw error;
           render(snapshot, ++sequence);
@@ -1653,27 +1729,32 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (current !== generation) return;
       if (inDesk || state.v5Enabled) {
         if (!messageId) throw new Error("发送结果待核对，请按原草稿重试");
-        recentSend = { choice, id: messageId };
-        sendStatus.textContent = "✅ 已发送";
-        sendStatus.dataset.messageId = messageId;
+        confirmMessage(pending, messageId);
+      } else {
+        quickChoice = null;
+        if (input.value.trim() === text) input.value = "";
+        talkRequest = undefined;
       }
-      quickChoice = null;
-      if (input.value.trim() === text) input.value = "";
-      talkRequest = undefined;
       showLatest();
     } catch (error) {
       if (current !== generation) return;
       announce(error.message);
       if (inDesk || state.v5Enabled) {
-        sendStatus.textContent = error.status >= 400 && error.status < 500 ? "发送未完成" : "发送结果待核对，请保留草稿";
+        sendStatus.textContent = definitelyRejected(error) ? "发送未完成" : "发送结果待核对，请保留草稿";
+        if (pending.recoverable && !saved && !definitelyRejected(error)) {
+          sendStatus.textContent += "（当前浏览器未保存，请留在本页）";
+        }
         delete sendStatus.dataset.messageId;
       }
       if (error.status === 404 || error.status === 409) archiveProposalDraft();
-      if (error.status >= 400 && error.status < 500) talkRequest = undefined;
+      if (definitelyRejected(error)) {
+        talkRequest = undefined;
+        if (pending.recoverable) draft?.clear();
+      }
       if (error.status === 409) await reload();
     } finally {
       sending = false;
-      input.readOnly = false;
+      input.readOnly = Boolean(talkRequest?.recoverable);
       if (current === generation && state) {
         renderSuggestions();
         send.disabled = proposalBusy || (role === "adjuster" && state.handover && !state.assigned);
@@ -1687,6 +1768,16 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
+  }
+  const restored = await draft?.load();
+  if (current !== generation) return;
+  if (restored?.recoverable) {
+    talkRequest = restored;
+    input.value = restored.text;
+    input.readOnly = true;
+    if (restored.choice) quickChoice = { text: restored.text, choice: restored.choice };
+    sendStatus.hidden = false;
+    sendStatus.textContent = "发送结果待核对，请保留草稿";
   }
   await reload();
   if (current !== generation) return;
