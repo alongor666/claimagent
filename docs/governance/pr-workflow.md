@@ -8,7 +8,7 @@
 
 - 有对应的 Issue / 任务卡；没有任务卡不开工。
 - 从最新 `main` 切分支，不在旧基线上叠加。
-- 本地跑过：`npm run check`、`python3 scripts/check-governance.py`、`python3 scripts/check-sanitization.py`（Windows 将 `python3` 换成 `python`）。
+- 本地跑过：`bun run check`、`python3 scripts/check-governance.py`、`python3 scripts/check-sanitization.py`（Windows 将 `python3` 换成 `python`）。
 - 数据为合成数据；未提交 `private/`、`.env`、`data/*.db`、`dist/`。
 
 ## 2. 分支命名

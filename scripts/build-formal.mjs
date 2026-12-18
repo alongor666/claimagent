@@ -39,8 +39,12 @@ const dirty = git("status", "--porcelain") !== "";
 const sourceBytes = (path) => dirty
   ? readFile(join(root, path))
   : execFileSync("git", ["show", `${commit}:${path}`], { cwd: root });
-const lock = await sourceBytes("package-lock.json");
-if (JSON.parse(lock).packages["node_modules/esbuild"].version !== version) {
+// 依赖锁为 Bun 的 bun.lock（JSONC，含尾逗号，不能用 JSON.parse）；
+// 直接从文本提取 esbuild 条目版本，与运行时构建器版本核对，避免引入额外解析依赖。
+const lock = await sourceBytes("bun.lock");
+const lockText = lock.toString("utf8");
+const esbuildEntry = /"esbuild":\s*\[\s*"esbuild@([^"@]+)"/.exec(lockText);
+if (!esbuildEntry || esbuildEntry[1] !== version) {
   throw new Error("构建器版本与依赖锁不一致");
 }
 const sources = new Map();
@@ -78,7 +82,7 @@ if (output.imports.some(item => !item.external || !allowedExternals.has(item.pat
 const inputs = Object.fromEntries(paths.map(path => [path, sha256(sources.get(path))]));
 const bundle = outputFiles[0].contents;
 const lockSha256 = sha256(lock);
-if (git("rev-parse", "HEAD") !== commit || sha256(await sourceBytes("package-lock.json")) !== lockSha256) {
+if (git("rev-parse", "HEAD") !== commit || sha256(await sourceBytes("bun.lock")) !== lockSha256) {
   throw new Error("构建期间源码提交或依赖锁变化");
 }
 const manifest = {

@@ -236,3 +236,27 @@ describe("PR evidence CLI entry", () => {
     expect(result.stderr).toMatch(/用法/);
   });
 });
+
+describe("PR merge status CLI", () => {
+  it.each([
+    ["BLOCKED", undefined, 1, "缺少当前头提交的状态"],
+    ["BEHIND", "SUCCESS", 1, "分支落后于主干"],
+    ["DIRTY", undefined, 1, "分支与主干有合并冲突"],
+    ["BLOCKED", "FAILURE", 1, "Production drift gate FAILURE"],
+    ["CLEAN", "SUCCESS", 0, "Production drift gate SUCCESS"],
+  ])("reports %s with drift state %s", async (mergeStateStatus, state, code, message) => {
+    const pr = {
+      number: 3, state: "OPEN", isDraft: false, baseRefName: "main", headRefOid: head, mergeStateStatus,
+      statusCheckRollup: state ? [{ context: "Production drift gate", state }] : [],
+    };
+    const output = [];
+    const io = { log: line => output.push(line), error: line => output.push(line) };
+    const read = async (command, action) => {
+      if (command === "repo" && action === "view") return { nameWithOwner: repo };
+      if (command === "pr" && action === "view") return pr;
+      throw new Error("unexpected command");
+    };
+    expect(await runCli(["--merge-status", "3"], read, io)).toBe(code);
+    expect(output.join("\n")).toContain(message);
+  });
+});
