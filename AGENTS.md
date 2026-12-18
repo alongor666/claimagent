@@ -27,6 +27,12 @@
 - 未解决的严重正确性、安全或数据问题阻塞合并；作者不得单方降级或关闭。
 - 合并后检查实际合并提交；主干 CI 绿才算完成。
 
+### GitHub CLI 与可信回执
+
+- 在实际建 PR 或合并的机器、账号和进程入口运行 `gh api --hostname github.com user --jq .login`。提示登录或返回 `401` 时，对照正常入口的 `HOME`、`GH_CONFIG_DIR`、`XDG_CONFIG_HOME`、钥匙串会话及 `GH_TOKEN`、`GITHUB_TOKEN` 是否覆盖已存凭据。只记录身份和诊断结果，凭据值不得输出。
+- 精简环境缺少配置时，给 `gh` 子进程显式传入执行账号的 `HOME` 与 `GH_CONFIG_DIR`。沿用已配置的目录，macOS/Linux 下缺省依次取 `$XDG_CONFIG_HOME/gh` 或 `$HOME/.config/gh`。补齐后从原入口复验身份。若桌面会话成功而远程入口仍失败，分别记录结果，再依授权处理恢复。
+- 认证与防漂移分开验收。创建 PR 前经可信入口取得创建回执，合并前按最终头提交和当时主干重验。缺可信创建回执时，按授权从可信入口重新创建 PR。既有记录见 [ADR 0006](docs/decisions/0006-production-drift-pr-gates.md) 和 [PR #145 合并前防漂移回执](https://github.com/alongor666/claimagent/pull/145#issuecomment-7839209745)。
+
 ## 3. 工作方式
 
 - 动手前先搜现有实现与文档，禁止凭空假设「不存在」。
