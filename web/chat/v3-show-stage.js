@@ -255,7 +255,7 @@ function desk(panel, index, t, v4) {
     panel.append(el("h2", "", "下一环节 · 开发复盘"),
       el("p", "footnote", "同案手机实操在制作彩蛋之后开启。"));
   } else {
-    panel.append(el("h2", "", "下一环节 · 双端演练"), el("p", "", "连播将展示两分钟合成双端操作。现场出题时，也可打开工作台，交由 WorkBuddy 专家操作。"),
+    panel.append(el("h2", "", "下一环节 · 双端演练"), el("p", "", "连播将展示合成双端操作。现场实操请打开工作台，由 WorkBuddy 专家分别操作客户和顾问窗口。"),
       el("a", "live-link", "打开实时工作台 ↗"));
     panel.lastChild.href = "v3.html";
     panel.lastChild.target = "_blank";

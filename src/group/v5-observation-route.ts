@@ -7,8 +7,9 @@ import { v3Packs } from "./v3-packs";
 const queryFrom = (req: Request) => new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
 const validPack = (pack: string | null): pack is string => pack !== null && Object.hasOwn(v3Packs, pack);
 
-async function authorizedRooms(req: Request, res: Response, getBatch: () => string | undefined, pack: string | null) {
-  const principal = await authenticateManagerRequest(req, res, getBatch, "mirror");
+async function authorizedRooms(req: Request, res: Response, getBatch: () => string | undefined, pack: string | null,
+  dedicatedMirrorResource = false) {
+  const principal = await authenticateManagerRequest(req, res, getBatch, "mirror", dedicatedMirrorResource);
   if (!principal) return;
   const rooms = (getDb().prepare(`SELECT room_id AS roomId, pack_id AS packId FROM group_v3_rooms
     WHERE batch = ? AND active = 1 ORDER BY pack_id`).all(principal.batch) as unknown as ObservationRoom[])
@@ -54,7 +55,7 @@ export async function mirrorMediaRoute(req: Request, res: Response, getBatch: ()
   const pack = query.get("pack");
   if (query.size !== 1 || !validPack(pack)) return void res.status(400).json({ error: "无效的媒体参数" });
   try {
-    const access = await authorizedRooms(req, res, getBatch, pack);
+    const access = await authorizedRooms(req, res, getBatch, pack, true);
     if (!access) return;
     const media = isMirrorReadableMedia(access.rooms[0].roomId, req.params.mediaId, Date.now());
     if (!media) return void res.status(404).json({ error: "找不到可展示的合成媒体" });

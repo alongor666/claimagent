@@ -35,7 +35,8 @@ async function read(path, signal, accepts) {
   return response;
 }
 
-export function createMirror({ render, clear, status }) {
+export function createMirror({ render, clear, status, snapshotPath, mediaPath,
+  project = data => data, onFailure }) {
   let generation = 0;
   let selection = null;
   let inFlight;
@@ -84,8 +85,10 @@ export function createMirror({ render, clear, status }) {
     try {
       const query = new URLSearchParams({ view });
       if (pack) query.set("pack", pack);
-      const response = await read("api/v3/quality?" + query, controller.signal, type => type === "application/json");
-      const data = await response.json();
+      const response = await read(snapshotPath?.(view, pack) ?? "api/v3/quality?" + query,
+        controller.signal, type => type === "application/json");
+      const payload = await response.json();
+      const data = project(payload, view, pack);
       if (!usable() || !validSnapshot(data, view, pack) ||
           (lease && (lease.signature !== data.signature || lease.batch !== data.batch || lease.asOf > data.asOf))) {
         throw new Error("观察会话已变更");
@@ -97,8 +100,8 @@ export function createMirror({ render, clear, status }) {
         if (!ids.has(id)) { URL.revokeObjectURL(url); mediaUrls.delete(id); }
       }
       await Promise.all([...ids].filter(id => !mediaUrls.has(id)).map(async id => {
-        const response = await read("api/v3/mirror/media/" + encodeURIComponent(id) + "?" + new URLSearchParams({ pack }),
-          controller.signal, type => mediaTypes.has(type));
+        const path = mediaPath?.(id, pack) ?? "api/v3/mirror/media/" + encodeURIComponent(id) + "?" + new URLSearchParams({ pack });
+        const response = await read(path, controller.signal, type => mediaTypes.has(type));
         const blob = await response.blob();
         if (!usable() || !blob.size) throw new Error("合成媒体已失效");
         mediaUrls.set(id, URL.createObjectURL(blob));
@@ -107,19 +110,27 @@ export function createMirror({ render, clear, status }) {
       clearTimeout(expiryTimer);
       clearInterval(tickTimer);
       lease = { at, signature: data.signature, batch: data.batch, asOf: data.asOf };
-      const tick = render(view, data, mediaUrls);
+      const tick = render(view, data, mediaUrls, payload);
       if (!usable()) throw new Error("展示租期已结束");
       status("已验权 · 实时更新");
       expiryTimer = setTimeout(() => {
-        if (ticket === generation) stop("展示租期已结束，请重新开启");
+        if (ticket === generation) {
+          stop("展示租期已结束，请重新开启");
+          onFailure?.();
+        }
       }, Math.max(0, LEASE_MS - elapsed(at)));
       tickTimer = setInterval(() => {
-        if (!available() || !inLease(at)) stop("展示租期已结束，请重新开启");
-        else tick?.(data.asOf + elapsed(at));
+        if (!available() || !inLease(at)) {
+          stop("展示租期已结束，请重新开启");
+          onFailure?.();
+        } else tick?.(data.asOf + elapsed(at));
       }, 250);
       pollTimer = setTimeout(() => void refresh(), Math.max(0, POLL_INTERVAL_MS - elapsed(at)));
     } catch {
-      if (ticket === generation) stop("展示已清除，请重新开启以核验授权");
+      if (ticket === generation) {
+        stop("展示已清除，请重新开启以核验授权");
+        onFailure?.();
+      }
     } finally {
       clearTimeout(timeout);
       if (inFlight === controller) inFlight = null;

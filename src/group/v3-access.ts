@@ -14,6 +14,7 @@ import { initV3Experience } from "./v3-experience-evidence";
 import { managerQuality } from "./v3-manager";
 import { scriptQuality } from "./v3-script-route";
 import { mirrorMediaRoute, observationQuality } from "./v5-observation-route";
+import { mountLiveStage } from "./v4-live-stage";
 
 interface Seat { packId: string; customer: string; adjuster: string; simulate?: GroupRole }
 interface Config {
@@ -173,6 +174,7 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   activeBatch = config?.batch;
   activeStopAfterIntake = config?.stopAfterIntakeConfirmation ?? false;
   initV3Experience(activeBatch);
+  mountLiveStage(router, activeV3Batch);
 
   // 旧群保留原会话。新群的每次访问（含图片和实时票据）同时验证平台身份与角色。
   const identify: express.RequestHandler = async (req, res, next) => {

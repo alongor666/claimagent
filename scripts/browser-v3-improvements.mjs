@@ -40,7 +40,7 @@ try {
   await act(adjuster, "firstReply", { note: "我负责核实查勘安排，再在群里回复下一步。" });
   await feedback();
 
-  await manager.goto(f.base + "manager.html");
+  await manager.goto(f.base + "manager-workspace.html");
   const panel = manager.locator("#improvement-panel");
   await panel.getByRole("button", { name: "登记并指派给本案顾问" }).waitFor();
   for (const viewport of [{ width: 1920, height: 1080 }, { width: 440, height: 956 }, { width: 390, height: 844 }]) {

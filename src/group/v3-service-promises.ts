@@ -6,6 +6,8 @@ export interface ServicePromise {
   promisedAt?: number;
   sentAt?: number;
   remindedAt?: number;
+  promiseMessageId?: string;
+  feedbackMessageId?: string;
   adapterRequest?: { id: string; fingerprint: string };
 }
 

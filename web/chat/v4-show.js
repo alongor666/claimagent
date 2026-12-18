@@ -3,7 +3,6 @@ import { scenes } from "./v3-show-scenes.js";
 import { productionBonus, walkthrough } from "./v3-show-extension.js";
 import { renderStage } from "./v3-show-stage.js";
 import { createKeySound, mountSummaryBoard, renderPresenterTip } from "./show-host-controls.js";
-import { mountLiveStage } from "./v4-live.js";
 import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "./v4-show-media.js";
 
 const byId = id => document.getElementById(id);
@@ -17,7 +16,18 @@ const rateOptions = byId("rateOptions");
 const summaryDialog = byId("summaryDialog");
 const presenterTip = byId("presenterTip");
 const keySound = createKeySound();
-const live = mountLiveStage(byId("live-stage"));
+const liveStage = byId("live-stage");
+const liveStatus = byId("live-load-status");
+const liveUrl = new URL("v4-live-stage.html", location.href);
+const showParams = new URLSearchParams(location.search);
+for (const key of ["session", "pack"]) {
+  const value = showParams.get(key);
+  if (value) liveUrl.searchParams.set(key, value);
+}
+byId("open-direct-mirror").href = liveUrl.href;
+const liveOptions = Object.fromEntries(liveUrl.searchParams);
+let live;
+let liveEntry;
 const speakers = { n: "解说", c: "客户", a: "精灵 AI", w: "理赔顾问" };
 const compactSource = source => source < walkthrough.start ? source : source - walkthrough.duration;
 
@@ -162,7 +172,10 @@ function fail(message) {
 
 function leaveLive() {
   if (!showingLive) return;
-  live.leave();
+  liveEntry = undefined;
+  live?.leave();
+  liveStage.hidden = true;
+  document.body.classList.remove("v4-live-mode");
   showingLive = false;
   byId("playback").hidden = false;
   presenterTip.hidden = !stepByStep;
@@ -171,20 +184,37 @@ function leaveLive() {
   byId("open-live").focus();
 }
 
-function enterLive(returnPosition) {
+async function enterLive(returnPosition) {
   liveReturnPosition = returnPosition;
   stop();
   showingLive = true;
   stage.hidden = true;
   byId("playback").hidden = true;
   presenterTip.hidden = true;
-  live.enter();
+  liveStage.hidden = false;
+  document.body.classList.add("v4-live-mode");
+  byId("live-title").focus();
+  const entry = {};
+  liveEntry = entry;
+  liveStatus.hidden = false;
+  liveStatus.textContent = "正在打开三端镜像…";
+  try {
+    const { mountLiveMirror } = await import("./v4-live-stage.js");
+    if (liveEntry !== entry) return;
+    live ??= mountLiveMirror(byId("live-mirror"), liveOptions);
+    liveStatus.hidden = true;
+    await live.enter();
+  } catch {
+    if (liveEntry !== entry) return;
+    liveStatus.hidden = false;
+    liveStatus.textContent = "暂时无法载入三端镜像。请重试，或直接打开三端镜像。";
+  }
 }
 
 function finish() {
   if (!playAttempt || (playAttempt.usingCast && (audioFailure || !castMatchesTimeline()))) return;
   paint(v4Duration);
-  enterLive(0);
+  void enterLive(0);
 }
 
 async function start() {
@@ -275,7 +305,7 @@ cast.addEventListener("waiting", () => soundStatus(true));
 cast.addEventListener("ended", finish);
 cast.addEventListener("error", () => fail("录制配音不可用，可关闭配音继续。"));
 for (const [id, chapter] of marks) byId(id).addEventListener("click", () => moveToChapter(chapter));
-byId("open-live").addEventListener("click", () => enterLive(position));
+byId("open-live").addEventListener("click", () => { void enterLive(position); });
 byId("leave-live").addEventListener("click", leaveLive);
 byId("catalog").addEventListener("click", () => directory.showModal());
 byId("close").addEventListener("click", () => directory.close());
@@ -335,7 +365,10 @@ document.addEventListener("keydown", event => {
     moveRelative(event.key === "ArrowLeft" ? -1 : 1);
   } else if (event.code === "KeyF") byId("fullscreen").click();
 });
-window.addEventListener("pagehide", stop);
+window.addEventListener("pagehide", () => {
+  if (showingLive) leaveLive();
+  stop();
+});
 
 updateRate();
 cast.src = v4AudioFile;

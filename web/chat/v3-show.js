@@ -1,9 +1,15 @@
 import { el } from "./client.js";
 import { scenes } from "./v3-show-scenes.js";
 import { renderStage } from "./v3-show-stage.js";
-import { recap, walkthrough } from "./v3-show-extension.js";
-import { duration, sourceDuration, toPlaybackTime, toSourceTime, trackSpeed as speed } from "./v3-show-timing.js";
+import { originalNarration, recap, walkthrough } from "./v3-show-extension.js";
+import * as compact from "./v3-show-timing.js";
 import { createKeySound, mountSummaryBoard, renderPresenterTip } from "./show-host-controls.js";
+
+const original = new URL(location.href).searchParams.get("edition") === "original";
+const { duration, trackSpeed: speed, toPlaybackTime, toSourceTime } = original
+  ? compact.originalPlayback((await import("./v3-show-original-timing.js")).originalAnchors)
+  : compact;
+const { sourceDuration } = compact;
 
 const $ = id => document.getElementById(id);
 const chapterGroups = [
@@ -14,7 +20,7 @@ const chapterGroups = [
 ];
 const names = { n: "解说", c: "客户", a: "精灵 AI", w: "理赔顾问" };
 const cues = scenes.flatMap(scene => scene.lines.map(([at, role, text], index) => ({
-  at: scene.start + at, role, text, index,
+  at: scene.start + at, role, text: original ? originalNarration.get(scene.start + at) ?? text : text, index,
 })));
 const stamp = seconds => [Math.floor(seconds / 60), Math.floor(seconds % 60)]
   .map(n => String(n).padStart(2, "0")).join(":");
@@ -225,7 +231,7 @@ function toggle() {
 // 一次装入整条音轨后再跳段，避免不支持 Range 的静态服务把音频重播到开头。
 async function preload() {
   try {
-    const response = await fetch("v3-show-10.local.mp3", { redirect: "error" });
+    const response = await fetch(original ? "v3-show-original.local.mp3" : "v3-show-10.local.mp3", { redirect: "error" });
     if (!response.ok) return fallback(epoch);
     const data = await response.blob();
     if (castMissing) return;
@@ -301,5 +307,10 @@ document.addEventListener("keydown", event => {
 });
 for (const type of ["pointermove", "pointerdown", "focusin"]) document.addEventListener(type, reveal);
 window.addEventListener("pagehide", stop);
+if (original) {
+  $("rate").value = "1";
+  $("otherEdition").href = "v3-show.html";
+  $("otherEdition").textContent = "打开十分钟版";
+}
 updateRate();
 controls();

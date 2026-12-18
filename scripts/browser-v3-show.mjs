@@ -1,10 +1,18 @@
-// 默认检查交互。V3_NATURAL=1 加跑一轮 600 秒自然播放。
+// 默认检查交互。V3_NATURAL=1 追加当前版本的完整自然播放。
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { scenes } from "../web/chat/v3-show-scenes.js";
-import { duration, sourceDuration, toPlaybackTime, trackSpeed } from "../web/chat/v3-show-timing.js";
+import { originalNarration } from "../web/chat/v3-show-extension.js";
+import * as compact from "../web/chat/v3-show-timing.js";
 
 const url = process.env.V3_SHOW_URL || "http://127.0.0.1:8790/demos/chat/v3-show.html";
+const original = new URL(url).searchParams.get("edition") === "original";
+const { duration, toPlaybackTime, trackSpeed } = original
+  ? compact.originalPlayback((await import("../web/chat/v3-show-original-timing.js")).originalAnchors)
+  : compact;
+const { sourceDuration } = compact;
+const stamp = seconds => [Math.floor(seconds / 60), Math.floor(seconds % 60)]
+  .map(value => String(value).padStart(2, "0")).join(":");
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
@@ -14,7 +22,7 @@ page.on("request", request => {
 });
 const live = new URL("v3.html", url).href;
 const trackLength = duration * trackSpeed;
-const castStatus = "录制配音 · 10:00";
+const castStatus = "录制配音 · " + stamp(duration);
 const scene = () => page.locator("#stage").getAttribute("data-scene");
 const seek = t => page.locator("#seek").evaluate((node, time) => {
   node.value = String(time);
@@ -32,24 +40,30 @@ const waitStage = async () => {
 
 try {
   await waitStage();
+  assert.equal(await page.locator("#total").textContent(), stamp(duration));
+  if (original) {
+    assert.equal(await page.locator("#rate").inputValue(), "1");
+    assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
+  }
   assert.equal(await page.locator("#chapters button").count(), 20);
   assert.equal(await page.locator("video").count(), 0);
   await seek(237);
   await page.locator("#openRate").click();
-  for (const [rate, time] of [["0.8","18:45"],["1.5","10:00"],["2","07:30"]]) {
-    await page.locator("#rate").selectOption(rate);
-    assert.equal(await page.locator("#total").textContent(), time);
+  for (const rate of [0.8, 1, 1.5, 2]) {
+    await page.locator("#rate").selectOption(String(rate));
+    assert.equal(await page.locator("#total").textContent(), stamp(trackLength / rate));
     assert.equal(await page.locator(".message.a").count(), 1, "变速保持内容位置");
-    assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), Number(rate));
+    assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), rate);
   }
   await page.locator("#rate").selectOption("auto");
   await page.locator("#targetMinutes").fill("12");
   await page.locator("#targetMinutes").press("Tab");
   assert.equal(await page.locator("#total").textContent(), "12:00");
-  assert.equal(await page.locator("#actualRate").textContent(), "1.25×");
+  assert.equal(await page.locator("#actualRate").textContent(), Number((trackLength / 720).toFixed(3)) + "×");
   await page.locator("#targetMinutes").fill("10");
   await page.locator("#targetMinutes").press("Tab");
   assert.equal(await page.locator("#total").textContent(), "10:00");
+  if (original) await page.locator("#rate").selectOption("1");
   await page.locator("#closeRate").click();
   await seek(0);
   await page.locator("#play").click();
@@ -57,7 +71,7 @@ try {
   await page.locator("#openRate").click();
   await page.locator("#rate").selectOption("2");
   await page.waitForFunction(() => document.getElementById("cast").playbackRate === 2);
-  await page.locator("#rate").selectOption("auto");
+  await page.locator("#rate").selectOption(original ? "1" : "auto");
   await page.locator("#closeRate").click();
   await page.locator("#play").click();
   const paused = await page.locator("#seek").inputValue();
@@ -81,7 +95,9 @@ try {
   await page.locator("#voice").click();
   await page.locator("#keys").click();
   const steps = [0, 35, 85, 130, 180, 210, 250, 290, 325, 360, 405, 445, 480, 600, 655, 710, 761, 836, 896, 951];
-  const cues = scenes.flatMap(scene => scene.lines.map(([at, , text]) => [scene.start + at, text]));
+  const cues = scenes.flatMap(scene => scene.lines.map(([at, , text]) => [
+    scene.start + at, original ? originalNarration.get(scene.start + at) ?? text : text,
+  ]));
   assert.deepEqual(scenes.map(scene => scene.start), steps);
   const stale = await page.evaluate(cues => {
     const stage = document.getElementById("stage");
@@ -130,6 +146,7 @@ try {
     assert.equal(await page.locator(".case-info__status--complete").count(), 7);
     assert.equal(await page.locator(".message.a").count(), aiAtHandoff, "接手后数字客服不再对客发言");
     await seek(474);
+    await page.getByText(/连播将展示合成双端操作。现场实操请打开工作台/).waitFor();
     assert.equal(await page.locator(".live-link").getAttribute("href"), "v3.html");
     assert.equal(await page.locator("#live").evaluate(node => node.href), live);
     assert.equal(await page.locator("#live").getAttribute("target"), "_blank");
@@ -168,7 +185,7 @@ try {
   await page.locator("#play").click();
   await page.locator("body.show-complete").waitFor({ timeout: 8000 });
   assert.equal(page.url(), url);
-  assert.equal(await page.locator("#elapsed").textContent(), "10:00");
+  assert.equal(await page.locator("#elapsed").textContent(), stamp(duration));
   assert.equal(await page.locator("#play").textContent(), "重播");
   await page.locator("#play").click();
   await page.waitForFunction(() => document.querySelector("#stage").dataset.scene === "1");
@@ -178,7 +195,7 @@ try {
     const slow = await browser.newPage();
     let releaseTrack;
     const download = new Promise(resolve => { releaseTrack = resolve; });
-    await slow.route("**/v3-show-10.local.mp3", async route => {
+    await slow.route(original ? "**/v3-show-original.local.mp3" : "**/v3-show-10.local.mp3", async route => {
       await download;
       await route.continue();
     });
@@ -249,7 +266,7 @@ try {
       assert.ok(await page.locator("#cast").evaluate((node, length) => node.currentTime > length - .2, trackLength), "录制配音未播放到结尾");
     }
     assert.equal(page.url(), url);
-    assert.equal(await page.locator("#elapsed").textContent(), "10:00");
+    assert.equal(await page.locator("#elapsed").textContent(), stamp(duration));
     assert.ok(Math.abs(elapsed - duration) < 2);
     assert.deepEqual(errors, []);
   }

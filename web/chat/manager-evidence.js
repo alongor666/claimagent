@@ -1,0 +1,115 @@
+import { el } from "./client.js";
+
+const formatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+const roles = { customer: "客户", adjuster: "顾问", agent: "AI 理赔管家", system: "系统" };
+const orderStatus = { completed: "已完成", pending: "待启动", active: "办理中", waiting: "等待确认" };
+export const evidenceViews = {
+  summary: "案件总览", customer: "客户留痕", staff: "岗位留痕", full: "查看完整证据",
+};
+
+export function formatEvidenceTime(at) {
+  return Number.isSafeInteger(at) && at >= 0 && at <= 8.64e15 ? formatter.format(at) : "";
+}
+
+function row(label, at, source, id) {
+  const item = el("li", "claim-evidence-row");
+  const time = formatEvidenceTime(at);
+  item.append(el("strong", "", label));
+  if (time) {
+    const clock = el("time", "", time);
+    clock.dateTime = new Date(at).toISOString();
+    item.append(clock);
+  }
+  if (source) item.append(el("small", "", source));
+  if (id) {
+    item.dataset.evidenceId = id;
+    item.append(el("small", "claim-evidence-reference", id));
+  }
+  return item;
+}
+
+function card(heading, rows, empty) {
+  const section = el("section", "claim-evidence-card");
+  section.append(el("h3", "", heading));
+  if (!rows.length) {
+    section.append(el("p", "claim-empty", empty));
+  } else {
+    const list = el("ol");
+    list.append(...rows);
+    section.append(list);
+  }
+  return section;
+}
+
+function eventRows(events, count) {
+  return events.slice(-count).reverse().map(event => {
+    const item = row(event.label, event.at,
+      [roles[event.role], event.simulatedBy ?? event.source, event.round ? "第 " + event.round + " 轮" : null]
+        .filter(Boolean).join(" · "), event.eventId ?? event.id);
+    if (event.key) item.dataset.event = event.key;
+    return item;
+  });
+}
+
+function promisesCard(promises, asOf, count) {
+  return card("顾问反馈承诺", promises.slice(-count).reverse().map(promise => {
+    let status = promise.dueAt <= asOf ? "超时未发" : "等待反馈";
+    if (Number.isSafeInteger(promise.sentAt)) {
+      status = (promise.onTime ?? promise.sentAt <= promise.dueAt) ? "按约发送" : "逾期补发";
+    }
+    return row(formatEvidenceTime(promise.dueAt) + " 前反馈", promise.sentAt, status,
+      promise.receiptId ?? promise.messageId);
+  }), "暂无反馈承诺");
+}
+
+function customerCard(events, count) {
+  return card("客户办理进度", eventRows(events.filter(event => event.role === "customer"), count), "暂无客户办理留痕");
+}
+
+function staffCard(events, count) {
+  return card("岗位办理证据", eventRows(events.filter(event => event.role !== "customer"), count), "暂无岗位办理留痕");
+}
+
+export function evidenceSummary(data) {
+  const { pack, title, caseId, stageLabel, evidence, asOf } = data;
+  const box = el("div", "claim-caseboard");
+  const head = el("header", "claim-case-head");
+  head.append(el("small", "", [caseId, pack + " 组合成演练"].filter(Boolean).join(" · ")),
+    el("h2", "", stageLabel ?? evidence.events.at(-1)?.label ?? "等待办理记录"));
+  if (title) head.append(el("p", "", title));
+  box.append(head, promisesCard(evidence.promises, asOf, 1),
+    customerCard(evidence.events, 2), staffCard(evidence.events, 2));
+  return box;
+}
+
+export function evidenceDetails(data, view) {
+  const box = el("div", "claim-caseboard");
+  const { evidence, asOf } = data;
+  if (view === "customer") {
+    box.append(customerCard(evidence.events, Infinity));
+  } else if (view === "staff") {
+    box.append(staffCard(evidence.events, Infinity));
+  } else if (view === "full") {
+    box.append(promisesCard(evidence.promises, asOf, Infinity),
+      card("同案办理时间线", eventRows(evidence.events, Infinity), "暂无办理记录"),
+      card("工单与责任岗位", evidence.workOrders.map(item => row(
+        item.title, item.completedAt ?? item.startedAt,
+        [item.stage, item.owner, orderStatus[item.status], item.waiting].filter(Boolean).join(" · "),
+        item.receiptId)), "暂无办理工单"));
+  } else {
+    return evidenceSummary(data);
+  }
+  return box;
+}
+
+export function evidenceButtons(container, onClick) {
+  for (const [view, label] of Object.entries(evidenceViews)) {
+    const button = el("button", "", label);
+    button.type = "button";
+    button.dataset.evidenceView = view;
+    button.addEventListener("click", () => onClick(view, button));
+    container.append(button);
+  }
+}

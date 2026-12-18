@@ -75,17 +75,22 @@ try {
   await orders.getByText("已复制。在普通平台账号窗口打开即可。", { exact: true }).waitFor();
   const caseAddress = await orders.evaluate(() => navigator.clipboard.readText());
   assert.equal(caseAddress, new URL("manager.html?scriptCase=01#script-panel", f.base).href);
-  const open = async (id, base, address = base + "manager.html") => {
+  const open = async (id, base, address = base + "manager-workspace.html", fromCenter = false) => {
     const page = await browser.newPage();
     await page.context().addCookies([{ name: "demoSeat", value: id, url: base }]);
-    await page.route(url => url.pathname.endsWith("/api/v3/quality") && url.searchParams.get("view") === "script",
+    await page.route(url => url.pathname.endsWith("/api/v3/quality"),
       route => route.continue({ headers: { ...route.request().headers(), "x-claim-platform-mode": "regular" } }));
     await page.goto(address);
+    if (fromCenter) {
+      await page.getByRole("link", { name: /打开实时管理看板/ }).click();
+      await page.getByText("当前会话无权查看管理案件。", { exact: true }).waitFor();
+      await page.locator('a[href="manager-workspace.html"]').click();
+    }
     await page.locator("#script-panel").waitFor();
     return page;
   };
   const proposer = await open("proposer", f.base, caseAddress);
-  const business = await open("business", alias);
+  const business = await open("business", alias, alias + "index.html", true);
   const compliance = await open("compliance", f.base);
   const publisher = await open("publisher", alias);
   const propose = proposer.locator("#script-proposal");

@@ -79,6 +79,7 @@ async function verifyMount(base, pack, full) {
     await observerData(observer).waitFor({ state: "visible" });
     assert.equal(await observerData(observer).locator(".pane").count(), 2);
 
+    await button(customer, "发消息").click();
     const suggestion = customer.locator(".suggestions button").filter({ hasText: "照片怎么拍" });
     let customerPosts = 0;
     customer.on("request", req => { if (req.method() === "POST" && req.url().endsWith("/talk")) customerPosts++; });
@@ -86,7 +87,7 @@ async function verifyMount(base, pack, full) {
     assert.equal(await suggestion.getAttribute("aria-pressed"), "true");
     assert.equal(customerPosts, 0);
     await button(customer, "取消草稿").click();
-    assert.equal(await customer.locator("#mobile .composer-input").inputValue(), "");
+    assert.equal(await customer.locator("#sheet .composer-input").inputValue(), "");
     await suggestion.click();
     if (full) {
       // 保留真实服务端写入，仅让浏览器丢失响应，随后按原请求号回查。
@@ -95,12 +96,16 @@ async function verifyMount(base, pack, full) {
         await route.abort();
       }, { times: 1 });
     }
-    await customer.locator("#mobile .send").click();
+    await customer.locator("#sheet .send").click();
     await shown(customer, "✅ 已发送");
+    const markedId = await suggestion.getAttribute("data-sent-message-id");
+    assert.ok(markedId);
+    await button(customer, "关闭").click();
     await shown(customer, sampleAnswer);
     const own = customer.locator(".message.mine").filter({ hasText: "照片怎么拍？" });
     const ownId = await own.first().getAttribute("data-message-id");
     assert.equal(await customer.locator(".v5-send-status").getAttribute("data-message-id"), ownId);
+    assert.equal(markedId, ownId);
     assert.equal(await customer.locator(`.messages [data-message-id="${ownId}"]`).count(), 1);
     const reply = customer.locator(".message").filter({ hasText: sampleAnswer }).first();
     const replyId = await reply.getAttribute("data-message-id");
