@@ -1111,6 +1111,9 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         expect(await recap()).toMatchObject({ surveyed: 1, prepared: 1, confirmed: 0 });
         const prepared = await call(staff, endpoint, { token: adjusterToken });
         expect(prepared.repairPreparation).toMatchObject({ status: "ready", candidates: [{ shopId: "SHOP-SYN-01" }] });
+        const beforeApproval = await call(client, endpoint, { token: customerToken });
+        expect(beforeApproval.repairPreparation).toBeUndefined();
+        expect(JSON.stringify(beforeApproval)).not.toMatch(/SHOP-SYN-01|V5_REPAIR_PREPARATION/);
         await talk(staff, adjusterToken, "推荐您到示例甲号认证钣喷中心维修。", 422);
         await talk(client, customerToken, "可以推荐合作修理厂吗？");
         await vi.waitFor(() => expect(group.listRoomQuestionResolutions(roomId).at(-1)?.resolutionType).toBe("repair_inquiry"));
@@ -1158,6 +1161,13 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         const closedView = await call("manager", "v3/quality?view=mirror&pack=01", { managerMode: "regular" });
         expect(closedView.staffPane.repairPrep).toBeNull();
         expect(await recap()).toMatchObject({ surveyed: 1, prepared: 1, confirmed: 1, executedCount: 1 });
+
+        // 查勘当时已证实无候选时，后续提案不能倒填查勘时的备料状态。
+        db.prepare(`UPDATE group_audit_logs SET effect='pending_manual_verify',
+          detail_json=json_set(detail_json, '$.shopIds', json('[]')) WHERE id=?`).run(preparation.id);
+        expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 1 });
+        db.prepare("UPDATE group_audit_logs SET effect=?, detail_json=? WHERE id=?")
+          .run(preparation.effect, preparation.detail_json, preparation.id);
 
         // 模拟升级前的结案，使用当时的合成提案，缺少两类历史记录时不能用当前目录反推。
         const { actions_json: originalActions, case_id: proposalCaseId } =

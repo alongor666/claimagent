@@ -188,7 +188,7 @@ function hasRepairPreparation(row: ReturnType<typeof recordFor>, asOf: number) {
       AND json_type(detail_json, '$.shopIds') = 'array'
     ORDER BY created_at, rowid LIMIT 1
   `).get(row.room.id, repairPreparationRuleId, survey.at, endAt, survey.requestId);
-  if (receipt && Number(receipt.shopCount) > 0) return true;
+  if (receipt) return Number(receipt.shopCount) > 0;
   // 升级前的案件以当时实际留存的合成提案为证，结案后不按当前目录反推。
   const historicalCandidates = row.proposals.some(proposal => {
     if (proposal.caseId !== row.room.caseId || proposal.category !== "repair_referral" ||
@@ -198,7 +198,7 @@ function hasRepairPreparation(row: ReturnType<typeof recordFor>, asOf: number) {
       item.sourceType === "repair_shop" && item.ref && shopIds.includes(item.ref));
   });
   // 历史记录尚未补齐的在途案，复盘沿用目前镜像可见的备料状态。
-  return historicalCandidates || (!receipt && Boolean(row.repairCandidates?.length));
+  return historicalCandidates || Boolean(row.repairCandidates?.length);
 }
 
 export function buildRecap(rooms: ObservationRoom[], batch: string, actor: string, asOf: number, scope: "case" | "batch") {
