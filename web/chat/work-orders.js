@@ -54,6 +54,7 @@ export function workOrders(state, check, addNote, button, selected, reportImprov
       if (record.state === "assigned" || record.assessment?.outcome === "待取证") {
         const evidence = el("select");
         evidence.setAttribute("aria-label", "整改回填证据");
+        evidence.dataset.overlayFocus = "improvement-evidence-" + record.id;
         for (const [id, label] of [["", "暂无发送证据"], ...improvement.evidence.filter(proof =>
           proof.timing.promisedAt >= record.createdAt && proof.id !== record.baselineId)
           .map(proof => [proof.id, "反馈发送 · " + formatTime(proof.at)])]) {
@@ -61,8 +62,10 @@ export function workOrders(state, check, addNote, button, selected, reportImprov
           option.value = id;
           evidence.append(option);
         }
-        item.append(evidence, button("提交整改回填", e =>
-          reportImprovement(record.id, evidence.value || null, e.currentTarget), "secondary"));
+        const submit = button("提交整改回填", e =>
+          reportImprovement(record.id, evidence.value || null, e.currentTarget), "secondary");
+        submit.dataset.overlayFocus = "improvement-submit-" + record.id;
+        item.append(evidence, submit);
       } else item.append(el("p", "", record.assessment ? "跟进反馈复验 · " + record.assessment.outcome : "已回填，待经理复验"));
       panel.append(item);
     }

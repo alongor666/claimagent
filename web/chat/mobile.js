@@ -10,19 +10,21 @@ import { materials } from "./support.js";
 import { workOrders } from "./work-orders.js";
 import { createClaimOverlay } from "./claim-overlay.js";
 
-const inDesk = Boolean(document.querySelector("#inbox"));
+const inbox = document.querySelector("#inbox");
+const inDesk = Boolean(inbox);
 let desk;
 const phone = document.querySelector("#mobile");
 const sheet = document.querySelector("#sheet");
 const announcement = document.querySelector("#announcement");
-const overlay = inDesk ? createClaimOverlay(sheet, {
-  background: [document.querySelector("#inbox"), phone],
+const overlay = createClaimOverlay(sheet, {
+  background: inbox ? [inbox, phone] : [phone],
   fallbackFocus: opener => {
     const name = opener?.dataset.overlayEntry;
     return name && phone.querySelector(`[data-overlay-entry="${CSS.escape(name)}"]`) ||
-      (document.body.hasAttribute("data-active") ? phone.querySelector("header button") : document.querySelector("#rooms button"));
+      (!inDesk || document.body.hasAttribute("data-active")
+        ? phone.querySelector("header button, header a") : inbox.querySelector("#rooms button"));
   },
-}) : null;
+});
 const plainApi = createApiClient();
 const roleName = { customer: "微信 · 客户", adjuster: "企业微信 · 理赔岗" };
 const tileIcon = { quick: "↗", onsite: "◈", night: "☾" };
@@ -99,8 +101,7 @@ function stop() {
   onVisible = undefined;
   channel?.close();
   channel = null;
-  if (overlay) overlay.close();
-  else if (sheet.open) sheet.close();
+  if (sheet.open) overlay.close();
   pendingRefresh = false;
   generation++;
   for (const url of imageUrls.values()) URL.revokeObjectURL(url);
@@ -121,18 +122,7 @@ function actionLink(text, href, variant = "quiet") {
 }
 
 function openSheet(title, content, view = "") {
-  if (overlay) {
-    overlay.open({ title, content, view, push: sheet.open && sheet.querySelector("#sheet-title")?.textContent !== title });
-    return;
-  }
-  sheet.dataset.view = view;
-  const header = el("header", "sheet-head");
-  const heading = el("h2", "", title);
-  heading.id = "sheet-title";
-  header.append(heading, button("关闭", () => sheet.close(), "text"));
-  sheet.replaceChildren(header, content);
-  sheet.scrollTop = 0;
-  if (!sheet.open) sheet.showModal();
+  overlay.open({ title, content, view, push: sheet.open && sheet.querySelector("#sheet-title")?.textContent !== title });
 }
 
 async function join(code) {
@@ -801,8 +791,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     overview.setAttribute("aria-label", "理赔岗异常督办");
     overview.replaceChildren(view);
     if (sheet.open && sheet.dataset.view === "workbench") {
-      if (overlay) overlay.replaceContent(serviceView("workbench"));
-      else sheet.lastElementChild.replaceWith(serviceView("workbench"));
+      overlay.replaceContent(serviceView("workbench"));
     }
   }
 
@@ -863,8 +852,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (inDesk && state.joined) {
       const compose = button("发消息", () => showMessageComposer(compose));
       entries.unshift(compose);
-      for (const entry of entries) entry.dataset.overlayEntry = entry.textContent;
     }
+    for (const entry of entries) entry.dataset.overlayEntry = entry.textContent;
     const focused = shortcuts.contains(document.activeElement) ? document.activeElement.textContent : null;
     shortcuts.replaceChildren(...entries);
     shortcuts.hidden = false;
@@ -875,11 +864,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         const expanded = [...sheet.querySelectorAll(".bill-row")].map(row => row.open);
         const next = serviceView(view);
         [...next.querySelectorAll(".bill-row")].forEach((row, index) => { row.open = expanded[index]; });
-        if (overlay) overlay.replaceContent(next);
-        else sheet.lastElementChild.replaceWith(next);
+        overlay.replaceContent(next);
       } else {
-        if (overlay) overlay.replaceContent(serviceView(view));
-        else sheet.lastElementChild.replaceWith(serviceView(view));
+        overlay.replaceContent(serviceView(view));
       }
     }
   }
