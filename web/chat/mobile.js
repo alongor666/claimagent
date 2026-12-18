@@ -445,10 +445,13 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   messages.setAttribute("aria-label", "群消息");
   const tasks = el("section", "tasks");
   const shortcuts = el("nav", "shortcuts");
-  shortcuts.setAttribute("aria-label", "客户快捷服务");
+  shortcuts.setAttribute("aria-label", role === "adjuster" ? "员工快捷操作" : "客户快捷服务");
   shortcuts.hidden = true;
   const proposalSlot = el("section", "proposal-slot");
   proposalSlot.hidden = true;
+  const proposalPanel = el("details", "proposal-panel");
+  proposalPanel.hidden = true;
+  proposalPanel.append(el("summary", "", "查看协同提案"), proposalSlot);
   let editingProposalId = null;
   let proposalBusy = false;
   const overview = el("aside", "overview scroll");
@@ -473,12 +476,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   let sending = false;
   const back = button(inDesk ? "‹ 服务群" : "‹ 案件", leave, "text");
   const more = button("接待详情", () => showGroupInfo(), "text");
-  const heading = top(back, "理赔联系", more);
+  const heading = top(back, "理赔联系");
   const headingLabel = heading.querySelector(".bar-title").firstChild;
   heading.querySelector(".bar-title").append(el("small", "", roleName[role]));
   const suggestions = el("div", "action-grid suggestions");
   stream.append(messages, suggestions);
-  phone.replaceChildren(heading, stage, stream, tasks, shortcuts, proposalSlot, form, overview);
+  phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, form, shortcuts, overview);
 
   function jumpToMessage(messageId) {
     if (sheet.open) sheet.close();
@@ -739,20 +742,42 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   }
 
   function renderServices() {
-    shortcuts.hidden = role !== "customer" || !state.joined;
+    const entries = [more, button("进度与时间 ›", () => showProgress(state))];
     overview.hidden = !state.joined;
     if (boardOpen) void refreshWorkbench();
     else if (state.joined) overview.replaceChildren(caseInfo(state, role));
-    if (!shortcuts.hidden) {
+    if (role === "customer" && state.joined) {
       const help = state.actions.find(action => action.id === "human");
       const label = state.assigned ? "已接手" : state.handover ? "等待接手" : "转人工";
       const ask = button(label, () => takeAction(help, ask));
       ask.disabled = !help;
       if (help) ask.dataset.action = "human";
-      shortcuts.replaceChildren(
+      entries.unshift(
         button("查看我的案件", () => openSheet("我的案件", serviceView("case"), "case")),
         button("补传资料", () => openSheet("补传资料", serviceView("materials"), "materials")), ask);
     }
+    if (role === "adjuster") {
+      const attention = state.workOrders?.filter(item => item.level !== "none").length ?? 0;
+      entries.unshift(button(attention ? "案件工单 · " + attention + " 项督办" : "案件工单", showOrders));
+      if (state.joined) {
+        entries.push(button("知识参考与规则", () => openSheet("知识参考与规则", serviceView("references"), "references")));
+        if (state.qualityReview) {
+          const badge = state.qualityReview.highRiskCount
+            ? `话术质检 · ${state.qualityReview.highRiskCount} 高风险`
+            : "话术质检";
+          entries.push(button(badge, () => openSheet("协同提案与话术质检", renderQualityLedger({
+            proposalStats: state.proposalStats,
+            qualityReview: state.qualityReview,
+            onJumpMessage: jumpToMessage,
+          }))));
+        }
+      }
+    }
+    if (state.packId) entries.push(button("合成资料", () => openSheet("本案体验资料", desk.dossier(state))));
+    const focused = shortcuts.contains(document.activeElement) ? document.activeElement.textContent : null;
+    shortcuts.replaceChildren(...entries);
+    shortcuts.hidden = false;
+    if (focused) entries.find(entry => entry.textContent === focused)?.focus({ preventScroll: true });
     const view = sheet.dataset.view;
     if (sheet.open && view && view !== "workbench") {
       if (view === "bill") {
@@ -891,31 +916,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       progress.append(el("i", index <= state.stage ? "filled" : ""));
     }
     step.append(progress);
-    stage.append(step, button("进度与时间 ›", () => showProgress(state), "text"));
-
-    if (role === "adjuster") {
-      const attention = state.workOrders?.filter(item => item.level !== "none").length ?? 0;
-      stage.insertBefore(button(attention ? "案件工单 · " + attention + " 项督办" : "案件工单", showOrders, "text"), stage.lastChild);
-    }
-    if (role === "adjuster" && state.joined) {
-      const references = button("知识参考与规则", () => openSheet("知识参考与规则", serviceView("references"), "references"), "text");
-      stage.insertBefore(references, stage.lastChild);
-      if (state.qualityReview) {
-        const badge = state.qualityReview.highRiskCount
-          ? `话术质检 · ${state.qualityReview.highRiskCount} 高风险`
-          : "话术质检";
-        const qc = button(badge, () => openSheet("协同提案与话术质检", renderQualityLedger({
-          proposalStats: state.proposalStats,
-          qualityReview: state.qualityReview,
-          onJumpMessage: jumpToMessage,
-        })), "text");
-        stage.insertBefore(qc, stage.lastChild);
-      }
-    }
-    if (state.packId) {
-      const kit = button("合成资料", () => openSheet("本案体验资料", desk.dossier(state)), "text");
-      stage.insertBefore(kit, stage.lastChild);
-    }
+    stage.append(step);
     const signature = items => items.map(item => item.id + (item.recalledAt || "")).join(" ");
     const changed = !prior || signature(prior.messages) !== signature(state.messages);
     if (changed) {
@@ -1078,6 +1079,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       proposalSlot.hidden = true;
       proposalSlot.replaceChildren();
     }
+    proposalPanel.hidden = proposalSlot.hidden;
+    if (proposalPanel.hidden) proposalPanel.open = false;
     stream.hidden = !state.joined;
     const waiting = role === "adjuster" && state.handover && !state.assigned;
     send.disabled = waiting || sending || proposalBusy;
