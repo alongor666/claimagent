@@ -12,6 +12,7 @@ import {
 import { createDemoCoreClaimPort, DEMO_PARTNER_SHOP_VERSION } from "../adapters/demo/demo-ports";
 import { openCoreStores } from "../core/ports";
 import { reviewRoomConversation } from "../core/quality-judge";
+import { classifyCustomerInjury } from "../core/customer-injury";
 import { getCase, getDb } from "../store";
 import { sendCustomerSafeMessage, triggerHumanTakeover } from "./agent";
 import { lookup } from "./knowledge";
@@ -1164,7 +1165,13 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
       return;
     }
     if (room.agentMode !== "active") return;
-    if (/找经理|监管|银保监|人伤|住院|伤亡|受伤了|太慢了|骗人|气死了|人工|真人客服/.test(text)) {
+    if (run.packId && classifyCustomerInjury(body) !== "none") {
+      handover(room, run, "客户消息出现伤情线索，请顾问按涉及人员核实现场情况。");
+      save(roomId, run);
+      return;
+    }
+    if (/找经理|监管|银保监|太慢了|骗人|气死了|人工|真人客服/.test(text)
+        || (!run.packId && /人伤|住院|伤亡|受伤了/.test(text))) {
       handover(room, run, "客户提出人工协助请求或需要人工安全核实。");
       save(roomId, run);
       return;

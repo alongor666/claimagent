@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { openDomainEvents, type DomainEvent } from "../core/domain-events";
-import { identifyCustomerNeeds, type CustomerNeed } from "../learning/customer-needs";
+import { customerNeedsRuleVersion, identifyCustomerNeeds, type CustomerNeed } from "../learning/customer-needs";
 import { getDb } from "../store";
 import { isMessageVisible } from "./store";
 
@@ -68,7 +68,7 @@ export function experienceObservation(roomId: string, reference: string, text: s
   const scope = scopeFor(roomId);
   if (!scope) return;
   const allowed = identifyCustomerNeeds(text).labels.filter(label => Object.hasOwn(labels, label));
-  write(scope, "observation", reference, { labels: allowed });
+  write(scope, "observation", reference, { labels: allowed, ruleVersion: customerNeedsRuleVersion });
 }
 
 export function experienceTarget(roomId: string, kind: "feedback" | "invitation", messageId: string, timing?: FeedbackTiming) {
