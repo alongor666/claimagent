@@ -16,7 +16,7 @@ import {
   reopenExperienceMaterialDemand,
   resolveExperienceMaterialDemand,
 } from "../src/group/v3-experience-evidence";
-import { saveVerifiedSyntheticMedia } from "../src/group/store";
+import { appendMessage, saveVerifiedSyntheticMedia } from "../src/group/store";
 
 vi.hoisted(() => { process.env.DB_PATH = ":memory:"; });
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
@@ -861,6 +861,8 @@ describe("逐条需求办结与重开（首期 materials）", () => {
     const closeup = saveVerifiedSyntheticMedia({
       roomId: idStandIn, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
     });
+    appendMessage({ roomId: idStandIn, senderRole: "customer", senderName: "客户", mediaIds: [pano.id], body: "合成现场全景" });
+    appendMessage({ roomId: idStandIn, senderRole: "customer", senderName: "客户", mediaIds: [closeup.id], body: "合成清晰受损近照" });
     const journeyRow = JSON.parse((db.prepare("SELECT state_json FROM group_journeys WHERE room_id=?").get(idStandIn) as { state_json: string }).state_json);
     const intakeAt = t0 + 950;
     const doc1 = "DOC-" + crypto.randomUUID();
@@ -883,5 +885,13 @@ describe("逐条需求办结与重开（首期 materials）", () => {
     expect(resolveExperienceMaterialDemand(idStandIn, {
       openedBy: standInOpenedBy, credentialKind: "v5-intake-1", credentialId: credId,
     })).toMatchObject({ ok: false, status: 404 });
+
+    // 清掉代演标记后同一凭证即可正常核验通过（证明上述 404 唯一由 !standIn 守卫拦截）
+    delete journeyRow.intakeMaterials.panorama.standIn;
+    delete journeyRow.intakeMaterials.documents.driver_license.verification.standIn;
+    db.prepare("UPDATE group_journeys SET state_json=? WHERE room_id=?").run(JSON.stringify(journeyRow), idStandIn);
+    expect(resolveExperienceMaterialDemand(idStandIn, {
+      openedBy: standInOpenedBy, credentialKind: "v5-intake-1", credentialId: credId,
+    })).toMatchObject({ ok: true, idempotent: false, openedBy: standInOpenedBy });
   });
 });
