@@ -31,6 +31,7 @@ function clearSnapshot(label) {
   selected = undefined;
   state(label);
   byId("live").hidden = true;
+  byId("manager-shortcuts").hidden = true;
   byId("observed").removeAttribute("datetime");
   setText("observed", "");
   setText("feedback-summary", "");
@@ -187,6 +188,16 @@ function render(response) {
   }
   renderSelected();
   byId("live").hidden = false;
+  const shortcuts = byId("manager-shortcuts");
+  if (!shortcuts.childElementCount) {
+    const targets = byId("live").querySelectorAll("section[aria-labelledby] > h2[id]");
+    shortcuts.append(...[...targets].map(heading => {
+      const link = el("a", "", heading.textContent);
+      link.href = "#" + heading.id;
+      return link;
+    }));
+  }
+  shortcuts.hidden = false;
   if (lastFocused && document.activeElement === document.body) {
     const nextFocus = [...byId("live").querySelectorAll("button")].find(button => button.dataset.focusKey === lastFocused)
       ?? [...byId("groups").children].find(button => button.dataset.group === selected);

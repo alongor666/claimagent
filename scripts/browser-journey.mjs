@@ -42,8 +42,12 @@ async function capture(page, name) {
 
 async function verifyShortcuts(customer, worker) {
   const bar = customer.getByRole("navigation", { name: "客户快捷服务" });
-  assert.deepEqual(await bar.locator("button").allTextContents(), ["查看我的案件", "补传资料", "转人工"]);
-  assert.equal(await worker.locator(".shortcuts").isVisible(), false);
+  for (const name of ["查看我的案件", "补传资料", "转人工", "群详情", "进度与时间 ›"]) {
+    assert.equal(await bar.getByRole("button", { name, exact: true }).count(), 1);
+  }
+  const employeeBar = worker.getByRole("navigation", { name: "员工快捷操作" });
+  assert.equal(await employeeBar.getByRole("button", { name: /^案件工单/ }).count(), 1);
+  assert.equal(await employeeBar.getByRole("button", { name: "转人工", exact: true }).count(), 0);
   assert.equal(await customer.locator(".stream").evaluate(node => node.scrollTop), 0);
   await capture(customer, "welcome");
   await customer.locator(".suggestions").getByText("单方事故").click();

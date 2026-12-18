@@ -28,11 +28,11 @@
     <div class="live-heading">
       <div>
         <p class="eyebrow">合成演练 · 经理只读</p>
-        <h1 id="live-title" tabindex="-1">双端现场互动</h1>
+        <h1 id="live-title" tabindex="-1">三端同案实操</h1>
       </div>
       <button type="button" id="leave-live">返回路演</button>
     </div>
-    <p class="live-intro">客户与顾问在各自手机打开同一演练编号。大屏呈现可核对的办理节点和承诺。</p>
+    <p class="live-intro">客户与顾问用各自账号在手机办理。大屏三端显示同案回执和承诺。</p>
     <p class="v4-rehearsal-boundary">未接入公司业务系统，案情、资料与回执均为合成。影像提交以手机上的上传凭证为准。</p>
     <details class="live-guide">
       <summary>查看五分钟实操顺序</summary>
@@ -57,19 +57,28 @@
     </form>
     <p class="live-status" role="status"></p>
     <div class="live-result" hidden>
-      <div class="live-meta"><strong class="live-pack"></strong><time class="live-observed"></time></div>
       <div class="live-grid">
         <section class="live-column live-customer" aria-labelledby="customer-title">
-          <h2 id="customer-title">客户办理进度</h2>
-          <ol></ol>
+          <div class="live-column-head"><h2 id="customer-title">客户端</h2><small>微信 · 办理回执</small></div>
+          <div class="live-column-content"><h3>客户办理进度</h3><ol id="customer-receipts"></ol></div>
+          <div class="live-column-foot"><button type="button" data-timeline="customer" aria-controls="customer-receipts" aria-expanded="false" hidden>查看客户历史回执</button></div>
         </section>
         <section class="live-column live-desk" aria-labelledby="desk-title">
-          <h2 id="desk-title">岗位办理证据</h2>
-          <ol></ol>
-          <section class="live-promises" aria-labelledby="promises-title">
-            <h3 id="promises-title">顾问反馈承诺</h3>
-            <ol></ol>
-          </section>
+          <div class="live-column-head"><h2 id="desk-title">员工端</h2><small>企业微信 · 岗位回执</small></div>
+          <div class="live-column-content"><h3>岗位办理证据</h3><ol id="staff-receipts"></ol></div>
+          <div class="live-column-foot"><button type="button" data-timeline="desk" aria-controls="staff-receipts" aria-expanded="false" hidden>查看岗位历史回执</button></div>
+        </section>
+        <section class="live-column live-manager" aria-labelledby="manager-title">
+          <div class="live-column-head"><h2 id="manager-title">管理端</h2><small>同案监看 · 只读</small></div>
+          <div class="live-column-content">
+            <div class="live-meta"><strong class="live-pack"></strong><time class="live-observed"></time></div>
+            <p class="live-focus"></p>
+            <section class="live-promises" aria-labelledby="promises-title">
+              <h3 id="promises-title">顾问反馈承诺</h3>
+              <ol id="manager-promises"></ol>
+            </section>
+          </div>
+          <div class="live-column-foot"><button type="button" data-timeline="manager" aria-controls="manager-promises" aria-expanded="false" hidden>查看历史承诺</button></div>
         </section>
       </div>
     </div>
@@ -134,7 +143,7 @@
   </div>
   <div id="summaryKpis" class="summary-kpis"></div>
   <div id="summaryActions" class="summary-actions"></div>
-  <p class="summary-foot">示例指标来自固定的合成演示数据。现场同案记录由具备只读授权的经理在「双端现场互动」中核对。</p>
+  <p class="summary-foot">示例指标来自固定的合成演示数据。现场同案记录由具备只读授权的经理在「三端同案实操」中核对。</p>
 </dialog>
 <audio id="cast" preload="auto"></audio>
 </body>

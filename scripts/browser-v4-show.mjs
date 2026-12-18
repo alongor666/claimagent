@@ -63,14 +63,14 @@ const withProxy = route => route.continue({ headers: proxyHeaders(route) });
 async function enterLive(page) {
   if (liveOnly) {
     await button(page, "进入现场互动").click();
-    await page.getByRole("heading", { name: "双端现场互动" }).waitFor();
+    await page.getByRole("heading", { name: "三端同案实操" }).waitFor();
     return;
   }
   if (await button(page, "暂停").isVisible()) await button(page, "暂停").click();
   await move(page, v4Duration - .6);
   assert.equal(await page.locator("#live-stage").isVisible(), false);
   await button(page, "继续").click();
-  await page.getByRole("heading", { name: "双端现场互动" }).waitFor({ timeout: 8000 });
+  await page.getByRole("heading", { name: "三端同案实操" }).waitFor({ timeout: 8000 });
   await waitText(page.locator("#live-stage"), "未接入公司业务系统，案情、资料与回执均为合成。影像提交以手机上的上传凭证为准。");
   assert.equal(page.url(), path);
   assert.equal(await page.locator("iframe").count(), 0);
@@ -309,6 +309,23 @@ async function pairedPhones(manager) {
   await act(advisor, "firstReply", "我来核对查勘安排。");
   await act(customer, "self");
 
+  for (const page of [customer, advisor]) {
+    for (const size of [{ width: 1920, height: 1080 }, { width: 440, height: 956 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(size);
+      const layout = await page.locator("#mobile").evaluate(phone => ({
+        headerActions: phone.querySelector(".stage-bar").querySelectorAll("button").length,
+        shortcutBottom: phone.querySelector(".shortcuts").getBoundingClientRect().bottom,
+        composerBottom: phone.querySelector(".composer").getBoundingClientRect().bottom,
+        screenBottom: innerHeight,
+        pageFits: document.documentElement.scrollWidth === innerWidth,
+      }));
+      assert.equal(layout.headerActions, 0, "快捷动作已移出节点栏");
+      assert.ok(layout.pageFits && layout.shortcutBottom >= layout.composerBottom &&
+        layout.shortcutBottom <= layout.screenBottom + 1, JSON.stringify(layout));
+    }
+    await page.setViewportSize(viewport);
+  }
+
   const exerciseStarted = performance.now();
   // 等一轮查询刚结束，再发动作，覆盖接近完整五秒周期的刷新。
   await manager.waitForResponse(response => isQuality(new URL(response.url())) && response.ok());
@@ -355,6 +372,12 @@ async function pairedPhones(manager) {
   await button(advisor, "发送跟进结果").click();
   await customer.getByText("跟进反馈：" + followup, { exact: true }).waitFor();
   await manager.getByText(/^按约发送 /).waitFor();
+  for (const [name, collapse] of [["查看客户历史回执", "收起客户历史回执"], ["查看岗位历史回执", "收起岗位历史回执"]]) {
+    await button(manager, name).click();
+    assert.equal(await button(manager, collapse).getAttribute("aria-expanded"), "true");
+    await button(manager, collapse).click();
+    assert.equal(await button(manager, name).getAttribute("aria-expanded"), "false");
+  }
   assert.doesNotMatch(await result(manager).innerText(), /我已接手|我已核对|RM-|fixture/);
   assert.equal(await result(manager).locator("img").count(), 0);
   await Promise.all([customer.close(), advisor.close()]);
@@ -444,6 +467,18 @@ try {
 
   await choose(manager);
   await waitText(result(manager), "合成演练 · 02 组");
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+    await manager.setViewportSize(viewport);
+    const [client, staff, observer] = await manager.locator(".live-grid > .live-column").evaluateAll(columns =>
+      columns.map(column => column.getBoundingClientRect().toJSON()));
+    for (const pane of [client, staff, observer]) {
+      assert.ok(Math.abs(pane.width / pane.height - 78 / 163.4) < .002, "三框按同一机身比例渲染");
+      assert.equal(pane.y, client.y);
+      assert.ok(pane.bottom <= viewport.height, "宽屏完整呈现三框");
+    }
+    assert.ok(staff.x - client.right >= 20 && observer.x - staff.right >= 20, "三端留白");
+  }
+  await manager.setViewportSize({ width: 1440, height: 900 });
   await pairedPhones(manager);
 
   intercept = async route => {
