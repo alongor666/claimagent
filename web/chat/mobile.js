@@ -479,6 +479,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const quickRequests = new Map();
   const workFilter = { value: "all" };
   const workCheckRequests = new Map();
+  const workNoteRequests = new Map();
+  let workNotePanel;
   const improvementRequests = new Map();
   let sending = false;
   const back = button(inDesk ? "‹ 服务群" : "‹ 案件", leave, "text");
@@ -671,23 +673,69 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
   }
 
-  function noteOrder(row) {
+  function noteOrder(row, trigger) {
     const form = el("form", "sheet-content");
     const input = el("textarea", "composer-input");
     input.required = true;
     input.maxLength = 500;
     input.setAttribute("aria-label", "处置进展");
+    const status = el("p", "muted");
+    status.setAttribute("role", "status");
     const submit = el("button", "btn btn--primary", "保存处置记录");
-    const id = crypto.randomUUID();
-    form.append(el("p", "", row.title), input, submit);
+    form.append(el("p", "", row.title), input, status, submit);
+
+    function renderNoteStatus(message = "") {
+      const request = workNoteRequests.get(row.key);
+      if (request) input.value = request.payload.note;
+      input.readOnly = Boolean(request);
+      submit.disabled = Boolean(request?.sending);
+      submit.textContent = request?.sending ? "正在保存…" : request ? "重试保存原记录" : "保存处置记录";
+      status.textContent = request?.sending ? "正在等待处置记录回执。" : request
+        ? "保存结果待核对，请按原内容重试。" : message;
+    }
+
+    function visibleNotePanel() {
+      return current === generation && workNotePanel?.key === row.key && sheet.open && sheet.contains(workNotePanel.form)
+        ? workNotePanel : null;
+    }
+
     form.onsubmit = async event => {
       event.preventDefault();
-      submit.disabled = true;
+      const request = workNoteRequests.get(row.key) ?? {
+        payload: { action: "noteWorkOrder", key: row.key, note: input.value, requestId: crypto.randomUUID() },
+      };
+      if (request.sending) return;
+      request.sending = true;
+      workNoteRequests.set(row.key, request);
+      renderNoteStatus();
       try {
-        await mutate("actions", { action: "noteWorkOrder", key: row.key, note: input.value, requestId: id });
-        if (current === generation) showOrders();
-      } catch (error) { announce(error.message); submit.disabled = false; }
+        await mutate("actions", request.payload);
+      } catch (error) {
+        request.sending = false;
+        // Rejection of a retry does not determine whether an earlier attempt was saved.
+        const rejected = !request.uncertain && (error.status === 400 || error.status === 409);
+        if (rejected) workNoteRequests.delete(row.key);
+        else request.uncertain = true;
+        visibleNotePanel()?.renderNoteStatus(rejected ? error.message + "。可修改后重新保存。" : "");
+        if (current === generation) announce(error.message);
+        return;
+      }
+      workNoteRequests.delete(row.key);
+      const active = visibleNotePanel();
+      if (active?.form === form) {
+        overlay.back();
+        overlay.replaceContent(serviceView("orders"));
+      } else active?.confirmLastNote();
     };
+    workNotePanel = {
+      key: row.key, form, renderNoteStatus,
+      confirmLastNote() {
+        input.value = "";
+        renderNoteStatus("上一条处置记录已保存，可继续填写。");
+      },
+    };
+    renderNoteStatus();
+    trigger.focus({ preventScroll: true });
     openSheet("记录处置进展", form);
   }
 
@@ -766,7 +814,6 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     try {
       await mutate("actions", { action: "reportImprovement", id, evidenceId, requestId: request.requestId });
       improvementRequests.delete(key);
-      if (current === generation) showOrders();
     } catch (error) {
       announce(error.message);
       if (error.status >= 400 && error.status < 500) improvementRequests.delete(key);
