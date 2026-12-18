@@ -1811,6 +1811,29 @@ export function journeyQualitySnapshot(roomId: string) {
   };
 }
 
+function projectIntakeReceipt(run: Journey, asOf: number) {
+  const materials = run.intakeMaterials;
+  const confirmation = materials?.confirmation;
+  if (!materials || confirmation?.version !== "v5-intake-1" || !Number.isSafeInteger(confirmation.at) ||
+      confirmation.at < 0 || confirmation.at > asOf || !Array.isArray(confirmation.evidence)) return undefined;
+
+  const { panorama, closeup, documents } = materials;
+  const driverLicense = documents.driver_license;
+  const vehicleLicense = documents.vehicle_license;
+  const verified = {
+    panorama: { id: panorama?.mediaId, at: panorama?.confirmedAt },
+    closeup: { id: closeup?.clear ? closeup.mediaId : undefined, at: closeup?.confirmedAt },
+    driverLicense: { id: driverLicense?.id, at: driverLicense?.verification?.at },
+    vehicleLicense: { id: vehicleLicense?.id, at: vehicleLicense?.verification?.at },
+  };
+  const sources = Object.values(verified);
+  if (confirmation.evidence.length !== sources.length || new Set(confirmation.evidence).size !== sources.length ||
+      sources.some(({ id, at }, index) => !id || id !== confirmation.evidence[index] ||
+        at === undefined || !Number.isSafeInteger(at) || at < 0 || at > confirmation.at)) return undefined;
+
+  return { version: confirmation.version, at: confirmation.at, verifiedMaterials: Object.keys(verified) };
+}
+
 // 管理者仅取得结构化事件和固定岗位字段，无需载入群消息、工作备注和知识。
 export function journeyManagerSnapshot(roomId: string, packId: string, asOf: number, liveStage = false) {
   const run = getJourney(roomId);
@@ -1839,6 +1862,7 @@ export function journeyManagerSnapshot(roomId: string, packId: string, asOf: num
     }));
   return {
     events: timeline, standIn: run.standIn, escalations: run.escalations ?? [],
+    ...(liveStage && { intakeReceipt: projectIntakeReceipt(run, asOf) }),
     ...(liveStage && run.singleCaseRehearsal && { singleCase: run.singleCaseDetails }),
     promises: (run.promises ?? []).map(({ adapterRequest: _adapterRequest, promiseMessageId, feedbackMessageId, ...promise }) =>
       liveStage ? { ...promise, promiseMessageId, receiptId: feedbackMessageId } : promise),
