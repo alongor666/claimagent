@@ -200,6 +200,7 @@ export interface ClaimCard {
     | "formal_assessment"
     | "payout"
     | "handover_notice"
+    | "case_closed_notice"
     | "internal_alert";
   title: string;
   subtitle?: string;

@@ -269,7 +269,7 @@ it("JSON 哈希递归按键序稳定，文本清理控制字符、长度及敏�
   ]) expect(sanitizeUserTextForStorage(text, 200)).toMatchObject({ ok: false });
 });
 
-it("R7 敏感文本变体无法落入评价、回执和逐问摘录，正常中文、金额、日期与合成案号保留原文", () => {
+it("R7 敏感文本变体无法落入评价、回执和逐问摘录，正常业务文本保留原文", () => {
   const target = message("agent");
   const phone = ["139", "0".repeat(4), "0".repeat(4)];
   const sensitive = [
@@ -278,6 +278,10 @@ it("R7 敏感文本变体无法落入评价、回执和逐问摘录，正常中�
     ["prefixshr-", "A".repeat(12)].join(""), ["", "Users", "sample"].join("/"),
     ["", "Users", "sample，随后重试"].join("/"), ["", "home", "示例用户"].join("/"),
     ["C:", "Users", "sample", "example"].join("\\"), ["C:", "Users", "示例用户"].join("\\"),
+    ...["（测试）", "(test)", "[test]"].flatMap((directory) => [
+      ["", "Users", directory, "a"].join("/"),
+      ["C:", "Users", directory, "a"].join("\\"),
+    ]),
     ...[["〔", "〕"], ["【", "】"], ["[", "]"]].map(([left, right]) => `${left}2026${right}第1号`),
   ];
   const getExcerpt = db.prepare("SELECT question_excerpt FROM group_question_resolutions WHERE customer_message_id = ?");
@@ -288,7 +292,7 @@ it("R7 敏感文本变体无法落入评价、回执和逐问摘录，正常中�
     expect(count("group_message_feedback")).toBe(0);
     expect(count("group_feedback_requests")).toBe(0);
   }
-  const normal = "您好，合成本案 SIM-12345678 在 2026-12-18 已收到 3200元。";
+  const normal = "您好，合成本案 SIM-12345678（测试）在 2026-12-18 已收到 3200元。请查阅 https://example.com/claims/help 。";
   const raw = `  ${normal}\u200B  `;
   expect(submitMessageFeedback(feedbackInput(target, { comment: raw }), db).ok).toBe(true);
   expect(db.prepare("SELECT comment FROM group_message_feedback WHERE message_id = ?").get(target.id).comment).toBe(normal);
@@ -565,9 +569,11 @@ function closeJourney() {
     .run(roomId, "合成报案", JSON.stringify({ events: [{ key: "closed" }] }));
 }
 
+const caseClosedCard = { type: "case_closed_notice", title: "合成示例案件已结案" };
+
 it("已结案问修可以绑定同房公开说明；条件更新零行返回失败且保留 pending", () => {
   const question = pending();
-  const reply = message("agent");
+  const reply = message("agent", { card: caseClosedCard });
   closeJourney();
   db.exec(`
     CREATE TRIGGER ignore_terminal BEFORE UPDATE ON group_question_resolutions
@@ -586,11 +592,20 @@ it("旅程结案事件决定问修分支，拒绝旧推修提案及无效结案�
   const question = pending();
   closeJourney();
   expect(() => settle(question, "repair_inquiry", { proposalId: proposal(question, "repair_referral") })).toThrow();
-  const reply = message("agent");
+  const reply = message("agent", { card: caseClosedCard });
+  const recalled = message("agent", { card: caseClosedCard });
+  db.prepare("UPDATE group_messages SET recalled_at = 1100 WHERE id = ?").run(recalled.id);
   expect(() => settle(question, "repair_inquiry", { replyMessageId: reply.id })).toThrow();
-  for (const replyMessageId of [question.customerMessageId, message("customer").id,
-    message("agent", { roomId: otherRoom }).id, message("agent", { visibility: "internal" }).id]) {
-    expect(() => settle(question, "repair_inquiry", { reason: "case_closed_notice", replyMessageId })).toThrow();
+  for (const replyMessageId of [
+    question.customerMessageId, message("customer", { card: caseClosedCard }).id,
+    message("agent", { roomId: otherRoom, card: caseClosedCard }).id,
+    message("agent", { visibility: "internal", card: caseClosedCard }).id, recalled.id,
+    message("agent", { card: { type: "progress", title: "合成示例案件已结案" } }).id,
+    message("agent", { body: "欢迎加入理赔群。" }).id,
+  ]) {
+    expect(() => settle(question, "repair_inquiry", { reason: "case_closed_notice", replyMessageId }))
+      .toThrow("证据不足或不适用");
+    expect(getQuestionResolution(roomId, question.customerMessageId, db)).toEqual(question);
   }
   expect(settle(question, "repair_inquiry", { reason: "case_closed_notice", replyMessageId: reply.id }).ok).toBe(true);
 });
@@ -598,7 +613,7 @@ it("旅程结案事件决定问修分支，拒绝旧推修提案及无效结案�
 it("R3 已结案且人工接管时拒绝安安结案说明，逐问保留 pending", () => {
   const question = pending();
   closeJourney();
-  const reply = message("agent", { replyToId: question.customerMessageId });
+  const reply = message("agent", { replyToId: question.customerMessageId, card: caseClosedCard });
   db.prepare("UPDATE group_rooms SET agent_mode = 'human_takeover' WHERE id = ?").run(roomId);
   const patch = { reason: "case_closed_notice", replyMessageId: reply.id };
   expect(() => settle(question, "repair_inquiry", patch)).toThrow("证据不足或不适用");
@@ -709,6 +724,22 @@ it("默认回填跳过较新且不符合裁定、时间或房间条件的消息"
   for (const id of [q1.id, ordinary.customerMessageId, future.customerMessageId]) {
     expect(getQuestionResolution(roomId, id, db).humanReplyMessageId).toBeNull();
   }
+});
+
+it("引用或显式选择已撤回的 Q2 均不回填，无引用时才可默认回填 Q1", () => {
+  const { q1, q2 } = linkPair();
+  db.prepare("UPDATE group_messages SET recalled_at = 1100 WHERE id = ?").run(q2.id);
+  const quotedReply = message("adjuster", { createdAt: 1500, replyToId: q2.id });
+  expect(link(quotedReply)).toBeNull();
+
+  const unquotedReply = message("adjuster", { createdAt: 1600 });
+  expect(link(unquotedReply, { targetCustomerMessageId: q2.id })).toBeNull();
+  for (const customer of [q1, q2]) {
+    expect(getQuestionResolution(roomId, customer.id, db).humanReplyMessageId).toBeNull();
+  }
+
+  expect(link(unquotedReply)?.customerMessageId).toBe(q1.id);
+  expect(getQuestionResolution(roomId, q2.id, db).humanReplyMessageId).toBeNull();
 });
 
 it("R4 显式目标与顾问回复的持久化引用冲突时，两问都不回填", () => {

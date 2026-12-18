@@ -1198,7 +1198,7 @@ export function sanitizeUserTextForStorage(raw: string, maxLen: number):
   const sensitivePatterns = [
     /(?<!\d)(?:\+?86[\s-]{0,2})?1[3-9]\d(?:[\s-]{1,3}\d{4}[\s-]{1,3}\d{4}|\d{8})(?!\d)/u,
     /share_token\s*=|shr-[A-Za-z0-9]{12,}|\bshr-[\p{L}\p{N}_-]+/iu,
-    /\/(?:Users|home)\/[^\s/\\,，。；;：:！!？?'"()（）\[\]【】]+|[A-Za-z]:\\Users\\[^\s/\\,，。；;：:！!？?'"()（）\[\]【】]+/iu,
+    /\/(?:Users|home)\/[^\s/\\,，。；;：:！!？?'"]+|[A-Za-z]:\\Users\\[^\s/\\,，。；;：:！!？?'"]+/iu,
     /[〔【\[]20\d{2}[〕】\]]\s*第?\d+\s*号/u,
   ];
   if (sensitivePatterns.some((pattern) => pattern.test(normalized))) {
@@ -1514,8 +1514,8 @@ function validateQuestionEvidence(input: SettleQuestionResolutionInput, db: Data
       AND (m.created_at > q.created_at OR (m.created_at = q.created_at AND m.rowid > q.rowid))
       AND (m.reply_to_id IS NULL OR m.reply_to_id = q.id)
   `);
-  const hasAgentReply = isNonBlank(replyMessageId) &&
-    publicMessage.get(roomId, replyMessageId, customerMessageId)?.sender_role === "agent";
+  const reply = isNonBlank(replyMessageId) ? publicMessage.get(roomId, replyMessageId, customerMessageId) : undefined;
+  const hasAgentReply = reply?.sender_role === "agent";
   const handoff = isNonBlank(handoffMessageId) ? publicMessage.get(roomId, handoffMessageId, customerMessageId) : undefined;
   const proposal = isNonBlank(proposalId) ? db.prepare(`
     SELECT p.evidence_json FROM agent_proposals p JOIN group_rooms r ON p.room_id = r.id AND p.case_id = r.case_id
@@ -1561,8 +1561,10 @@ function validateQuestionEvidence(input: SettleQuestionResolutionInput, db: Data
       break;
     case "repair_inquiry": {
       const { closed, humanTakeover } = getQuestionRoomRepairState(roomId, db);
+      const card = parseStoredJson(reply?.card_json);
       valid = noHandoff && (closed
-        ? !humanTakeover && reason === "case_closed_notice" && hasAgentReply && proposalId == null
+        ? !humanTakeover && reason === "case_closed_notice" && hasAgentReply &&
+          isRecord(card) && card.type === "case_closed_notice" && proposalId == null
         : reason !== "case_closed_notice" && replyMessageId == null &&
           (category === "repair_guidance" || category === "repair_referral"));
       break;
@@ -1634,7 +1636,7 @@ export function linkHumanReplyToQuestion(
       SELECT q.customer_message_id
       FROM group_question_resolutions q
       JOIN group_messages m ON m.id = q.customer_message_id AND m.room_id = q.room_id
-      WHERE q.room_id = ? AND m.sender_role = 'customer'
+      WHERE q.room_id = ? AND m.sender_role = 'customer' AND m.recalled_at IS NULL
         AND (m.created_at < ? OR (m.created_at = ? AND m.rowid < ?))
         AND q.human_reply_message_id IS NULL
         ${targetCustomerMessageId === null ? "" : "AND m.id = ?"}
