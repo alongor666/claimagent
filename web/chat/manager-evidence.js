@@ -72,6 +72,17 @@ function staffCard(events, count) {
   return card("岗位办理证据", eventRows(events.filter(event => event.role !== "customer"), count), "暂无岗位办理留痕");
 }
 
+function singleCaseReceipts(data) {
+  const details = data.evidence.singleCase;
+  if (!details) return null;
+  const rows = [];
+  if (details.referral) rows.push(row("合作网点推荐", undefined, "理赔管家已发送", details.referral.messageId));
+  if (details.repairEvidenceId) rows.push(row("合成维修凭证", undefined, "", details.repairEvidenceId));
+  if (details.payment) rows.push(row("模拟付款流水", undefined, "", details.payment.payoutId));
+  if (details.receipt) rows.push(row("匹配的合成到账回执", undefined, "", details.receipt.receiptId));
+  return rows.length ? card("同案关键回执", rows, "") : null;
+}
+
 export function evidenceSummary(data) {
   const { pack, title, caseId, stageLabel, evidence, asOf } = data;
   const box = el("div", "claim-caseboard");
@@ -79,7 +90,10 @@ export function evidenceSummary(data) {
   head.append(el("small", "", [caseId, pack + " 组合成演练"].filter(Boolean).join(" · ")),
     el("h2", "", stageLabel ?? evidence.events.at(-1)?.label ?? "等待办理记录"));
   if (title) head.append(el("p", "", title));
-  box.append(head, promisesCard(evidence.promises, asOf, 1),
+  box.append(head);
+  const receipts = singleCaseReceipts(data);
+  if (receipts) box.append(receipts);
+  box.append(promisesCard(evidence.promises, asOf, 1),
     customerCard(evidence.events, 2), staffCard(evidence.events, 2));
   return box;
 }

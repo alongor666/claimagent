@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { createDemoCoreClaimPort } from "../adapters/demo/demo-ports";
 import { openCoreStores } from "../core/ports";
 import {
+  formatRepairReferralBody,
   generateProposal,
   getProposalStats,
   getRoomProposal,
@@ -13,7 +14,11 @@ import {
 } from "../core/proposal-engine";
 import { reviewRoomConversation, type QualityReviewSummary } from "../core/quality-judge";
 import { getDb } from "../store";
-import { currentV5Adjuster, getJourney, recordProposalReplyInTx } from "./journey";
+import {
+  currentV5Adjuster, getJourney, recordProposalReplyInTx, recordSingleCaseReferral,
+  singleCaseReferralPolicy, singleCaseSettlementStage,
+} from "./journey";
+import { singleCaseSettlementConflict } from "./v4-single-case";
 import { hasArrangement } from "./v3-service";
 import { isActiveJourneyTrigger } from "./proactive-bridge";
 import {
@@ -60,6 +65,40 @@ export interface ResolveProposalOutcome {
 
 function makeCorePort() {
   return createDemoCoreClaimPort();
+}
+
+export function requestSingleCaseReferral(roomId: string, actor: string | undefined, requestId: unknown): ResolveProposalOutcome {
+  if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {
+    return { ok: false, status: 400, message: "推修请求编号无效" };
+  }
+  const db = getDb();
+  const stores = openCoreStores(db);
+  return stores.withTransaction(() => {
+    const run = getJourney(roomId);
+    const room = getRoom(roomId);
+    if (!room || !run?.singleCaseRehearsal || !actor || actor !== currentV5Adjuster(roomId)) {
+      return { ok: false, status: 403, message: "仅本场理赔管家可以发起正式推修" };
+    }
+    const sent = run.singleCaseDetails?.referral;
+    if (sent) return { ok: true, status: 200, proposal: getRoomProposal(db, roomId, sent.proposalId) ?? undefined,
+      sentMessageId: sent.messageId };
+    const corePort = makeCorePort();
+    if (!singleCaseReferralPolicy(roomId)?.allowed || !corePort.listPartnerRepairShops(roomId).length) {
+      return { ok: false, status: 409, message: "本案尚未核准、已选店、已接管或没有适配的合成网点" };
+    }
+    const key = `staff-repair:${roomId}:${requestId}`;
+    const prior = db.prepare("SELECT event_id FROM domain_events WHERE idempotency_key=?").get(key)?.event_id;
+    const eventId = typeof prior === "string" ? prior : `ev_${crypto.randomUUID()}`;
+    const latestCustomerMessageId = getLatestCustomerMessageId(roomId);
+    if (!prior) stores.domainEvents.append({ eventId, caseId: room.caseId, roomId,
+      type: "proposal.staff_repair_requested", source: "adjuster",
+      payloadJson: JSON.stringify({ actor, latestCustomerMessageId }), idempotencyKey: key,
+      occurredAt: Date.now(), traceId: requestId });
+    const proposal = generateProposal(db, { caseId: room.caseId, roomId, triggerEventId: eventId, latestCustomerMessageId,
+      customerText: "", corePort, agentMode: room.agentMode, overrideCategory: "repair_referral",
+      referralSource: "staff", supersedePending: false, traceId: requestId });
+    return { ok: true, status: 200, proposal };
+  });
 }
 
 /** 客户发言的领域事件始终记录。开启副驾时与提案同事务提交，重传不会重复生成。 */
@@ -176,6 +215,27 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       isMessageVisible(input.roomId, currentMessageId, "customer"));
     const effectiveTakeover = v5 ? manualTakeover && !authorizedAssist : existing.category === "handover" ? false : manualTakeover;
     const closed = Boolean(journey?.events.some(event => event.key === "closed"));
+    const dedicatedReferral = Boolean(journey?.singleCaseRehearsal && existing.category === "repair_referral");
+    const referral = existing.singleCaseReferral;
+    if (dedicatedReferral && input.action !== "reject") {
+      if (!currentAdjuster || input.operatorHash !== currentAdjuster) {
+        return { ok: false, status: 403, message: "正式推修须由当前获授权的理赔管家处置" };
+      }
+      const sent = journey?.singleCaseDetails?.referral;
+      const extId = input.externalMessageId?.trim();
+      const repeatedCallback = input.action === "confirm_callback" && extId && db.prepare(
+        "SELECT 1 FROM domain_events WHERE idempotency_key=? AND room_id=?",
+      ).get(`cb:${input.roomId}:${existing.id}:${extId}`, input.roomId);
+      if (sent?.proposalId === existing.id && (input.action === "approve" ||
+        (input.action === "edit_send" && input.editedBody?.trim() === existing.finalBody) || repeatedCallback)) {
+        return { ok: true, status: 200, proposal: existing, sentMessageId: sent.messageId };
+      }
+      const policy = singleCaseReferralPolicy(input.roomId);
+      if (!referral || !policy?.allowed || referral.version !== policy.version || sent ||
+          existing.expiresOnMessageId !== currentMessageId) {
+        return { ok: false, status: 409, code: "PROPOSAL_STALE", message: "核准、网点选择或最近消息已变化，正式推修已失效" };
+      }
+    }
     if (v5 && existing.category === "repair_referral" && (!room.assessmentApproved || closed) &&
         (existing.status === "pending" || existing.status === "awaiting_callback")) {
       stores.agentProposals.review({ proposalId: existing.id, caseId: existing.caseId, roomId: existing.roomId }, {
@@ -186,6 +246,18 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
     }
     const requiresArrangement = v5 && Boolean(human) && !journey?.events.some(event => event.key === "humanReply");
     const outboundBodyError = (body: string): ResolveProposalOutcome | null => {
+      if (singleCaseSettlementConflict(singleCaseSettlementStage(journey), body)) {
+        return { ok: false, status: 422, code: "SETTLEMENT_STATUS_MISMATCH",
+          message: "对客说明与本案当前理算、核赔或付款回执不一致，请先核对办理进度。" };
+      }
+      if (dedicatedReferral) {
+        const candidates = makeCorePort().listPartnerRepairShops(input.roomId).slice(0, 2);
+        const action = existing.bundledActions.find(item => item.type === "schedule_repair_referral");
+        if (!candidates.length || JSON.stringify(action?.params.shopIds) !== JSON.stringify(candidates.map(shop => shop.shopId)) ||
+            body !== formatRepairReferralBody(candidates)) {
+          return { ok: false, status: 422, code: "REPAIR_REFERRAL_BODY_MISMATCH", message: "正式推修正文须与本案适配网点和自主选择说明一致" };
+        }
+      }
       if (v5) {
         const clean = sanitizeUserTextForStorage(body, 800);
         if (!clean.ok || clean.text !== body || containsV5PrivateText(input.roomId, body)) {
@@ -456,6 +528,11 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       const executed: string[] = [];
       const skipped: string[] = [];
       runBundledActions(existing, input.operatorId, executed, skipped);
+      if (dedicatedReferral && referral) {
+        if (skipped.length) throw Object.assign(new Error("合成网点跟进登记失败，推荐未发送"), { status: 409 });
+        recordSingleCaseReferral(input.roomId, { ...referral, proposalId: existing.id, messageId: synced.id,
+          shopIds: makeCorePort().listPartnerRepairShops(input.roomId).slice(0, 2).map(shop => shop.shopId) });
+      }
       appendAuditLog({
         roomId: input.roomId,
         category: "hitl",
@@ -554,6 +631,11 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
     const executed: string[] = [];
     const skipped: string[] = [];
     runBundledActions(existing, input.operatorId, executed, skipped);
+    if (dedicatedReferral && referral) {
+      if (skipped.length) throw Object.assign(new Error("合成网点跟进登记失败，推荐未发送"), { status: 409 });
+      recordSingleCaseReferral(input.roomId, { ...referral, proposalId: existing.id, messageId: sent.id,
+        shopIds: makeCorePort().listPartnerRepairShops(input.roomId).slice(0, 2).map(shop => shop.shopId) });
+    }
 
     const edited = finalBody !== existing.suggestedBody;
     appendAuditLog({

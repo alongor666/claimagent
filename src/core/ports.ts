@@ -56,6 +56,7 @@ export interface ReadonlyCaseState {
   payoutReceiptConfirmed: boolean;
   v5?: boolean;
   closed?: boolean;
+  singleCaseReferral?: { version: string | null; allowed: boolean };
   pendingWorkOrders: Array<{
     id: string;
     role: string;

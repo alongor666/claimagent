@@ -15,6 +15,7 @@ export function startDesk({ open, close, openSheet }) {
   const query = byId("find");
   const filter = byId("filter");
   let rows = [], active, signature, revision = 0, refreshing = false;
+  let singleCase, reportRequestId;
   const url = new URL(location.href);
   const initialRoom = url.searchParams.get("case");
   let first = true;
@@ -44,8 +45,39 @@ export function startDesk({ open, close, openSheet }) {
       status.textContent = error.message;
     }
   }
+  function reportForm() {
+    const form = el("form", "kit");
+    const confirm = el("input");
+    confirm.type = "checkbox";
+    confirm.required = true;
+    const facts = el("label");
+    facts.append(confirm, " 确认现场安全、无人伤、车辆可行驶且无需救援");
+    const submit = el("button", "btn btn--primary", "提交合成报案");
+    submit.type = "submit";
+    form.append(el("strong", "", "单案实操 · 现场报案"),
+      el("p", "", "合成案情：地库倒车碰柱，前保险杠受损，柱体无损。"), facts, submit);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      submit.disabled = true;
+      reportRequestId ??= crypto.randomUUID();
+      status.textContent = "正在提交合成报案…";
+      try {
+        await api("api/v3/single-case/report", {
+          method: "POST", json: { requestId: reportRequestId, safe: true, injury: false, drivable: true, rescue: false, collision: "single" },
+        });
+        status.textContent = "合成报案已受理，正在打开本案…";
+        await refresh();
+      } catch (error) {
+        status.textContent = error.message;
+        if (error.status === 409) await refresh();
+      } finally {
+        submit.disabled = false;
+      }
+    };
+    return form;
+  }
   function render() {
-    const key = JSON.stringify([rows, active?.roomId, query.value, filter.value]);
+    const key = JSON.stringify([rows, active?.roomId, query.value, filter.value, singleCase]);
     if (signature === key) return;
     signature = key;
     const selected = rows.filter(r => (r.caseId + r.title + r.packId).toLowerCase().includes(query.value.trim().toLowerCase()) &&
@@ -56,10 +88,13 @@ export function startDesk({ open, close, openSheet }) {
       onSelect: choose,
     }));
     nav.replaceChildren(...items);
+    if (singleCase?.awaitingReport) nav.append(singleCase.role === "customer" ? reportForm()
+      : el("p", "", "本场客户尚未提交合成报案，受理后会自动显示案件。"));
     if (!items.length && rows.length) nav.append(el("p","","没有匹配的案件"));
   }
   function clear() {
     rows = [];
+    singleCase = undefined;
     byId("filters").hidden = byId("quality").hidden = true;
     byId("identity").textContent = "仅显示本账号已分配的案件";
     leave();
@@ -68,21 +103,23 @@ export function startDesk({ open, close, openSheet }) {
     if (refreshing) return;
     refreshing = true;
     try {
-      const {rooms} = await api("api/v3/rooms", {signal:AbortSignal.timeout(7000)});
+      const {rooms, singleCase: current} = await api("api/v3/rooms", {signal:AbortSignal.timeout(7000)});
       if (!Array.isArray(rooms)) throw new Error("请重新登录");
+      const reportArrived = singleCase?.awaitingReport && current && !current.awaitingReport;
+      singleCase = current;
       rows = sortByNbaPriority(rooms);
       if (active && !rows.some(r => r.roomId===active.roomId && r.role===active.role)) leave();
       const isStaff = rows.some(r=>r.role==="adjuster");
       byId("filters").hidden = rows.length < 2;
       byId("quality").hidden = !isStaff;
-      byId("identity").textContent = !rows.length ? "当前账号尚未分配案件" :
-        (isStaff ? "理赔顾问" : "客户") + " · " + rows.length + " 个案件 · " + rows.filter(r=>r.urgent).length + " 需优先处理";
+      byId("identity").textContent = !rows.length ? singleCase ? "专用合成场次 · 待报案" : "当前账号尚未分配案件" :
+        (isStaff ? singleCase ? "理赔管家" : "理赔顾问" : "客户") + " · " + rows.length + " 个案件 · " + rows.filter(r=>r.urgent).length + " 需优先处理";
       if (status.dataset.offline) {
         status.textContent = "";
         delete status.dataset.offline;
       }
       render();
-      if (first) {
+      if (first || reportArrived) {
         first = false;
         if (initialRoom) {
           const room = rows.find(r=>r.roomId===initialRoom);
