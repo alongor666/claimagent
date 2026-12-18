@@ -100,9 +100,11 @@ function renderMirror(data, media) {
       (item?.confirmedAt ? " " + time(item.confirmedAt) : "");
   });
   const staff = data.staffPane;
+  const intake = data.intakeConfirmed && Number.isSafeInteger(data.intakeConfirmedAt)
+    ? ["收单确认时间 " + time(data.intakeConfirmedAt)] : [];
   const anan = { idle: "待命", waiting: "已转人工", thinking: "核对依据中", takeover: "顾问接管，安安静默" };
   side.append(panel("安安状态", [anan[staff.ananStatus] ?? "待核实"]),
-    panel("材料与收单", [data.stageLabel, ...progress]),
+    panel("材料与收单", [data.stageLabel, ...intake, ...progress]),
     panel("岗位依据与待批提案", [
       ...(staff.internalHints ?? []).map(hint => [hint.title, hint.topic, hint.ref].filter(Boolean).join(" · ")),
       ...(staff.proposals ?? []).map(proposal => [proposal.intentSummary, proposalStates[proposal.displayStatus],

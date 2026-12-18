@@ -137,8 +137,8 @@ export function mountLiveStage(router: Router, getBatch: () => string | undefine
           return;
         }
         const mirror = buildMirrorProjection(room, session, actor, asOf, !active);
-        const { events, workOrders, promises, singleCase } = journeyManagerSnapshot(room.roomId, pack, asOf, true);
-        res.json({ session, pack, active, asOf, mirror, evidence: { events, workOrders, promises, singleCase } });
+        const { events, workOrders, promises, singleCase, intakeReceipt } = journeyManagerSnapshot(room.roomId, pack, asOf, true);
+        res.json({ session, pack, active, asOf, mirror, evidence: { events, workOrders, promises, singleCase, intakeReceipt } });
       } catch {
         res.status(503).json({ error: "合成演练镜像暂不可用" });
       }

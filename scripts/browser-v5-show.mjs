@@ -4,7 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright";
 import { fixture, sampleAnswer } from "./v3-fixture.mjs";
 
-const app = await fixture({ v5: true });
+const app = await fixture({ v5: true, liveStage: true });
 let browser;
 const proxy = { "x-claim-platform-mode": "regular" };
 const errors = [];
@@ -205,9 +205,12 @@ async function verifyMount(base, pack, full) {
   const customer = await session(base, "c" + pack, 390);
   const advisor = await session(base, "a" + pack, 430);
   const observer = await session(base, "manager", full ? 1440 : 430);
+  const stage = await session(base, app.liveStageLogin, 1440);
   const anonymous = await session(base, null);
   const observedMethods = [];
+  const stageMethods = [];
   observer.on("request", req => { if (req.url().startsWith(base)) observedMethods.push(req.method()); });
+  stage.on("request", req => { if (req.url().startsWith(base)) stageMethods.push(req.method()); });
   try {
     assert.equal((await request(anonymous, base, "v5-show.html")).status(), 401);
     assert.equal((await request(anonymous, base, "%765-show.html")).status(), 401);
@@ -305,14 +308,84 @@ async function verifyMount(base, pack, full) {
       assert.equal(new Set([snapshot.intakeMaterials.panorama.mediaId, snapshot.intakeMaterials.closeup.mediaId]).size, 2);
     }
     await customer.locator('[data-action="submitIntakeDocs"]').first().waitFor({ timeout: 20000 });
+    const snapshotPath = "api/v4/live-stage/snapshot?" + new URLSearchParams({ session: app.liveStageSession, pack });
+    const fullEvidence = stage.locator("[data-pane=manager]").getByRole("dialog", { name: "查看完整证据" });
+    const receipt = fullEvidence.getByRole("heading", { name: "合成收单回执" }).locator("..");
+    const openStage = await stage.goto(base + "v4-live-stage.html?session=" + app.liveStageSession + "&pack=" + pack);
+    assert.equal(openStage.status(), 200);
+    await button(stage, "确认同案并展示").click();
+    await button(stage, "查看完整证据").click();
+    await fullEvidence.getByText("同案办理时间线").waitFor();
+    assert.equal(await receipt.count(), 0);
+    const observation = observerData(observer);
+    assert.equal(await observation.getByText(/^收单确认时间 /).count(), 0);
+
     for (const kind of ["driver_license", "vehicle_license"]) {
       await act(customer, "submitIntakeDocs", undefined, kind);
-      await act(advisor, "verifyIntakeDocs", undefined, kind);
     }
+    await act(advisor, "verifyIntakeDocs", undefined, "driver_license");
+    const incomplete = await request(stage, base, snapshotPath);
+    assert.equal(incomplete.status(), 200);
+    assert.equal((await incomplete.json()).evidence.intakeReceipt, undefined);
+
+    const finalVerification = advisor.waitForResponse(response => {
+      const req = response.request();
+      return req.method() === "POST" && req.url().endsWith("/actions") &&
+        req.postDataJSON().action === "verifyIntakeDocs";
+    });
+    await act(advisor, "verifyIntakeDocs", undefined, "vehicle_license");
+    const accepted = await finalVerification;
+    assert.equal(accepted.status(), 200);
+    const acceptedState = await accepted.json();
+    const { panorama, closeup, documents, confirmation } = acceptedState.intakeMaterials;
+    assert.equal(confirmation.version, "v5-intake-1");
+    assert.equal(new Set(confirmation.evidence).size, 4);
+    assert.deepEqual(confirmation.evidence,
+      [panorama.mediaId, closeup.mediaId, documents.driver_license.id, documents.vehicle_license.id]);
+    assert.equal(acceptedState.events.filter(event => event.key === "intakeConfirmed").length, 1);
+    const retry = await advisor.request.post(accepted.url(), {
+      headers: { "X-Claim-Token": accepted.request().headers()["x-claim-token"] },
+      data: accepted.request().postDataJSON(),
+    });
+    assert.equal(retry.status(), 200);
+    const retried = await retry.json();
+    assert.deepEqual(retried.intakeMaterials.confirmation, confirmation);
+    assert.equal(retried.events.filter(event => event.key === "intakeConfirmed").length, 1);
+
     await customer.locator(".stage-label").filter({ hasText: "收单确认（材料齐备待定损）" }).waitFor();
     assert.equal(await advisor.locator('[data-action="plan"]').count(), 0);
-    await observerData(observer).getByText("收单确认（材料齐备待定损）", { exact: true }).first().waitFor();
-    const image = observerData(observer).locator("img[data-media-id]").first();
+    await observation.getByText("收单确认（材料齐备待定损）", { exact: true }).first().waitFor();
+    await observation.getByText(/^收单确认时间 \d{2}:\d{2}:\d{2}$/).waitFor();
+    const v5Snapshot = await request(observer, base, "api/v3/quality?view=mirror&pack=" + pack);
+    assert.equal(v5Snapshot.status(), 200);
+    assert.equal((await v5Snapshot.json()).intakeConfirmedAt, confirmation.at);
+
+    await receipt.waitFor();
+    await fullEvidence.getByText("合成案件 " + acceptedState.caseId, { exact: true }).waitFor();
+    await receipt.getByText("收单清单 " + confirmation.version, { exact: true }).waitFor();
+    assert.equal(await receipt.locator("time").getAttribute("datetime"), new Date(confirmation.at).toISOString());
+    assert.equal(await receipt.getByText("已核验", { exact: true }).count(), 4);
+    for (const title of ["现场全景", "清晰受损近照", "驾驶证", "行驶证"]) {
+      await receipt.getByText(title, { exact: true }).waitFor();
+    }
+    const snapshot = await request(stage, base, snapshotPath);
+    assert.equal(snapshot.status(), 200);
+    const stageEvidence = (await snapshot.json()).evidence;
+    assert.deepEqual(stageEvidence.intakeReceipt, {
+      version: confirmation.version, at: confirmation.at,
+      verifiedMaterials: ["panorama", "closeup", "driverLicense", "vehicleLicense"],
+    });
+    for (const id of confirmation.evidence) assert.ok(!JSON.stringify(stageEvidence).includes(id));
+    assert.equal(stageEvidence.events.filter(event => event.key === "intakeConfirmed").length, 1);
+    assert.equal(stageEvidence.events.filter(event => ["plan", "assessment", "approved"].includes(event.key)).length, 0);
+
+    const denial = stage.waitForResponse(response => response.url().includes("/live-stage/snapshot?") && response.status() === 403);
+    app.revokeLiveStage();
+    await denial;
+    await stage.locator(".claim-live-grid").waitFor({ state: "hidden" });
+    assert.equal(await receipt.count(), 0);
+    assert.ok(stageMethods.length > 0 && stageMethods.every(method => method === "GET"));
+    const image = observation.locator("img[data-media-id]").first();
     await image.waitFor();
     assert.match(await image.getAttribute("src"), /^blob:/);
     const mediaId = await image.getAttribute("data-media-id");
@@ -430,7 +503,8 @@ async function verifyMount(base, pack, full) {
     assert.ok(observedMethods.length > 0 && observedMethods.every(method => method === "GET"));
     console.log(`${new URL(base).pathname} · ${pack} 组合成办理、评价、复盘、媒体校验与撤权清屏通过`);
   } finally {
-    await Promise.all([customer, advisor, observer, anonymous].map(page => page.context().close()));
+    app.restoreLiveStage();
+    await Promise.all([customer, advisor, observer, stage, anonymous].map(page => page.context().close()));
   }
 }
 

@@ -5,6 +5,7 @@ const formatter = new Intl.DateTimeFormat("zh-CN", {
 });
 const roles = { customer: "客户", adjuster: "顾问", agent: "AI 理赔管家", system: "系统" };
 const orderStatus = { completed: "已完成", pending: "待启动", active: "办理中", waiting: "等待确认" };
+const intakeMaterialLabels = { panorama: "现场全景", closeup: "清晰受损近照", driverLicense: "驾驶证", vehicleLicense: "行驶证" };
 export const evidenceViews = {
   summary: "案件总览", customer: "客户留痕", staff: "岗位留痕", full: "查看完整证据",
 };
@@ -72,6 +73,13 @@ function staffCard(events, count) {
   return card("岗位办理证据", eventRows(events.filter(event => event.role !== "customer"), count), "暂无岗位办理留痕");
 }
 
+function intakeReceiptCard(receipt) {
+  return card("合成收单回执", [
+    row("收单清单 " + receipt.version, receipt.at),
+    ...receipt.verifiedMaterials.map(kind => row(intakeMaterialLabels[kind], undefined, "已核验")),
+  ], "");
+}
+
 function singleCaseReceipts(data) {
   const details = data.evidence.singleCase;
   if (!details) return null;
@@ -111,6 +119,7 @@ export function evidenceDetails(data, view) {
     box.append(staffCard(evidence.events, Infinity));
   } else if (view === "full") {
     if (data.caseId) box.append(el("p", "claim-evidence-reference", "合成案件 " + data.caseId));
+    if (evidence.intakeReceipt) box.append(intakeReceiptCard(evidence.intakeReceipt));
     const receipts = singleCaseReceipts(data);
     if (receipts) box.append(receipts);
     box.append(promisesCard(evidence.promises, asOf, Infinity),

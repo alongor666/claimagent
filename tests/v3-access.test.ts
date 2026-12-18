@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +36,14 @@ function enableRepairRecap(batch: string, pack: string) {
     session: { socketPath: join(dir, "mock.sock"), path: "/session", cookie: "example" },
   }), { mode: 0o600 });
   vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+}
+function mockKnowledgeFetch(modelBase: string, respond: (init?: RequestInit) => Promise<Response>) {
+  const nativeFetch = globalThis.fetch;
+  return vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
+    if (url === modelBase + "/chat/completions") return respond(init);
+    if (typeof url === "string" && url.startsWith("http://127.0.0.1:")) return nativeFetch(url, init);
+    return Promise.reject(new Error("合成验收禁止联网"));
+  });
 }
 let appStore: typeof import("../src/store");
 let group: typeof import("../src/group/store");
@@ -917,6 +925,90 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
     }, true, true);
   });
 
+  it.each([
+    { scenario: "exact", reason: "model_verified_handbook" },
+    { scenario: "mismatch", reason: "model_mismatch" },
+    { scenario: "unavailable", reason: "model_fallback" },
+  ])("V5 配置模型 $scenario 时按获准短句发送或转接同案顾问", async ({ scenario, reason }) => {
+    const root = mkdtempSync(join(dir, "knowledge-model-"));
+    mkdirSync(join(root, "data"));
+    writeFileSync(join(root, "data", "knowledge.synthetic.json"),
+      readFileSync(new URL("../data/knowledge.synthetic.json", import.meta.url)));
+    const key = join(root, "synthetic.key");
+    writeFileSync(key, "synthetic-key");
+    const modelBase = "https://synthetic.invalid/v1";
+    const env = { CLAIM_KNOWLEDGE_BASE: modelBase, CLAIM_KNOWLEDGE_MODEL: "synthetic", CLAIM_KNOWLEDGE_KEY_FILE: key };
+    const prior = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]));
+    Object.assign(process.env, env);
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    const approved = "请先确保安全，再拍现场全景和受损部位的清晰近照。".normalize("NFKC");
+    const unapproved = "我保证全额理赔。";
+    const model = vi.fn(async (_input: unknown) => {
+      if (scenario === "unavailable") return new Response(null, { status: 503 });
+      const answer = scenario === "exact" ? approved : unapproved;
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ answer }) } }] });
+    });
+    const fetch = mockKnowledgeFetch(modelBase, init => {
+      const request = JSON.parse(String(init?.body));
+      return model(JSON.parse(request.messages[1].content));
+    });
+    try {
+      await verify(`synthetic-v5-model-${scenario}`, [demo[1]], async call => {
+        const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "02");
+        await call(client, endpoint + "/talk", { token: customerToken, body: {
+          text: "尾灯被撞了，照片怎么拍？", requestId: crypto.randomUUID(),
+        } });
+        const records = () => group.listRoomQuestionResolutions(roomId);
+        const directlyAnswered = scenario === "exact";
+        await vi.waitFor(() => expect(records()).toMatchObject([{
+          resolutionType: directlyAnswered ? "knowledge_auto" : "knowledge_gap_handoff",
+          reason, knowledgeSource: "synthetic", knowledgeVersion: "v5-synthetic-1",
+        }]));
+        expect(model).toHaveBeenCalledTimes(1);
+        expect(model.mock.calls[0][0]).toEqual({
+          topic: "现场拍照规范", terms: expect.any(Array), candidate: approved,
+          summary: "示例/合成：安全确认后拍摄现场全景和受损部位近照，避开反光。",
+        });
+        const [receipt] = records();
+        const customerView = () => call(client, endpoint, { token: customerToken });
+        const customer = await customerView();
+        expect(JSON.stringify(customer.messages)).not.toMatch(/SYN-PHOTO|我保证全额理赔|安全确认后拍摄现场全景/);
+        if (directlyAnswered) {
+          expect(receipt).toMatchObject({ citationTopic: "现场拍照规范", citationRef: "SYN-PHOTO:1",
+            citationLayer: "handbook", replyMessageId: expect.any(String), handoffMessageId: null, proposalId: null });
+          expect(customer.messages).toContainEqual(expect.objectContaining({ id: receipt.replyMessageId,
+            replyToId: receipt.customerMessageId, body: approved }));
+          return;
+        }
+        expect(receipt).toMatchObject({ replyMessageId: null, handoffMessageId: expect.any(String),
+          handoffEventAt: expect.any(Number), proposalId: expect.any(String) });
+        expect(customer.messages).toContainEqual(expect.objectContaining({ id: receipt.handoffMessageId,
+          replyToId: receipt.customerMessageId, body: expect.stringContaining("已请专属理赔管家") }));
+        expect(JSON.stringify(customer.messages)).not.toContain(approved);
+        const proposals = await call(staff, endpoint + "/proposals", { token: adjusterToken });
+        expect(proposals.activeProposal).toMatchObject({ id: receipt.proposalId, category: "takeover_assist" });
+        await act("adjuster", "humanClaim");
+        const humanReply = "我已接手本案，会核对现场照片要求并在群里向您反馈。";
+        const sent = await call(staff, endpoint + `/proposals/${receipt.proposalId}/resolve`, { token: adjusterToken,
+          body: { action: "edit_send", editedBody: humanReply } });
+        expect(sent).toMatchObject({ sentMessageId: expect.any(String) });
+        expect(records()).toMatchObject([{ customerMessageId: receipt.customerMessageId, humanReplyMessageId: sent.sentMessageId }]);
+        expect(await call(staff, endpoint + `/proposals?proposalId=${receipt.proposalId}`, { token: adjusterToken }))
+          .toMatchObject({ proposal: { id: receipt.proposalId }, sentMessageId: sent.sentMessageId });
+        expect((await customerView()).messages).toContainEqual(expect.objectContaining({
+          id: sent.sentMessageId, roomId, senderRole: "adjuster", body: humanReply,
+        }));
+      }, true, true);
+    } finally {
+      fetch.mockRestore();
+      cwd.mockRestore();
+      for (const [name, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   it.each(["conflicting", "replaced", "revoked"] as const)("V5 知识依据 %s 时岗位保留参考、客户收到转接回执", async scenario => {
     const root = mkdtempSync(join(dir, "knowledge-"));
     mkdirSync(join(root, "data"));
@@ -936,7 +1028,6 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
     const prior = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]));
     Object.assign(process.env, env);
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
-    const nativeFetch = globalThis.fetch;
     let releaseModel: (() => void) | undefined;
     const delayed = new Promise<Response>(resolve => {
       const content = JSON.stringify({ answer: original.approvedReply });
@@ -946,11 +1037,7 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
       if (scenario === "conflicting") releaseModel?.();
       return delayed;
     });
-    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
-      if (url === modelBase + "/chat/completions") return model();
-      if (typeof url === "string" && url.startsWith("http://127.0.0.1:")) return nativeFetch(url, init);
-      return Promise.reject(new Error("合成验收禁止联网"));
-    });
+    const fetch = mockKnowledgeFetch(modelBase, () => model());
     try {
       await verify(`synthetic-v5-knowledge-${scenario}`, [demo[2]], async call => {
         const { endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "03");
