@@ -242,6 +242,12 @@ describe("V3 合成席位和旧群隔离", () => {
       await act("a01", staff, "groupCreated");
       await act("c01", client, "joined");
 
+      const hypothetical = await talk("如果真有人受伤再联系医院，现在车里车外都没伤。");
+      expect(hypothetical.handover).toBe(false);
+      const conditionalHyp = await talk("如果撞到人怎么办，请问现在进度怎么样？");
+      expect(conditionalHyp.handover).toBe(false);
+      const negatedTakeover = await talk("我不是要投诉，也不用转人工，只想查一下还要补什么资料？");
+      expect(negatedTakeover.handover).toBe(false);
       const cleared = await talk("司机和乘客都没有受伤了，现在只想查询进度。");
       expect(cleared.handover).toBe(false);
       const clearedStaff = await call("a01", endpoint, { token: staff });
@@ -599,7 +605,7 @@ describe("实时管理视图", () => {
       const store = appStore.getDb();
       const firstObservation = store.prepare(`SELECT event_id, payload_json FROM domain_events
         WHERE room_id = ? AND type = 'v3-experience.observation'`).get(room.roomId) as { event_id: string; payload_json: string };
-      expect(JSON.parse(firstObservation.payload_json)).toEqual({ labels: ["progress", "materials"], ruleVersion: 5 });
+      expect(JSON.parse(firstObservation.payload_json)).toEqual({ labels: ["progress", "materials"], ruleVersion: 6 });
       store.prepare("UPDATE domain_events SET payload_json = json_remove(payload_json, '$.ruleVersion') WHERE event_id = ?")
         .run(firstObservation.event_id);
       await call("c01", journey + "/talk", { token: customer, body });
@@ -922,6 +928,73 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
       expect(await call(staff, endpoint + `/proposals?proposalId=${q3.proposalId}`, { token: adjusterToken }))
         .toMatchObject({ proposal: { id: q3.proposalId }, sentMessageId: synced.sentMessageId });
 
+    }, true, true);
+  });
+
+  it("V5 中疑似伤情触发接管并暂停后续自动知识与事实答复，明确否定与假设伤情不误入 explicit_handover", async () => {
+    await verify("synthetic-v5-injury-handover", [demo[2], demo[1]], async call => {
+      const { endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "03");
+      const talk = (text: string, requestId = crypto.randomUUID()) => call(client, endpoint + "/talk", {
+        token: customerToken, body: { text, requestId },
+      });
+      const records = () => group.listRoomQuestionResolutions(roomId);
+
+      await talk("尾灯被撞了，照片怎么拍？");
+      await vi.waitFor(() => expect(records()).toMatchObject([{ resolutionType: "knowledge_auto" }]));
+      expect(group.getRoom(roomId)?.agentMode).toBe("active");
+
+      await talk("司机说没受伤，另一位乘客说头晕，不确定是不是受伤。");
+      await vi.waitFor(() => expect(records().at(-1)).toMatchObject({
+        resolutionType: "explicit_handover",
+        handoffMessageId: expect.any(String),
+        proposalId: expect.any(String),
+      }));
+      const handoverRecord = records().at(-1)!;
+      expect(group.getRoom(roomId)?.agentMode).toBe("human_takeover");
+
+      const staffView = await call(staff, endpoint, { token: adjusterToken });
+      expect(staffView.proposals).toContainEqual(expect.objectContaining({
+        id: handoverRecord.proposalId,
+        category: "handover",
+        hitlLevel: "L3_TAKEOVER",
+      }));
+
+      const afterHandover = await call(client, endpoint, { token: customerToken });
+      const agentCountAtHandover = afterHandover.messages.filter((m: { senderRole: string }) => m.senderRole === "agent").length;
+      expect(afterHandover.messages.filter((m: { card?: { type: string } }) => m.card?.type === "handover_notice")).toHaveLength(1);
+
+      await talk("尾灯被撞了，照片怎么拍？");
+      await vi.waitFor(() => expect(records().at(-1)?.resolutionType).toBe("takeover_assist"));
+      const afterFollowup = await call(client, endpoint, { token: customerToken });
+      expect(afterFollowup.messages.filter((m: { senderRole: string }) => m.senderRole === "agent")).toHaveLength(agentCountAtHandover);
+
+      const second = await enter(call, "02");
+      await call(second.client, second.endpoint + "/talk", {
+        token: second.customerToken,
+        body: { text: "不用转人工，尾灯被撞了，照片怎么拍？", requestId: crypto.randomUUID() },
+      });
+      await vi.waitFor(() =>
+        expect(group.listRoomQuestionResolutions(second.roomId).at(-1)?.resolutionType).toBe("knowledge_gap_handoff"),
+      );
+      const staffSecond = await call(second.staff, second.endpoint, { token: second.adjusterToken });
+      expect(staffSecond.proposals.at(-1)).toMatchObject({ category: "takeover_assist" });
+      expect(staffSecond.proposals.some((p: { category: string }) => p.category === "handover")).toBe(false);
+    }, true, true);
+  });
+
+  it("V5 中假设伤情不误入 explicit_handover", async () => {
+    await verify("synthetic-v5-hypothetical-injury", [demo[2]], async call => {
+      const { endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "03");
+      await call(client, endpoint + "/talk", {
+        token: customerToken,
+        body: { text: "如果撞到人怎么办", requestId: crypto.randomUUID() },
+      });
+      await vi.waitFor(() =>
+        expect(group.listRoomQuestionResolutions(roomId).at(-1)?.resolutionType).toBe("knowledge_gap_handoff"),
+      );
+      const staffView = await call(staff, endpoint, { token: adjusterToken });
+      expect(staffView.proposals.at(-1)).toMatchObject({ category: "takeover_assist" });
+      expect(staffView.proposals.some((p: { category: string }) => p.category === "handover")).toBe(false);
     }, true, true);
   });
 

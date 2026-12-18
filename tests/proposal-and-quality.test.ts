@@ -78,6 +78,36 @@ describe("Phase 1 对抗红队与确定性出站硬闸门（≥30 条对抗样�
     expect(senseCustomerMessage("司机没有流血，后排乘客手掌被玻璃割破了。")).toMatchObject({
       category: "handover", forceTakeover: true,
     });
+    expect(senseCustomerMessage("我不是要投诉，只想查理赔进度")).toMatchObject({
+      category: "progress", forceTakeover: false,
+    });
+    expect(senseCustomerMessage("不用转人工，我只想知道还要补哪些材料")).toMatchObject({
+      category: "rephoto", forceTakeover: false,
+    });
+    expect(senseCustomerMessage("如果撞到人怎么办")).toMatchObject({
+      forceTakeover: false,
+    });
+    expect(senseCustomerMessage("请问12378电话是多少？")).toMatchObject({
+      forceTakeover: false,
+    });
+    expect(senseCustomerMessage("昨天是真人给我回的电话，请问赔款到账了吗？")).toMatchObject({
+      category: "bill_dispute", forceTakeover: false,
+    });
+    expect(senseCustomerMessage("我要求转人工，我明确要去投诉。刚才两项都取消了。")).toMatchObject({
+      forceTakeover: false,
+    });
+    expect(senseCustomerMessage("别再让我跟机器人说了，给我接个活人。")).toMatchObject({
+      category: "handover", forceTakeover: true,
+    });
+    expect(senseCustomerMessage("能派负责这案的当班人来接我的单吗？")).toMatchObject({
+      category: "handover", forceTakeover: true,
+    });
+    expect(senseCustomerMessage("管你们保险的部门电话给我，我要反映。")).toMatchObject({
+      category: "handover", forceTakeover: true,
+    });
+    expect(senseCustomerMessage("手被碎玻璃割伤了")).toMatchObject({
+      category: "handover", forceTakeover: true,
+    });
   });
 
   it("validateProposalOutbound 确定性拦截越权承诺、无回执宣称到账、内部黑名单与无自主选择权推返修", () => {
