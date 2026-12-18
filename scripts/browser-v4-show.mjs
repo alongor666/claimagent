@@ -157,6 +157,76 @@ async function stopBeforeReport() {
   }
 }
 
+async function retryStageCatalog() {
+  const rehearsal = await fixture({ liveStage: true, singleCaseRehearsal: true });
+  const longBase = new URL("/demos/claimagent/chat/", rehearsal.base).href;
+  try {
+    for (const [base, entry] of [[rehearsal.base, "v4-live-stage.html"], [longBase, "v4-show.html"]]) {
+      const observer = await open(rehearsal.liveStageLogin, undefined, base);
+      const retry = button(observer, "重新读取场次");
+      const connect = button(observer, "确认同案并展示");
+      const catalog = base + "api/v4/live-stage/sessions";
+      let reads = 0;
+      let snapshots = 0;
+      let release;
+      const hold = new Promise(resolve => { release = resolve; });
+      try {
+        observer.on("request", request => {
+          if (isSnapshot(new URL(request.url()))) snapshots++;
+        });
+        await observer.route(catalog, async route => {
+          reads++;
+          if (reads === 1) return route.fulfill({ status: 503, json: { error: "合成网络故障" } });
+          if (reads === 2) await hold;
+          return route.continue();
+        });
+        await observer.goto(base + entry);
+        if (entry === "v4-show.html") await button(observer, "进入现场互动").click();
+        await waitText(snapshotStatus(observer), "场次目录暂时不可用，请重新读取。");
+        assert.equal(await connect.isDisabled(), true);
+        assert.equal(snapshots, 0);
+
+        rehearsal.revokeLiveStage();
+        const denied = observer.waitForResponse(response => response.url() === catalog && response.status() === 403);
+        await retry.click();
+        await waitText(snapshotStatus(observer), "正在核验场次访问权限…");
+        assert.equal(await retry.isDisabled(), true);
+        await retry.evaluate(button => button.click());
+        release();
+        await denied;
+        await waitText(snapshotStatus(observer), "当前会话没有项目超管权限，请核对后重新读取场次。");
+        assert.equal(reads, 2, "等待期间不得重复读取目录");
+        assert.equal(await connect.isDisabled(), true);
+        assert.equal(snapshots, 0);
+        await expectCleared(observer);
+
+        rehearsal.restoreLiveStage();
+        await observer.context().clearCookies();
+        await retry.click();
+        await waitText(snapshotStatus(observer), "平台登录失效，请登录后重新读取场次。");
+        assert.equal(await connect.isDisabled(), true);
+        assert.equal(snapshots, 0);
+        await observer.context().addCookies([{ name: "demoSeat", value: rehearsal.liveStageLogin, url: base }]);
+        await retry.click();
+        await waitText(snapshotStatus(observer), "请与两部手机核对场次和案件");
+        assert.equal(await retry.isVisible(), false);
+        assert.equal(reads, 4);
+        assert.equal(snapshots, 0, "目录恢复不得自动读取案件");
+        await expectCleared(observer);
+        await choose(observer, "02", rehearsal.liveStageSession);
+        await waitText(snapshotStatus(observer), "已验权 · 等待客户提交合成报案");
+        assert.ok(snapshots > 0);
+      } finally {
+        release();
+        await observer.close();
+      }
+    }
+    console.log("两挂载目录失败后可原地重试，真实失权保持清屏，恢复后仍须确认才读取同案。");
+  } finally {
+    await rehearsal.stop();
+  }
+}
+
 async function enterLive(page) {
   if (liveOnly) {
     await button(page, "进入现场互动").click();
@@ -661,6 +731,7 @@ try {
     await longLabelLayout();
     console.log("两个入口的长场次名和案号通过四种原型窗口及 125% 缩放等效尺寸核验，三栏底部操作完整。");
     await stopBeforeReport();
+    await retryStageCatalog();
   }
   if (process.env.V4_NATURAL === "1") await natural();
   assert.deepEqual(errors, []);
