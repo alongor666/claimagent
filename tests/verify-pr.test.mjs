@@ -238,16 +238,20 @@ describe("PR evidence CLI entry", () => {
 });
 
 describe("PR merge status CLI", () => {
+  const passedChecks = [
+    { name: "Typecheck, test and sanitize", status: "COMPLETED", conclusion: "SUCCESS" },
+    { name: "Scan for sensitive content", status: "COMPLETED", conclusion: "SUCCESS" },
+  ];
   it.each([
-    ["BLOCKED", undefined, 1, "缺少当前头提交的状态"],
-    ["BEHIND", "SUCCESS", 1, "分支落后于主干"],
-    ["DIRTY", undefined, 1, "分支与主干有合并冲突"],
-    ["BLOCKED", "FAILURE", 1, "Production drift gate FAILURE"],
-    ["CLEAN", "SUCCESS", 0, "Production drift gate SUCCESS"],
-  ])("reports %s with drift state %s", async (mergeStateStatus, state, code, message) => {
+    ["BLOCKED", [], 1, "待通过必需检查：Typecheck, test and sanitize、Scan for sensitive content"],
+    ["BEHIND", passedChecks, 1, "分支落后于主干"],
+    ["DIRTY", passedChecks, 1, "分支与主干有合并冲突"],
+    ["BLOCKED", [passedChecks[0]], 1, "待通过必需检查：Scan for sensitive content"],
+    ["CLEAN", passedChecks, 0, "GitHub 合并状态 CLEAN"],
+  ])("reports %s with required checks", async (mergeStateStatus, statusCheckRollup, code, message) => {
     const pr = {
       number: 3, state: "OPEN", isDraft: false, baseRefName: "main", headRefOid: head, mergeStateStatus,
-      statusCheckRollup: state ? [{ context: "Production drift gate", state }] : [],
+      statusCheckRollup,
     };
     const output = [];
     const io = { log: line => output.push(line), error: line => output.push(line) };
