@@ -5,6 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import ts from "typescript";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createDemoClock } from "../src/adapters/demo/demo-clock";
 import { createProdAssembly } from "../src/adapters/prod/assembly";
@@ -39,36 +40,59 @@ afterAll(async () => {
   }
 }, 10_000);
 
-/** 递归解析 TypeScript 静态 import / export from 闭包，用于检查直接与间接依赖隔离（#79）。 */
-function collectStaticDependencyClosure(entryFiles: string[]): Map<string, Set<string>> {
-  const result = new Map<string, Set<string>>();
-  const importRegex = /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g;
-
-  const resolveLocal = (fromFile: string, specifier: string): string | null => {
-    if (!specifier.startsWith(".")) return null;
-    const base = path.resolve(path.dirname(fromFile), specifier);
-    for (const candidate of [base, `${base}.ts`, `${base}.mts`, path.join(base, "index.ts")]) {
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+/** 用 TypeScript 语法和仓库的 Bundler 解析方式检查直接与间接依赖（#79、#85）。 */
+function collectDependencyClosure(entry: string, includeDeferred: boolean): Set<string> {
+  const visited = new Set<string>();
+  const queue = [entry];
+  while (queue.length) {
+    const current = queue.shift()!;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    const source = ts.createSourceFile(current, fs.readFileSync(current, "utf8"), ts.ScriptTarget.Latest, true);
+    function resolveLocal(specifier?: ts.Expression) {
+      if (!specifier || !ts.isStringLiteralLike(specifier) || !specifier.text.startsWith(".")) return;
+      const { resolvedModule } = ts.resolveModuleName(specifier.text, current, {
+        module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
+      }, ts.sys);
+      if (!resolvedModule) throw new Error(`${current} 无法解析本地依赖 ${specifier.text}`);
+      queue.push(path.normalize(resolvedModule.resolvedFileName));
     }
-    return null;
-  };
-
-  for (const entry of entryFiles) {
-    const visited = new Set<string>();
-    const queue = [entry];
-    while (queue.length) {
-      const current = queue.shift()!;
-      if (visited.has(current)) continue;
-      visited.add(current);
-      const source = fs.readFileSync(current, "utf8");
-      for (const match of source.matchAll(importRegex)) {
-        const target = resolveLocal(current, match[1]);
-        if (target && !visited.has(target)) queue.push(target);
+    function visit(node: ts.Node) {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        resolveLocal(node.moduleSpecifier);
+      } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+        resolveLocal(node.moduleReference.expression);
+      } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+        resolveLocal(node.argument.literal);
+      } else if (includeDeferred && ts.isCallExpression(node) &&
+          (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+           (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+        const specifier = node.arguments[0];
+        if (!specifier || !ts.isStringLiteralLike(specifier)) {
+          throw new Error(`${current} 含无法核对的延迟模块引用`);
+        }
+        resolveLocal(specifier);
       }
+      ts.forEachChild(node, visit);
     }
-    result.set(entry, visited);
+    visit(source);
   }
-  return result;
+  return visited;
+}
+
+function assertRehearsalIsolation(root: string, entry: string, strict: boolean) {
+  // server.ts 同时承载方案收集和按环境加载的演练入口。内核与独立正式适配器不依赖专项群。
+  const forbidden = strict ? /^src\/adapters\/demo\/|^src\/group\// :
+    /^src\/adapters\/demo\/|^src\/group\/(journey|v3-service|v3-packs|router)\.ts$/;
+  for (const dep of collectDependencyClosure(entry, strict)) {
+    const rel = path.relative(root, dep).replaceAll(path.sep, "/");
+    if (forbidden.test(rel)) {
+      throw new Error(`${path.relative(root, entry)} 不应直接或间接依赖演练模块 ${rel}`);
+    }
+    const content = fs.readFileSync(dep, "utf8");
+    expect(content, `${rel} 不应引用演练字段 packId`).not.toMatch(/\bpackId\b/);
+    expect(content, `${rel} 不应引用演练字段 simulatedStep`).not.toMatch(/\bsimulatedStep\b/);
+  }
 }
 
 function getFreePort(): Promise<number> {
@@ -88,11 +112,11 @@ function getFreePort(): Promise<number> {
 }
 
 describe("Phase 0.5 静态架构门禁与内核存储复用（#79）", () => {
-  it("实际启动入口、内核与正式适配器不静态加载演练适配器或剧本", () => {
+  it("内核和独立正式适配器的依赖闭包不得指向演练适配器或专项群", () => {
     const root = process.cwd();
     const listTs = (dir: string) =>
-      fs.readdirSync(dir)
-        .filter((name) => name.endsWith(".ts"))
+      fs.readdirSync(dir, { encoding: "utf8", recursive: true })
+        .filter((name) => /\.(?:ts|tsx|mts|cts)$/.test(name) && fs.statSync(path.join(dir, name)).isFile())
         .map((name) => path.join(dir, name));
 
     const coreFiles = listTs(path.join(root, "src", "core"));
@@ -100,18 +124,28 @@ describe("Phase 0.5 静态架构门禁与内核存储复用（#79）", () => {
     expect(coreFiles.length).toBeGreaterThanOrEqual(5);
     expect(prodFiles.length).toBeGreaterThanOrEqual(3);
 
-    const closures = collectStaticDependencyClosure([path.join(root, "src", "server.ts"), ...coreFiles, ...prodFiles]);
-    for (const [entry, closure] of closures) {
-      for (const dep of closure) {
-        const rel = path.relative(root, dep).replaceAll(path.sep, "/");
-        expect(rel, `${path.relative(root, entry)} 不应直接或间接依赖演练模块 ${rel}`).not.toMatch(
-          /^src\/adapters\/demo\/|^src\/group\/(journey|v3-service|v3-packs|router)\.ts$/,
-        );
-        const content = fs.readFileSync(dep, "utf8");
-        expect(content, `${rel} 不应引用演练字段 packId`).not.toMatch(/\bpackId\b/);
-        expect(content, `${rel} 不应引用演练字段 simulatedStep`).not.toMatch(/\bsimulatedStep\b/);
-      }
-    }
+    for (const entry of [...coreFiles, ...prodFiles]) assertRehearsalIsolation(root, entry, true);
+  });
+
+  it("双模式启动入口不静态加载演练适配器或剧本", () => {
+    const root = process.cwd();
+    assertRehearsalIsolation(root, path.join(root, "src", "server.ts"), false);
+  });
+
+  it.each([
+    'export { value } from "./group/evidence.js";',
+    'export const load = () => import("./group/evidence");',
+    'export const load = () => require("./group/evidence");',
+    'export type Evidence = typeof import("./group/evidence");',
+  ])("经重导、类型或延迟引用引入专项群应被拒绝：%s", (bridgeSource) => {
+    const root = makeTempDir("claimagent-isolation-");
+    fs.mkdirSync(path.join(root, "src", "core"), { recursive: true });
+    fs.mkdirSync(path.join(root, "src", "group"));
+    fs.writeFileSync(path.join(root, "src", "group", "evidence.ts"), "export const value = 1;\n");
+    fs.writeFileSync(path.join(root, "src", "bridge.ts"), bridgeSource);
+    const entry = path.join(root, "src", "core", "entry.ts");
+    fs.writeFileSync(entry, 'export * from "../bridge";\n');
+    expect(() => assertRehearsalIsolation(root, entry, true)).toThrow("src/group/evidence.ts");
   });
 
   it("openCoreStores 直接复用主干三张 STRICT 表，并支持同事务提交与双时钟隔离", () => {
