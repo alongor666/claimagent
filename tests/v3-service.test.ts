@@ -879,6 +879,7 @@ describe("逐条需求办结与重开（首期 materials）", () => {
       { batch, caseId: "03", roomId: idStandIn },
       { at: intakeAt, evidence: [pano.id, closeup.id, doc1, doc2] },
     );
+    vi.setSystemTime(t0 + 1000);
     expect(resolveExperienceMaterialDemand(idStandIn, {
       openedBy: standInOpenedBy, credentialKind: "v5-intake-1", credentialId: credId,
     })).toMatchObject({ ok: false, status: 404 });
