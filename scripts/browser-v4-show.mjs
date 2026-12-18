@@ -1,5 +1,6 @@
 // 本机合成授权、三个独立会话与真实项目服务。不会调用生产或外部业务系统。
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright";
 import { fixture } from "./v3-fixture.mjs";
 import { scenes } from "../web/chat/v3-show-scenes.js";
@@ -27,16 +28,40 @@ async function desktopLayout(page) {
   for (const size of [
     { width: 1280, height: 654 }, { width: 1280, height: 720 },
     { width: 1440, height: 900 }, { width: 1920, height: 1080 },
+    { width: 1024, height: 576 },
   ]) {
     await page.setViewportSize(size);
-    const [client, staff, observer] = await Promise.all(["customer", "desk", "manager"].map(role =>
-      pane(page, role).evaluate(column => column.getBoundingClientRect().toJSON())));
-    for (const panel of [client, staff, observer]) {
+    const { columns, heading, toolbar, textLines, documentWidth } = await page.locator(".claim-live-mirror").evaluate(root => {
+      const rectangle = node => node.getBoundingClientRect().toJSON();
+      const title = root.querySelector(".claim-live-case");
+      const textRange = document.createRange();
+      textRange.selectNodeContents(title);
+      return {
+        columns: [...root.querySelectorAll(".claim-live-grid [data-pane]")].map(column => ({
+          box: rectangle(column), role: column.dataset.pane,
+          actions: [...column.querySelectorAll(".claim-frame-actions button:not([hidden])")].map(rectangle),
+        })),
+        heading: rectangle(title),
+        toolbar: rectangle(root.querySelector(".claim-live-toolbar")),
+        textLines: [...textRange.getClientRects()].map(rect => rect.toJSON()),
+        documentWidth: document.documentElement.scrollWidth,
+      };
+    });
+    assert.deepEqual(columns.map(column => column.role), ["customer", "desk", "manager"], "三栏业务顺序一致");
+    const [client, staff, observer] = columns.map(column => column.box);
+    const contained = (inner, outer) => inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1 &&
+      inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
+    assert.ok(documentWidth <= size.width + 1 && heading.right <= toolbar.left + 1 &&
+      Math.max(heading.bottom, toolbar.bottom) <= client.top + 1 &&
+      textLines.length && textLines.every(line => contained(line, heading)), "案标完整显示并与控件、三栏分开");
+    for (const { box: panel, role, actions } of columns) {
       assert.ok(Math.abs(panel.width / panel.height - 78 / 163.4) < .002, "三栏采用 iPhone 18 Pro Max 机身比例");
       assert.ok(Math.abs(panel.width - client.width) <= 1 &&
         Math.abs(panel.top - client.top) <= 1 && Math.abs(panel.bottom - client.bottom) <= 1, "三栏等宽且上下对齐");
       assert.ok(panel.top >= 60 && size.height - panel.bottom >= 63 &&
         panel.left >= 55 && size.width - panel.right >= 55, "完整机身上下及两侧均留白");
+      assert.ok(actions.length && actions.every(action => contained(action, panel)),
+        `${size.width}×${size.height} ${role} 栏的底部操作留在框内`);
     }
     const gap = Math.min(88, size.width * .05);
     assert.ok(Math.abs(staff.left - client.right - gap) <= 1 &&
@@ -72,8 +97,8 @@ const move = (page, seconds) => page.locator("#seek").evaluate((node, value) => 
 const assetWait = page => page.waitForFunction(() => (
   document.querySelector("#status").textContent === "录制配音 · 1× 原速"
 ));
-const choose = async (page, group = "02") => {
-  await page.locator(".claim-live-session").selectOption(app.liveStageSession);
+const choose = async (page, group = "02", session = app.liveStageSession) => {
+  await page.locator(".claim-live-session").selectOption(session);
   await page.locator(".claim-live-pack").selectOption(group);
   await button(page, "确认同案并展示").click();
 };
@@ -99,6 +124,35 @@ async function enterLive(page) {
   assert.equal(page.url(), path);
   assert.equal(await page.locator("iframe").count(), 0);
   assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
+}
+
+async function longLabelLayout() {
+  const batch = "W".repeat(64);
+  const caseId = "SIM-01234567-89AB-4DEF-ABCD-0123456789AB";
+  app.restoreLiveStage();
+  await app.activateLiveStageBatch(batch);
+  const db = new DatabaseSync(app.liveStageDb);
+  try {
+    const room = db.prepare("SELECT room_id FROM group_v3_rooms WHERE batch = ? AND pack_id = '02'").get(batch);
+    assert.ok(room);
+    db.prepare("UPDATE group_rooms SET case_id = ? WHERE id = ?").run(caseId, room.room_id);
+  } finally {
+    db.close();
+  }
+  for (const standalone of [false, true]) {
+    const manager = await open(app.liveStageLogin);
+    try {
+      await manager.goto(standalone ? app.base + "v4-live-stage.html" : path);
+      if (!standalone) await button(manager, "进入现场互动").click();
+      await choose(manager, "02", batch);
+      const heading = manager.locator(".claim-live-case");
+      await heading.filter({ hasText: caseId }).waitFor();
+      assert.ok((await heading.textContent()).includes(batch));
+      await desktopLayout(manager);
+    } finally {
+      await manager.close();
+    }
+  }
 }
 
 const point = source => {
@@ -556,6 +610,8 @@ try {
     ));
     await expectCleared(unauthorized);
     await Promise.all([manager.close(), unauthorized.close()]);
+    await longLabelLayout();
+    console.log("两个入口的长场次名和案号通过四种原型窗口及 125% 缩放等效尺寸核验，三栏底部操作完整。");
   }
   if (process.env.V4_NATURAL === "1") await natural();
   assert.deepEqual(errors, []);

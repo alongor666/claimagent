@@ -128,13 +128,14 @@
     grid-template:
       "case toolbar" auto
       "panels panels" minmax(0, 1fr)
-      / minmax(11rem, 1fr) minmax(0, max-content);
+      / minmax(11rem, 1fr) fit-content(68%);
     gap: 18px 16px;
     padding-block-end: clamp(64px, 9dvh, 96px);
   }
 
   .claim-live-toolbar {
     grid-area: toolbar;
+    min-width: 0;
     justify-content: flex-end;
     min-height: 40px;
     padding: 2px 0;
