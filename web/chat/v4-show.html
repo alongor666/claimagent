@@ -18,7 +18,7 @@
   <nav aria-label="路演章节">
     <button type="button" id="project">开发过程</button>
     <button type="button" id="demo">理赔演练</button>
-    <button type="button" id="recap">开发复盘</button>
+    <button type="button" id="recap">项目复盘</button>
     <button type="button" id="bonus">制作彩蛋</button>
   </nav>
   <button type="button" id="catalog" aria-haspopup="dialog">选段</button>
@@ -133,7 +133,15 @@
 <dialog id="directory" aria-labelledby="dirTitle">
   <div class="dialog-title"><h2 id="dirTitle">路演目录</h2><button id="close" type="button" aria-label="关闭目录">×</button></div>
   <div id="chapters"></div>
-  <p>左右键切段，空格播放或暂停，F 键切换全屏。</p>
+  <div class="dir-foot">
+    <button type="button" id="openOptionalFromDir" class="dir-optional">查看选讲：工具分工、设备链路与研发快照</button>
+    <p>左右键切段，空格播放或暂停，F 键切换全屏。</p>
+  </div>
+</dialog>
+<dialog id="optionalDialog" aria-labelledby="optionalTitle">
+  <div class="dialog-title"><h2 id="optionalTitle">选讲资料 · 工具分工、设备链路与研发快照</h2><button id="closeOptional" type="button" aria-label="关闭选讲资料">×</button></div>
+  <p class="optional-note">以下详表按需在问答或选讲环节展开，不占用主线复盘时长。所有演练与统计口径均与仓库文档一致。</p>
+  <div id="optionalContent" class="optional-grid"></div>
 </dialog>
 <dialog id="summaryDialog" aria-labelledby="summaryTitle">
   <div class="dialog-title"><h2 id="summaryTitle">管理者全局看板（合成演示数据）</h2><button id="closeSummary" aria-label="关闭看板">×</button></div>

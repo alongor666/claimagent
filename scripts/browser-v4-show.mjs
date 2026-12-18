@@ -1,10 +1,40 @@
 // 本机合成授权、三个独立会话与真实项目服务。不会调用生产或外部业务系统。
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { fixture } from "./v3-fixture.mjs";
-import { scenes } from "../web/chat/v3-show-scenes.js";
-import { walkthrough } from "../web/chat/v3-show-extension.js";
-import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "../web/chat/v4-show-media.js";
+import { originalScenes } from "../web/chat/v3-show-scenes.js";
+import { productionBonus } from "../web/chat/v3-show-extension.js";
+import { v4AudioFile, v4AudioSha256, v4BonusStart, v4CueStarts, v4Duration } from "../web/chat/v4-show-media.js";
+
+const spec = JSON.parse(readFileSync(new URL("../roadshow/v4-chapters-spec.json", import.meta.url), "utf8"));
+const demoOverrides = new Map([
+  [466, "这里使用合成到账回执。客户核对进度并完成回访，系统留下可复查的演练记录。"],
+  [473, "刚才用02组合成案走完补拍、账单异议与人工接手。接下来进项目复盘，拿回执、异常门禁和实测结果逐项对账。"],
+]);
+const bonusOverrides = new Map([
+  [951, "再看制作台。Antigravity 整理复盘稿，Codex 把脚本做成网页分镜、动效和字幕。"],
+]);
+const processSlides = spec.slides.filter(slide => slide.section_id === "S01");
+const recapSlides = spec.slides.filter(slide => slide.section_id === "S02");
+const demoScenes = originalScenes.slice(4, 12);
+const expectedCues = [
+  ...processSlides.flatMap(slide => slide.beats.map(beat => beat.subtitle)),
+  ...demoScenes.flatMap(scene => scene.lines.map(([offset, , text]) => demoOverrides.get(scene.start + offset) ?? text)),
+  ...recapSlides.flatMap(slide => slide.beats.map(beat => beat.subtitle)),
+  ...productionBonus.lines.map(([offset, , text]) => bonusOverrides.get(productionBonus.start + offset) ?? text),
+].map((text, index) => ({ index, at: v4CueStarts[index], text }));
+const demoCueIndex = demoAt => {
+  let cursor = 12;
+  for (const scene of demoScenes) {
+    for (const [offset] of scene.lines) {
+      if (scene.start + offset === demoAt) return cursor;
+      cursor++;
+    }
+  }
+  throw new Error("未找到理赔演练字幕位置：" + demoAt);
+};
 
 const vision = process.env.V4_VISION_DEMO === "1";
 const app = await fixture({ experience: true, vision });
@@ -18,7 +48,7 @@ const result = page => page.locator(".live-result");
 const notice = page => page.locator(".live-status");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const waitText = (locator, expected) => locator.getByText(expected, { exact: true }).waitFor({ timeout: 8000 });
-const headings = ["开发过程", "理赔演练", "开发复盘", "制作彩蛋"];
+const headings = ["开发过程", "理赔演练", "项目复盘", "制作彩蛋"];
 
 async function open(who, size) {
   const page = await browser.newPage({
@@ -77,24 +107,15 @@ async function enterLive(page) {
   assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
 }
 
-const point = source => {
-  const right = v4Anchors.findIndex(anchor => anchor[0] > source);
-  const [from, to] = v4Anchors.slice(right - 1, right + 1);
-  return from[1] + (source - from[0]) * (to[1] - from[1]) / (to[0] - from[0]);
-};
 const soundPosition = page => page.locator("#cast").evaluate(audio => audio.currentTime);
 
 async function hostControls(page) {
   const rate = page.locator("#rate");
   const audio = page.locator("#cast");
   const caption = page.locator("#line");
-  const captionAt = (scene, index) => {
-    const [offset, , text] = scenes[scene].lines[index];
-    return v4Narration.get(scenes[scene].start + offset) ?? text;
-  };
-  const expectCue = async (scene, index, paused) => {
-    const target = point(scenes[scene].start + scenes[scene].lines[index][0]);
-    assert.equal(await caption.textContent(), captionAt(scene, index));
+  const expectCue = async (cueIndex, paused) => {
+    const target = expectedCues[cueIndex].at;
+    assert.equal(await caption.textContent(), expectedCues[cueIndex].text);
     await page.waitForFunction(([at, stopped]) => {
       const cast = document.getElementById("cast");
       return cast.paused === stopped && Math.abs(cast.currentTime - at) < (stopped ? .06 : 1);
@@ -104,45 +125,45 @@ async function hostControls(page) {
   assert.equal(await rate.inputValue(), "1");
   await page.locator("#catalog").click();
   await page.locator("#chapters button").nth(3).click();
-  await expectCue(3, 0, true);
+  await expectCue(9, true);
   await button(page, "倍速").click();
-  for (const [value, total] of [["0.8", "22:50"], ["1.5", "12:10"], ["2", "09:08"]]) {
+  for (const [value, total] of [["0.8", "12:47"], ["1.5", "06:49"], ["2", "05:07"]]) {
     await rate.selectOption(value);
     assert.equal(await page.locator("#total").textContent(), total);
     assert.equal(await audio.evaluate(node => node.playbackRate), Number(value));
-    await expectCue(3, 0, true);
+    await expectCue(9, true);
   }
   await rate.selectOption("auto");
-  await page.locator("#targetMinutes").fill("12");
+  await page.locator("#targetMinutes").fill("8");
   await page.locator("#targetMinutes").press("Tab");
-  assert.equal(await page.locator("#total").textContent(), "12:00");
-  assert.equal(await page.locator("#actualRate").textContent(), "1.522×");
+  assert.equal(await page.locator("#total").textContent(), "08:00");
+  assert.equal(await page.locator("#actualRate").textContent(), "1.279×");
   await rate.selectOption("1");
   await button(page, "关闭倍速设置").click();
 
   await button(page, "步进").click();
   assert.equal(await page.locator("#presenterTip").isVisible(), true);
   await button(page, "下一句 ▶").click();
-  await expectCue(3, 1, true);
+  await expectCue(10, true);
   await button(page, "本段重播").click();
-  await expectCue(3, 0, true);
+  await expectCue(9, true);
   await button(page, "退出步进").click();
   assert.equal(await page.locator("#presenterTip").isVisible(), false);
 
-  await move(page, point(140));
+  await move(page, expectedCues[10].at + .5);
   await button(page, "本段重播").click();
-  await expectCue(3, 0, false);
-  await move(page, point(140));
+  await expectCue(9, false);
+  await move(page, expectedCues[10].at + .5);
   await button(page, "本段重播").click();
-  await expectCue(3, 0, false);
+  await expectCue(9, false);
 
   await button(page, "配音开").click();
   assert.equal(await audio.evaluate(node => node.muted), true);
   assert.match(await page.locator("#status").textContent(), /仅字幕/);
-  await page.waitForFunction(at => document.getElementById("cast").currentTime > at + .15, point(130));
+  await page.waitForFunction(at => document.getElementById("cast").currentTime > at + .15, expectedCues[9].at);
   await button(page, "配音关").click();
   assert.equal(await audio.evaluate(node => node.muted), false);
-  await page.waitForFunction(at => document.getElementById("cast").currentTime > at + .25, point(130));
+  await page.waitForFunction(at => document.getElementById("cast").currentTime > at + .25, expectedCues[9].at);
   await button(page, "键音开").click();
   assert.equal(await button(page, "键音关").getAttribute("aria-pressed"), "false");
   await button(page, "键音关").click();
@@ -164,18 +185,18 @@ async function hostControls(page) {
 
   await page.locator("#line").click();
   await page.keyboard.press("ArrowRight");
-  await expectCue(4, 0, true);
+  await expectCue(12, true);
   await page.keyboard.press("ArrowLeft");
-  await expectCue(3, 0, true);
+  await expectCue(9, true);
   await page.keyboard.press("Space");
-  await expectCue(3, 0, false);
+  await expectCue(9, false);
   await page.keyboard.press("Space");
   assert.equal(await audio.evaluate(node => node.paused), true);
   await button(page, "全屏").click();
   await page.waitForFunction(() => Boolean(document.fullscreenElement));
   await page.keyboard.press("f");
   await page.waitForFunction(() => !document.fullscreenElement);
-  const keyCue = point(188);
+  const keyCue = expectedCues[demoCueIndex(188)].at;
   const taps = await page.evaluate(() => window.keyTaps);
   for (const [name, count] of [["键音开", 0], ["键音关", 3]]) {
     await button(page, name).click();
@@ -197,12 +218,13 @@ async function resumeLateTrack() {
     await hold;
     await route.continue();
   });
+  const lateCue = expectedCues[10];
   try {
     await page.goto(path, { waitUntil: "domcontentloaded" });
     await button(page, "配音开").click();
-    await move(page, point(140));
+    await move(page, lateCue.at);
     await button(page, "继续").click();
-    await page.waitForFunction(at => document.getElementById("seek").valueAsNumber > at + .2, point(140));
+    await page.waitForFunction(at => document.getElementById("seek").valueAsNumber > at + .2, lateCue.at);
   } finally { release(); }
   await page.waitForFunction(() => document.getElementById("cast").readyState >= HTMLMediaElement.HAVE_FUTURE_DATA);
   const loadedAt = await soundPosition(page);
@@ -215,7 +237,7 @@ async function resumeLateTrack() {
   });
   const resumedAt = await soundPosition(page);
   assert.ok(resumedAt >= mutedAt - .05 && resumedAt < mutedAt + .8, "启用配音时不会回跳或跳过当前字幕");
-  assert.equal(await page.locator("#line").textContent(), v4Narration.get(140) ?? scenes[3].lines[1][2]);
+  assert.equal(await page.locator("#line").textContent(), lateCue.text);
   await page.close();
 }
 
@@ -245,7 +267,7 @@ async function playback(page) {
   try {
     await page.goto(path, { waitUntil: "domcontentloaded" });
     assert.deepEqual(await page.locator("nav button").allTextContents(), headings);
-    assert.equal(await page.locator("#chapters button").count(), 19);
+    assert.equal(await page.locator("#chapters button").count(), 17);
     assert.equal(await page.locator("#live-stage").isVisible(), false);
     await button(page, "开始路演").click();
     await page.waitForTimeout(4400);
@@ -257,20 +279,26 @@ async function playback(page) {
   assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
   await button(page, "暂停").click();
   await button(page, "选段").click();
-  await page.getByRole("button", { name: /从需求走到可操作的原型/ }).click();
-  assert.equal(await page.locator("#line").textContent(), v4Narration.get(130));
-  const photoScene = (await page.locator("#chapters button").allTextContents()).findIndex(text => text.includes(scenes[6].title));
+  await page.getByRole("button", { name: /查看选讲/ }).click();
+  await waitText(page.locator("#optionalDialog"), "选讲 01 · 工具与模型分工");
+  await button(page, "关闭选讲资料").click();
+  await button(page, "选段").click();
+  await page.getByRole("button", { name: /合成原型与演练红线/ }).click();
+  assert.equal(await page.locator("#line").textContent(), expectedCues[9].text);
+  const photoScene = (await page.locator("#chapters button").allTextContents()).findIndex(text => text.includes(demoScenes[2].title));
   assert.ok(photoScene >= 0);
   await button(page, "选段").click();
   await page.locator("#chapters button").nth(photoScene).click();
   await waitText(page.locator("#stage"), "未接入公司业务系统，案情、资料与回执均为合成。");
-  await move(page, point(270));
+  await move(page, expectedCues[demoCueIndex(270)].at + .2);
   await waitText(page.locator("#stage"), "合成全景示意 · 未实际提交");
-  await move(page, point(284));
+  await move(page, expectedCues[demoCueIndex(283)].at + 2);
   await waitText(page.locator("#stage"), "后台模拟查勘确认，继续核对维修项目。");
+  await button(page, "项目复盘").click();
+  assert.equal(await page.locator("#line").textContent(), expectedCues[50].text);
   await button(page, "制作彩蛋").click();
   await page.getByRole("heading", { name: /这场演示是怎么做出来的/ }).waitFor();
-  assert.equal(await page.locator("#line").textContent(), v4Narration.get(951));
+  assert.equal(await page.locator("#line").textContent(), expectedCues[62].text);
   assert.equal(await page.locator("#live-stage").isVisible(), false);
   await hostControls(page);
   await enterLive(page);
@@ -384,6 +412,35 @@ async function pairedPhones(manager) {
   console.log("Chrome 三会话同案补拍、查勘、人工接手和反馈通过。提交至大屏 " + elapsed + " ms");
 }
 
+async function auditSilentChapters() {
+  for (const [width, height] of [[1920, 1080], [1440, 900], [390, 844], [844, 390]]) {
+    const page = await open(undefined, { width, height });
+    const requests = [];
+    page.on("request", request => {
+      if (request.method() !== "GET" || new URL(request.url()).pathname.includes("/api/")) requests.push(request.url());
+    });
+    await page.route(url => url.pathname.endsWith("/" + v4AudioFile), route => route.fulfill({ status: 404 }));
+    await page.goto(path, { waitUntil: "domcontentloaded" });
+    await button(page, "配音开").click();
+    for (const slide of [...processSlides, ...recapSlides]) {
+      await button(page, "选段").click();
+      await page.locator("#chapters button").filter({ hasText: slide.visual.headline }).click();
+      const deck = page.locator(".v4-deck");
+      await deck.getByRole("heading", { name: slide.visual.headline, exact: true }).waitFor();
+      assert.ok(await deck.locator(".v4-deck__question").isVisible());
+      assert.ok(await deck.locator(".v4-deck__evidence").isVisible());
+      assert.equal(await page.locator("#line").textContent(), slide.beats[0].subtitle);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.locator(".v4-optional-btn").click();
+    await page.locator("#optionalDialog[open]").waitFor();
+    await button(page, "关闭选讲资料").click();
+    assert.deepEqual(requests, []);
+    await page.close();
+    console.log("Chrome 静音逐屏、选讲和零案件请求通过：" + width + "×" + height);
+  }
+}
+
 async function natural() {
   const page = await open();
   await page.goto(path, { waitUntil: "domcontentloaded" });
@@ -396,37 +453,33 @@ async function natural() {
     watch.observe(node, { childList: true });
   });
   await button(page, "开始路演").click();
-  await page.getByRole("heading", { name: "双端现场互动" }).waitFor({ timeout: (v4Duration + 45) * 1000 });
+  await page.getByRole("heading", { name: "三端同案实操" }).waitFor({ timeout: (v4Duration + 45) * 1000 });
   assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
   assert.equal(await page.locator("#cast").evaluate(audio => audio.ended), true);
   assert.equal(page.url(), path);
   const proof = await page.evaluate(() => window.v4PlaybackProof);
-  const cues = scenes.filter(scene => scene !== walkthrough).flatMap(({ start, lines }) =>
-    lines.map(([offset, , text]) => {
-      const raw = start + offset;
-      const source = raw < walkthrough.start ? raw : raw - walkthrough.duration;
-      const i = v4Anchors.findLastIndex(([logical]) => logical <= source);
-      const [[a, startAt], [b, stopAt]] = v4Anchors.slice(i, i + 2);
-      const at = startAt + (source - a) * (stopAt - startAt) / (b - a);
-      return { at, text: v4Narration.get(raw) ?? text };
-    }));
-  assert.deepEqual(proof.map(cue => cue.text), cues.map(cue => cue.text));
+  assert.deepEqual(proof.map(cue => cue.text), expectedCues.map(cue => cue.text));
   assert.ok(proof.every(cue => cue.rate === 1));
-  const drift = Math.max(...proof.map((cue, i) => Math.abs(cue.at - cues[i].at)));
+  const drift = Math.max(...proof.map((cue, i) => Math.abs(cue.at - expectedCues[i].at)));
   assert.ok(drift < 2, "原速字幕最大偏差 " + drift + " 秒");
   await page.close();
-  console.log("完整原速实播与彩蛋后同页切换通过。字幕 " + cues.length + " 条，最大偏差 " + drift.toFixed(3) + " 秒。");
+  console.log("完整原速实播与彩蛋后同页切换通过。字幕 " + expectedCues.length + " 条，最大偏差 " + drift.toFixed(3) + " 秒。");
 }
 
 try {
   browser = await chromium.launch({ channel: "chrome", headless: true });
-  assert.deepEqual(v4Anchors[0], [0, 0]);
-  assert.deepEqual(v4Anchors.at(-1), [v4SourceDuration, v4Duration]);
-  assert.ok(v4Anchors.every(([source, media], i) => i === 0 ||
-    (source > v4Anchors[i - 1][0] && media > v4Anchors[i - 1][1])));
-  const bonusLength = v4Duration - v4Anchors.find(([source]) => source === v4SourceDuration - 30)[1];
+  assert.equal(v4CueStarts.length, expectedCues.length);
+  assert.equal(v4CueStarts[0], 0);
+  assert.ok(v4CueStarts.every((at, i) => i === 0 || at > v4CueStarts[i - 1]));
+  assert.ok(v4CueStarts.at(-1) < v4Duration);
+  assert.equal(v4BonusStart, v4CueStarts[62]);
+  const bonusLength = v4Duration - v4BonusStart;
   assert.ok(Math.abs(bonusLength - 30) < 2);
 
+  if (!liveOnly) {
+    const audio = readFileSync(new URL("../web/chat/" + v4AudioFile, import.meta.url));
+    assert.equal(createHash("sha256").update(audio).digest("hex"), v4AudioSha256, "音轨与时间轴摘要必须配套");
+  }
   const manager = await open("manager");
   const outbound = [];
   manager.on("request", request => {
@@ -566,6 +619,7 @@ try {
     unauthorized.on("request", request => { if (request.method() !== "GET" || request.url().includes("/api/")) requests.push(request.url()); });
     await hostControls(unauthorized);
     assert.deepEqual(requests, []);
+    await auditSilentChapters();
     await silentWithoutTrack();
     await resumeLateTrack();
     console.log("Chrome 1440×900、430×844 主持控件通过。选段、步进、重播、看板回到原字幕与音轨，且没有案件请求。");

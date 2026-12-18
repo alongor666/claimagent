@@ -1,10 +1,18 @@
 import { el } from "./client.js";
-import { scenes } from "./v3-show-scenes.js";
-import { productionBonus, walkthrough } from "./v3-show-extension.js";
+import { originalScenes, scenes } from "./v3-show-scenes.js";
+import { productionBonus } from "./v3-show-extension.js";
 import { renderStage } from "./v3-show-stage.js";
 import { createKeySound, mountSummaryBoard, renderPresenterTip } from "./show-host-controls.js";
 import { mountLiveStage } from "./v4-live.js";
-import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "./v4-show-media.js";
+import {
+  renderV4Panel,
+  v4BonusOverrides,
+  v4DemoOverrides,
+  v4OptionalMaterials,
+  v4ProcessChapters,
+  v4RecapChapters,
+} from "./v4-show-content.js";
+import { v4AudioFile, v4CueStarts, v4Duration } from "./v4-show-media.js";
 
 const byId = id => document.getElementById(id);
 const stage = byId("stage");
@@ -13,45 +21,118 @@ const seek = byId("seek");
 const play = byId("play");
 const status = byId("status");
 const directory = byId("directory");
+const optionalDialog = byId("optionalDialog");
 const rateOptions = byId("rateOptions");
 const summaryDialog = byId("summaryDialog");
 const presenterTip = byId("presenterTip");
 const keySound = createKeySound();
 const live = mountLiveStage(byId("live-stage"));
 const speakers = { n: "解说", c: "客户", a: "精灵 AI", w: "理赔顾问" };
-const compactSource = source => source < walkthrough.start ? source : source - walkthrough.duration;
 
-const chapters = scenes.flatMap((chapter, index) => chapter === walkthrough ? [] : [{
-  ...chapter, index, source: compactSource(chapter.start),
-}]);
-const cues = chapters.flatMap(({ start, lines }) => lines.map(([offset, role, text], index) => ({
-  at: start + offset, source: compactSource(start + offset), role, index, text: v4Narration.get(start + offset) ?? text,
-})));
+const demoScenes = originalScenes.slice(4, 12);
+const bonusSceneIndex = scenes.indexOf(productionBonus);
+
+const chapters = [
+  ...v4ProcessChapters.map(item => ({
+    kind: "v4",
+    section: "project",
+    id: item.id,
+    title: item.title,
+    presenterTip: item.presenterTip,
+    data: item,
+    rawLines: item.beats.map(beat => ({ role: beat.role, text: beat.text })),
+  })),
+  ...demoScenes.map((scene, offset) => {
+    const v3Index = 4 + offset;
+    const nextStart = offset + 1 < demoScenes.length ? demoScenes[offset + 1].start : 480;
+    return {
+      kind: "demo",
+      section: "demo",
+      id: "D" + String(offset + 1).padStart(2, "0"),
+      title: scene.title,
+      v3Index,
+      rawLines: scene.lines.map(([lineOffset, role, text], i) => {
+        const demoAt = scene.start + lineOffset;
+        const demoEndAt = i + 1 < scene.lines.length ? scene.start + scene.lines[i + 1][0] : nextStart;
+        return {
+          role,
+          text: v4DemoOverrides.get(demoAt) ?? text,
+          at: demoAt,
+          demoAt,
+          demoEndAt,
+        };
+      }),
+    };
+  }),
+  ...v4RecapChapters.map(item => ({
+    kind: "v4",
+    section: "recap",
+    id: item.id,
+    title: item.title,
+    presenterTip: item.presenterTip,
+    data: item,
+    rawLines: item.beats.map(beat => ({ role: beat.role, text: beat.text })),
+  })),
+  {
+    kind: "bonus",
+    section: "bonus",
+    id: "BONUS",
+    title: productionBonus.title,
+    v3Index: bonusSceneIndex,
+    presenterTip: [
+      "30 秒制作彩蛋交代脚手架、网页分镜、Cola 配音与剪辑流程，播完自动进入三端同案实操。",
+      "衔接动作：彩蛋结束即留在本页切入五分钟现场互动",
+    ],
+    rawLines: productionBonus.lines.map(([lineOffset, role, text]) => {
+      const bonusAt = productionBonus.start + lineOffset;
+      return {
+        role,
+        text: v4BonusOverrides.get(bonusAt) ?? text,
+        at: bonusAt,
+      };
+    }),
+  },
+];
+
+const cues = [];
+for (const [chapterIndex, chapter] of chapters.entries()) {
+  chapter.index = chapterIndex;
+  chapter.firstCueIndex = cues.length;
+  chapter.lines = chapter.rawLines.map((line, beatIndex) => {
+    const cueIndex = cues.length;
+    const start = v4CueStarts[cueIndex] ?? 0;
+    const end = v4CueStarts[cueIndex + 1] ?? v4Duration;
+    const cue = {
+      ...line,
+      cueIndex,
+      chapterIndex,
+      index: beatIndex,
+      start,
+      end,
+    };
+    cues.push(cue);
+    return cue;
+  });
+  chapter.start = chapter.lines[0].start;
+}
+
+const demoCues = cues.filter(cue => cue.demoAt != null);
 const marks = [
-  ["project", chapters[0]],
-  ["demo", chapters.find(chapter => chapter.start === 180)],
-  ["recap", chapters.find(chapter => chapter.start === 600)],
-  ["bonus", chapters.find(chapter => chapter.start === productionBonus.start)],
+  ["project", chapters.find(chapter => chapter.section === "project")],
+  ["demo", chapters.find(chapter => chapter.section === "demo")],
+  ["recap", chapters.find(chapter => chapter.section === "recap")],
+  ["bonus", chapters.find(chapter => chapter.section === "bonus")],
 ];
 
 function stamp(seconds) {
   return [Math.floor(seconds / 60), Math.floor(seconds % 60)].map(number => String(number).padStart(2, "0")).join(":");
 }
 
-function mapTime(value, input, output) {
-  const index = v4Anchors.findLastIndex(anchor => anchor[input] <= value);
-  const a = v4Anchors[Math.max(index, 0)];
-  const b = v4Anchors[index + 1];
-  if (!b || index < 0) return a[output];
-  return a[output] + (value - a[input]) * (b[output] - a[output]) / (b[input] - a[input]);
-}
-
-const toPlayback = source => mapTime(source, 0, 1);
-const toSource = seconds => mapTime(seconds, 1, 0);
 const castMatchesTimeline = () => Number.isFinite(cast.duration) && Math.abs(cast.duration - v4Duration) < .15;
 let position = 0;
 let currentChapter;
 let currentCue;
+let lastRenderedV4Key = "";
 let frame;
 let playAttempt;
 let playbackRate = 1;
@@ -64,7 +145,6 @@ let audioFailure = "";
 let showingLive = false;
 let liveReturnPosition = 0;
 
-
 const displayedTime = seconds => seconds / playbackRate;
 const rateLabel = () => Number(playbackRate.toFixed(3)) + "×";
 const resetClock = () => {
@@ -73,11 +153,32 @@ const resetClock = () => {
 };
 const openSummary = mountSummaryBoard(summaryDialog, byId("summaryBoard"), stop);
 
+function renderOptionalContent() {
+  const container = byId("optionalContent");
+  container.replaceChildren(...v4OptionalMaterials.map(item => {
+    const card = el("section", "optional-card");
+    const list = el("ul");
+    for (const line of item.items) list.append(el("li", "", line));
+    card.append(el("small", "", item.tag), el("h3", "", item.title), list);
+    return card;
+  }));
+}
+renderOptionalContent();
+
+function openOptional() {
+  stop();
+  if (directory.open) directory.close();
+  optionalDialog.showModal();
+}
+
 const chapterButtons = chapters.map((chapter, i) => {
   const button = el("button");
   button.type = "button";
-  button.append(el("b", "", String(i + 1).padStart(2, "0")), el("span", "", chapter.title),
-    el("small", "", stamp(displayedTime(toPlayback(chapter.source)))));
+  button.append(
+    el("b", "", String(i + 1).padStart(2, "0")),
+    el("span", "", chapter.title),
+    el("small", "", stamp(displayedTime(chapter.start))),
+  );
   button.addEventListener("click", () => {
     directory.close();
     moveToChapter(chapter);
@@ -88,19 +189,18 @@ const chapterButtons = chapters.map((chapter, i) => {
 
 function paint(seconds) {
   position = Math.min(v4Duration, Math.max(0, seconds));
-  const source = toSource(position);
-  const chapter = chapters.findLast(item => item.source <= source + 1e-8);
-  const cue = cues.findLast(item => item.source <= source + 1e-8);
-  const next = cues.find(item => item.source > source + 1e-8);
+  const cueIndex = Math.max(0, v4CueStarts.findLastIndex(start => start <= position + 1e-8));
+  const cue = cues[cueIndex];
+  const next = cues[cueIndex + 1];
+  const chapter = chapters[cue.chapterIndex];
   if (chapter !== currentChapter) {
     currentChapter = chapter;
-    if (stepByStep) renderPresenterTip(presenterTip, chapter.index, chapter);
+    if (stepByStep) renderPresenterTip(presenterTip, chapter.kind === "demo" ? chapter.v3Index : chapter.index, chapter);
     stage.dataset.scene = String(chapter.index + 1);
     byId("prev").disabled = chapter === chapters[0];
     byId("next").disabled = chapter === chapters.at(-1);
     chapterButtons.forEach((button, i) => button.setAttribute("aria-current", String(chapters[i] === chapter)));
-    const mark = marks.findLast(([, first]) => first.source <= source + 1e-8);
-    for (const [id] of marks) byId(id).setAttribute("aria-current", String(id === mark[0]));
+    for (const [id] of marks) byId(id).setAttribute("aria-current", String(id === chapter.section));
   }
   if (cue !== currentCue) {
     currentCue = cue;
@@ -108,9 +208,23 @@ function paint(seconds) {
     byId("speaker").dataset.role = cue.role;
     byId("line").textContent = cue.text;
   }
-  const originalSource = Math.min(v4SourceDuration, source) + (chapter.start >= walkthrough.start ? walkthrough.duration : 0);
-  byId("cueProgress").value = (source - cue.source) / ((next?.source ?? v4SourceDuration) - cue.source);
-  renderStage(stage, chapter.index, cue, next, originalSource, cues, { v4: true });
+  byId("cueProgress").value = Math.min(1, Math.max(0, (position - cue.start) / Math.max(.001, cue.end - cue.start)));
+  if (chapter.kind === "v4") {
+    const key = chapter.id + ":" + cue.index;
+    if (lastRenderedV4Key !== key || !stage.querySelector(".v4-deck")) {
+      lastRenderedV4Key = key;
+      stage.replaceChildren(renderV4Panel(chapter.data, cue.index, openOptional));
+    }
+  } else if (chapter.kind === "demo") {
+    lastRenderedV4Key = "";
+    const frac = Math.min(1, Math.max(0, (position - cue.start) / Math.max(.001, cue.end - cue.start)));
+    const demoT = cue.demoAt + frac * (cue.demoEndAt - cue.demoAt);
+    const nextDemoCue = next && next.demoAt != null ? next : undefined;
+    renderStage(stage, chapter.v3Index, cue, nextDemoCue, demoT, demoCues, { v4: true });
+  } else {
+    lastRenderedV4Key = "";
+    renderStage(stage, chapter.v3Index, cue, next, cue.at, cues, { v4: true });
+  }
   const elapsed = displayedTime(position);
   byId("elapsed").textContent = stamp(elapsed);
   seek.value = elapsed;
@@ -142,8 +256,8 @@ function frameUpdate() {
   const usingCast = playAttempt.usingCast;
   if (!usingCast || (castMatchesTimeline() && !cast.paused && !cast.seeking)) {
     const nextPosition = usingCast ? cast.currentTime : clockPosition + (performance.now() - clockStart) * playbackRate / 1000;
-    const nextCue = cues[cues.indexOf(currentCue) + 1];
-    const tap = nextCue ? toPlayback(nextCue.source) - .3 : Infinity;
+    const nextCue = cues[currentCue.cueIndex + 1];
+    const tap = nextCue ? nextCue.start - .3 : Infinity;
     if (keys && nextCue && "cw".includes(nextCue.role) && position < tap && nextPosition >= tap) keySound.tap();
     paint(nextPosition);
     if (!usingCast && position >= v4Duration) return finish();
@@ -231,7 +345,7 @@ function updateRate() {
   seek.max = displayedTime(v4Duration);
   byId("total").textContent = stamp(automatic ? target.valueAsNumber * 60 : displayedTime(v4Duration));
   chapterButtons.forEach((button, i) => {
-    button.lastElementChild.textContent = stamp(displayedTime(toPlayback(chapters[i].source)));
+    button.lastElementChild.textContent = stamp(displayedTime(chapters[i].start));
   });
   resetClock();
   paint(position);
@@ -252,17 +366,17 @@ function toggleStep() {
   presenterTip.hidden = !stepByStep || showingLive;
   if (stepByStep) {
     stop();
-    renderPresenterTip(presenterTip, currentChapter.index, currentChapter);
+    renderPresenterTip(presenterTip, currentChapter.kind === "demo" ? currentChapter.v3Index : currentChapter.index, currentChapter);
   }
 }
 
 function moveToChapter(chapter) {
   if (showingLive) leaveLive();
-  move(toPlayback(chapter.source));
+  move(chapter.start);
 }
 
 function moveRelative(offset) {
-  const chapter = chapters[chapters.indexOf(currentChapter) + offset];
+  const chapter = chapters[currentChapter.index + offset];
   if (chapter) moveToChapter(chapter);
 }
 
@@ -279,6 +393,8 @@ byId("open-live").addEventListener("click", () => enterLive(position));
 byId("leave-live").addEventListener("click", leaveLive);
 byId("catalog").addEventListener("click", () => directory.showModal());
 byId("close").addEventListener("click", () => directory.close());
+byId("openOptionalFromDir").addEventListener("click", openOptional);
+byId("closeOptional").addEventListener("click", () => optionalDialog.close());
 byId("openRate").addEventListener("click", () => rateOptions.showModal());
 byId("closeRate").addEventListener("click", () => rateOptions.close());
 byId("rate").addEventListener("change", updateRate);
@@ -306,8 +422,8 @@ byId("voice").addEventListener("click", event => {
 byId("stepMode").addEventListener("click", toggleStep);
 byId("stepNext").addEventListener("click", () => {
   stop();
-  const next = cues[cues.indexOf(currentCue) + 1];
-  if (next) move(toPlayback(next.source));
+  const next = cues[currentCue.cueIndex + 1];
+  if (next) move(next.start);
   else openSummary();
 });
 byId("reset").addEventListener("click", () => {
@@ -325,7 +441,7 @@ play.addEventListener("click", toggle);
 seek.addEventListener("input", () => move(seek.valueAsNumber * playbackRate));
 document.addEventListener("keydown", event => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
-      directory.open || rateOptions.open || summaryDialog.open || showingLive ||
+      directory.open || optionalDialog.open || rateOptions.open || summaryDialog.open || showingLive ||
       event.target.closest("input,select,textarea,summary")) return;
   if (event.code === "Space" && !event.target.closest("a,button:focus-visible")) {
     event.preventDefault();

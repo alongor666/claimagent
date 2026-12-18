@@ -16,7 +16,7 @@ const presenterNotes = [
 ];
 
 export function renderPresenterTip(panel, sceneIndex, chapter) {
-  const pair = presenterNotes[sceneIndex] ?? [chapter.lines[0][2], chapter.title];
+  const pair = chapter?.presenterTip ?? presenterNotes[sceneIndex] ?? [chapter.lines[0][2], chapter.title];
   panel.querySelector("#tipHeading").textContent = `讲解要点 · 第 ${String(sceneIndex + 1).padStart(2, "0")} 幕`;
   panel.querySelector("#tipBody").textContent = pair[0];
   panel.querySelector("#tipMetric").textContent = pair[1];
