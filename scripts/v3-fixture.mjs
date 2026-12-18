@@ -33,17 +33,27 @@ if (process.send && process.argv[2] === "--fixture") {
   await import("../src/server.ts");
 }
 
-export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false, vision = false, v5 = false } = {}) {
+export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false, vision = false, v5 = false,
+  liveStage = false } = {}) {
   assert(Number.isInteger(port) && port >= 0 && port <= 65535);
   assert(!simulate || ["customer", "adjuster"].includes(simulate));
   assert(!(improvement || scripts) || experience);
   const dir = mkdtempSync(join(tmpdir(), "v3-demo-"));
   const socketPath = process.platform === "win32" ? "\\\\.\\pipe\\v3-" + crypto.randomUUID() : join(dir, "id.sock");
-  const platform = createServer((req, res) => {
-    const id = /^demoSeat=([ca](?:0[1-9]|10)|manager|proposer|business|compliance|publisher|successor|other|simulator)$/.exec(req.headers.cookie || "")?.[1];
+  const liveStageLogin = "stage-admin";
+  let liveStageIdentityPause;
+  const platform = createServer(async (req, res) => {
+    const id = /^demoSeat=([ca](?:0[1-9]|10)|manager|proposer|business|compliance|publisher|successor|other|simulator|stage-admin)$/.exec(req.headers.cookie || "")?.[1];
     if (!id) { res.writeHead(401).end(); return; }
     if (id === "manager" && !experience && !v5) { res.writeHead(401).end(); return; }
-    if (id.length > 3 && id !== "manager" && !scripts) { res.writeHead(401).end(); return; }
+    const stageAccount = liveStage && id === liveStageLogin;
+    if (id.length > 3 && id !== "manager" && !stageAccount && !scripts) { res.writeHead(401).end(); return; }
+    if (stageAccount && liveStageIdentityPause) {
+      const { entered, hold } = liveStageIdentityPause;
+      liveStageIdentityPause = undefined;
+      entered();
+      await hold;
+    }
     const settled = id.length > 3 ? { id, organization: id === "other" ? "test-b" : "test-a",
       branchScope: { defaultBranch: "fixture" } } : {};
     res.end(JSON.stringify({ success: true, data: { username: id, tokenType: id === "simulator" ? "experience" : "session",
@@ -67,15 +77,22 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
         summary: "合成查勘照片的取景顺序为先整体后局部，从车辆全景到受损位置近照。", approvedReply: sampleAnswer }],
     }] }));
     writeFileSync(join(dir, "mock"), "fixture");
-    writeFileSync(join(dir, "seats.json"), JSON.stringify({
-      session: { socketPath, path: "/identity", cookie: "demoSeat" }, batch: "fixture",
+    const platformSession = { socketPath, path: "/identity", cookie: "demoSeat" };
+    const configureBatch = (batch, packs) => writeFileSync(join(dir, "seats.json"), JSON.stringify({
+      session: platformSession, batch,
       ...(v5 && { stopAfterIntakeConfirmation: true }),
-      seats: seats.map(packId => ({ packId, customer: "c" + packId, adjuster: "a" + (shared ? "01" : packId), simulate })),
+      seats: packs.map(packId => ({ packId, customer: "c" + packId, adjuster: "a" + (shared ? "01" : packId), simulate })),
     }));
+    configureBatch("fixture", seats);
     const managerConfig = join(dir, "manager.json");
     const improvementConfig = join(dir, "improvement.json");
     const scriptConfig = join(dir, "scripts.json");
     const hash = value => createHash("sha256").update(value).digest("hex");
+    const liveStageConfig = join(dir, "live-stage.json");
+    const liveStageAccess = (owner = liveStageLogin) => writeFileSync(liveStageConfig, JSON.stringify({
+      session: platformSession, ownerSubjectHash: hash(JSON.stringify(owner)),
+    }), { mode: 0o600 });
+    if (liveStage) liveStageAccess();
     const managerAccess = (names, packs = ["02", "03"]) => writeFileSync(managerConfig, JSON.stringify({
       batch: "fixture", session: { socketPath, path: "/identity", cookie: "demoSeat" },
       managerHashes: names.map(hash),
@@ -125,15 +142,16 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
     const start = () => fork(fileURLToPath(import.meta.url), ["--fixture", dir], {
       execArgv: ["--import", "tsx"],
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOST: "127.0.0.1", PORT: String(port),
-        ...(scripts || v5 ? { BASE_PATH: "/demos/claimagent" } : {}),
-        DB_PATH: scripts ? join(dir, "data", "rehearsal.db") : ":memory:",
+        ...(scripts || v5 || liveStage ? { BASE_PATH: "/demos/claimagent" } : {}),
+        DB_PATH: scripts || liveStage ? join(dir, "data", "rehearsal.db") : ":memory:",
         CLAIM_V3_CONFIG: join(dir, "seats.json"), CLAIM_KNOWLEDGE_MODEL: vision ? "deepseek-flash" : "fixture",
         ...(vision ? { CLAIM_VISION_DEMO: "1" } : {}),
         CLAIM_KNOWLEDGE_BASE: "https://model.invalid", CLAIM_KNOWLEDGE_KEY_FILE: join(dir, "mock"),
         CLAIM_KNOWLEDGE_AUTO_TOPICS: "拍摄", ...(experience ? {
           CLAIM_V3_EXPERIENCE_BATCH: "fixture", CLAIM_V3_MANAGER_CONFIG: managerConfig,
         } : {}), ...(v5 ? { CLAIM_V3_MANAGER_CONFIG: managerConfig } : {}), ...(improvement ? { CLAIM_V3_IMPROVEMENT_CONFIG: improvementConfig } : {}),
-        ...(scripts ? { CLAIM_V3_SCRIPT_CONFIG: scriptConfig } : {}) },
+        ...(scripts ? { CLAIM_V3_SCRIPT_CONFIG: scriptConfig } : {}),
+        ...(liveStage ? { CLAIM_V4_LIVE_STAGE_CONFIG: liveStageConfig } : {}) },
     });
     const ready = async () => {
       for (let i = 0; i < 150 && worker.exitCode === null; i++) {
@@ -145,8 +163,31 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
     };
     worker = start();
     await ready();
+    const restart = async () => {
+      worker.kill();
+      await once(worker, "exit");
+      worker = start();
+      await ready();
+    };
     return {
       base, stop, revokeManager: () => managerAccess([]),
+      ...(liveStage && {
+        liveStageLogin, liveStageSession: "fixture", liveStageDb: join(dir, "data", "rehearsal.db"),
+        revokeLiveStage: () => liveStageAccess("stage-disabled"),
+        restoreLiveStage: () => liveStageAccess(),
+        activateLiveStageBatch: async (batch, packs = seats) => {
+          configureBatch(batch, packs);
+          await restart();
+        },
+        pauseNextLiveStageIdentity: () => {
+          let entered;
+          let release;
+          const arrived = new Promise(resolve => { entered = resolve; });
+          const hold = new Promise(resolve => { release = resolve; });
+          liveStageIdentityPause = { entered, hold };
+          return { arrived, release };
+        },
+      }),
       allowMirrorPacks: packs => managerAccess(["manager"], packs),
       revokeImprovement: () => writeFileSync(improvementConfig + ".review.json", "{}", { mode: 0o600 }),
       configureScripts, restoreScriptFiles,
@@ -173,12 +214,7 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
           publishedAt: Date.now() }), { mode: 0o600 });
       },
       revokeScripts: () => writeFileSync(scriptConfig + ".review.json", "{}", { mode: 0o600 }),
-      restart: async () => {
-        worker.kill();
-        await once(worker, "exit");
-        worker = start();
-        await ready();
-      },
+      restart,
     };
   } catch (error) {
     await stop();
