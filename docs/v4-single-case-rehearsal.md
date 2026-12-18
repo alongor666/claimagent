@@ -33,4 +33,4 @@ node scripts/browser-v5-show.mjs
 
 浏览器脚本使用独立客户、理赔管家和管理席上下文，先不限时走完 26 步，再用同候选测量从实际提交报案到管理屏出现回访的墙钟耗时。取证文件包含操作清单、七项能力回执及本机身份夹具口径。合成样本与模型响应均在隔离环境内提供，后台模拟动作保留来源。脚本的五分钟结果覆盖本机合成彩排，部署后的三席实操仍需另行验收。
 
-使用 `V4_SINGLE_CASE_PREVIEW=1 node scripts/browser-v4-single-case.mjs` 打开只读三端实际页面，核对本案回执和阶段记录，全程静音。结束预览时关闭本次 Chrome 展示窗口。
+使用 `V4_SINGLE_CASE_PREVIEW=1 node scripts/browser-v4-single-case.mjs` 打开只读三端实际页面。Chrome 以实际可用的窗口宽高呈现，便于静音核对本案回执和阶段记录。结束预览时关闭本次 Chrome 展示窗口。

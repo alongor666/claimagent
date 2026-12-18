@@ -127,6 +127,7 @@ export function mountLiveMirror(container, options = {}) {
   const notice = el("p", "claim-live-status", "等待主持人开启");
   notice.setAttribute("role", "status");
   const heading = el("p", "claim-live-case");
+  const panels = el("div", "claim-live-panels");
   const grid = el("div", "claim-live-grid");
   grid.hidden = true;
 
@@ -152,7 +153,8 @@ export function mountLiveMirror(container, options = {}) {
     pane.stream.before(pane.stage);
   }
   grid.append(...columns.map(pane => pane.box));
-  root.append(toolbar, heading, grid);
+  panels.append(grid);
+  root.append(toolbar, heading, panels);
   container.append(root);
 
   let catalog = [];
