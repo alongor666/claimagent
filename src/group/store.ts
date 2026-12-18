@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getDb } from "../store";
 import type { CaseFacts, Decision, Track } from "../types";
+import { loadV5Library } from "./knowledge";
 import { syntheticVisionPhoto } from "./vision-samples";
 import type {
   AdjusterRoomSnapshot,
@@ -1266,6 +1267,32 @@ function parseStoredJson(raw: unknown): unknown {
   }
 }
 
+// 复查当前手册与本房历史岗位卡，换知识批次后仍可拦截曾入库的专用摘要。
+export function v5PrivateTextCheck(roomId: string, db = getDb()) {
+  const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[\s\p{Cf}\p{P}]/gu, "");
+  const { library, kind } = loadV5Library();
+  const fragments = kind === "local" ? library?.topics.flatMap(topic => topic.refs.map(item => item.summary)) ?? [] : [];
+  for (const row of db.prepare(`SELECT card_json FROM group_messages
+    WHERE room_id = ? AND visibility = 'internal' AND card_json IS NOT NULL
+      AND json_valid(card_json) AND json_extract(card_json, '$.title') = '岗位知识参考'`).all(roomId)) {
+    const card = parseStoredJson(row.card_json);
+    if (!isRecord(card) || !Array.isArray(card.rows)) continue;
+    for (const item of card.rows) {
+      if (isRecord(item) && typeof item.label === "string" && /^(手册|调研) ·/.test(item.label) &&
+          typeof item.value === "string") fragments.push(item.value);
+    }
+  }
+  const blocked = fragments.map(normalize).filter(Boolean);
+  return (text: string) => {
+    const candidate = normalize(text);
+    return blocked.some(fragment => candidate.includes(fragment));
+  };
+}
+
+export function containsV5PrivateText(roomId: string, text: string): boolean {
+  return Boolean(text) && v5PrivateTextCheck(roomId)(text);
+}
+
 export function parseSyntheticMediaVerification(meta: unknown): SyntheticMediaVerification | null {
   if (!isRecord(meta) || !isRecord(meta.syntheticVerification)) return null;
   const { source, assetKind, sampleId, contentSha256, verifiedByServer } = meta.syntheticVerification;
@@ -1284,6 +1311,7 @@ export function verifyStoredMediaSyntheticIntegrity(
   mediaId: string,
   allowedManifestHashes?: ReadonlySet<string>,
   dbInput?: DatabaseSync,
+  postedSince = 0,
 ): { id: string; mimeType: string; data: Buffer; verification: SyntheticMediaVerification } | null {
   const db = dbInput ?? getDb();
   const row = db.prepare(`
@@ -1295,9 +1323,9 @@ export function verifyStoredMediaSyntheticIntegrity(
              THEN CASE WHEN json_type(m.media_ids_json) = 'array' THEN m.media_ids_json END END
       ) AS attachment
       WHERE m.room_id = media.room_id AND m.visibility = 'all' AND m.recalled_at IS NULL
-        AND attachment.value = media.id
+        AND m.created_at >= ? AND attachment.value = media.id
     )
-  `).get(roomId, mediaId);
+  `).get(roomId, mediaId, postedSince);
   if (!row || typeof row.meta_json !== "string" || !(row.data instanceof Uint8Array)) return null;
   const verification = parseSyntheticMediaVerification(parseStoredJson(row.meta_json));
   if (!verification) return null;
@@ -1407,7 +1435,7 @@ export function submitMessageFeedback(
     }
 
     const existing = getMessageFeedback(roomId, messageId, db);
-    if (existing && expectedVersion !== existing.version) {
+    if ((existing && expectedVersion !== existing.version) || (!existing && expectedVersion !== undefined)) {
       return { ok: false, status: 409, code: "FEEDBACK_VERSION_CONFLICT", message: "评价版本已变化" };
     }
     const now = Date.now();

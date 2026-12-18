@@ -13,6 +13,7 @@ import { v3Packs } from "./v3-packs";
 import { initV3Experience } from "./v3-experience-evidence";
 import { managerQuality } from "./v3-manager";
 import { scriptQuality } from "./v3-script-route";
+import { mirrorMediaRoute, observationQuality } from "./v5-observation-route";
 
 interface Seat { packId: string; customer: string; adjuster: string; simulate?: GroupRole }
 interface Config {
@@ -196,19 +197,24 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   });
   const qualityManager: express.RequestHandler = (req, res, next) => {
     const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
+    if (query.getAll("view").some(view => view === "mirror" || view === "recap")) {
+      return observationQuality(req, res, query, activeV3Batch);
+    }
     if (query.size === 0 && req.method === "GET") return next();
     if (query.size === 1 && query.get("view") === "script") return scriptQuality(req, res, config?.batch);
     if (query.size !== 1 || query.get("view") !== "manager") {
       return void res.status(400).json({ error: "无效的质量视图参数" });
     }
-    return managerQuality(req, res, config?.batch);
+    return managerQuality(req, res, activeV3Batch);
   };
+  router.all("/api/v3/mirror/media/:mediaId", (req, res) => mirrorMediaRoute(req, res, activeV3Batch));
   router.post("/api/v3/quality", qualityManager);
   router.get("/api/v3/quality", qualityManager, identify, (_req, res) => {
     const mine = memberships(res).filter(m => m.role === "adjuster");
     if (!mine.length) return void res.status(403).json({ error: "仅限理赔顾问" });
     res.json({ asOf: Date.now(), cases: mine.map(m => journeyQualitySnapshot(m.room_id)) });
   });
+  router.all("/api/v3/quality", (_req, res) => res.status(405).set("Allow", "GET, POST").json({ error: "请求方法无效" }));
   router.post("/api/v3/rooms/:roomId/session", identify, (req, res) => {
     if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
     const member = memberships(res).find(m => m.room_id === req.params.roomId);
