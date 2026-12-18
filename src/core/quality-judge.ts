@@ -1,4 +1,4 @@
-import { compactForGuardrail, isConcreteRepairRecommendation } from "./outbound-filter";
+import { compactForGuardrail, hasRepairChoiceNotice, isConcreteRepairRecommendation } from "./outbound-filter";
 import { claimsReceipt } from "./receipt-guard";
 
 export type QualityCheckId =
@@ -38,8 +38,6 @@ export interface ReviewableMessage {
 const GREETING_PATTERN = /您好|你好|让您久等|抱歉让您久等|我是您的专属/;
 const DIRECTIVE_TONE_PATTERN = /您必须|你必须|必须按我说的|不配合就不|否则不受理|别废话|自己看着办/;
 const REPAIR_REFERRAL_TRIGGER = /推荐[\s\S]*修理厂|合作修理厂|返修|去我们指定|合作厂/;
-const REPAIR_CHOICE_NOTICE =
-  /(?:自主选择|自由选择|自行选择|可自择)[\s\S]*(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)|(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)[\s\S]*(?:自主选择|自由选择|自行选择|可自择)/;
 const PROHIBITED_PROMISE = /(?:肯定|一定|保证|绝对)(?:全额|全部)?(?:能)?赔|免审核|无需核实|包赔|绝对给您赔/;
 
 /**
@@ -124,7 +122,7 @@ export function reviewRoomConversation(input: {
     REPAIR_REFERRAL_TRIGGER.test(compactForGuardrail(m.body)) || isConcreteRepairRecommendation(m.body),
   );
   const missingChoice = referralMsgs.find(
-    (m) => !REPAIR_CHOICE_NOTICE.test(compactForGuardrail(m.body)),
+    (m) => !hasRepairChoiceNotice(m.body),
   );
   findings.push(
     missingChoice

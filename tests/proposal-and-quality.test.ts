@@ -154,6 +154,12 @@ describe("Phase 1 群聊语料四项质检（原消息定位与高风险分级�
     }).findings.find((finding) => finding.checkId === "repair_choice_notice");
     expect(review(body)).toMatchObject({ status: "high_risk", messageId: "m-2" });
     expect(review(body + "您可自主选择维修机构，不影响正常理赔赔付。")).toMatchObject({ status: "pass" });
+    expect(review(body + "您不能自主选择维修机构。不影响正常理赔赔付。")).toMatchObject({
+      status: "high_risk", messageId: "m-2",
+    });
+    expect(review(body + "您可自主选择维修机构，但这并非不影响正常理赔赔付。")).toMatchObject({
+      status: "high_risk", messageId: "m-2",
+    });
   });
 
   it("到账质检只用明确的先后关系，旧记录缺少时刻时沿用已有回执状态", () => {
