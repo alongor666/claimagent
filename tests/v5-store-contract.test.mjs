@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
+import { crc32 } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openDomainEvents } from "../src/core/domain-events";
 import { openAgentProposals } from "../src/core/agent-proposals";
@@ -15,6 +16,7 @@ import {
   sanitizeUserTextForStorage, saveMedia, saveVerifiedSyntheticMedia, settleQuestionResolution, stableJsonSha256,
   submitMessageFeedback, verifyStoredMediaSyntheticIntegrity,
 } from "../src/group/store";
+import { syntheticVisionPhoto } from "../src/group/vision-samples";
 
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
 vi.mock("../src/store", () => ({ getDb: () => db }));
@@ -24,6 +26,11 @@ const roomId = "示例房间-A";
 const otherRoom = "示例房间-B";
 const caseId = (room) => `合成案件-${room}`;
 const gapBody = "我的知识不足以回答您的问题，已请专属理赔管家为您回复。";
+const handoverCard = {
+  type: "handover_notice", title: "已发出人工接手请求",
+  subtitle: "顾问接手后会在群里回复您，您可以继续留言。", badge: "转人工申请", tone: "info",
+  rows: [{ label: "当前阶段", value: "已报案" }],
+};
 let db;
 let files;
 let events;
@@ -262,13 +269,15 @@ it("JSON 哈希递归按键序稳定，文本清理控制字符、长度及敏�
   ]) expect(sanitizeUserTextForStorage(text, 200)).toMatchObject({ ok: false });
 });
 
-it("敏感文本变体无法落入评价和逐问摘录，正常中文、金额、日期与合成案号保留原文", () => {
+it("R7 敏感文本变体无法落入评价、回执和逐问摘录，正常中文、金额、日期与合成案号保留原文", () => {
   const target = message("agent");
   const phone = ["139", "0".repeat(4), "0".repeat(4)];
   const sensitive = [
-    phone.join(" "), phone.join("-"), ["prefixshare_", "token=示例"].join(""),
+    phone.join(" "), phone.join("-"), ["+86", ...phone].join(""), phone.join("  "),
+    ["prefixshare_", "token=示例"].join(""),
     ["prefixshr-", "A".repeat(12)].join(""), ["", "Users", "sample"].join("/"),
-    ["C:", "Users", "sample", "example"].join("\\"),
+    ["", "Users", "sample，随后重试"].join("/"), ["", "home", "示例用户"].join("/"),
+    ["C:", "Users", "sample", "example"].join("\\"), ["C:", "Users", "示例用户"].join("\\"),
     ...[["〔", "〕"], ["【", "】"], ["[", "]"]].map(([left, right]) => `${left}2026${right}第1号`),
   ];
   const getExcerpt = db.prepare("SELECT question_excerpt FROM group_question_resolutions WHERE customer_message_id = ?");
@@ -276,13 +285,15 @@ it("敏感文本变体无法落入评价和逐问摘录，正常中文、金额�
     expect(submitMessageFeedback(feedbackInput(target, { comment: text }), db)).toMatchObject({ code: "INVALID_INPUT" });
     const question = pending({ questionExcerpt: text });
     expect(getExcerpt.get(question.customerMessageId).question_excerpt).toBe("");
+    expect(count("group_message_feedback")).toBe(0);
+    expect(count("group_feedback_requests")).toBe(0);
   }
-  expect(count("group_message_feedback")).toBe(0);
-  expect(count("group_feedback_requests")).toBe(0);
   const normal = "您好，合成本案 SIM-12345678 在 2026-12-18 已收到 3200元。";
   const raw = `  ${normal}\u200B  `;
   expect(submitMessageFeedback(feedbackInput(target, { comment: raw }), db).ok).toBe(true);
   expect(db.prepare("SELECT comment FROM group_message_feedback WHERE message_id = ?").get(target.id).comment).toBe(normal);
+  const receipt = db.prepare("SELECT response_json FROM group_feedback_requests WHERE message_id = ?").get(target.id);
+  expect(JSON.parse(receipt.response_json).feedback.comment).toBe(normal);
   const question = pending({ questionExcerpt: raw });
   expect(getExcerpt.get(question.customerMessageId).question_excerpt).toBe(normal);
 });
@@ -473,7 +484,7 @@ it.each(terminalCases)("%s 仅凭必填同房证据终结，重复终结无副�
   const category = { explicit_handover: "handover", repair_inquiry: "repair_guidance",
     knowledge_gap_handoff: "takeover_assist", takeover_assist: "takeover_assist" }[type];
   const [valid, invalid] = evidence({
-    reply, gap, hidden, recalled, foreign, handoff: message("system").id,
+    reply, gap, hidden, recalled, foreign, handoff: message("system", { card: handoverCard }).id,
     self: question.customerMessageId, customer: message("customer", { body: gapBody }).id,
     systemGap: message("system", { body: gapBody }).id,
     prop: category && proposal(question, category),
@@ -508,14 +519,56 @@ it("本地知识直答和安安发出的显式交接均可按实据终结", () =
   }).ok).toBe(true);
   const handover = pending();
   expect(settle(handover, "explicit_handover", {
-    handoffMessageId: message("agent").id, handoffEventAt: 1200, proposalId: proposal(handover, "handover"),
+    handoffMessageId: message("agent", { card: handoverCard }).id,
+    handoffEventAt: 1200, proposalId: proposal(handover, "handover"),
   }).ok).toBe(true);
 });
+
+it("R1 旧回复及明确回复他问的消息不可终结本问", () => {
+  const first = pending();
+  const oldReply = message("agent", { replyToId: first.customerMessageId });
+  const oldUnquoted = message("agent");
+  const question = pending();
+  const wrongQuote = message("agent", { replyToId: first.customerMessageId });
+  const olderClock = message("agent", { createdAt: 999 });
+  for (const reply of [oldReply, oldUnquoted, wrongQuote, olderClock]) {
+    expect(() => settle(question, "case_fact", { replyMessageId: reply.id })).toThrow("证据不足或不适用");
+    expect(getQuestionResolution(roomId, question.customerMessageId, db)).toEqual(question);
+  }
+  const valid = message("agent", { replyToId: question.customerMessageId });
+  expect(settle(question, "case_fact", { replyMessageId: valid.id }).ok).toBe(true);
+});
+
+it("R2 显式交接拒绝普通系统消息、旧卡片及引用他问的交接通知", () => {
+  const first = pending();
+  const old = message("system", { card: handoverCard });
+  const question = pending();
+  const proposalId = proposal(question, "handover");
+  const settleHandover = (handoffMessageId) =>
+    settle(question, "explicit_handover", { handoffMessageId, handoffEventAt: 1200, proposalId });
+  for (const notice of [
+    old, message("system", { body: "示例客户已入群" }),
+    message("system", { card: { ...handoverCard, type: "join_notice" } }),
+    message("system", { card: handoverCard, replyToId: first.customerMessageId }),
+    message("system", { card: handoverCard, kind: "text" }),
+  ]) {
+    expect(() => settleHandover(notice.id)).toThrow("证据不足或不适用");
+    expect(getQuestionResolution(roomId, question.customerMessageId, db)).toEqual(question);
+  }
+  expect(settleHandover(message("system", { card: handoverCard, replyToId: question.customerMessageId }).id).ok)
+    .toBe(true);
+});
+
+function closeJourney() {
+  db.prepare("UPDATE group_rooms SET stage = 'settled' WHERE id = ?").run(roomId);
+  db.prepare("INSERT INTO group_journeys VALUES (?, ?, ?)")
+    .run(roomId, "合成报案", JSON.stringify({ events: [{ key: "closed" }] }));
+}
 
 it("已结案问修可以绑定同房公开说明；条件更新零行返回失败且保留 pending", () => {
   const question = pending();
   const reply = message("agent");
-  db.prepare("UPDATE group_rooms SET stage = 'closed' WHERE id = ?").run(roomId);
+  closeJourney();
   db.exec(`
     CREATE TRIGGER ignore_terminal BEFORE UPDATE ON group_question_resolutions
     BEGIN SELECT RAISE(IGNORE); END;
@@ -531,8 +584,7 @@ it("旅程结案事件决定问修分支，拒绝旧推修提案及无效结案�
   const open = pending();
   expect(settle(open, "repair_inquiry", { proposalId: proposal(open, "repair_referral") }).ok).toBe(true);
   const question = pending();
-  db.prepare("INSERT INTO group_journeys VALUES (?, ?, ?)")
-    .run(roomId, "合成报案", JSON.stringify({ events: [{ key: "closed" }] }));
+  closeJourney();
   expect(() => settle(question, "repair_inquiry", { proposalId: proposal(question, "repair_referral") })).toThrow();
   const reply = message("agent");
   expect(() => settle(question, "repair_inquiry", { replyMessageId: reply.id })).toThrow();
@@ -541,6 +593,16 @@ it("旅程结案事件决定问修分支，拒绝旧推修提案及无效结案�
     expect(() => settle(question, "repair_inquiry", { reason: "case_closed_notice", replyMessageId })).toThrow();
   }
   expect(settle(question, "repair_inquiry", { reason: "case_closed_notice", replyMessageId: reply.id }).ok).toBe(true);
+});
+
+it("R3 已结案且人工接管时拒绝安安结案说明，逐问保留 pending", () => {
+  const question = pending();
+  closeJourney();
+  const reply = message("agent", { replyToId: question.customerMessageId });
+  db.prepare("UPDATE group_rooms SET agent_mode = 'human_takeover' WHERE id = ?").run(roomId);
+  const patch = { reason: "case_closed_notice", replyMessageId: reply.id };
+  expect(() => settle(question, "repair_inquiry", patch)).toThrow("证据不足或不适用");
+  expect(getQuestionResolution(roomId, question.customerMessageId, db)).toEqual(question);
 });
 
 it("M4 预读后先终结的裁定由 UPDATE 的 pending 条件保护", () => {
@@ -649,6 +711,54 @@ it("默认回填跳过较新且不符合裁定、时间或房间条件的消息"
   }
 });
 
+it("R4 显式目标与顾问回复的持久化引用冲突时，两问都不回填", () => {
+  const { q1, q2 } = linkPair();
+  const reply = message("adjuster", { replyToId: q2.id });
+  expect(link(reply, { targetCustomerMessageId: q1.id })).toBeNull();
+  for (const customer of [q1, q2]) {
+    expect(getQuestionResolution(roomId, customer.id, db).humanReplyMessageId).toBeNull();
+  }
+  expect(link(reply, { targetCustomerMessageId: q2.id })?.customerMessageId).toBe(q2.id);
+});
+
+it("R5 跨房、缺失、非客户及晚于顾问回复的引用均不回退", () => {
+  const { q1, q2 } = linkPair();
+  const missingId = "不存在的合成消息";
+  const futureReply = message("adjuster", { createdAt: 999, replyToId: q1.id });
+  // 另有合格的早期问题，错误引用若回退就会误填它。
+  const early = createPendingQuestionResolution(pendingInput(message("customer", { createdAt: 900 })), db);
+  settle(early, "takeover_assist", { handoffEventAt: 950, proposalId: proposal(early) });
+  const sameTimeReply = message("adjuster");
+  // 让客户消息在同一毫秒晚于顾问，验证 rowid 约束。
+  const laterCustomer = pending();
+  settle(laterCustomer, "takeover_assist", { handoffEventAt: 1200, proposalId: proposal(laterCustomer) });
+  db.prepare("UPDATE group_messages SET reply_to_id = ? WHERE id = ?").run(laterCustomer.customerMessageId, sameTimeReply.id);
+  for (const reply of [
+    message("adjuster", { replyToId: message("customer", { roomId: otherRoom }).id }),
+    message("adjuster", { replyToId: missingId }),
+    message("adjuster", { replyToId: message("agent").id }),
+    futureReply, sameTimeReply,
+  ]) expect(link(reply)).toBeNull();
+  for (const id of [q1.id, q2.id, early.customerMessageId, laterCustomer.customerMessageId]) {
+    expect(getQuestionResolution(roomId, id, db).humanReplyMessageId).toBeNull();
+  }
+});
+
+it.each(["pending", "expired", "chitchat"])("仅凭引用不能回填 %s 的问题", (type) => {
+  const { q2 } = linkPair();
+  const question = pending();
+  if (type !== "pending") settle(question, type, { reason: "示例原因" });
+  const reply = message("adjuster", { replyToId: question.customerMessageId });
+  expect(link(reply)).toBeNull();
+  expect(link(reply, { targetCustomerMessageId: null })).toBeNull();
+  expect(getQuestionResolution(roomId, question.customerMessageId, db)).toMatchObject({
+    resolutionType: type, humanReplyMessageId: null,
+  });
+  expect(getQuestionResolution(roomId, q2.id, db).humanReplyMessageId).toBeNull();
+  expect(link(reply, { targetCustomerMessageId: question.customerMessageId })?.customerMessageId)
+    .toBe(question.customerMessageId);
+});
+
 it("手动默认引用与提案显式锚点竞争同一问，未引用的独立回复才可回填上一问", async () => {
   db.close();
   files = mkdtempSync(join(tmpdir(), "claimagent-v5-synthetic-"));
@@ -682,16 +792,17 @@ it("手动默认引用与提案显式锚点竞争同一问，未引用的独立�
   expect(link(independent)).toMatchObject({ customerMessageId: q1.id, humanReplyMessageId: independent.id });
 });
 
-const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+const samplePng = (sampleId) => Buffer.from(syntheticVisionPhoto(sampleId).split(",")[1], "base64");
+const image = samplePng("clear");
 const sha256 = createHash("sha256").update(image).digest("hex");
 const marker = {
-  source: "server_generated_sample", assetKind: "panorama", sampleId: "合成样例-A",
+  source: "server_generated_sample", assetKind: "closeup_clear", sampleId: "clear",
   contentSha256: sha256, verifiedByServer: true,
 };
 
 function media(patch = {}) {
   return saveVerifiedSyntheticMedia({
-    roomId, uploaderRole: "customer", buffer: image, meta: { source: "camera" },
+    roomId, uploaderRole: "customer", meta: { source: "camera" },
     source: marker.source, assetKind: marker.assetKind, sampleId: marker.sampleId, ...patch,
   }, db).id;
 }
@@ -706,6 +817,36 @@ it("严格解析媒体批准元数据，历史缺失与非法字段均拒绝", (
     { sampleId: " " }, { sampleId: "例".repeat(121) }, { sampleId: "A\u0000B" },
     { contentSha256: sha256.slice(1) }, { contentSha256: sha256.toUpperCase() }, { contentSha256: "a".repeat(63) + "\n" },
   ]) expect(parseSyntheticMediaVerification({ syntheticVerification: { ...marker, ...patch } })).toBeNull();
+});
+
+it("R6 服务端样例拒绝外部 PNG、未知样例及类别错配，读回核验生成字节", () => {
+  // 在 IEND 前加入含正确长度及 CRC 的合成 tEXt 块，保留有效 PNG 结构。
+  const chunkBody = Buffer.from("tEXtComment\0Synthetic example");
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(chunkBody.length - 4);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(chunkBody));
+  const modified = Buffer.concat([image.subarray(0, -12), length, chunkBody, crc, image.subarray(-12)]);
+  expect(() => media({ buffer: modified })).toThrow("不接受调用方字节");
+  for (const patch of [
+    { sampleId: "not-generated" }, { assetKind: "closeup_glare" }, { sampleId: "panorama", assetKind: "panorama" },
+  ]) expect(() => media(patch)).toThrow("批准依据无效");
+  expect(count("group_media")).toBe(0);
+
+  const id = media({ sampleId: "glare", assetKind: "closeup_glare" });
+  message("customer", { mediaIds: [id] });
+  const verify = () => verifyStoredMediaSyntheticIntegrity(roomId, id, undefined, db);
+  const verified = verify();
+  expect(verified?.data).toEqual(samplePng("glare"));
+  for (const patch of [
+    { sampleId: "not-generated" }, { assetKind: "closeup_clear" },
+    { sampleId: "clear", assetKind: "closeup_clear", contentSha256: createHash("sha256").update(modified).digest("hex") },
+  ]) {
+    const data = patch.contentSha256 ? modified : verified.data;
+    db.prepare("UPDATE group_media SET data = ?, meta_json = ? WHERE id = ?")
+      .run(data, JSON.stringify({ syntheticVerification: { ...verified.verification, ...patch } }), id);
+    expect(verify()).toBeNull();
+  }
 });
 
 it("服务器合成媒体须同房公开绑定且字节完整，篡改后拒绝", () => {
@@ -729,7 +870,7 @@ it("服务器合成媒体须同房公开绑定且字节完整，篡改后拒绝"
 
 it("受管清单须命中当前集合，普通及伪造上传、损坏元数据不可披露", () => {
   const allowed = new Set([sha256]);
-  const manifest = { source: "managed_synthetic_manifest", assetKind: "closeup_clear" };
+  const manifest = { source: "managed_synthetic_manifest", assetKind: "closeup_clear", buffer: image };
   expect(() => media({ ...manifest, allowedManifestHashes: new Set() })).toThrow("批准依据无效");
   const managed = media({ ...manifest, allowedManifestHashes: allowed });
   const upload = { roomId, uploaderRole: "customer", buffer: image };
@@ -743,6 +884,10 @@ it("受管清单须命中当前集合，普通及伪造上传、损坏元数据�
   expect(verifyStoredMediaSyntheticIntegrity(roomId, managed, new Set(), db)).toBeNull();
   expect(verifyStoredMediaSyntheticIntegrity(roomId, managed, undefined, db)).toBeNull();
   expect(verifyStoredMediaSyntheticIntegrity(roomId, normal, allowed, db)).toBeNull();
+  const anotherSample = samplePng("glare");
+  const anotherAllowed = new Set([...allowed, createHash("sha256").update(anotherSample).digest("hex")]);
+  db.prepare("UPDATE group_media SET data = ? WHERE id = ?").run(anotherSample, managed);
+  expect(verifyStoredMediaSyntheticIntegrity(roomId, managed, anotherAllowed, db)).toBeNull();
   db.prepare("UPDATE group_media SET meta_json = ? WHERE id = ?").run("{", managed);
   expect(verifyStoredMediaSyntheticIntegrity(roomId, managed, allowed, db)).toBeNull();
 });

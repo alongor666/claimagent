@@ -139,7 +139,7 @@ export type SettleQuestionResolutionInput = QuestionSettlement & (
   | ({ resolutionType: "takeover_assist"; handoffEventAt: number; handoffMessageId?: null; proposalId: string } & NoQuestionReply)
   | ({ resolutionType: "repair_inquiry" } & NoQuestionHandoff & (
       | ({ reason: "case_closed_notice"; replyMessageId: string } & NoQuestionProposal)
-      | ({ proposalId: string } & NoQuestionReply)
+      | ({ proposalId: string; reason?: null } & NoQuestionReply)
     ))
 );
 
@@ -165,6 +165,19 @@ export type GroupMediaMeta = PhotoMeta & {
   decision?: Decision;
   syntheticVerification?: SyntheticMediaVerification;
 };
+
+export interface SaveMediaInput {
+  roomId: string;
+  uploaderRole: GroupRole;
+  buffer: Buffer;
+  meta?: Omit<GroupMediaMeta, "syntheticVerification"> & { syntheticVerification?: never };
+}
+
+export type SaveVerifiedSyntheticMediaInput = Omit<SaveMediaInput, "buffer"> &
+  Pick<SyntheticMediaVerification, "assetKind" | "sampleId"> & (
+    | { source: "server_generated_sample"; buffer?: never; allowedManifestHashes?: never }
+    | { source: "managed_synthetic_manifest"; buffer: Buffer; allowedManifestHashes: ReadonlySet<string> }
+  );
 
 export interface ClaimCardAction {
   id: string;

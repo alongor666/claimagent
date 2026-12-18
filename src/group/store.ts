@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getDb } from "../store";
 import type { CaseFacts, Decision, Track } from "../types";
+import { syntheticVisionPhoto } from "./vision-samples";
 import type {
   AdjusterRoomSnapshot,
   AgentKind,
@@ -30,11 +31,14 @@ import type {
   MessageVisibility,
   QuestionResolutionRecord,
   RoomSnapshot,
+  SaveMediaInput,
+  SaveVerifiedSyntheticMediaInput,
   SenderRole,
   SettleQuestionResolutionInput,
   StageKey,
   SubmitMessageFeedbackInput,
   SubmitMessageFeedbackOutcome,
+  SyntheticMediaAssetKind,
   SyntheticMediaVerification,
   TokenSummary,
 } from "./types";
@@ -787,13 +791,6 @@ export function markMessagesRead(roomId: string, role: GroupRole, messageIds: st
   return count;
 }
 
-interface SaveMediaInput {
-  roomId: string;
-  uploaderRole: GroupRole;
-  buffer: Buffer;
-  meta?: Omit<GroupMediaMeta, "syntheticVerification"> & { syntheticVerification?: never };
-}
-
 export function saveMedia(input: SaveMediaInput, dbInput?: DatabaseSync): { id: string; mimeType: string } {
   const metaJson = ordinaryMediaMetaJson(input.meta);
   return insertMedia(input, metaJson, dbInput ?? getDb());
@@ -808,14 +805,38 @@ function ordinaryMediaMetaJson(meta: SaveMediaInput["meta"]): string | null {
   return metaJson;
 }
 
-/** 仅由服务端样例生成器或受管清单写入路径调用。 */
-export function saveVerifiedSyntheticMedia(input: SaveMediaInput &
-  Pick<SyntheticMediaVerification, "assetKind" | "sampleId"> & (
-    | { source: "server_generated_sample" }
-    | { source: "managed_synthetic_manifest"; allowedManifestHashes: ReadonlySet<string> }
-  ), dbInput?: DatabaseSync): { id: string; mimeType: string } {
+const syntheticVisionSampleKeys: Record<SyntheticMediaAssetKind, string> = {
+  closeup_clear: "clear",
+  closeup_glare: "glare",
+  panorama: "panorama",
+};
+
+function generatedSampleBytes(sampleId: string, assetKind: SyntheticMediaAssetKind): Buffer | null {
+  const sampleKey = syntheticVisionSampleKeys[assetKind];
+  if (sampleId !== sampleKey) return null;
+  const photo = syntheticVisionPhoto(sampleKey);
+  const prefix = "data:image/png;base64,";
+  return photo?.startsWith(prefix) ? Buffer.from(photo.slice(prefix.length), "base64") : null;
+}
+
+/** 仅保存服务端生成样例或受管清单已批准的字节。 */
+export function saveVerifiedSyntheticMedia(
+  input: SaveVerifiedSyntheticMediaInput,
+  dbInput?: DatabaseSync,
+): { id: string; mimeType: string } {
   const meta = parseStoredJson(ordinaryMediaMetaJson(input.meta));
-  const contentSha256 = crypto.createHash("sha256").update(input.buffer).digest("hex");
+  let buffer: Buffer;
+  if (input.source === "server_generated_sample") {
+    if ("buffer" in input) throw new Error("服务端生成样例不接受调用方字节");
+    const generated = generatedSampleBytes(input.sampleId, input.assetKind);
+    if (!generated) throw new Error("合成媒体批准依据无效");
+    buffer = generated;
+  } else if (input.source === "managed_synthetic_manifest" && Buffer.isBuffer(input.buffer)) {
+    buffer = Buffer.from(input.buffer);
+  } else {
+    throw new Error("合成媒体批准依据无效");
+  }
+  const contentSha256 = crypto.createHash("sha256").update(buffer).digest("hex");
   const syntheticVerification = parseSyntheticMediaVerification({
     syntheticVerification: {
       source: input.source, assetKind: input.assetKind, sampleId: input.sampleId, contentSha256, verifiedByServer: true,
@@ -825,7 +846,11 @@ export function saveVerifiedSyntheticMedia(input: SaveMediaInput &
       !input.allowedManifestHashes?.has(contentSha256))) {
     throw new Error("合成媒体批准依据无效");
   }
-  return insertMedia(input, JSON.stringify({ ...(isRecord(meta) ? meta : {}), syntheticVerification }), dbInput ?? getDb());
+  return insertMedia(
+    { roomId: input.roomId, uploaderRole: input.uploaderRole, buffer },
+    JSON.stringify({ ...(isRecord(meta) ? meta : {}), syntheticVerification }),
+    dbInput ?? getDb(),
+  );
 }
 
 function insertMedia(input: SaveMediaInput, metaJson: string | null, db: DatabaseSync): { id: string; mimeType: string } {
@@ -1171,9 +1196,9 @@ export function sanitizeUserTextForStorage(raw: string, maxLen: number):
   ).trim();
   const normalized = text.normalize("NFKC");
   const sensitivePatterns = [
-    /(?<!\d)1[3-9]\d(?:[\s-]\d{4}[\s-]\d{4}|\d{8})(?!\d)/u,
+    /(?<!\d)(?:\+?86[\s-]{0,2})?1[3-9]\d(?:[\s-]{1,3}\d{4}[\s-]{1,3}\d{4}|\d{8})(?!\d)/u,
     /share_token\s*=|shr-[A-Za-z0-9]{12,}|\bshr-[\p{L}\p{N}_-]+/iu,
-    /\/Users\/(?:[A-Za-z0-9._-]+(?:\/|$)|[^/\r\n]+\/)|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+/iu,
+    /\/(?:Users|home)\/[^\s/\\,，。；;：:！!？?'"()（）\[\]【】]+|[A-Za-z]:\\Users\\[^\s/\\,，。；;：:！!？?'"()（）\[\]【】]+/iu,
     /[〔【\[]20\d{2}[〕】\]]\s*第?\d+\s*号/u,
   ];
   if (sensitivePatterns.some((pattern) => pattern.test(normalized))) {
@@ -1241,6 +1266,10 @@ export function verifyStoredMediaSyntheticIntegrity(
   const contentSha256 = crypto.createHash("sha256").update(data).digest("hex");
   if (contentSha256 !== verification.contentSha256) return null;
   if (verification.source === "managed_synthetic_manifest" && !allowedManifestHashes?.has(contentSha256)) {
+    return null;
+  }
+  if (verification.source === "server_generated_sample" &&
+      !generatedSampleBytes(verification.sampleId, verification.assetKind)?.equals(data)) {
     return null;
   }
   return { id: String(row.id), mimeType, data, verification };
@@ -1462,23 +1491,28 @@ export function createPendingQuestionResolution(
   });
 }
 
-function isQuestionRoomClosed(roomId: string, db: DatabaseSync): boolean {
+function getQuestionRoomRepairState(roomId: string, db: DatabaseSync): { closed: boolean; humanTakeover: boolean } {
   const room = db.prepare(`
-    SELECT r.stage, j.state_json FROM group_rooms r LEFT JOIN group_journeys j ON j.room_id = r.id
+    SELECT r.stage, r.agent_mode, j.state_json FROM group_rooms r LEFT JOIN group_journeys j ON j.room_id = r.id
     WHERE r.id = ?
   `).get(roomId);
-  if (room?.stage === "closed") return true;
-  if (room?.state_json == null) return false;
+  const humanTakeover = room?.agent_mode === "human_takeover";
+  if (room?.stage === "closed") return { closed: true, humanTakeover };
+  if (room?.state_json == null) return { closed: false, humanTakeover };
   const state = parseStoredJson(room.state_json);
   if (!isRecord(state) || !Array.isArray(state.events)) throw new Error("旅程状态存储完整性错误");
-  return state.events.some((event) => isRecord(event) && event.key === "closed");
+  return { closed: state.events.some((event) => isRecord(event) && event.key === "closed"), humanTakeover };
 }
 
 function validateQuestionEvidence(input: SettleQuestionResolutionInput, db: DatabaseSync): void {
   const { roomId, customerMessageId, resolutionType, reason, replyMessageId, handoffMessageId, handoffEventAt, proposalId } = input;
   const publicMessage = db.prepare(`
-    SELECT body, sender_role FROM group_messages
-    WHERE room_id = ? AND id = ? AND id <> ? AND visibility = 'all' AND recalled_at IS NULL
+    SELECT m.body, m.sender_role, m.kind, m.card_json
+    FROM group_messages m JOIN group_messages q ON q.room_id = m.room_id
+    WHERE m.room_id = ? AND m.id = ? AND q.id = ? AND q.sender_role = 'customer'
+      AND m.visibility = 'all' AND m.recalled_at IS NULL
+      AND (m.created_at > q.created_at OR (m.created_at = q.created_at AND m.rowid > q.rowid))
+      AND (m.reply_to_id IS NULL OR m.reply_to_id = q.id)
   `);
   const hasAgentReply = isNonBlank(replyMessageId) &&
     publicMessage.get(roomId, replyMessageId, customerMessageId)?.sender_role === "agent";
@@ -1515,19 +1549,24 @@ function validateQuestionEvidence(input: SettleQuestionResolutionInput, db: Data
       valid = replyMessageId == null && handoffEventAt != null && category === "takeover_assist" &&
         handoff?.sender_role === "agent" && handoff.body === "我的知识不足以回答您的问题，已请专属理赔管家为您回复。";
       break;
-    case "explicit_handover":
+    case "explicit_handover": {
+      const card = parseStoredJson(handoff?.card_json);
       valid = replyMessageId == null && handoffEventAt != null && category === "handover" &&
-        (handoff?.sender_role === "system" || handoff?.sender_role === "agent");
+        (handoff?.sender_role === "system" || handoff?.sender_role === "agent") &&
+        handoff.kind === "card" && isRecord(card) && card.type === "handover_notice";
       break;
+    }
     case "takeover_assist":
       valid = handoffEventAt != null && category === "takeover_assist" && replyMessageId == null && handoffMessageId == null;
       break;
-    case "repair_inquiry":
-      valid = noHandoff && (isQuestionRoomClosed(roomId, db)
-        ? reason === "case_closed_notice" && hasAgentReply && proposalId == null
+    case "repair_inquiry": {
+      const { closed, humanTakeover } = getQuestionRoomRepairState(roomId, db);
+      valid = noHandoff && (closed
+        ? !humanTakeover && reason === "case_closed_notice" && hasAgentReply && proposalId == null
         : reason !== "case_closed_notice" && replyMessageId == null &&
           (category === "repair_guidance" || category === "repair_referral"));
       break;
+    }
     default:
       throw new Error("逐问裁定终态无效");
   }
@@ -1585,29 +1624,25 @@ export function linkHumanReplyToQuestion(
       SELECT 1 FROM group_question_resolutions WHERE room_id = ? AND human_reply_message_id = ?
     `).get(roomId, humanReplyMessageId)) return null;
 
-    // 手动引用客户消息时固定目标，竞争失败后不转填其他问题。
-    const referencedCustomer = reply.reply_to_id == null ? undefined : db.prepare(`
-      SELECT id FROM group_messages WHERE id = ? AND room_id = ? AND sender_role = 'customer'
-    `).get(reply.reply_to_id, roomId);
-    const targetCustomerMessageId = input.targetCustomerMessageId ?? referencedCustomer?.id;
-    const beforeReply = "(m.created_at < ? OR (m.created_at = ? AND m.rowid < ?))";
-    const orderBound = [replyCreatedAt, replyCreatedAt, reply.rowid] as const;
-    const target = targetCustomerMessageId !== undefined
-      ? db.prepare(`
-          SELECT m.id AS customer_message_id FROM group_messages m
-          WHERE m.room_id = ? AND m.id = ? AND m.sender_role = 'customer' AND ${beforeReply}
-        `).get(roomId, targetCustomerMessageId, ...orderBound)
-      : db.prepare(`
-          SELECT q.customer_message_id
-          FROM group_question_resolutions q
-          JOIN group_messages m ON m.id = q.customer_message_id AND m.room_id = q.room_id
-          WHERE q.room_id = ?
-            AND ${beforeReply}
-            AND q.resolution_type IN ('knowledge_gap_handoff', 'explicit_handover', 'takeover_assist')
-            AND q.human_reply_message_id IS NULL
-          ORDER BY m.created_at DESC, m.rowid DESC
-          LIMIT 1
-        `).get(roomId, ...orderBound);
+    const explicitTarget = input.targetCustomerMessageId ?? undefined;
+    const quotedTarget = reply.reply_to_id;
+    if (quotedTarget !== null && explicitTarget !== undefined && explicitTarget !== quotedTarget) return null;
+
+    // 已有引用时固定目标；查不到有效目标或竞争失败都不转填其他问题。
+    const targetCustomerMessageId = explicitTarget ?? quotedTarget;
+    const target = db.prepare(`
+      SELECT q.customer_message_id
+      FROM group_question_resolutions q
+      JOIN group_messages m ON m.id = q.customer_message_id AND m.room_id = q.room_id
+      WHERE q.room_id = ? AND m.sender_role = 'customer'
+        AND (m.created_at < ? OR (m.created_at = ? AND m.rowid < ?))
+        AND q.human_reply_message_id IS NULL
+        ${targetCustomerMessageId === null ? "" : "AND m.id = ?"}
+        ${explicitTarget === undefined ? "AND q.resolution_type IN ('knowledge_gap_handoff', 'explicit_handover', 'takeover_assist')" : ""}
+      ORDER BY m.created_at DESC, m.rowid DESC
+      LIMIT 1
+    `).get(roomId, replyCreatedAt, replyCreatedAt, reply.rowid,
+      ...(targetCustomerMessageId === null ? [] : [targetCustomerMessageId]));
     if (!target) return null;
 
     const customerMessageId = String(target.customer_message_id);
