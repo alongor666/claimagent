@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { fixture } from "./v3-fixture.mjs";
 
-const app = await fixture({ experience: true });
+const app = await fixture({ experience: true, v5: true });
 const widths = [
   { width: 390, height: 844 },
   { width: 440, height: 956 },
@@ -39,7 +39,8 @@ try {
 
   for (const name of pages) {
     for (const viewport of widths) {
-      const page = await open("c02", name, viewport);
+      const seat = name === "v5-show.html" ? "manager" : "c02";
+      const page = await open(seat, name, viewport);
       const styles = await page.evaluate(() => {
         const root = getComputedStyle(document.documentElement);
         return {
@@ -91,7 +92,7 @@ try {
     await page.getByRole("button", { name: title, exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
-    assert.equal(await size(dialog.locator("#sheet-title")), 22, title);
+    assert.equal(await size(dialog.locator("#sheet-title")), 16, title);
     assert.ok(await dialog.evaluate(node => node.getBoundingClientRect().width <= innerWidth), title);
     await button(dialog, "关闭").click();
   }

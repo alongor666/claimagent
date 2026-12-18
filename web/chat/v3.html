@@ -11,25 +11,28 @@
   <link rel="stylesheet" href="evidence.css">
   <link rel="stylesheet" href="core/proposal-bar.css">
   <link rel="stylesheet" href="v3.css">
+  <link rel="stylesheet" href="claim-overlay.css">
 </head>
 <body class="desk">
-  <aside id="inbox" aria-label="我的服务群">
-    <div class="mast"><a href="./">‹ 演练中心</a><a href="v3-show.html">V3 路演 ↗</a></div>
-    <h1>我的服务群</h1>
-    <p id="identity">正在核对平台身份…</p>
-    <div id="filters" hidden>
-      <input id="find" type="search" placeholder="搜索群名或案件编号" aria-label="搜索群名或案件编号">
-      <select aria-label="筛选案件" id="filter"><option value="all">全部</option><option value="urgent">需优先处理</option><option value="unread">未读</option><option value="active">已入群</option><option value="new">接待中</option></select>
-    </div>
-    <nav id="rooms" aria-label="已分配的案件"></nav>
-    <p id="connection" role="status"></p>
-    <button id="quality" class="btn" hidden>服务质量与交接记录</button>
-    <button id="guide" class="btn">两分钟现场指令</button>
-    <button id="sync" class="btn">刷新分配</button>
-    <small>合成演练 · 请勿填写真实信息</small>
-  </aside>
-  <main id="mobile" class="phone" aria-label="专属理赔群"></main>
-  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  <div class="claim-role-shell">
+    <aside id="inbox" aria-label="我的服务群">
+      <div class="mast"><a href="./">‹ 演练中心</a><a href="v3-show.html">V3 路演 ↗</a></div>
+      <h1>我的服务群</h1>
+      <p id="identity">正在核对平台身份…</p>
+      <div id="filters" hidden>
+        <input id="find" type="search" placeholder="搜索群名或案件编号" aria-label="搜索群名或案件编号">
+        <select aria-label="筛选案件" id="filter"><option value="all">全部</option><option value="urgent">需优先处理</option><option value="unread">未读</option><option value="active">已入群</option><option value="new">接待中</option></select>
+      </div>
+      <nav id="rooms" aria-label="已分配的案件"></nav>
+      <p id="connection" role="status"></p>
+      <button id="quality" class="btn" hidden>服务质量与交接记录</button>
+      <button id="guide" class="btn">两分钟现场指令</button>
+      <button id="sync" class="btn">刷新分配</button>
+      <small>合成演练 · 请勿填写真实信息</small>
+    </aside>
+    <main id="mobile" class="phone" aria-label="专属理赔群"></main>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  </div>
   <p id="announcement" class="announcement" aria-live="polite"></p>
   <script type="module" src="mobile.js"></script>
 </body>
