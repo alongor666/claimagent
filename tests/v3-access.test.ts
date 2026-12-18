@@ -1099,12 +1099,20 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         await vi.waitFor(() => expect(group.listRoomQuestionResolutions(roomId).at(-1)?.resolutionType).toBe("repair_inquiry"));
         const { activeProposal } = await call(staff, endpoint + "/proposals", { token: adjusterToken });
         expect(activeProposal).toMatchObject({ category: "repair_guidance", bundledActions: [] });
+        const recap = async () => (await call("manager", "v3/quality?view=recap", { managerMode: "regular" })).repair;
+        const beforeMessages = (await call(client, endpoint, { token: customerToken })).messages;
+        const beforeRepair = await recap();
+        const blocked = await call(staff, endpoint + "/proposals/" + activeProposal.id + "/resolve",
+          { token: adjusterToken, status: 422, body: { action: "edit_send",
+            editedBody: "建议您前往示例甲号认证钣喷中心。您可以自主选择维修机构，不影响正常理赔赔付。" } });
+        expect(blocked.code).toBe("OB_REPAIR_REFERRAL_REQUIRES_APPROVAL");
+        expect((await call(client, endpoint, { token: customerToken })).messages).toEqual(beforeMessages);
+        expect(await recap()).toEqual(beforeRepair);
         const consent = await call(staff, endpoint + "/proposals/" + activeProposal.id + "/resolve",
           { token: adjusterToken, body: { action: "approve" } });
         expect(consent).toMatchObject({ sentMessageId: expect.any(String), executedBundledActions: [], skippedBundledActions: [] });
         const customer = await call(client, endpoint, { token: customerToken });
         expect(customer.messages.find((message: { id: string }) => message.id === consent.sentMessageId)?.body).toContain("核实是否有适配");
-        const recap = async () => (await call("manager", "v3/quality?view=recap", { managerMode: "regular" })).repair;
         expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 0, executedCount: 0, skippedCount: 0 });
 
         // 恢复旧版本实际会留下的空动作和跳过回执，复盘不得替历史虚构正式推修。
