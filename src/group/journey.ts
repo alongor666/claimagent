@@ -1470,6 +1470,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
   return {
     roomId, caseId: room.caseId, role,
     title: room.title || (run.packId ? v3Packs[run.packId].title : journeyScenarios[run.scenario].title),
+    ...(run.stopAfterIntakeConfirmation !== undefined && { v5Enabled: true, intakeStopEnabled: run.stopAfterIntakeConfirmation }),
     ...(run.intakeMaterials && { intakeMaterials: run.intakeMaterials }),
     ...(v5Adjuster && run.packId && { v5Profile: buildV5Profile(v5Adjuster, run.packId, run.report.collision, run.events) }),
     ...(repairPreparation && run.packId && { repairPreparation: {
@@ -1513,7 +1514,8 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
       workNotes: (run.workNotes ?? []).map(({ key, note, at }) => ({ key, note, at })),
     } : {}),
     handover: room.agentMode === "human_takeover",
-    assigned: has(run, "humanClaim") ? "专属理赔顾问" : null,
+    assigned: (run.stopAfterIntakeConfirmation !== undefined ? Boolean(run.claimedAdjuster) : has(run, "humanClaim"))
+      ? "专属理赔顾问" : null,
     feedback: feedbackStatus(run),
     reportLine: describeReport(run.report),
     events: visible.map(({ key, label, role, at, simulatedAt, round, simulatedBy }) => ({ key, label, role, at, simulatedAt, round, simulatedBy })),

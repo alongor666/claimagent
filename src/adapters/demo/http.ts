@@ -6,6 +6,7 @@ import { parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "..
 import { openCoreStores } from "../../core/ports";
 import { drainDueProactiveTriggers } from "../../core/proactive-worker";
 import { activeV3Batch } from "../../group/v3-access";
+import { authenticateManagerRequest } from "../../group/v3-manager";
 import { isActiveJourneyTrigger, reconcileProactiveTriggers } from "../../group/proactive-bridge";
 import { recoverV5Questions, scanWorkOrders, scanV3Services } from "../../group/journey";
 import { attachGroupRealtime } from "../../group/realtime";
@@ -36,6 +37,27 @@ export function mountDemoHttp(
   const chatStatic = express.static(path.join(process.cwd(), "web", "chat"));
   // 共享内核前端组件（待办优先级收件箱、提案栏等）挂在 <mount>/core，缺失会让 v3 页面模块加载 404
   const coreStatic = express.static(path.join(process.cwd(), "web", "core"));
+
+  const v5Pages = new Set(chatMounts.map(mount => mount + "/v5-show.html"));
+  // 在两个静态挂载前校验入口，编码路径和回退静态服务走相同门禁。
+  app.use(async (req, res, next) => {
+    let file: string;
+    try {
+      file = path.posix.normalize(decodeURIComponent(req.path).replace(/\\/g, "/")).toLowerCase();
+    } catch {
+      return next();
+    }
+    if (path.posix.basename(file) !== "v5-show.html") return next();
+    if (!v5Pages.has(file)) return void res.status(404).end();
+    if (req.method !== "GET" && req.method !== "HEAD") return void res.set("Allow", "GET, HEAD").status(405).end();
+    res.set({
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'",
+    });
+    const authorized = await authenticateManagerRequest(req, res, activeV3Batch, "mirror");
+    if (authorized) res.sendFile(path.join(process.cwd(), "web/chat/v5-show.html"), { cacheControl: false });
+  });
 
   for (const mount of chatMounts) {
     app.use((req, res, next) => {

@@ -13,6 +13,8 @@ const CATEGORY_LABEL = {
   handover: "人工接管",
   proactive_followup: "主动跟进",
   knowledge: "知识答疑",
+  takeover_assist: "接管后辅助",
+  repair_guidance: "维修办理指引",
 };
 
 function node(tag, className, text) {
@@ -31,6 +33,8 @@ export function renderProposalBar(container, options) {
     proposal,
     deliveryMode = "direct",
     allowSimulatedCallback = false,
+    allowPrefill = false,
+    onCopy,
     busy: externalBusy = false,
     editing = false,
     onResolve,
@@ -136,6 +140,19 @@ export function renderProposalBar(container, options) {
     approveBtn.dataset.proposalAction = "approve";
     approveBtn.onclick = () => runAction({ action: "approve", requestId: crypto.randomUUID() }, approveBtn);
     controls.append(approveBtn);
+  }
+
+  if (allowPrefill && deliveryMode === "direct" && proposal.status === "pending") {
+    const prefill = node("button", "proposal-btn proposal-btn--secondary", "回填并等待回执");
+    prefill.type = "button";
+    prefill.onclick = () => runAction({ action: "prefill", requestId: crypto.randomUUID() }, prefill);
+    controls.append(prefill);
+  }
+  if (typeof onCopy === "function") {
+    const copy = node("button", "proposal-btn proposal-btn--quiet", "复制建议");
+    copy.type = "button";
+    copy.onclick = () => onCopy(proposal.suggestedBody);
+    controls.append(copy);
   }
 
   if (editing && typeof onCancelEdit === "function") {

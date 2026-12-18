@@ -33,7 +33,7 @@ if (process.send && process.argv[2] === "--fixture") {
   await import("../src/server.ts");
 }
 
-export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false, vision = false } = {}) {
+export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false, vision = false, v5 = false } = {}) {
   assert(Number.isInteger(port) && port >= 0 && port <= 65535);
   assert(!simulate || ["customer", "adjuster"].includes(simulate));
   assert(!(improvement || scripts) || experience);
@@ -42,7 +42,7 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
   const platform = createServer((req, res) => {
     const id = /^demoSeat=([ca](?:0[1-9]|10)|manager|proposer|business|compliance|publisher|successor|other|simulator)$/.exec(req.headers.cookie || "")?.[1];
     if (!id) { res.writeHead(401).end(); return; }
-    if (id === "manager" && !experience) { res.writeHead(401).end(); return; }
+    if (id === "manager" && !experience && !v5) { res.writeHead(401).end(); return; }
     if (id.length > 3 && id !== "manager" && !scripts) { res.writeHead(401).end(); return; }
     const settled = id.length > 3 ? { id, organization: id === "other" ? "test-b" : "test-a",
       branchScope: { defaultBranch: "fixture" } } : {};
@@ -69,17 +69,19 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
     writeFileSync(join(dir, "mock"), "fixture");
     writeFileSync(join(dir, "seats.json"), JSON.stringify({
       session: { socketPath, path: "/identity", cookie: "demoSeat" }, batch: "fixture",
+      ...(v5 && { stopAfterIntakeConfirmation: true }),
       seats: seats.map(packId => ({ packId, customer: "c" + packId, adjuster: "a" + (shared ? "01" : packId), simulate })),
     }));
     const managerConfig = join(dir, "manager.json");
     const improvementConfig = join(dir, "improvement.json");
     const scriptConfig = join(dir, "scripts.json");
     const hash = value => createHash("sha256").update(value).digest("hex");
-    const managerAccess = names => writeFileSync(managerConfig, JSON.stringify({
+    const managerAccess = (names, packs = ["02", "03"]) => writeFileSync(managerConfig, JSON.stringify({
       batch: "fixture", session: { socketPath, path: "/identity", cookie: "demoSeat" },
       managerHashes: names.map(hash),
+      ...(v5 && names.includes("manager") && { mirrorAccess: { observerHashes: [hash("manager")], packs } }),
     }), { mode: 0o600 });
-    if (experience) managerAccess(["manager"]);
+    if (experience || v5) managerAccess(["manager"]);
     if (improvement) {
       const policy = JSON.stringify({ batch: "fixture", managerHash: hash("manager"),
         configuredByHash: hash("configuration"), reviewerHash: hash("reviewer"), expiresAt: Date.now() + 3_600_000 });
@@ -123,14 +125,14 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
     const start = () => fork(fileURLToPath(import.meta.url), ["--fixture", dir], {
       execArgv: ["--import", "tsx"],
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOST: "127.0.0.1", PORT: String(port),
-        ...(scripts ? { BASE_PATH: "/demos/claimagent" } : {}),
+        ...(scripts || v5 ? { BASE_PATH: "/demos/claimagent" } : {}),
         DB_PATH: scripts ? join(dir, "data", "rehearsal.db") : ":memory:",
         CLAIM_V3_CONFIG: join(dir, "seats.json"), CLAIM_KNOWLEDGE_MODEL: vision ? "deepseek-flash" : "fixture",
         ...(vision ? { CLAIM_VISION_DEMO: "1" } : {}),
         CLAIM_KNOWLEDGE_BASE: "https://model.invalid", CLAIM_KNOWLEDGE_KEY_FILE: join(dir, "mock"),
         CLAIM_KNOWLEDGE_AUTO_TOPICS: "拍摄", ...(experience ? {
           CLAIM_V3_EXPERIENCE_BATCH: "fixture", CLAIM_V3_MANAGER_CONFIG: managerConfig,
-        } : {}), ...(improvement ? { CLAIM_V3_IMPROVEMENT_CONFIG: improvementConfig } : {}),
+        } : {}), ...(v5 ? { CLAIM_V3_MANAGER_CONFIG: managerConfig } : {}), ...(improvement ? { CLAIM_V3_IMPROVEMENT_CONFIG: improvementConfig } : {}),
         ...(scripts ? { CLAIM_V3_SCRIPT_CONFIG: scriptConfig } : {}) },
     });
     const ready = async () => {
@@ -145,6 +147,7 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
     await ready();
     return {
       base, stop, revokeManager: () => managerAccess([]),
+      allowMirrorPacks: packs => managerAccess(["manager"], packs),
       revokeImprovement: () => writeFileSync(improvementConfig + ".review.json", "{}", { mode: 0o600 }),
       configureScripts, restoreScriptFiles,
       holdScriptFiles: () => {

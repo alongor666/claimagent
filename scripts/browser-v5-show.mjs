@@ -1,0 +1,249 @@
+// 两种挂载、三份独立平台会话和真实合成服务。此验收不连接外部业务系统。
+import assert from "node:assert/strict";
+import { setTimeout as wait } from "node:timers/promises";
+import { chromium } from "playwright";
+import { fixture, sampleAnswer } from "./v3-fixture.mjs";
+
+const app = await fixture({ v5: true });
+let browser;
+const proxy = { "x-claim-platform-mode": "regular" };
+const errors = [];
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const shown = (page, text) => page.getByText(text, { exact: false }).first().waitFor();
+const observerData = page => page.locator("#observation");
+const quality = "**/api/v3/quality?view=mirror&pack=**";
+const request = (page, base, target, options = {}) => page.request.get(base + target, {
+  headers: proxy, maxRedirects: 0, ...options,
+});
+
+async function session(base, who, width = 1440) {
+  const page = await browser.newPage({ viewport: { width, height: width < 600 ? 844 : 920 }, extraHTTPHeaders: proxy });
+  page.setDefaultTimeout(12_000);
+  page.on("pageerror", error => errors.push(error.message));
+  if (who) await page.context().addCookies([{ name: "demoSeat", value: who, url: base }]);
+  return page;
+}
+
+async function act(page, id, note, kind) {
+  const target = page.locator(`[data-action="${id}"]` + (kind ? `[data-document-kind="${kind}"]` : "")).first();
+  await target.click();
+  if (note) {
+    await page.locator("dialog textarea").fill(note);
+    await button(page, "提交").click();
+  }
+  await target.waitFor({ state: "hidden" });
+}
+
+async function waitCleared(page) {
+  await observerData(page).waitFor({ state: "hidden" });
+  assert.equal(await observerData(page).locator("*").count(), 0);
+}
+
+async function verifyMount(base, pack, full) {
+  const customer = await session(base, "c" + pack, 390);
+  const advisor = await session(base, "a" + pack, 430);
+  const observer = await session(base, "manager", full ? 1440 : 430);
+  const anonymous = await session(base, null);
+  const observedMethods = [];
+  observer.on("request", req => { if (req.url().startsWith(base)) observedMethods.push(req.method()); });
+  try {
+    assert.equal((await request(anonymous, base, "v5-show.html")).status(), 401);
+    assert.equal((await request(anonymous, base, "%765-show.html")).status(), 401);
+    assert.equal((await request(customer, base, "v5-show.html")).status(), 403);
+    assert.equal((await request(advisor, base, "api/v3/quality?view=mirror&pack=" + pack)).status(), 403);
+    const opened = await observer.goto(base + "v5-show.html");
+    assert.equal(opened.status(), 200);
+    const policy = opened.headers()["content-security-policy"];
+    assert.match(policy, /connect-src 'self'/);
+    assert.match(policy, /frame-src 'none'/);
+    assert.match(opened.headers()["cache-control"], /no-store/);
+    assert.equal(await observer.locator("iframe,input,textarea,form").count(), 0);
+    await observer.evaluate(() => {
+      window.cspBlocked = false;
+      window.addEventListener("securitypolicyviolation", event => {
+        if (event.violatedDirective === "img-src") window.cspBlocked = true;
+      });
+      const test = new Image();
+      test.src = "https://asset.invalid/test.png";
+      document.body.append(test);
+    });
+    await observer.waitForFunction(() => window.cspBlocked);
+    await customer.goto(base + "v3.html");
+    await advisor.goto(base + "v3.html");
+    await act(customer, "contacted");
+    await act(advisor, "groupCreated");
+    await act(customer, "joined");
+    await act(advisor, "firstReply", "我负责本案，下一步核对车辆和查勘安排。");
+    await observer.locator("#pack").selectOption(pack);
+    await button(observer, "同屏演练").click();
+    await observerData(observer).waitFor({ state: "visible" });
+    assert.equal(await observerData(observer).locator(".pane").count(), 2);
+
+    const suggestion = customer.locator(".suggestions button").filter({ hasText: "照片怎么拍" });
+    let customerPosts = 0;
+    customer.on("request", req => { if (req.method() === "POST" && req.url().endsWith("/talk")) customerPosts++; });
+    await suggestion.click();
+    assert.equal(await suggestion.getAttribute("aria-pressed"), "true");
+    assert.equal(customerPosts, 0);
+    await button(customer, "取消草稿").click();
+    assert.equal(await customer.locator("#mobile .composer-input").inputValue(), "");
+    await suggestion.click();
+    if (full) {
+      // 保留真实服务端写入，仅让浏览器丢失响应，随后按原请求号回查。
+      await customer.route("**/api/journeys/*/talk", async route => {
+        await route.fetch();
+        await route.abort();
+      }, { times: 1 });
+    }
+    await customer.locator("#mobile .send").click();
+    await shown(customer, "✅ 已发送");
+    await shown(customer, sampleAnswer);
+    const own = customer.locator(".message.mine").filter({ hasText: "照片怎么拍？" });
+    const ownId = await own.first().getAttribute("data-message-id");
+    assert.equal(await customer.locator(".v5-send-status").getAttribute("data-message-id"), ownId);
+    assert.equal(await customer.locator(`.messages [data-message-id="${ownId}"]`).count(), 1);
+    const reply = customer.locator(".message").filter({ hasText: sampleAnswer }).first();
+    const replyId = await reply.getAttribute("data-message-id");
+    assert.ok(replyId);
+    await reply.locator(".message-feedback").click();
+    await customer.locator("dialog select").selectOption("up");
+    const literal = "<img> 合成评价";
+    await customer.getByRole("textbox", { name: "独立评论" }).fill(literal);
+    await button(customer, "保存逐条评价").click();
+    await shown(customer, "已赞 · 修改评价");
+    await observer.locator(`[data-message-id="${replyId}"]`).first().waitFor();
+    const comment = observer.locator(`[data-message-id="${replyId}"]`).first().getByText(literal, { exact: false });
+    await comment.waitFor();
+    assert.equal(await comment.locator("img").count(), 0);
+    assert.equal(await advisor.locator(`[data-message-id="${replyId}"]`).count(), 1);
+
+    await act(customer, "self");
+    await act(customer, "photo");
+    if (pack === "02") await act(customer, "rephoto");
+    await customer.locator('[data-action="submitIntakeDocs"]').first().waitFor({ timeout: 20000 });
+    for (const kind of ["driver_license", "vehicle_license"]) {
+      await act(customer, "submitIntakeDocs", undefined, kind);
+      await act(advisor, "verifyIntakeDocs", undefined, kind);
+    }
+    await customer.locator(".stage-label").filter({ hasText: "收单确认（材料齐备待定损）" }).waitFor();
+    assert.equal(await advisor.locator('[data-action="plan"]').count(), 0);
+    await observerData(observer).getByText("收单确认（材料齐备待定损）", { exact: true }).first().waitFor();
+    const image = observerData(observer).locator("img[data-media-id]").first();
+    await image.waitFor();
+    assert.match(await image.getAttribute("src"), /^blob:/);
+    const mediaId = await image.getAttribute("data-media-id");
+    const media = await request(observer, base, "api/v3/mirror/media/" + mediaId + "?pack=" + pack);
+    assert.equal(media.status(), 200);
+    assert.equal(media.headers()["x-content-type-options"], "nosniff");
+    assert.match(media.headers()["cache-control"], /no-store/);
+    assert.equal((await request(observer, base, "api/v3/mirror/media/" + mediaId + "?pack=01")).status(), 403);
+
+    if (full) {
+      await customer.locator("#mobile .composer-input").fill("4S 店喷漆能按原厂件全额报销吗？");
+      await customer.locator("#mobile .send").click();
+      await shown(customer, "知识不足");
+      await act(advisor, "humanClaim");
+      await advisor.locator(".proposal-panel > summary").click();
+      const writes = [];
+      advisor.on("request", req => { if (req.method() === "POST") writes.push(req.url()); });
+      const copy = button(advisor, "复制建议");
+      await copy.click();
+      assert.equal(writes.length, 0);
+      await button(advisor, "载入微调").click();
+      await advisor.locator("#mobile .composer-input").fill("我已接手，下一步核对维修范围与办理材料。");
+      const receiptRead = advisor.waitForRequest(req => req.method() === "GET" && req.url().includes("proposals?proposalId="));
+      await advisor.route("**/api/journeys/*/actions", async route => {
+        await route.fetch();
+        await route.abort();
+      }, { times: 1 });
+      await advisor.locator("#mobile .send").click();
+      await receiptRead;
+      await shown(advisor, "✅ 已发送");
+      await shown(customer, "下一步核对维修范围与办理材料");
+      // 接管后的新提案从同一个办案页编辑、回填和核对实际回调回执。
+      await customer.locator("#mobile .composer-input").fill("接下来怎么核对材料？");
+      await customer.locator("#mobile .send").click();
+      const proposalPanel = advisor.locator(".proposal-panel");
+      const head = proposalPanel.locator(":scope > summary");
+      await head.waitFor();
+      if (!await proposalPanel.evaluate(panel => panel.open)) await head.click();
+      await button(advisor, "载入微调").click();
+      await advisor.locator("#mobile .composer-input").fill("我会核对本案材料清单，再向您反馈需要补交的资料。");
+      await button(advisor, "回填并等待回执").click();
+      await button(advisor, "确认演练回执").waitFor();
+      assert.equal(await advisor.locator("#mobile .composer-input").inputValue(), "");
+      const callbackRead = advisor.waitForRequest(req => req.method() === "GET" && req.url().includes("proposals?proposalId="));
+      await advisor.route("**/api/journeys/*/actions", async route => {
+        await route.fetch();
+        await route.abort();
+      }, { times: 1 });
+      await button(advisor, "确认演练回执").click();
+      await callbackRead;
+      await shown(customer, "再向您反馈需要补交的资料");
+
+    }
+    await button(observer, "实时复盘").click();
+    await observerData(observer).getByRole("heading", { name: "首次有效回应平均耗时" }).waitFor();
+    assert.equal(await observerData(observer).locator(".recap > .panel").count(), 12);
+    await button(observer, "同屏演练").click();
+    await observerData(observer).locator("img").first().waitFor();
+    const src = await observerData(observer).locator("img").first().getAttribute("src");
+    await observer.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitCleared(observer);
+    assert.equal(await observer.evaluate(async url => fetch(url).then(() => true, () => false), src), false);
+    await observer.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await observerData(observer).waitFor({ state: "visible" });
+
+    if (full) {
+      for (const status of [401, 403, 503]) {
+        const reject = route => route.fulfill({ status, contentType: "application/json", body: "{}" });
+        await observer.route(quality, reject, { times: 1 });
+        await waitCleared(observer);
+        await observer.unroute(quality, reject);
+        await button(observer, "同屏演练").click();
+        await observerData(observer).waitFor({ state: "visible" });
+      }
+      let delayed;
+      const started = new Promise(resolve => { delayed = resolve; });
+      const slow = async route => {
+        delayed();
+        const response = await route.fetch();
+        await wait(3200);
+        await route.fulfill({ response }).catch(() => {});
+      };
+      await observer.route(quality, slow, { times: 1 });
+      await started;
+      await waitCleared(observer);
+      await wait(3300);
+      assert.equal(await observerData(observer).locator("*").count(), 0);
+      await observer.unroute(quality, slow);
+      await button(observer, "同屏演练").click();
+      await observerData(observer).waitFor({ state: "visible" });
+      app.allowMirrorPacks(["03"]);
+    } else {
+      app.revokeManager();
+    }
+    await waitCleared(observer);
+    assert.equal((await request(observer, base, "api/v3/mirror/media/" + mediaId + "?pack=" + pack)).status(), 403);
+    assert.ok(observedMethods.length > 0 && observedMethods.every(method => method === "GET"));
+    console.log(`${new URL(base).pathname} · ${pack} 组合成办理、评价、复盘、媒体校验与撤权清屏通过`);
+  } finally {
+    await Promise.all([customer, advisor, observer, anonymous].map(page => page.context().close()));
+  }
+}
+
+try {
+  browser = await chromium.launch({ headless: true });
+  await verifyMount(app.base, "02", true);
+  await verifyMount(new URL("/demos/claimagent/chat/", app.base).href, "03", false);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  await app.stop();
+}
