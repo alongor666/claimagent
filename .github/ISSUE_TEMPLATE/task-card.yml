@@ -52,7 +52,7 @@ body:
       label: 验收标准
       description: 可验证判据（命令 + 预期输出），至少覆盖正常、拒绝、边界
       placeholder: |
-        - [ ] npm test 通过，新增 3 个用例
+        - [ ] bun run test 通过，新增 3 个用例
         - [ ] 页面可点开，决策卡片显示规则 ID
     validations:
       required: true

@@ -169,8 +169,8 @@ const selfServiceEligible =
 
 ## 构建、线上运行与回滚取证
 
-1. **正式构件隔离证据**：`npm run build:formal` 与 `tests/core-ports-and-isolation.test.ts` 验证正式构件入口白名单和隔离。
-2. **本地演练构建和自动化证据**：`npm run check`、治理与脱敏门禁、以 `esbuild` 构建 `dist/server.cjs`，用 `node scripts/browser-v5-show.mjs` 分别核验 `CHAT_BASE_PATH=/demos/chat` 和 `BASE_PATH=/demos/claimagent`。回归 V3 桌面、旧旅程和 `browser-v4-show.mjs`。V4 现场互动模式与完整音轨、媒体和时轴证据分列，缺媒体则留下完整媒体验证缺口。
+1. **正式构件隔离证据**：`bun run build:formal` 与 `tests/core-ports-and-isolation.test.ts` 验证正式构件入口白名单和隔离。
+2. **本地演练构建和自动化证据**：`bun run check`、治理与脱敏门禁、以 `esbuild` 构建 `dist/server.cjs`，用 `node scripts/browser-v5-show.mjs` 分别核验 `CHAT_BASE_PATH=/demos/chat` 和 `BASE_PATH=/demos/claimagent`。回归 V3 桌面、旧旅程和 `browser-v4-show.mjs`。V4 现场互动模式与完整音轨、媒体和时轴证据分列，缺媒体则留下完整媒体验证缺口。
 3. **部署后线上证据**：授权发布后按真实入口由三独立会话实跑。记录版本、启动态、合成批次、匿名席位、房间/案号/资料包、代演标志、请求号、消息/事件编号、墙钟、观察呈现、撤权和清屏时点，以及独立复算与未登录/越权结果。影像预检分别签收预设演练、模型反光、模型清晰、不确定、调用失败。只有实测的同版本线上路径可标「部署后已验证」。
 
 发布批次按[理赔流程签收按批次选用](#理赔流程签收按批次选用)登记适用范围。涉及发消息、补拍、转人工、反馈承诺或其同案展示时，须按[发消息规范与发布签收](#发消息规范与发布签收)和[补拍、转人工与反馈承诺发布签收](#补拍转人工与反馈承诺发布签收)登记适用证据。
