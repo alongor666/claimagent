@@ -50,6 +50,19 @@ describe("合成客户需求", () => {
     expect(identifyCustomerNeeds(message)).toEqual({ labels: risks, risks, reviewRequired: risks.length > 0 });
   });
 
+  it.each([
+    ["能不能今天来勘查？", ["inspection"]],
+    ["昨天答应给我回电话，这会儿还没人回我。", ["follow_up"]],
+    ["可不可以给我发补件清单？", ["materials"]],
+    ["上门勘查能预约到明天下午吗？还要给我哪份补件清单？", ["materials", "inspection"]],
+    ["请别安排勘查，我还在路上。", []],
+    ["不用给我发补件清单，我手上有了。", []],
+    ["还没收到短信，晚点再说。", []],
+    ["约好的回电已经收到了，谢谢。", []],
+  ])("识别合成普通诉求：%s", (message, labels) => {
+    expect(identifyCustomerNeeds(message)).toEqual({ labels, risks: [], reviewRequired: false });
+  });
+
   it("窄化新增服务表达以排除无关的短信和电话陈述", () => {
     expect(identifyCustomerNeeds("怎么还没收到短信？等到现在也没看见他。").labels).toEqual([]);
     expect(identifyCustomerNeeds("明天可以自己选钣金厂吗？").labels).toEqual(["repair"]);

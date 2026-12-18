@@ -9,6 +9,17 @@ const servicePatterns = {
   follow_up: /回访|约[的定]|跟进|催办|还没回[复应]|联系我|等到现在(?:连)?(?:电话|消息|回复)(?:都|也)?(?:没|未)(?:响|到|收到)/,
 };
 
+type ServiceNeed = keyof typeof servicePatterns;
+
+// 新增的名词叫法仍需同一分句有求助或询问信号。
+const requestedServiceTerms: Partial<Record<ServiceNeed, RegExp>> = {
+  materials: /补件(?:的)?(?:清单|列表|目录)/g,
+  inspection: /勘查/g,
+};
+const serviceDenial = /(?:无需|不用|不必|不要|不需要|别|没必要)(?:再)?(?:先|给我|给我们|发|提供|看|查|预约|约|安排|派人|来|上门|现场|做|一份){0,5}$/;
+// 等待中的回电或答复本身就是跟进诉求，客户不一定用问句。
+const replyPending = /(?:还|仍(?:然)?|一直|至今|到现在)(?:都|也)?(?:没(?:有)?(?:人)?|未)(?:给(?:我们|我))?(?:回(?:我|我们|话|消息|电话|电|复)|答复|回应)/;
+
 const riskPatterns = {
   complaint: /投诉|举报|监管介入|(?:向|找|联系)(?:当地|本地|属地)?(?:(?:金融|保险)?监管(?:部门|机构|机关|总局|分局|局)|(?:国家)?金融监督管理总局)(?:申诉|反映)/g,
   handoff: /转(?:接)?人工|找人工|人工(?:客服|坐席|处理|服务)|(?:接(?:通)?|转(?:接)?|换(?:成)?|找)(?:一?个)?(?:活人|真人)|真人客服|找顾问|找理赔员|找经理|让.{0,5}(顾问|理赔员).{0,5}(联系|回电)|(?:让|请|叫|安排)(?:你们(?:的)?)?(?:一?[位名个])?(?:真人(?:客服|顾问)?|活人)(?:给(?:我们|我))?(?:(?:回(?:个)?(?:电话|电)|[打拨](?:个)?电话)(?:给(?:我们|我))?|联系(?:我们|我)?|(?:帮(?:忙|我们|我))?(?:来)?接手)/g,
@@ -16,8 +27,8 @@ const riskPatterns = {
 
 const riskOrder = ["complaint", "injury", "handoff"] as const;
 type Risk = typeof riskOrder[number];
-export type CustomerNeed = keyof typeof servicePatterns | Risk;
-export const customerNeedsRuleVersion = 4;
+export type CustomerNeed = ServiceNeed | Risk;
+export const customerNeedsRuleVersion = 5;
 
 export const customerNeeds = [
   ...Object.keys(servicePatterns), ...riskOrder,
@@ -28,11 +39,11 @@ const riskDenial = /(?:不是要|不用|不必|无需|别|没人|无人|无|(?:�
 const doubleNegation = /(?:不是|并非|不能|不得)$/;
 const complaintReferral = /(?:保险监管部门|管[^，,。！？!?]{0,8}保险的部门)[^，,。！？!?]{0,10}(?:电话|联系方式)[^。！？!?；;\n]{0,18}我(?:们)?(?:想|要|准备)(?:向.{0,6})?反映/;
 
-function hasAffirmedRisk(clause: string, pattern: RegExp): boolean {
-  // 否定只约束它所修饰的风险词。同一分句中的其他风险继续独立核对。
+function hasAffirmedMatch(clause: string, pattern: RegExp, denialPattern: RegExp): boolean {
+  // 每项线索按邻近的否定判断。
   for (const match of clause.matchAll(pattern)) {
     const before = clause.slice(0, match.index).trimEnd();
-    const denial = riskDenial.exec(before);
+    const denial = denialPattern.exec(before);
     if (denial && !doubleNegation.test(before.slice(0, denial.index))) continue;
     return true;
   }
@@ -45,12 +56,15 @@ export function identifyCustomerNeeds(text: string): { labels: CustomerNeed[]; r
   const injury = classifyCustomerInjury(normalized);
   const risks = riskOrder.filter(risk => risk === "injury"
     ? injury === "affirmed"
-    : clauses.some(clause => hasAffirmedRisk(clause, riskPatterns[risk]))
+    : clauses.some(clause => hasAffirmedMatch(clause, riskPatterns[risk], riskDenial))
       || (risk === "complaint" && complaintReferral.test(normalized)));
   const requestedText = clauses.filter(clause => request.test(clause));
-  const labels = (Object.keys(servicePatterns) as (keyof typeof servicePatterns)[]).filter(label =>
-    requestedText.some(clause => servicePatterns[label].test(clause)),
-  );
+  const labels = (Object.keys(servicePatterns) as ServiceNeed[]).filter(label => {
+    const alternate = requestedServiceTerms[label];
+    return requestedText.some(clause => servicePatterns[label].test(clause)
+      || (alternate && hasAffirmedMatch(clause, alternate, serviceDenial)))
+      || (label === "follow_up" && clauses.some(clause => replyPending.test(clause)));
+  });
   return { labels: [...labels, ...risks], risks, reviewRequired: risks.length > 0 || injury === "possible" };
 }
 

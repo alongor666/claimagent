@@ -584,7 +584,7 @@ describe("实时管理视图", () => {
       const store = appStore.getDb();
       const firstObservation = store.prepare(`SELECT event_id, payload_json FROM domain_events
         WHERE room_id = ? AND type = 'v3-experience.observation'`).get(room.roomId) as { event_id: string; payload_json: string };
-      expect(JSON.parse(firstObservation.payload_json)).toEqual({ labels: ["progress", "materials"], ruleVersion: 4 });
+      expect(JSON.parse(firstObservation.payload_json)).toEqual({ labels: ["progress", "materials"], ruleVersion: 5 });
       store.prepare("UPDATE domain_events SET payload_json = json_remove(payload_json, '$.ruleVersion') WHERE event_id = ?")
         .run(firstObservation.event_id);
       await call("c01", journey + "/talk", { token: customer, body });
@@ -619,7 +619,10 @@ describe("实时管理视图", () => {
       const afterRetry = await report();
       expect(received.experience.totals.feedbackRead).toEqual({ numerator: 1, denominator: 1 });
       expect(afterRetry.experience).toEqual(received.experience);
-      const subjects = ["发票在哪里上传？", "赔款什么时候到账？", "好的，谢谢", "还缺哪些资料？", "请转人工", "查勘什么时候到？", "已经收到，谢谢"];
+      const subjects = [
+        "发票在哪里上传？", "赔款什么时候到账？", "好的，谢谢", "可不可以给我发补件清单？",
+        "请转人工", "能不能今天来勘查？", "昨天答应给我回电话，这会儿还没人回我。",
+      ];
       for (const [offset, text] of subjects.entries()) {
         const group = demo[offset + 1];
         const { rooms: [seat] } = await call(group.customer, "v3/rooms");
@@ -632,7 +635,11 @@ describe("实时管理视图", () => {
       const tenCases = (await report()).experience;
       expect(tenCases.cases.map((row: { observed: number }) => row.observed)).toEqual([3, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
       expect(tenCases.totals.observationCoverage).toEqual({ numerator: 8, denominator: 10 });
-      expect(tenCases.totals.needs).toContainEqual({ label: "补传材料", numerator: 3, denominator: 8 });
+      expect(tenCases.totals.needs).toEqual(expect.arrayContaining([
+        { label: "补传材料", numerator: 3, denominator: 8 },
+        { label: "查勘与定损", numerator: 1, denominator: 8 },
+        { label: "联系与跟进", numerator: 1, denominator: 8 },
+      ]));
       access(batch, []);
       await call(codename, route, { ...normal, status: 403 });
       access(batch, [codename]);
