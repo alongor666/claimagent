@@ -11,8 +11,13 @@ python3 -B scripts/kb/handbook_captions_merge.py --handbook /path/to/local/inbox
 python3 -B scripts/kb/rag_build.py --inbox /path/to/local/inbox --index /path/to/local/index.json
 python3 -B scripts/kb/rag_query.py '示例查询' --index /path/to/local/index.json --original-only
 python3 -B scripts/kb/rag_eval.py --index /path/to/local/index.json --cases /path/to/local/cases.json
+python3 -B scripts/kb/regs_to_md.py --self-test
+python3 -B scripts/kb/regs_to_md.py --pdf /path/to/reg.pdf --out /path/to/local/out.md \
+  --title 文档标题 --overview-file /path/to/overview.md --caption-file /path/to/caption.md
 ```
 
 附有导读与图注的输出建议在独立目录重转、对账和合并，再替换派生产物。PDF 转换输出可提取文字；页内的图示仍需逐页核对。配图脚本的 `--check` 在检测到补注变化或缺失时返回非零；`--anchors` 可传入本地 JSON，键为图名，值为正文中唯一的上文锚点。
 
 索引保留文档类型、来源层及行号。评测输入包含题量与通过率，以及每题的 `id`、`question`、`evidence` 和 `answer_required`。`evidence` 每项声明来源路径前缀和必须同时命中的文本模式。`first_evidence` 可约束首条必须覆盖的证据，`critical` 标记必过题。提供 `--answers` 后会评估实际答案，该文件为题号到答案文本的映射。题库、原始材料、派生产物及本地检索索引在内部环境维护。
+
+`regs_to_md.py` 将 PDF 文本层转成导读、原文正文、配图说明三层 Markdown。可选的导读和配图说明由参数指定的本地文件提供。正文保留提取出的非空行和数字行，同行条号与条文保留为可引用正文。转换器校验正文后才写入新文件，已有输出路径会被拒绝，含悬空符号链接。没有文本层的文件返回非零。使用输出前逐页核对阅读顺序、表格、图示和扫描区域。主题表维护见[知识主题表](../../docs/18-knowledge-topic-table.md)。
