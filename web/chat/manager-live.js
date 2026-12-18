@@ -120,20 +120,22 @@ function render(response) {
   setText("observed", "服务端观察至 " + time(asOf) + "（北京时间） · " + cases.length + " 个合成演练群");
   byId("observed").dateTime = new Date(asOf).toISOString();
   const measures = [
-    ["60 秒内有效回应", metric(totals.response)],
-    ["按约发送反馈", metric(totals.promise)],
-    ["按时发送到期升级", metric(totals.escalation)],
+    ["60 秒内有效回应", metric(totals.response), totals.response.eligible],
+    ["按约发送反馈", metric(totals.promise), totals.promise.eligible],
+    ["按时发送到期升级", metric(totals.escalation), totals.escalation.eligible],
   ];
   if (response.experience) {
     const evidence = response.experience.totals;
-    measures.push(["客户观察覆盖", experienceRate(evidence.observationCoverage)],
-      ["客户逐条已读", experienceRate(evidence.feedbackRead)],
-      ["邀评触达", experienceRate(evidence.invitationDelivery)],
-      ["邀评后评分", experienceRate(evidence.invitedRating)]);
+    for (const [label, rate] of [
+      ["客户观察覆盖", evidence.observationCoverage],
+      ["客户逐条已读", evidence.feedbackRead],
+      ["邀评触达", evidence.invitationDelivery],
+      ["邀评后评分", evidence.invitedRating],
+    ]) measures.push([label, experienceRate(rate), rate.denominator]);
   }
-  byId("measures").replaceChildren(...measures.map(([name, value]) => {
+  byId("measures").replaceChildren(...measures.map(([name, value, eligible]) => {
     const card = el("article");
-    card.append(el("span", "", name), el("strong", "", value));
+    card.append(el("span", "", name), el("strong", eligible ? "" : "measure-empty", value));
     return card;
   }));
 
