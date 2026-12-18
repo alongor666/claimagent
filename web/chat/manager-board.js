@@ -78,6 +78,8 @@ function mountBoard() {
         clear("登录已失效。请重新登录平台后查看。");
       } else if (response.status === 403) {
         clear("当前会话无权查看管理案件。");
+        // Script and remediation workspace permissions are checked separately.
+        workspace.hidden = false;
       } else if (!response.ok) {
         clear("管理数据暂不可用。");
       } else {

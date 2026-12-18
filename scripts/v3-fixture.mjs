@@ -54,7 +54,7 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
       entered();
       await hold;
     }
-    const settled = id.length > 3 ? { id, organization: id === "other" ? "test-b" : "test-a",
+    const settled = id.length > 3 || liveStage ? { id, organization: id === "other" ? "test-b" : "test-a",
       branchScope: { defaultBranch: "fixture" } } : {};
     res.end(JSON.stringify({ success: true, data: { username: id, tokenType: id === "simulator" ? "experience" : "session",
       mustChangePassword: false, ...settled } }));

@@ -90,13 +90,15 @@ function mirrorGrant(access: Access) {
 }
 
 export async function authenticateManagerRequest(req: Request, res: Response,
-  getBatch: () => string | undefined, mode: "manager" | "mirror") {
+  getBatch: () => string | undefined, mode: "manager" | "mirror", dedicatedMirrorResource = false) {
   const unavailable = () => {
     res.status(403).json({ error: "当前会话无法查看实时管理数据" });
     return null;
   };
   const bind = process.env.HOST ?? "127.0.0.1";
-  if (!["127.0.0.1", "::1"].includes(bind) || req.headers["x-claim-platform-mode"] !== "regular") return unavailable();
+  const platformMode = req.headers["x-claim-platform-mode"];
+  const allowUnsetMode = dedicatedMirrorResource && mode === "mirror" && platformMode === undefined;
+  if (!["127.0.0.1", "::1"].includes(bind) || (platformMode !== "regular" && !allowUnsetMode)) return unavailable();
   const batch = getBatch();
   const path = process.env.CLAIM_V3_MANAGER_CONFIG;
   const access = readAccess(path, batch);

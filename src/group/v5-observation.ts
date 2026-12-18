@@ -71,7 +71,7 @@ function recordFor({ roomId, packId }: ObservationRoom, asOf: number) {
     blocked: v5PrivateTextCheck(roomId) };
 }
 
-export function buildMirrorProjection(input: ObservationRoom, batch: string, actor: string, asOf: number) {
+export function buildMirrorProjection(input: ObservationRoom, batch: string, actor: string, asOf: number, archived = false) {
   const { roomId, packId } = input;
   const data = recordFor(input, asOf);
   const { room, journey, feedback, messages, first, blocked } = data;
@@ -79,8 +79,9 @@ export function buildMirrorProjection(input: ObservationRoom, batch: string, act
   const feedbackByMessage = new Map(feedback.map(item => [item.messageId, item]));
   const mediaCache = new Map<string, boolean>();
   const timeline = messages.filter(message => Object.hasOwn(displayNames, message.senderRole)).map(message => {
-    const disclosure = disclose(blocked, message.body, message.createdAt, asOf);
-    const ids: unknown = JSON.parse(message.media);
+    const disclosure = archived ? { text: null, redactedReason: "retention_expired" as const }
+      : disclose(blocked, message.body, message.createdAt, asOf);
+    const ids: unknown = archived ? [] : JSON.parse(message.media);
     const mediaIds = visibleAt(message.createdAt, asOf) && Array.isArray(ids) ? ids.filter((id): id is string => {
       if (typeof id !== "string") return false;
       if (!mediaCache.has(id)) mediaCache.set(id, Boolean(isMirrorReadableMedia(roomId, id, asOf)));
@@ -91,7 +92,7 @@ export function buildMirrorProjection(input: ObservationRoom, batch: string, act
       senderDisplayName: safeText(blocked, displayNames[message.senderRole], 80), senderStandIn: sourceOf(message.source),
       kind: message.kind, body: disclosure.text, mediaIds, createdAt: message.createdAt,
       ...(disclosure.redactedReason && { redactedReason: disclosure.redactedReason }),
-      feedback: review ? publicMessageFeedback(review, asOf, blocked) : null };
+      feedback: review && !archived ? publicMessageFeedback(review, asOf, blocked) : null };
   });
   const pending = [...data.questions].reverse().find(question => question.resolutionType === "pending");
   const humanAt = first("human");
@@ -135,12 +136,13 @@ export function buildMirrorProjection(input: ObservationRoom, batch: string, act
     intakeConfirmed: progress.intakeConfirmed, intakeConfirmedAt: intake?.confirmation?.at ?? null,
     signature: stableJsonSha256({ batch, actor, roomId }),
     customerPane: { displayName: safeText(blocked, displayNames.customer, 80), messages: timeline, timer, progress },
-    staffPane: { displayName: displayNames.adjuster, messages: timeline, timer, progress, internalHints, proposals,
+    staffPane: { displayName: displayNames.adjuster, messages: timeline, timer, progress,
+      internalHints: archived ? [] : internalHints, proposals: archived ? [] : proposals,
       ananStatus: journey.claimedAdjuster || room.agentMode === "human_takeover" ? "takeover" : timer.mode,
       caseSummary: { caseId: room.caseId, scenario: journey.scenario, collision: journey.report.collision },
-      profileSummary: buildV5Profile(room, packId, journey.report.collision, journey.events).map(item => ({
+      profileSummary: archived ? [] : buildV5Profile(room, packId, journey.report.collision, journey.events).map(item => ({
         ...item, value: safeText(blocked, item.value, 200) ?? "待核实",
-      })), repairPrep,
+      })), repairPrep: archived ? null : repairPrep,
     },
   };
 }

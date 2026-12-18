@@ -243,6 +243,7 @@
   border: 1px solid var(--frame-line);
   border-radius: .55rem;
   background: #f8fbfb;
+  font-size: var(--ca-body, 1rem);
 }
 
 .claim-message--sent .claim-bubble {

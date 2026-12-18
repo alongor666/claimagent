@@ -61,10 +61,17 @@ export async function resolveIdentity(config: PlatformSession, cookies?: string,
   return identity && (!requireReady || identity.mustChangePassword === false) ? identity.username : null;
 }
 
+const present = (value: unknown): value is string =>
+  typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= 128;
+
+export async function resolveProjectIdentity(config: PlatformSession, cookies?: string) {
+  const identity = await platformIdentity(config, cookies);
+  if (!identity || identity.mustChangePassword !== false || !present(identity.id)) return null;
+  return { subject: identity.id, username: identity.username };
+}
+
 export async function resolveCaseIdentity(config: PlatformSession, cookies?: string) {
   const identity = await platformIdentity(config, cookies);
-  const present = (value: unknown): value is string =>
-    typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= 128;
   if (!identity || identity.mustChangePassword !== false || !present(identity.id) ||
       !present(identity.organization) || !present(identity.branchScope?.defaultBranch)) return null;
   return { subject: identity.id, organization: identity.organization, branch: identity.branchScope.defaultBranch };

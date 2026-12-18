@@ -659,10 +659,11 @@ function applyPromise(roomId: string, role: GroupRole, input: Record<string, unk
       const seconds = input.seconds;
       if (seconds !== 60 && seconds !== 120 && seconds !== 300) return reject(400, "请选择演练反馈时间");
       const dueAt = now + seconds * 1000;
-      post(room, role, `我会在北京时间 ${dueTime(dueAt)} 前主动向您反馈进展，您不用反复询问。`, requestId);
+      const sent = post(room, role, `我会在北京时间 ${dueTime(dueAt)} 前主动向您反馈进展，您不用反复询问。`, requestId);
       promises.push({
         dueAt,
         promisedAt: now,
+        promiseMessageId: sent.messageId,
         ...(adapterFingerprint === undefined ? {} : { adapterRequest: { id: requestId, fingerprint: adapterFingerprint } }),
       });
       save(roomId, run);
@@ -683,6 +684,7 @@ function applyPromise(roomId: string, role: GroupRole, input: Record<string, unk
         pending.promisedAt !== undefined && run.standIn !== "adjuster"
           ? { promisedAt: pending.promisedAt, dueAt: pending.dueAt, sentAt: now } : undefined);
       pending.sentAt = now;
+      pending.feedbackMessageId = sent?.id;
       remindOverdue(roomId, promises, now);
     }
     save(roomId, run);
@@ -1558,10 +1560,10 @@ export function journeyQualitySnapshot(roomId: string) {
 }
 
 // 管理者仅取得结构化事件和固定岗位字段，无需载入群消息、工作备注和知识。
-export function journeyManagerSnapshot(roomId: string, packId: string, asOf: number) {
+export function journeyManagerSnapshot(roomId: string, packId: string, asOf: number, liveStage = false) {
   const run = getJourney(roomId);
   if (!run?.packId || run.packId !== packId) return reject(404, "未找到指定演练");
-  const timeline = run.events.map(({ key, at, role, simulatedBy, round }) => {
+  const timeline = run.events.map(({ key, at, role, simulatedBy, round, requestId }) => {
     if (!Object.hasOwn(events, key) || !Number.isSafeInteger(at) || at < 0 || at > asOf ||
         !["customer", "adjuster", "agent", "system"].includes(role) ||
         (simulatedBy !== undefined && !["后台模拟", "客户代演", "顾问代演"].includes(simulatedBy)) ||
@@ -1570,7 +1572,8 @@ export function journeyManagerSnapshot(roomId: string, packId: string, asOf: num
     }
     const label = key === "photoCheck" && run.visionPrecheck?.source === "deepseek-flash"
       ? "DeepSeek Flash 影像预检：近照反光，仅补一张" : events[key as EventKey];
-    return { key, at, role, simulatedBy, round, label };
+    return { key, at, role, simulatedBy, round, label,
+      ...(liveStage && requestId && /^[a-f0-9-]{36}$/i.test(requestId) ? { eventId: requestId } : {}) };
   });
   const workOrders = projectWorkOrders(run, asOf)
     .filter(node => node.startedAt !== null || node.completedAt !== null)
@@ -1579,7 +1582,8 @@ export function journeyManagerSnapshot(roomId: string, packId: string, asOf: num
     }));
   return {
     events: timeline, standIn: run.standIn, escalations: run.escalations ?? [],
-    promises: (run.promises ?? []).map(({ adapterRequest: _adapterRequest, ...promise }) => promise),
+    promises: (run.promises ?? []).map(({ adapterRequest: _adapterRequest, promiseMessageId, feedbackMessageId, ...promise }) =>
+      liveStage ? { ...promise, promiseMessageId, receiptId: feedbackMessageId } : promise),
     ratings: readRatings(roomId),
     feedback: feedbackStatus(run), workOrders,
   };

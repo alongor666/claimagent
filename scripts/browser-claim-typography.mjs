@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { fixture } from "./v3-fixture.mjs";
 
-const app = await fixture({ experience: true, v5: true });
+const app = await fixture({ experience: true, v5: true, liveStage: true });
 const widths = [
   { width: 390, height: 844 },
   { width: 440, height: 956 },
@@ -39,7 +39,7 @@ try {
 
   for (const name of pages) {
     for (const viewport of widths) {
-      const seat = name === "v5-show.html" ? "manager" : "c02";
+      const seat = name === "v5-show.html" ? "manager" : name === "v4-live-stage.html" ? app.liveStageLogin : "c02";
       const page = await open(seat, name, viewport);
       const styles = await page.evaluate(() => {
         const root = getComputedStyle(document.documentElement);
@@ -59,7 +59,7 @@ try {
 
   const customer = await open("c02", "v3.html");
   const employee = await open("a02", "v3.html");
-  const manager = await open("manager", "manager.html", widths[2]);
+  const manager = await open("manager", "manager-workspace.html", widths[2]);
 
   await customer.locator('[data-action="contacted"]').click();
   await employee.locator('[data-action="groupCreated"]').click();
@@ -107,17 +107,18 @@ try {
     assert.ok(await size(manager.locator("#observed")) < await size(manager.locator("#detail > p").first()));
   }
 
-  const roadshow = await open("manager", "v4-show.html", widths[2]);
+  const roadshow = await open(app.liveStageLogin, "v4-show.html", widths[2]);
   await button(roadshow, "进入现场互动").click();
-  await roadshow.locator("#live-group").selectOption("02");
+  await roadshow.getByLabel("案件", { exact: true }).selectOption("02");
   await button(roadshow, "确认同案并展示").click();
-  await roadshow.locator(".live-customer li").first().waitFor();
-  const headingSizes = await Promise.all((await roadshow.locator(".live-grid .live-column-head h2").all()).map(size));
-  assert.deepEqual(headingSizes, [18, 18, 18]);
-  assert.equal(await size(roadshow.locator(".live-customer li").first()), 14);
-  assert.equal(await size(roadshow.locator(".live-customer li div").first()), 16);
-  assert.equal(await size(roadshow.locator(".live-customer li time").first()), 12);
-  assert.ok(await size(roadshow.locator("#live-title")) > headingSizes[0]);
+  const customerPane = roadshow.locator('.claim-live-grid [data-pane="customer"]');
+  const timeline = customerPane.locator(".claim-frame-scroll");
+  const displayedReply = timeline.getByText(reply, { exact: true });
+  await displayedReply.waitFor();
+  const headingSizes = await Promise.all((await roadshow.locator(".claim-live-grid .claim-frame-head h2").all()).map(size));
+  assert.deepEqual(headingSizes, [16, 16, 16]);
+  assert.equal(await size(displayedReply), 16);
+  assert.equal(await size(timeline.locator("time").first()), 12);
 
   if (captures) {
     await customer.setViewportSize(widths[1]);

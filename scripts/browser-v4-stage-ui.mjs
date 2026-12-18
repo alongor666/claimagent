@@ -4,7 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright";
 import { fixture } from "./v3-fixture.mjs";
 
-const app = await fixture({ experience: true, scripts: true });
+const app = await fixture({ experience: true, scripts: true, liveStage: true });
 let browser;
 const errors = [];
 const sessions = [
@@ -75,6 +75,7 @@ try {
   await manager.close();
 
   const stage = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  await stage.context().addCookies([{ name: "demoSeat", value: app.liveStageLogin, url: app.base }]);
   stage.setDefaultTimeout(10000);
   stage.on("pageerror", error => errors.push(error.message));
   const methods = new Set();
@@ -101,7 +102,8 @@ try {
       if (!stall) throw error;
     });
   });
-  await stage.goto(app.base + "v4-live-stage.html?session=active-rehearsal&pack=02");
+  const stagePage = await stage.goto(app.base + "v4-live-stage.html?session=active-rehearsal&pack=02");
+  assert.equal(stagePage.status(), 200);
   const chooseSession = stage.getByLabel("场次", { exact: true });
   const choosePack = stage.getByLabel("案件", { exact: true });
   const confirm = stage.getByRole("button", { name: "确认同案并展示" });

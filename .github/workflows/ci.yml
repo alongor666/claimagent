@@ -52,6 +52,11 @@ jobs:
       - name: V5 dual-mount rehearsal
         run: node scripts/browser-v5-show.mjs
 
+      - name: V4 three-seat rehearsal
+        env:
+          V4_LIVE_ONLY: "1"
+        run: node scripts/browser-v4-show.mjs
+
       - name: Three-case mobile journey
         run: npm run test:browser:journey
 
