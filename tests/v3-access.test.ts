@@ -1160,11 +1160,13 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
         expect(await recap()).toMatchObject({ surveyed: 1, prepared: 1, confirmed: 1, executedCount: 1 });
 
         // 模拟升级前的结案，使用当时的合成提案，缺少两类历史记录时不能用当前目录反推。
-        const { actions_json: originalActions } =
-          db.prepare("SELECT actions_json FROM agent_proposals WHERE proposal_id=?").get(formal.id)!;
+        const { actions_json: originalActions, case_id: proposalCaseId } =
+          db.prepare("SELECT actions_json, case_id FROM agent_proposals WHERE proposal_id=?").get(formal.id)!;
         db.prepare("UPDATE group_audit_logs SET rule_id='historical-fixture' WHERE id=?").run(preparation.id);
         expect(await recap()).toMatchObject({ prepared: 1 });
-        db.prepare("UPDATE agent_proposals SET actions_json='[]' WHERE proposal_id=?").run(formal.id);
+        db.prepare("UPDATE agent_proposals SET case_id='OTHER-SYNTHETIC-CASE' WHERE proposal_id=?").run(formal.id);
+        expect(await recap()).toMatchObject({ prepared: 0 });
+        db.prepare("UPDATE agent_proposals SET case_id=?, actions_json='[]' WHERE proposal_id=?").run(proposalCaseId, formal.id);
         expect(createDemoCoreClaimPort().listPartnerRepairShops(roomId)).toMatchObject([{ shopId: "SHOP-SYN-01" }]);
         expect(await recap()).toMatchObject({ surveyed: 1, prepared: 0, confirmed: 0 });
         db.prepare("UPDATE group_audit_logs SET rule_id=? WHERE id=?").run(repairPreparationRuleId, preparation.id);

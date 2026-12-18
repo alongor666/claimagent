@@ -191,7 +191,8 @@ function hasRepairPreparation(row: ReturnType<typeof recordFor>, asOf: number) {
   if (receipt && Number(receipt.shopCount) > 0) return true;
   // 升级前的案件以当时实际留存的合成提案为证，结案后不按当前目录反推。
   const historicalCandidates = row.proposals.some(proposal => {
-    if (proposal.category !== "repair_referral" || proposal.createdAt < survey.at || proposal.createdAt > endAt) return false;
+    if (proposal.caseId !== row.room.caseId || proposal.category !== "repair_referral" ||
+        proposal.createdAt < survey.at || proposal.createdAt > endAt) return false;
     const shopIds = proposal.bundledActions.find(action => action.type === "schedule_repair_referral")?.params.shopIds;
     return Array.isArray(shopIds) && proposal.evidence.some(item =>
       item.sourceType === "repair_shop" && item.ref && shopIds.includes(item.ref));
