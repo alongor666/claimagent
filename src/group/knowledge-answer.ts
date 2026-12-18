@@ -83,7 +83,9 @@ export async function generateAnswer(evidence: AnswerEvidence, config: ChatChann
 }
 
 const schedule = createAnswerQueue();
-const scheduleV5 = createAnswerQueue<{ answer?: string; reason: string }>();
+const scheduleV5 = createAnswerQueue<{ answer?: string; reason: string }>(kind => ({
+  reason: kind === "replaced" ? "queue_replaced" : "model_fallback",
+}));
 
 export function v5KnowledgeEvidence(question: string) {
   const { kind, library } = loadV5Library();
@@ -126,7 +128,7 @@ export async function verifyV5Knowledge(roomId: string, evidence: AnswerEvidence
       return { reason: "model_mismatch" };
     }
   });
-  return verified ?? { reason: "queue_replaced" };
+  return verified ?? { reason: "model_fallback" };
 }
 const auditRule = "KNOWLEDGE_ANSWER";
 

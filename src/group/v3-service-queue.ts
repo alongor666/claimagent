@@ -6,7 +6,9 @@ type Pending<T> = {
   timer: ReturnType<typeof setTimeout>;
 };
 
-export function createAnswerQueue<T = string>() {
+export function createAnswerQueue<T = string>(
+  onDiscard: (reason: "timeout" | "replaced" | "failed") => T | null = () => null,
+) {
   const running = new Set<string>();
   const waiting = new Map<string, Pending<T>>();
   let minute = -1;
@@ -29,15 +31,15 @@ export function createAnswerQueue<T = string>() {
       waiting.delete(roomId);
       if (now >= task.deadline) {
         clearTimeout(task.timer);
-        task.resolve(null);
+        task.resolve(onDiscard("timeout"));
         continue;
       }
       running.add(roomId);
       calls++;
       const signal = AbortSignal.timeout(task.deadline - now);
       void task.start(signal).then(
-        text => task.resolve(Date.now() < task.deadline ? text : null),
-        () => task.resolve(null),
+        text => task.resolve(Date.now() < task.deadline ? text : onDiscard("timeout")),
+        () => task.resolve(onDiscard("failed")),
       ).finally(() => {
         clearTimeout(task.timer);
         running.delete(roomId);
@@ -50,12 +52,12 @@ export function createAnswerQueue<T = string>() {
     const prior = waiting.get(roomId);
     if (prior) {
       clearTimeout(prior.timer);
-      prior.resolve(null);
+      prior.resolve(onDiscard("replaced"));
       waiting.delete(roomId);
     }
     const timer = setTimeout(() => {
       if (waiting.get(roomId)?.timer === timer) waiting.delete(roomId);
-      resolve(null);
+      resolve(onDiscard("timeout"));
     }, 8000);
     waiting.set(roomId, { start, resolve, deadline: Date.now() + 8000, timer });
     drain();
