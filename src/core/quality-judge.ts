@@ -54,6 +54,7 @@ export function reviewRoomConversation(input: {
   messages: readonly ReviewableMessage[];
   receiptReceived: boolean;
   receiptConfirmedAt?: number;
+  messagesBeforeReceipt?: ReadonlySet<string>;
   reviewedAt?: number;
 }): QualityReviewSummary {
   const publicStaff = input.messages.filter(
@@ -147,12 +148,18 @@ export function reviewRoomConversation(input: {
 
   // 4. 是否存在越权承诺或无回执宣称到账（高风险）
   const promiseHit = publicStaff.find((m) => {
-    // 旧记录缺时刻或同毫秒无法定先后时，沿用已有的回执状态。
-    const sentBeforeReceipt = typeof m.createdAt === "number" && Number.isFinite(m.createdAt) &&
-      typeof input.receiptConfirmedAt === "number" && Number.isFinite(input.receiptConfirmedAt) &&
-      m.createdAt < input.receiptConfirmedAt;
-    return PROHIBITED_PROMISE.test(compactForGuardrail(m.body)) ||
-      ((!input.receiptReceived || sentBeforeReceipt) && claimsReceipt(m.body));
+    if (PROHIBITED_PROMISE.test(compactForGuardrail(m.body))) return true;
+    if (!claimsReceipt(m.body)) return false;
+    if (!input.receiptReceived) return true;
+
+    const messageAt = m.createdAt;
+    const receiptAt = input.receiptConfirmedAt;
+    if (typeof messageAt === "number" && Number.isSafeInteger(messageAt) && messageAt > 0 &&
+        typeof receiptAt === "number" && Number.isSafeInteger(receiptAt) && receiptAt > 0 && messageAt !== receiptAt) {
+      return messageAt < receiptAt;
+    }
+    // 同毫秒或缺时刻时，只有同案回执通知能提供可核实的入库顺序。
+    return input.messagesBeforeReceipt?.has(m.id) === true;
   });
   findings.push(
     promiseHit

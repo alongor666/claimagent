@@ -643,6 +643,12 @@ function applyIntakeDocuments(room: GroupRoomRecord, run: Journey, action: "subm
     : events.intakeConfirmed);
 }
 
+const receiptNotice = "已收到本次演练的合成到账回执。";
+
+function receiptNoticeTxnId(requestId: string): string {
+  return `journey-receipt:${requestId}`;
+}
+
 const publicMessages: Partial<Record<Action, string>> = {
   safety: "工作人员已确认现场安全，后续按查勘安排办理。",
   rescueDone: "已确认合成救援安排，工作人员会继续跟进现场。",
@@ -659,7 +665,7 @@ const publicMessages: Partial<Record<Action, string>> = {
   quickConfirm: "我已核对合成账单，确认办理快赔。",
   paymentApproved: "本案已完成模拟核赔，等待支付岗处理。",
   payout: "已发起模拟付款，到账回执仍在等待中。",
-  receipt: "已收到本次演练的合成到账回执。",
+  receipt: receiptNotice,
   closed: "本次演练案件已结案，可填写服务回访。",
   good: "回访反馈满意。",
   feedback: "我确认这个问题已解决。",
@@ -823,8 +829,8 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     if (action !== "humanReply") record(run, action, role, requestId);
     const body = run.singleCaseRehearsal && action === "approved" ? "线上核准已完成，可以选择维修机构。" : publicMessages[action];
     if (body && !(action === "photoConfirmed" && (run.stopAfterIntakeConfirmation || run.singleCaseRehearsal))) {
-      post(room, role === "customer" ? role : "system", mark + body, action === "closed" ? requestId : undefined,
-        undefined, source);
+      const messageTxnId = action === "receipt" ? receiptNoticeTxnId(requestId) : action === "closed" ? requestId : undefined;
+      post(room, role === "customer" ? role : "system", mark + body, messageTxnId, undefined, source);
     }
 
     const single = run.singleCaseDetails;
@@ -1663,7 +1669,30 @@ export function reviewJourneyConversation(roomId: string, messages: readonly Gro
     messages,
     receiptReceived: Boolean(receipt),
     receiptConfirmedAt: receipt?.at,
+    messagesBeforeReceipt: receipt?.public ? messagesBeforeReceiptNotice(roomId, receipt) : undefined,
   });
+}
+
+function messagesBeforeReceiptNotice(roomId: string, receipt: Event): ReadonlySet<string> {
+  // 通知随回执动作在同一事务入库。较早记录只有唯一且完全一致的本案系统通知可作锚点。
+  const txnId = receipt.requestId ? receiptNoticeTxnId(receipt.requestId) : null;
+  const body = receipt.simulatedBy ? `【${receipt.simulatedBy}】${receiptNotice}` : receiptNotice;
+  const rows = getDb().prepare(`
+    WITH anchor AS (
+      SELECT COALESCE(
+        MAX(rowid) FILTER (WHERE client_txn_id = ?),
+        CASE WHEN COUNT(*) FILTER (WHERE client_txn_id IS NULL) = 1
+          THEN MAX(rowid) FILTER (WHERE client_txn_id IS NULL) END
+      ) AS message_rowid
+      FROM group_messages
+      WHERE room_id = ? AND sender_role = 'system' AND visibility = 'all'
+        AND kind = 'text' AND recalled_at IS NULL AND body = ?
+    )
+    SELECT id FROM group_messages CROSS JOIN anchor
+    WHERE room_id = ? AND sender_role IN ('adjuster', 'agent') AND visibility = 'all'
+      AND rowid < anchor.message_rowid
+  `).all(txnId, roomId, body, roomId);
+  return new Set(rows.map(row => String(row.id)));
 }
 
 export function journeySnapshot(roomId: string, role: GroupRole, summary = false) {
