@@ -757,6 +757,14 @@ describe("实时管理视图", () => {
           openedBy: progressOpened03, credentialKind: "adjuster_material_check", credentialId: check03.credentialId,
         }, 400);
 
+        // P1-c: 已被同案 v5-intake-1 消费过的 panorama / closeup 媒体 ID 不可包装为重开新证据
+        const intakeEvidenceIds = group.getRoom(room02.roomId) ? (await import("../src/group/journey")).getJourney(room02.roomId)!.intakeMaterials!.confirmation!.evidence : [];
+        for (const consumedMediaId of intakeEvidenceIds.slice(0, 2)) {
+          await act("a02", room02.roomId, adj02, "recordMaterialReopenReceipt", {
+            sourceKind: "customer_media", sourceId: consumedMediaId,
+          }, 404);
+        }
+
         // 客户上传新媒体并登记补件回执 -> 凭原办结 + 新证据重开 02 组 materials
         mockTime += 100;
         const media = group.saveVerifiedSyntheticMedia({ roomId: room02.roomId, uploaderRole: "customer",

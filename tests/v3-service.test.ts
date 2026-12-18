@@ -9,12 +9,14 @@ import {
   adjusterExperienceMaterials,
   confirmExperienceDisplay,
   initV3Experience,
+  intakeConfirmationCredentialId,
   managerExperience,
   recordExperienceMaterialCheck,
   recordExperienceMaterialReopenReceipt,
   reopenExperienceMaterialDemand,
   resolveExperienceMaterialDemand,
 } from "../src/group/v3-experience-evidence";
+import { saveVerifiedSyntheticMedia } from "../src/group/store";
 
 vi.hoisted(() => { process.env.DB_PATH = ":memory:"; });
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
@@ -752,5 +754,133 @@ describe("逐条需求办结与重开（首期 materials）", () => {
     expect(finalReport.cases[1].needs.find(n => n.label === "补传材料")).toMatchObject({
       demands: 1, open: 1, resolved: 0, reopens: 0,
     });
+  });
+
+  it("禁止用办结前旧媒体、同一 MED 换 requestId 重复包装、已消费收单媒体重开，及拦截代演收单与过期周期重放", () => {
+    const { id, batch } = setupExperienceRoom("02");
+    const rooms = [{ room_id: id, pack_id: "02" }];
+    const t0 = Date.now();
+
+    // 1. 在办结前上传一张客户媒体 oldMedia
+    vi.setSystemTime(t0 + 100);
+    const oldMedia = saveVerifiedSyntheticMedia({
+      roomId: id, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+
+    vi.setSystemTime(t0 + 200);
+    talkInJourney(id, "customer", { text: "还要补传哪些资料？", requestId: crypto.randomUUID() });
+    const openedBy = adjusterExperienceMaterials(id)!.demands[0].openedBy;
+
+    vi.setSystemTime(t0 + 300);
+    const check1 = recordExperienceMaterialCheck(id, crypto.randomUUID(), 1);
+    if (!check1.ok) throw new Error("unexpected");
+    const res1 = resolveExperienceMaterialDemand(id, {
+      openedBy, credentialKind: "adjuster_material_check", credentialId: check1.credentialId,
+    });
+    if (!res1.ok) throw new Error("unexpected");
+
+    // P1-a: 办结前上传的 oldMedia 在办结后（t0+400）包装为 supplement_receipt，必须拒绝重开
+    vi.setSystemTime(t0 + 400);
+    const staleReceipt = recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: oldMedia.id,
+    });
+    expect(staleReceipt.ok).toBe(true);
+    if (!staleReceipt.ok) throw new Error("unexpected");
+    expect(reopenExperienceMaterialDemand(id, {
+      openedBy, resolvedId: res1.resolvedId,
+      evidenceKind: staleReceipt.evidenceKind, evidenceId: staleReceipt.evidenceId,
+    })).toMatchObject({ ok: false, status: 409 });
+
+    // P1-b: 办结后新上传 freshMedia，首次包装可重开；再次办结后同一 freshMedia 换新 requestId 二次包装必须拒绝
+    vi.setSystemTime(t0 + 500);
+    const freshMedia = saveVerifiedSyntheticMedia({
+      roomId: id, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    const freshReceipt1 = recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: freshMedia.id,
+    });
+    expect(freshReceipt1.ok).toBe(true);
+    if (!freshReceipt1.ok) throw new Error("unexpected");
+    expect(reopenExperienceMaterialDemand(id, {
+      openedBy, resolvedId: res1.resolvedId,
+      evidenceKind: freshReceipt1.evidenceKind, evidenceId: freshReceipt1.evidenceId,
+    })).toMatchObject({ ok: true, idempotent: false, reopens: 1 });
+
+    // P2-b: 已重开回到 open 后，重放旧的 (openedBy, check1) 必须报 409 状态冲突，不得返回 ok: true
+    expect(resolveExperienceMaterialDemand(id, {
+      openedBy, credentialKind: "adjuster_material_check", credentialId: check1.credentialId,
+    })).toMatchObject({ ok: false, status: 409 });
+
+    // 用新核验凭证再次办结
+    vi.setSystemTime(t0 + 600);
+    const check2 = recordExperienceMaterialCheck(id, crypto.randomUUID(), 1);
+    if (!check2.ok) throw new Error("unexpected");
+    const res2 = resolveExperienceMaterialDemand(id, {
+      openedBy, credentialKind: "adjuster_material_check", credentialId: check2.credentialId,
+    });
+    if (!res2.ok) throw new Error("unexpected");
+
+    // 同一 freshMedia 换新 requestId 再次包装重开，必须被拒绝（写入端 409 + 回放端拦截直接注入的二次回执）
+    vi.setSystemTime(t0 + 700);
+    const freshReceipt2 = recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: freshMedia.id,
+    });
+    expect(freshReceipt2).toMatchObject({ ok: false, status: 409 });
+    const db = getDb();
+    const dupReceiptId = "a".repeat(64);
+    const dupReopenId = "b".repeat(64);
+    db.prepare(`INSERT INTO domain_events(event_id,case_id,room_id,type,source,payload_json,idempotency_key,occurred_at,trace_id)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(
+      dupReceiptId, "02", id, "v3-experience.material_reopen_receipt", "v3-experience-v1",
+      JSON.stringify({ batch, caseId: "02", roomId: id, requestId: crypto.randomUUID(),
+        sourceKind: "customer_media", sourceId: freshMedia.id, sourceAt: t0 + 500, verifiedAt: t0 + 700 }),
+      dupReceiptId, t0 + 700, dupReceiptId,
+    );
+    db.prepare(`INSERT INTO domain_events(event_id,case_id,room_id,type,source,payload_json,idempotency_key,occurred_at,trace_id)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(
+      dupReopenId, "02", id, "v3-experience.demand_reopened", "v3-experience-v1",
+      JSON.stringify({ batch, caseId: "02", roomId: id, label: "materials", openedBy,
+        resolvedId: res2.resolvedId, evidenceKind: "supplement_receipt", evidenceId: dupReceiptId }),
+      dupReopenId, t0 + 750, dupReopenId,
+    );
+    expect(managerExperience(batch, rooms, t0 + 800)!.cases[0].needs.find(n => n.label === "补传材料")).toMatchObject({
+      demands: 1, open: 0, resolved: 1, reopens: 1,
+    });
+
+    // P2-a: 代演期间生成的 v5-intake-1 收单媒体/证件，即使后续清掉 run.standIn 也不得作为办结凭证
+    const idStandIn = launch("03", batch);
+    act(idStandIn, "customer", "contacted");
+    act(idStandIn, "adjuster", "groupCreated");
+    act(idStandIn, "customer", "joined");
+    vi.setSystemTime(t0 + 900);
+    talkInJourney(idStandIn, "customer", { text: "还要补传哪些资料？", requestId: crypto.randomUUID() });
+    const standInOpenedBy = adjusterExperienceMaterials(idStandIn)!.demands[0].openedBy;
+    const pano = saveVerifiedSyntheticMedia({
+      roomId: idStandIn, uploaderRole: "customer", source: "server_generated_sample", sampleId: "panorama", assetKind: "panorama",
+    });
+    const closeup = saveVerifiedSyntheticMedia({
+      roomId: idStandIn, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    const journeyRow = JSON.parse((db.prepare("SELECT state_json FROM group_journeys WHERE room_id=?").get(idStandIn) as { state_json: string }).state_json);
+    const intakeAt = t0 + 950;
+    const doc1 = "DOC-" + crypto.randomUUID();
+    const doc2 = "DOC-" + crypto.randomUUID();
+    journeyRow.intakeMaterials = {
+      panorama: { mediaId: pano.id, submittedAt: intakeAt, confirmedAt: intakeAt, standIn: "客户代演" },
+      closeup: { mediaId: closeup.id, submittedAt: intakeAt, confirmedAt: intakeAt, clear: true },
+      documents: {
+        driver_license: { id: doc1, submittedAt: intakeAt, verification: { at: intakeAt, role: "adjuster", standIn: "顾问代演" } },
+        vehicle_license: { id: doc2, submittedAt: intakeAt, verification: { at: intakeAt, role: "adjuster" } },
+      },
+      confirmation: { version: "v5-intake-1", at: intakeAt, evidence: [pano.id, closeup.id, doc1, doc2] },
+    };
+    db.prepare("UPDATE group_journeys SET state_json=? WHERE room_id=?").run(JSON.stringify(journeyRow), idStandIn);
+    const credId = intakeConfirmationCredentialId(
+      { batch, caseId: "03", roomId: idStandIn },
+      { at: intakeAt, evidence: [pano.id, closeup.id, doc1, doc2] },
+    );
+    expect(resolveExperienceMaterialDemand(idStandIn, {
+      openedBy: standInOpenedBy, credentialKind: "v5-intake-1", credentialId: credId,
+    })).toMatchObject({ ok: false, status: 404 });
   });
 });

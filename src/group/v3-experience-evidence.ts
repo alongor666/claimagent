@@ -27,14 +27,14 @@ type Kind =
 type Scope = { caseId: string; roomId: string; batch: string };
 type Target = { kind: "feedback" | "invitation"; messageId: string; event: DomainEvent; seen?: DomainEvent };
 export type FeedbackTiming = { promisedAt: number; dueAt: number; sentAt: number };
-export type MaterialCredentialKind = "v5-intake-1" | "adjuster_material_check" | "photo_confirmed";
-export type MaterialReopenEvidenceKind = "returned" | "review_returned" | "rephoto" | "client_supply" | "supplement_receipt";
+export type MaterialCredentialKind = "v5-intake-1" | "adjuster_material_check";
+export type MaterialReopenEvidenceKind = "returned" | "rephoto" | "client_supply" | "supplement_receipt";
 
 export interface IntakeMaterialsSnapshot {
-  panorama?: { mediaId: string; submittedAt: number; confirmedAt?: number };
-  closeup?: { mediaId: string; submittedAt: number; confirmedAt?: number; clear: boolean };
+  panorama?: { mediaId: string; submittedAt: number; confirmedAt?: number; standIn?: string };
+  closeup?: { mediaId: string; submittedAt: number; confirmedAt?: number; clear: boolean; standIn?: string };
   documents: Partial<Record<"driver_license" | "vehicle_license", {
-    id: string; submittedAt: number; verification?: { at: number; role: "adjuster" };
+    id: string; submittedAt: number; standIn?: string; verification?: { at: number; role: "adjuster"; standIn?: string };
   }>>;
   confirmation?: { version: "v5-intake-1"; at: number; evidence: string[] };
 }
@@ -54,8 +54,8 @@ interface JourneyRow {
 
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const HEX64_RE = /^[a-f0-9]{64}$/;
-const materialCredentialKinds = new Set<MaterialCredentialKind>(["v5-intake-1", "adjuster_material_check", "photo_confirmed"]);
-const reopenEvidenceKinds = new Set<MaterialReopenEvidenceKind>(["returned", "review_returned", "rephoto", "client_supply", "supplement_receipt"]);
+const materialCredentialKinds = new Set<MaterialCredentialKind>(["v5-intake-1", "adjuster_material_check"]);
+const reopenEvidenceKinds = new Set<MaterialReopenEvidenceKind>(["returned", "rephoto", "client_supply", "supplement_receipt"]);
 
 let enabledBatch: string | undefined;
 let events: ReturnType<typeof openDomainEvents> | undefined;
@@ -141,6 +141,11 @@ function verifyIntakeCredential(scope: Scope, journey: JourneyRow | undefined, a
   const materials = journey?.intakeMaterials;
   const structure = verifyIntakeConfirmationStructure(materials, asOf);
   if (!structure || !materials?.panorama?.mediaId || !materials.closeup?.mediaId) return undefined;
+  if (materials.panorama.standIn || materials.closeup.standIn ||
+      materials.documents?.driver_license?.standIn || materials.documents?.vehicle_license?.standIn ||
+      materials.documents?.driver_license?.verification?.standIn || materials.documents?.vehicle_license?.verification?.standIn) {
+    return undefined;
+  }
   if (materials.documents?.driver_license?.verification?.role !== "adjuster" ||
       materials.documents?.vehicle_license?.verification?.role !== "adjuster") return undefined;
   if (verifyStoredMediaSyntheticIntegrity(scope.roomId, materials.panorama.mediaId)?.verification.assetKind !== "panorama" ||
@@ -166,35 +171,18 @@ function verifyMaterialCredential(
     const valid = verifyIntakeCredential(scope, journey, asOf, credentialId);
     return valid ? { kind: credentialKind, id: credentialId, at: valid.at } : undefined;
   }
-  if (credentialKind === "adjuster_material_check") {
-    const check = rows.find(row => row.type === "v3-experience.material_check" && row.eventId === credentialId && row.occurredAt <= asOf);
-    if (!check) return undefined;
-    try {
-      const payload = JSON.parse(check.payloadJson) as { batch?: unknown; caseId?: unknown; roomId?: unknown; verifiedAt?: unknown };
-      if (payload.batch !== scope.batch || payload.caseId !== scope.caseId || payload.roomId !== scope.roomId ||
-          typeof payload.verifiedAt !== "number" || !Number.isSafeInteger(payload.verifiedAt) || payload.verifiedAt > check.occurredAt) {
-        return undefined;
-      }
-      return { kind: credentialKind, id: check.eventId, at: check.occurredAt };
-    } catch {
+  const check = rows.find(row => row.type === "v3-experience.material_check" && row.eventId === credentialId && row.occurredAt <= asOf);
+  if (!check) return undefined;
+  try {
+    const payload = JSON.parse(check.payloadJson) as { batch?: unknown; caseId?: unknown; roomId?: unknown; verifiedAt?: unknown };
+    if (payload.batch !== scope.batch || payload.caseId !== scope.caseId || payload.roomId !== scope.roomId ||
+        typeof payload.verifiedAt !== "number" || !Number.isSafeInteger(payload.verifiedAt) || payload.verifiedAt > check.occurredAt) {
       return undefined;
     }
+    return { kind: credentialKind, id: check.eventId, at: check.occurredAt };
+  } catch {
+    return undefined;
   }
-  // photo_confirmed: must be a real adjuster photoConfirmed event in the same room.
-  if (!journey) return undefined;
-  const photoEvent = journey.events.find(event =>
-    event.key === "photoConfirmed" && event.role === "adjuster" && !event.simulatedBy &&
-    event.requestId === credentialId && Number.isSafeInteger(event.at) && event.at >= 0 && event.at <= asOf);
-  if (!photoEvent) return undefined;
-  if (journey.intakeMaterials) {
-    const { panorama, closeup } = journey.intakeMaterials;
-    if (!panorama?.confirmedAt || !closeup?.clear || !closeup.confirmedAt ||
-        verifyStoredMediaSyntheticIntegrity(scope.roomId, panorama.mediaId)?.verification.assetKind !== "panorama" ||
-        verifyStoredMediaSyntheticIntegrity(scope.roomId, closeup.mediaId)?.verification.assetKind !== "closeup_clear") {
-      return undefined;
-    }
-  }
-  return { kind: credentialKind, id: credentialId, at: photoEvent.at };
 }
 
 function verifyReopenEvidence(
@@ -204,7 +192,7 @@ function verifyReopenEvidence(
   kind: unknown,
   evidenceId: unknown,
   asOf: number,
-): { kind: MaterialReopenEvidenceKind; id: string; at: number } | undefined {
+): { kind: MaterialReopenEvidenceKind; id: string; at: number; sourceKey: string } | undefined {
   if (typeof kind !== "string" || !reopenEvidenceKinds.has(kind as MaterialReopenEvidenceKind) ||
       typeof evidenceId !== "string" || !evidenceId.trim()) return undefined;
   const evidenceKind = kind as MaterialReopenEvidenceKind;
@@ -218,8 +206,9 @@ function verifyReopenEvidence(
           typeof payload.sourceAt !== "number" || !Number.isSafeInteger(payload.sourceAt) || payload.sourceAt > receipt.occurredAt) {
         return undefined;
       }
-      if (!verifyReopenSource(scope, journey, payload.sourceKind, payload.sourceId, receipt.occurredAt)) return undefined;
-      return { kind: evidenceKind, id: receipt.eventId, at: receipt.occurredAt };
+      const verifiedSource = verifyReopenSource(scope, journey, payload.sourceKind, payload.sourceId, receipt.occurredAt);
+      if (!verifiedSource || verifiedSource.at !== payload.sourceAt) return undefined;
+      return { kind: evidenceKind, id: receipt.eventId, at: payload.sourceAt, sourceKey: `${verifiedSource.kind}:${verifiedSource.id}` };
     } catch {
       return undefined;
     }
@@ -227,7 +216,6 @@ function verifyReopenEvidence(
   if (!journey) return undefined;
   const keyMap = {
     returned: "returned",
-    review_returned: "reviewReturned",
     rephoto: "rephoto",
     client_supply: "clientSupply",
   } as const;
@@ -235,7 +223,7 @@ function verifyReopenEvidence(
   const matched = journey.events.find(event =>
     event.key === targetKey && event.requestId === evidenceId &&
     Number.isSafeInteger(event.at) && event.at >= 0 && event.at <= asOf &&
-    (targetKey === "returned" || targetKey === "reviewReturned"
+    (targetKey === "returned"
       ? event.simulatedBy !== "客户代演" && event.simulatedBy !== "顾问代演"
       : !event.simulatedBy));
   if (!matched) return undefined;
@@ -246,7 +234,15 @@ function verifyReopenEvidence(
       return undefined;
     }
   }
-  return { kind: evidenceKind, id: evidenceId, at: matched.at };
+  return { kind: evidenceKind, id: evidenceId, at: matched.at, sourceKey: `${evidenceKind}:${evidenceId}` };
+}
+
+function isConsumedIntakeMedia(journey: JourneyRow | undefined, mediaId: string): boolean {
+  const materials = journey?.intakeMaterials;
+  if (!materials) return false;
+  return materials.panorama?.mediaId === mediaId ||
+    materials.closeup?.mediaId === mediaId ||
+    Boolean(materials.confirmation?.evidence?.includes(mediaId));
 }
 
 function verifyReopenSource(
@@ -255,15 +251,16 @@ function verifyReopenSource(
   sourceKind: unknown,
   sourceId: unknown,
   asOf: number,
-): { kind: "customer_media" | "returned" | "review_returned" | "rephoto" | "client_supply"; id: string; at: number } | undefined {
+): { kind: "customer_media" | "returned" | "rephoto" | "client_supply"; id: string; at: number } | undefined {
   if (typeof sourceKind !== "string" || typeof sourceId !== "string" || !sourceId.trim()) return undefined;
   if (sourceKind === "customer_media") {
+    if (isConsumedIntakeMedia(journey, sourceId)) return undefined;
     const media = getDb().prepare("SELECT id, created_at FROM group_media WHERE id=? AND room_id=? AND uploader_role='customer'")
       .get(sourceId, scope.roomId) as { id: string; created_at: number } | undefined;
     if (!media || !Number.isSafeInteger(media.created_at) || media.created_at > asOf) return undefined;
     return { kind: "customer_media", id: media.id, at: media.created_at };
   }
-  if (sourceKind === "returned" || sourceKind === "review_returned" || sourceKind === "rephoto" || sourceKind === "client_supply") {
+  if (sourceKind === "returned" || sourceKind === "rephoto" || sourceKind === "client_supply") {
     const ev = verifyReopenEvidence(scope, journey, [], sourceKind, sourceId, asOf);
     return ev ? { kind: sourceKind, id: ev.id, at: ev.at } : undefined;
   }
@@ -369,10 +366,16 @@ export function recordExperienceMaterialReopenReceipt(
   if (!journey || !journey.events.some(event => event.key === "joined")) return fail(409, "请先完成入群后再登记补件回执");
   if (journey.standIn === "adjuster") return fail(403, "顾问代演状态下不得登记补件回执");
   const now = Date.now();
+  const rows = replay(scope, now);
+  const { consumedReopenEvidences } = replayCaseNeeds(scope, rows, now);
   const verifiedSource = verifyReopenSource(scope, journey, source.kind, source.id, now);
   if (!verifiedSource) return fail(404, "未找到同案有效的补件或退回来源证据");
+  const sourceKey = `${verifiedSource.kind}:${verifiedSource.id}`;
+  if (consumedReopenEvidences.has(sourceKey)) {
+    return fail(409, "该补件来源证据已用于重开记录，不能重复包装");
+  }
   const id = eventIdFor(scope, "material_reopen_receipt", requestId);
-  const existing = replay(scope).find(row => row.type === "v3-experience.material_reopen_receipt" && row.eventId === id);
+  const existing = rows.find(row => row.type === "v3-experience.material_reopen_receipt" && row.eventId === id);
   if (existing) {
     const parsed = JSON.parse(existing.payloadJson) as { sourceKind?: string; sourceId?: string };
     if (parsed.sourceKind !== verifiedSource.kind || parsed.sourceId !== verifiedSource.id) {
@@ -497,19 +500,20 @@ function replayCaseNeeds(scope: Scope, rows: readonly DomainEvent[], asOf: numbe
       if (!ev || ev.at < meta.latestResolved.at) continue;
       if (ev.id === meta.latestResolved.credentialId) continue;
       const evKey = `${ev.kind}:${ev.id}`;
-      if (consumedReopenEvidences.has(evKey)) continue;
+      if (consumedReopenEvidences.has(evKey) || consumedReopenEvidences.has(ev.sourceKey)) continue;
       const applied = tracker.applyDisposition(
         scope.caseId, event.eventId, event.occurredAt, "reopened", "materials", payload.openedBy,
         JSON.stringify([event.occurredAt, "reopened", "materials", payload.openedBy, payload.resolvedId, evKey]),
       );
       if (!applied.ok || applied.status !== "applied") continue;
       consumedReopenEvidences.add(evKey);
+      consumedReopenEvidences.add(ev.sourceKey);
       meta.lastTransitionAt = event.occurredAt;
       meta.latestResolved = null;
     }
   }
 
-  return { tracker, summary: tracker.summarize(asOf), episodeMeta, observationLabels, consumedCredentials, consumedReopenEvidences, journey };
+  return { tracker, summarize: () => tracker.summarize(asOf), episodeMeta, observationLabels, consumedCredentials, consumedReopenEvidences, journey };
 }
 
 export function resolveExperienceMaterialDemand(
@@ -541,7 +545,10 @@ export function resolveExperienceMaterialDemand(
   const id = eventIdFor(scope, "demand_resolved", `${openedBy}:${credentialKind}:${credentialId}`);
   const existing = rows.find(row => row.type === "v3-experience.demand_resolved" && row.eventId === id);
   if (existing) {
-    return { ok: true as const, idempotent: true, resolvedId: existing.eventId, openedBy, at: existing.occurredAt };
+    if (meta.latestResolved?.id === existing.eventId) {
+      return { ok: true as const, idempotent: true, resolvedId: existing.eventId, openedBy, at: existing.occurredAt };
+    }
+    return fail(409, "该凭证对应的办结周期已结束，重开后须使用新的材料核验凭证");
   }
 
   if (episode.status !== "open") {
@@ -591,10 +598,13 @@ export function reopenExperienceMaterialDemand(
   const id = eventIdFor(scope, "demand_reopened", `${openedBy}:${resolvedId}:${evidenceKind}:${evidenceId}`);
   const existing = rows.find(row => row.type === "v3-experience.demand_reopened" && row.eventId === id);
   if (existing) {
-    return {
-      ok: true as const, idempotent: true, reopenedId: existing.eventId, openedBy, resolvedId,
-      reopens: episode.reopens, at: existing.occurredAt,
-    };
+    if (episode.status === "open" && meta.lastTransitionAt === existing.occurredAt) {
+      return {
+        ok: true as const, idempotent: true, reopenedId: existing.eventId, openedBy, resolvedId,
+        reopens: episode.reopens, at: existing.occurredAt,
+      };
+    }
+    return fail(409, "该重开记录对应的周期已结束，请关联当前办结记录与新证据");
   }
 
   if (episode.status !== "resolved" || !meta.latestResolved) {
@@ -611,7 +621,9 @@ export function reopenExperienceMaterialDemand(
   if (ev.at < meta.latestResolved.at) return fail(409, "重开证据早于原办结时点");
   if (ev.id === meta.latestResolved.credentialId) return fail(409, "重开证据必须不同于原办结凭证");
   const evKey = `${ev.kind}:${ev.id}`;
-  if (consumedReopenEvidences.has(evKey)) return fail(409, "该补件证据已用于重开记录");
+  if (consumedReopenEvidences.has(evKey) || consumedReopenEvidences.has(ev.sourceKey)) {
+    return fail(409, "该补件证据已用于重开记录");
+  }
 
   write(scope, "demand_reopened", `${openedBy}:${resolvedId}:${evidenceKind}:${evidenceId}`, {
     batch: scope.batch, caseId: scope.caseId, roomId: scope.roomId, label: "materials",
@@ -629,8 +641,9 @@ export function adjusterExperienceMaterials(roomId: string) {
   if (!scope) return undefined;
   const now = Date.now();
   const rows = replay(scope, now);
-  const { summary, episodeMeta, consumedCredentials, consumedReopenEvidences, journey } = replayCaseNeeds(scope, rows, now);
+  const { summarize, episodeMeta, consumedCredentials, consumedReopenEvidences, journey } = replayCaseNeeds(scope, rows, now);
   if (!journey) return undefined;
+  const summary = summarize();
 
   const credentials: Array<{ kind: MaterialCredentialKind; id: string; at: number }> = [];
   if (journey.intakeMaterials?.confirmation) {
@@ -643,25 +656,24 @@ export function adjusterExperienceMaterials(roomId: string) {
     const verified = verifyMaterialCredential(scope, journey, rows, "adjuster_material_check", row.eventId, now);
     if (verified && !consumedCredentials.has(`${verified.kind}:${verified.id}`)) credentials.push(verified);
   }
-  for (const ev of journey.events) {
-    if (ev.key !== "photoConfirmed" || !ev.requestId) continue;
-    const verified = verifyMaterialCredential(scope, journey, rows, "photo_confirmed", ev.requestId, now);
-    if (verified && !consumedCredentials.has(`${verified.kind}:${verified.id}`)) credentials.push(verified);
-  }
 
   const reopenEvidences: Array<{ kind: MaterialReopenEvidenceKind; id: string; at: number }> = [];
   for (const ev of journey.events) {
     if (!ev.requestId) continue;
-    const map = { returned: "returned", reviewReturned: "review_returned", rephoto: "rephoto", clientSupply: "client_supply" } as const;
+    const map = { returned: "returned", rephoto: "rephoto", clientSupply: "client_supply" } as const;
     if (!Object.hasOwn(map, ev.key)) continue;
     const kind = map[ev.key as keyof typeof map];
     const verified = verifyReopenEvidence(scope, journey, rows, kind, ev.requestId, now);
-    if (verified && !consumedReopenEvidences.has(`${verified.kind}:${verified.id}`)) reopenEvidences.push(verified);
+    if (verified && !consumedReopenEvidences.has(`${verified.kind}:${verified.id}`) && !consumedReopenEvidences.has(verified.sourceKey)) {
+      reopenEvidences.push({ kind: verified.kind, id: verified.id, at: verified.at });
+    }
   }
   for (const row of rows) {
     if (row.type !== "v3-experience.material_reopen_receipt") continue;
     const verified = verifyReopenEvidence(scope, journey, rows, "supplement_receipt", row.eventId, now);
-    if (verified && !consumedReopenEvidences.has(`${verified.kind}:${verified.id}`)) reopenEvidences.push(verified);
+    if (verified && !consumedReopenEvidences.has(`${verified.kind}:${verified.id}`) && !consumedReopenEvidences.has(verified.sourceKey)) {
+      reopenEvidences.push({ kind: verified.kind, id: verified.id, at: verified.at });
+    }
   }
 
   return {
@@ -707,7 +719,8 @@ export function managerExperience(batch: string, rooms: { room_id: string; pack_
     if (!scope || scope.caseId !== pack_id) throw new Error("体验证据案件不匹配");
     const rows = replay(scope, asOf);
     const observations = rows.filter(event => event.type === "v3-experience.observation");
-    const { summary, episodeMeta } = replayCaseNeeds(scope, rows, asOf);
+    const { summarize, episodeMeta } = replayCaseNeeds(scope, rows, asOf);
+    const summary = summarize();
     const targets = readTargets(rows);
     const grade = rows.find(event => event.type === "v3-experience.rating");
     const linkage: unknown = grade && JSON.parse(grade.payloadJson).linkage;
