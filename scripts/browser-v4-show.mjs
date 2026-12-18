@@ -26,6 +26,7 @@ const headings = ["开发过程", "理赔演练", "开发复盘", "制作彩蛋"
 async function desktopLayout(page, standalone = false) {
   // 审定原型中三栏的起点、首栏宽高与顶部位置，单位为 CSS 像素。
   const prototype = [
+    { width: 1280, height: 654, left: [156, 498, 840], top: 47, panelWidth: 285, panelHeight: 596 },
     { width: 1280, height: 720, left: [108, 482, 856], top: 47, panelWidth: 316, panelHeight: 662 },
     { width: 1440, height: 900, left: [52, 519, 986], top: 47, panelWidth: 402, panelHeight: 842 },
     { width: 1920, height: 1080, left: [156, 716, 1276], top: 47, panelWidth: 488, panelHeight: 1022 },
@@ -500,7 +501,7 @@ try {
     await result(direct).waitFor();
     await desktopLayout(direct, true);
     await direct.close();
-    console.log("路演内嵌三栏比例和独立大屏原型坐标通过 1280×720、1440×900、1920×1080 核验。");
+    console.log("路演内嵌三栏比例和独立大屏原型坐标通过 1280×654、1280×720、1440×900、1920×1080 核验。");
     await pairedPhones(manager);
 
     let requestSeen;
