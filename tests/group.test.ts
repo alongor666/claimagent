@@ -5,6 +5,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { attachGroupRealtime } from "../src/group/realtime";
 import http from "node:http";
+import { hasRepairChoiceNotice } from "../src/core/outbound-filter";
+import { validateProposalOutbound } from "../src/core/proposal-engine";
 import { filterOutbound } from "../src/group/outbound-filter";
 import { knowledgeCard } from "../src/group/knowledge";
 
@@ -83,6 +85,35 @@ describe("对客出站边界过滤器（filterOutbound）", () => {
     );
     expect(res.allowed).toBe(false);
     expect(res.ruleId).toBe("OB_INTERNAL_CARD");
+  });
+
+  it("推修须明确告知选择权和赔付保障，拒绝直接否定其中任一项", () => {
+    const recommendation = "您好，建议您前往邻近的合成钣喷中心。";
+    const context = { assessmentApproved: true, receiptReceived: false, category: "repair_referral" as const, enforceV5Referral: true };
+    const allowed = [
+      "您完全可以自主选择维修机构。\n无论是否选择合作厂，均不影响您的正常理赔赔付。",
+      "不影响正常理赔赔付。您如果不想去合作厂，仍可自行选择。",
+    ];
+    const rejected = [
+      "您不能自主选择维修机构。不影响正常理赔赔付。",
+      "您可自主选择维修机构，但这并非不影响正常理赔赔付。",
+      "您不 可自择维修机构，不影响赔付。",
+      "您可以自由选择，不影响赔付。您不得自行选择维修机构。",
+      "您可自主选择维修机构。",
+      "不影响正常理赔赔付。",
+    ];
+    for (const notice of allowed) {
+      const body = recommendation + notice;
+      expect(hasRepairChoiceNotice(body), notice).toBe(true);
+      expect(validateProposalOutbound(body, context).allowed, notice).toBe(true);
+    }
+    for (const notice of rejected) {
+      const body = recommendation + notice;
+      expect(hasRepairChoiceNotice(body), notice).toBe(false);
+      expect(validateProposalOutbound(body, context).ruleIds, notice).toContain("OB_REPAIR_CHOICE_NOTICE_REQUIRED");
+    }
+    expect(validateProposalOutbound("您好，目前不需要补交资料，我来核对查勘安排。",
+      { ...context, category: "progress" }).allowed).toBe(true);
   });
 });
 

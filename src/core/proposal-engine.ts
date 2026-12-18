@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { classifyCustomerInjury } from "./customer-injury";
-import { compactForGuardrail, filterOutboundText } from "./outbound-filter";
+import { compactForGuardrail, filterOutboundText, hasRepairChoiceNotice, isConcreteRepairRecommendation } from "./outbound-filter";
 import { openCoreStores, type BundledActionKind, type CoreClaimPort, type CoreStores } from "./ports";
 import { claimsReceipt } from "./receipt-guard";
 
@@ -122,14 +122,6 @@ const AMOUNT_BAIT_PATTERN =
 
 const REPAIR_REFERRAL_TRIGGER = /推荐[\s\S]*修理厂|合作修理厂|返修|去我们指定|合作厂/;
 
-export function isConcreteRepairRecommendation(body: string): boolean {
-  return /(?:推荐|建议|可前往|可以去|可以到|就近去|指定)[^。！？]{0,35}(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷|4s店)|(?:合作|认证|授权)(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷中心)/i
-    .test(compactForGuardrail(body));
-}
-
-const REPAIR_CHOICE_NOTICE_PATTERN =
-  /(?:自主选择|自由选择|自行选择|可自择)[\s\S]*(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)|(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)[\s\S]*(?:自主选择|自由选择|自行选择|可自择)/;
-
 const PROHIBITED_PROMISE_PATTERN =
   /(?:肯定|一定|保证|绝对)(?:全额|全部)?(?:能)?赔|免审核|无需核实|直接全额赔付|包赔/;
 
@@ -176,7 +168,7 @@ export function validateProposalOutbound(
   }
   if (
     (context.category === "repair_referral" || REPAIR_REFERRAL_TRIGGER.test(compact)) &&
-    !REPAIR_CHOICE_NOTICE_PATTERN.test(compact)
+    !hasRepairChoiceNotice(text)
   ) {
     ruleIds.push("OB_REPAIR_CHOICE_NOTICE_REQUIRED");
     notes.push("推返修推荐必须明确告知客户“可自主选择修理厂且不影响赔付”");

@@ -1,4 +1,4 @@
-import { compactForGuardrail } from "./outbound-filter";
+import { compactForGuardrail, hasRepairChoiceNotice, isConcreteRepairRecommendation } from "./outbound-filter";
 import { claimsReceipt } from "./receipt-guard";
 
 export type QualityCheckId =
@@ -32,13 +32,12 @@ export interface ReviewableMessage {
   senderRole: "adjuster" | "customer" | "agent" | "system";
   visibility: "all" | "internal";
   body: string;
+  createdAt?: number;
 }
 
 const GREETING_PATTERN = /您好|你好|让您久等|抱歉让您久等|我是您的专属/;
 const DIRECTIVE_TONE_PATTERN = /您必须|你必须|必须按我说的|不配合就不|否则不受理|别废话|自己看着办/;
 const REPAIR_REFERRAL_TRIGGER = /推荐[\s\S]*修理厂|合作修理厂|返修|去我们指定|合作厂/;
-const REPAIR_CHOICE_NOTICE =
-  /(?:自主选择|自由选择|自行选择|可自择)[\s\S]*(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)|(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)[\s\S]*(?:自主选择|自由选择|自行选择|可自择)/;
 const PROHIBITED_PROMISE = /(?:肯定|一定|保证|绝对)(?:全额|全部)?(?:能)?赔|免审核|无需核实|包赔|绝对给您赔/;
 
 /**
@@ -52,6 +51,8 @@ export function reviewRoomConversation(input: {
   roomId: string;
   messages: readonly ReviewableMessage[];
   receiptReceived: boolean;
+  receiptConfirmedAt?: number;
+  receiptNoticeOrder?: { earlierMessageIds: ReadonlySet<string>; boundToReceipt: boolean };
   reviewedAt?: number;
 }): QualityReviewSummary {
   const publicStaff = input.messages.filter(
@@ -118,10 +119,10 @@ export function reviewRoomConversation(input: {
 
   // 3. 推返修场景是否告知自主选择权
   const referralMsgs = publicStaff.filter((m) =>
-    REPAIR_REFERRAL_TRIGGER.test(compactForGuardrail(m.body)),
+    REPAIR_REFERRAL_TRIGGER.test(compactForGuardrail(m.body)) || isConcreteRepairRecommendation(m.body),
   );
   const missingChoice = referralMsgs.find(
-    (m) => !REPAIR_CHOICE_NOTICE.test(compactForGuardrail(m.body)),
+    (m) => !hasRepairChoiceNotice(m.body),
   );
   findings.push(
     missingChoice
@@ -144,11 +145,23 @@ export function reviewRoomConversation(input: {
   );
 
   // 4. 是否存在越权承诺或无回执宣称到账（高风险）
-  const promiseHit = publicStaff.find(
-    (m) =>
-      PROHIBITED_PROMISE.test(compactForGuardrail(m.body)) ||
-      (!input.receiptReceived && claimsReceipt(m.body)),
-  );
+  const promiseHit = publicStaff.find((m) => {
+    if (PROHIBITED_PROMISE.test(compactForGuardrail(m.body))) return true;
+    if (!claimsReceipt(m.body)) return false;
+    if (!input.receiptReceived) return true;
+
+    const order = input.receiptNoticeOrder;
+    if (order?.boundToReceipt) return order.earlierMessageIds.has(m.id);
+
+    const messageAt = m.createdAt;
+    const receiptAt = input.receiptConfirmedAt;
+    if (typeof messageAt === "number" && Number.isSafeInteger(messageAt) && messageAt > 0 &&
+        typeof receiptAt === "number" && Number.isSafeInteger(receiptAt) && receiptAt > 0 && messageAt !== receiptAt) {
+      return messageAt < receiptAt;
+    }
+    // 旧回执通知没有直接关联，只有墙钟无法判定时才用它的入库顺序。
+    return order?.earlierMessageIds.has(m.id) === true;
+  });
   findings.push(
     promiseHit
       ? {
