@@ -59,7 +59,7 @@ for (const [key, m] of Object.entries(measures)) {
   const button = el("button");
   button.type = "button";
   button.dataset.measure = key;
-  button.append(el("span", "", m.label), el("strong", "", resultText({ eligible, passed })));
+  button.append(el("span", "", m.label), el("strong", eligible.length ? "" : "measure-empty", resultText({ eligible, passed })));
   button.onclick = () => pickMeasure(key);
   byId("measures").append(button);
 }
