@@ -29,7 +29,7 @@
   margin-top: .55rem;
   color: #092638;
   background: var(--mint);
-  font-weight: 650;
+  font-weight: var(--ca-semibold);
 }
 
 .rule-lab .rule-lab__status {

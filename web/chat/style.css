@@ -1,5 +1,4 @@
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --wx-bg: #ededed;
   --wx-surface: #ffffff;
   --wx-mine: #95ec69;
@@ -40,7 +39,7 @@ body {
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: var(--font-sans);
+  font-family: var(--ca-font);
   color: var(--wecom-ink);
   background: var(--wecom-bg);
   -webkit-font-smoothing: antialiased;
@@ -67,7 +66,7 @@ button {
 .boot-state {
   margin: auto;
   color: var(--wecom-muted);
-  font-size: 14px;
+  font-size: var(--ca-label);
 }
 
 /* ===== Lobby ===== */
@@ -89,14 +88,14 @@ button {
 
 .lobby-title h1 {
   margin: 0 0 6px;
-  font-size: 24px;
+  font-size: var(--ca-page);
   line-height: 1.25;
 }
 
 .lobby-title p {
   margin: 0;
   color: var(--wecom-muted);
-  font-size: 14px;
+  font-size: var(--ca-label);
   max-width: 680px;
 }
 
@@ -113,8 +112,8 @@ button {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--ca-meta);
+  font-weight: var(--ca-semibold);
   background: var(--info-bg);
   color: var(--info);
 }
@@ -145,8 +144,8 @@ button {
   background: #fff;
   color: var(--wecom-ink);
   text-decoration: none;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--ca-compact);
+  font-weight: var(--ca-medium);
 }
 
 .link-btn:hover {
@@ -174,12 +173,12 @@ button {
 
 .scenario-card h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--ca-body);
 }
 
 .scenario-card p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--ca-compact);
   color: var(--wecom-muted);
   line-height: 1.55;
   flex: 1;
@@ -202,8 +201,8 @@ button {
   border: 1px solid var(--wecom-border);
   background: #fff;
   color: var(--wecom-ink);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--ca-label);
+  font-weight: var(--ca-semibold);
   transition: background 0.15s, border-color 0.15s;
 }
 
@@ -250,7 +249,7 @@ button {
 .btn--sm {
   min-height: 32px;
   padding: 0 11px;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   border-radius: 7px;
 }
 
@@ -269,12 +268,12 @@ button {
 
 .panel-box h3 {
   margin: 0 0 8px;
-  font-size: 15px;
+  font-size: var(--ca-body);
 }
 
 .panel-box p {
   margin: 0 0 12px;
-  font-size: 13px;
+  font-size: var(--ca-compact);
   color: var(--wecom-muted);
   line-height: 1.5;
 }
@@ -292,7 +291,7 @@ button {
   border: 1px solid var(--wecom-border);
   background: #fff;
   color: var(--wecom-ink);
-  font-size: 14px;
+  font-size: var(--ca-label);
 }
 
 .text-input:focus {
@@ -303,13 +302,13 @@ button {
 .form-error {
   margin: 8px 0 0;
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--ca-compact);
 }
 
 .role-compare {
   margin: 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: var(--ca-compact);
   color: var(--wecom-muted);
   line-height: 1.7;
 }
@@ -343,17 +342,17 @@ button {
 }
 
 .stage-brand {
-  font-weight: 700;
-  font-size: 14px;
+  font-weight: var(--ca-bold);
+  font-size: var(--ca-label);
   color: #fff;
 }
 
 .stage-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--ca-font-code);
   background: rgba(255, 255, 255, 0.12);
   padding: 3px 8px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   color: #93c5fd;
 }
 
@@ -364,8 +363,8 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(255, 255, 255, 0.08);
   color: #f8fafc;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--ca-meta);
+  font-weight: var(--ca-semibold);
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -409,8 +408,8 @@ button {
   align-items: center;
   justify-content: space-between;
   padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--ca-meta);
+  font-weight: var(--ca-semibold);
   color: #fff;
 }
 
@@ -472,8 +471,8 @@ button {
 
 .topbar-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: var(--ca-body);
+  font-weight: var(--ca-bold);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -481,7 +480,7 @@ button {
 
 .topbar-sub {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   opacity: 0.82;
   white-space: nowrap;
   overflow: hidden;
@@ -499,8 +498,8 @@ button {
   min-height: 32px;
   padding: 0 10px;
   border-radius: 7px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--ca-meta);
+  font-weight: var(--ca-semibold);
   border: 1px solid rgba(0, 0, 0, 0.12);
   background: #fff;
   color: var(--wx-ink);
@@ -524,7 +523,7 @@ button {
   justify-content: space-between;
   gap: 8px;
   padding: 6px 14px;
-  font-size: 11px;
+  font-size: var(--ca-meta);
   background: #f6f9f6;
   color: #2f6844;
   border-bottom: 1px solid #e0ebe2;
@@ -533,7 +532,7 @@ button {
 
 .conn-banner {
   padding: 6px 14px;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   text-align: center;
   background: var(--warn-bg);
   color: var(--warn);
@@ -571,7 +570,7 @@ button {
 
 .msg-divider {
   align-self: center;
-  font-size: 11px;
+  font-size: var(--ca-meta);
   color: #888;
   background: rgba(0, 0, 0, 0.05);
   padding: 2px 10px;
@@ -609,14 +608,14 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--ca-meta);
   color: var(--wecom-muted);
   padding: 0 4px;
 }
 
 .role-tag {
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--ca-meta);
+  font-weight: var(--ca-bold);
   padding: 1px 6px;
   border-radius: 4px;
   background: #e2e8f0;
@@ -642,7 +641,7 @@ button {
   position: relative;
   padding: 10px 13px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: var(--ca-label);
   line-height: 1.55;
   word-break: break-word;
   white-space: pre-wrap;
@@ -683,7 +682,7 @@ button {
   background: transparent !important;
   border: 0 !important;
   color: #8b95a5;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   padding: 4px 8px;
 }
 
@@ -692,7 +691,7 @@ button {
 }
 
 .bubble-reply-quote {
-  font-size: 12px;
+  font-size: var(--ca-meta);
   color: #64748b;
   background: rgba(0, 0, 0, 0.04);
   border-left: 3px solid #94a3b8;
@@ -729,7 +728,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: var(--ca-meta);
   color: #6b7280;
 }
 
@@ -742,7 +741,7 @@ button {
 
 .msg-status {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--ca-meta);
   color: #8892a0;
   display: flex;
   align-items: center;
@@ -757,8 +756,8 @@ button {
   border: 0;
   background: transparent;
   color: var(--wecom-brand);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--ca-meta);
+  font-weight: var(--ca-bold);
   padding: 0;
   text-decoration: underline;
 }
@@ -806,13 +805,13 @@ button {
 
 .claim-card-title {
   margin: 0;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--ca-label);
+  font-weight: var(--ca-bold);
 }
 
 .claim-card-sub {
   margin: 4px 13px 0;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   color: var(--wecom-muted);
   line-height: 1.45;
 }
@@ -828,7 +827,7 @@ button {
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-size: 12.5px;
+  font-size: var(--ca-compact);
   line-height: 1.45;
 }
 
@@ -839,12 +838,12 @@ button {
 
 .claim-card-row span:last-child {
   text-align: right;
-  font-weight: 500;
+  font-weight: var(--ca-medium);
 }
 
 .claim-card-note {
   margin: 0 13px 10px;
-  font-size: 11.5px;
+  font-size: var(--ca-meta);
   color: var(--wecom-muted);
   line-height: 1.45;
 }
@@ -884,12 +883,12 @@ button {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--ca-meta);
 }
 
 .draft-basis {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   color: #92400e;
   background: #fef3c7;
   padding: 5px 8px;
@@ -904,7 +903,7 @@ button {
   border-radius: 8px;
   border: 1px solid var(--wecom-border);
   resize: vertical;
-  font-size: 13px;
+  font-size: var(--ca-compact);
   line-height: 1.5;
 }
 
@@ -927,14 +926,14 @@ button {
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   padding: 8px 10px;
-  font-size: 12.5px;
+  font-size: var(--ca-compact);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .rewrite-diff-note {
-  font-size: 11.5px;
+  font-size: var(--ca-meta);
   color: var(--info);
 }
 
@@ -968,7 +967,7 @@ button {
   border-radius: 999px;
   border: 1px solid #d5dbe4;
   background: #fff;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   color: #334155;
 }
 
@@ -986,7 +985,7 @@ button {
   border-radius: 7px;
   background: #eff6ff;
   border: 1px solid #bfdbfe;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   color: #1e40af;
 }
 
@@ -1011,7 +1010,7 @@ button {
   border-radius: 7px;
   background: transparent;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--ca-compact);
 }
 
 .agent-option:hover,
@@ -1020,7 +1019,7 @@ button {
 }
 
 .agent-option span {
-  font-size: 11.5px;
+  font-size: var(--ca-meta);
   color: var(--wecom-muted);
 }
 
@@ -1029,7 +1028,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   flex-wrap: wrap;
 }
 
@@ -1046,9 +1045,9 @@ button {
   background: transparent;
   padding: 4px 10px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   color: var(--wecom-muted);
-  font-weight: 600;
+  font-weight: var(--ca-semibold);
 }
 
 .mode-switch button[aria-pressed="true"] {
@@ -1070,7 +1069,7 @@ button {
   border: 1px solid #d1d5db;
   background: #fff;
   color: #374151;
-  font-size: 18px;
+  font-size: var(--ca-section);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1086,7 +1085,7 @@ button {
   border: 1px solid #d1d5db;
   background: #fff;
   resize: none;
-  font-size: 14px;
+  font-size: var(--ca-label);
   line-height: 1.4;
 }
 
@@ -1096,8 +1095,8 @@ button {
   padding: 0 14px;
   border-radius: 9px;
   border: 0;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--ca-label);
+  font-weight: var(--ca-bold);
   color: #fff;
   flex-shrink: 0;
 }
@@ -1112,7 +1111,7 @@ button {
 
 .send-feedback {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   color: var(--danger);
 }
 
@@ -1125,7 +1124,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--ca-compact);
 }
 
 .survey-drawer-row {
@@ -1167,8 +1166,8 @@ button {
 
 .cockpit-card h3 {
   margin: 0;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--ca-compact);
+  font-weight: var(--ca-bold);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1176,7 +1175,7 @@ button {
 }
 
 .cockpit-kv {
-  font-size: 12px;
+  font-size: var(--ca-meta);
   color: var(--wecom-muted);
   line-height: 1.5;
 }
@@ -1188,7 +1187,7 @@ button {
 .cockpit-steps {
   margin: 0;
   padding-left: 18px;
-  font-size: 12px;
+  font-size: var(--ca-meta);
   line-height: 1.6;
 }
 
@@ -1202,7 +1201,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--ca-meta);
 }
 
 .audit-list {
@@ -1221,7 +1220,7 @@ button {
   border-radius: 8px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
-  font-size: 11.5px;
+  font-size: var(--ca-meta);
   line-height: 1.45;
 }
 
@@ -1239,7 +1238,7 @@ button {
   display: flex;
   justify-content: space-between;
   gap: 6px;
-  font-weight: 700;
+  font-weight: var(--ca-bold);
   margin-bottom: 2px;
 }
 
@@ -1264,9 +1263,9 @@ button {
 }
 
 .join-code-big {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 18px;
-  font-weight: 800;
+  font-family: var(--ca-font-code);
+  font-size: var(--ca-section);
+  font-weight: var(--ca-bold);
   letter-spacing: 0.14em;
   color: var(--wecom-brand);
 }
@@ -1294,7 +1293,7 @@ button {
   color: #fff;
   padding: 6px 10px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--ca-meta);
 }
 
 .bubble-menu button:hover {
@@ -1345,7 +1344,7 @@ button {
   bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 13px;
+  font-size: var(--ca-compact);
 }
 
 .modal-dialog {
@@ -1371,7 +1370,7 @@ button {
   border-radius: 999px;
   background: rgba(17, 24, 39, 0.9);
   color: #fff;
-  font-size: 13px;
+  font-size: var(--ca-compact);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s, transform 0.2s;
