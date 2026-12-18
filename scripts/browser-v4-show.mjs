@@ -166,18 +166,22 @@ async function retryStageCatalog() {
       const retry = button(observer, "重新读取场次");
       const connect = button(observer, "确认同案并展示");
       const catalog = base + "api/v4/live-stage/sessions";
+      const loginTarget = base + "synthetic-login-redirect";
       let reads = 0;
       let snapshots = 0;
+      let loginRequests = 0;
       let release;
       const hold = new Promise(resolve => { release = resolve; });
       try {
         observer.on("request", request => {
           if (isSnapshot(new URL(request.url()))) snapshots++;
+          if (request.url() === loginTarget) loginRequests++;
         });
         await observer.route(catalog, async route => {
           reads++;
           if (reads === 1) return route.fulfill({ status: 503, json: { error: "合成网络故障" } });
           if (reads === 2) await hold;
+          if (reads === 4) return route.fulfill({ status: 302, headers: { location: loginTarget } });
           return route.continue();
         });
         await observer.goto(base + entry);
@@ -210,12 +214,20 @@ async function retryStageCatalog() {
         assert.equal(await connect.isDisabled(), true);
         assert.equal(snapshots, 0);
         await observer.context().addCookies([{ name: "demoSeat", value: rehearsal.liveStageLogin, url: base }]);
+        const redirected = observer.waitForResponse(response => response.url() === catalog && response.status() === 302);
+        await observer.keyboard.press("Enter");
+        await redirected;
+        await waitText(snapshotStatus(observer), "平台登录失效，请登录后重新读取场次。");
+        assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+        assert.equal(await connect.isDisabled(), true);
+        assert.equal(loginRequests, 0, "目录登录重定向不得请求跳转地址");
+        assert.equal(snapshots, 0);
         await observer.keyboard.press("Enter");
         await waitText(snapshotStatus(observer), "请与两部手机核对场次和案件");
         assert.equal(await retry.isVisible(), false);
         assert.equal(await observer.getByRole("combobox", { name: "场次" })
           .evaluate(node => node === document.activeElement), true);
-        assert.equal(reads, 4);
+        assert.equal(reads, 5);
         assert.equal(snapshots, 0, "目录恢复不得自动读取案件");
         await expectCleared(observer);
         await choose(observer, "02", rehearsal.liveStageSession);

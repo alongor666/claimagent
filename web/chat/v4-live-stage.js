@@ -296,9 +296,11 @@ export function mountLiveMirror(container, options = {}) {
     const timeout = setTimeout(() => controller.abort(), 2200);
     try {
       const response = await fetch(apiUrl(stageApi + "sessions"), {
-        cache: "no-store", credentials: "same-origin", redirect: "error", signal: controller.signal,
+        cache: "no-store", credentials: "same-origin", redirect: "manual", signal: controller.signal,
       });
-      if (response.status === 401) failure = "平台登录失效，请登录后重新读取场次。";
+      if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400) || response.status === 401) {
+        failure = "平台登录失效，请登录后重新读取场次。";
+      }
       if (response.status === 403) failure = "当前会话没有项目超管权限，请核对后重新读取场次。";
       if (!response.ok || !response.headers.get("content-type")?.startsWith("application/json")) throw new Error("无法读取场次");
       const result = await response.json();
