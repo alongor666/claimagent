@@ -38,7 +38,7 @@ body.claim-live > .claim-live-shell {
   --claim-overlay-max-width: none;
 }
 
-@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+@media (max-width: 900px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   :root {
     --claim-stage-gap: 0px;
     --claim-column-width: 100%;

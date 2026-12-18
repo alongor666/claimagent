@@ -56,7 +56,7 @@
 .live-guide li + li { margin-top: .25em; }
 .live-stage .v4-rehearsal-boundary { font-size: var(--ca-compact); }
 #live-mirror { display: flex; flex: 1; min-height: 0; flex-direction: column; }
-@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+@media (max-width: 900px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   .v4-live-mode { padding-bottom: env(safe-area-inset-bottom, 0px); }
   .live-heading, .live-context { margin-inline: .6rem; }
   .live-context { grid-template-columns: minmax(0, 1fr); }

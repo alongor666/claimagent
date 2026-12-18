@@ -223,7 +223,7 @@
   display: none;
 }
 
-@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+@media (max-width: 900px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   .claim-live-mirror {
     gap: 4px;
     padding-block-end: 0;
