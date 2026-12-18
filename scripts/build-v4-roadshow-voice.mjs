@@ -1,13 +1,15 @@
 // 制作环境使用。V3 原速母带和 Cola 分段录音通过受控媒体包交付。
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { originalScenes } from "../web/chat/v3-show-scenes.js";
 
-const [masterFile, voiceDir, copyFile, output = "web/chat"] = process.argv.slice(2);
-if (!masterFile || !voiceDir || !copyFile) {
-  throw new Error("用法：node scripts/build-v4-roadshow-voice.mjs <V3原速母带> <Cola目录> <V4定稿JSON> [输出目录]");
+const [masterFile, voiceDir, specFile, output = "web/chat"] = process.argv.slice(2);
+if (!masterFile || !voiceDir || !specFile) {
+  throw new Error("用法：node scripts/build-v4-roadshow-voice.mjs <V3原速母带> <Cola目录> <四轨定稿JSON> [空输出目录]");
 }
+mkdirSync(output, { recursive: true });
 const audioName = "v4-show-original.local.mp3";
 const audioPath = join(output, audioName);
 const mediaPath = join(output, "v4-show-media.js");
@@ -16,10 +18,8 @@ if (existsSync(audioPath) || existsSync(mediaPath)) throw new Error("请使用�
 const rate = 48000;
 const bytesPerSample = 2;
 const toSamples = seconds => Math.round(seconds * rate);
-const silence = seconds => Buffer.alloc(toSamples(seconds) * bytesPerSample);
+const silence = seconds => Buffer.alloc(Math.max(0, toSamples(seconds)) * bytesPerSample);
 const digest = buffer => createHash("sha256").update(buffer).digest("hex");
-const sourceDuration = 981;
-const removed = 120;
 const secondsAt = file => Number(execFileSync("ffprobe", [
   "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file,
 ]));
@@ -27,35 +27,36 @@ const secondsAt = file => Number(execFileSync("ffprobe", [
 const sourceHash = "6f918fd722d64e084009bf3efd1ea3de03f2aad4b1afea3236c7a1b27befafbf";
 if (digest(readFileSync(masterFile)) !== sourceHash) throw new Error("V3 原速母带和审定时轴不匹配");
 
+// presentation-production v1.0.0 1.0x L0–L6 停顿表
+const pauseMap = { L0: 0, L1: 0.4, L2: 0.6, L3: 0.45, L4: 1.0, L5: 1.8 };
+const pauseSeconds = value => {
+  if (typeof value === "number") return value;
+  return pauseMap[value] ?? 0.4;
+};
+
 // 对应 i/126 的 869c743 及已验收的 1160 秒原速母带。
 const sourceAnchors = [
   [0, 0], [168, 252], [180, 270], [473, 709.5], [480, 720],
-  [510, 740.054], [540, 758.416], [570, 774.942], [600, 794.852],
-  [615, 806.452], [632, 822.712], [655, 850.968],
-  [674, 859.368], [697, 896.568], [710, 906.688], [728, 924.87],
-  [747, 943.7], [761, 958.066], [785, 983.846], [815, 1014.986],
-  [836, 1031.138], [859, 1052.478], [875, 1068.618], [896, 1082.934],
-  [913, 1099.854], [934, 1109.494], [951, 1129.69], [960.4, 1139.088],
-  [971.8, 1150.502], [981, 1160],
+  [951, 1129.69], [960.4, 1139.088], [971.8, 1150.502], [981, 1160],
 ];
-function sourceTime(value, from, to) {
-  const index = sourceAnchors.findLastIndex(point => point[from] <= value);
+function rawTime(source) {
+  const index = sourceAnchors.findLastIndex(point => point[0] <= source);
   const point = sourceAnchors[index];
   const next = sourceAnchors[index + 1];
-  if (!next) return point[to];
-  return point[to] + (value - point[from]) * (next[to] - point[to]) / (next[from] - point[from]);
+  if (!next) return point[1];
+  return point[1] + (source - point[0]) * (next[1] - point[1]) / (next[0] - point[0]);
 }
-const rawTime = source => sourceTime(source, 0, 1);
 
 function decode(file, filter) {
   return execFileSync("ffmpeg", [
     "-v", "error", "-nostdin", "-i", file, "-af", filter,
     "-ar", String(rate), "-ac", "1", "-f", "s16le", "-",
-  ], { maxBuffer: toSamples(1200) * bytesPerSample });
+  ], { maxBuffer: toSamples(1300) * bytesPerSample });
 }
+
 function fadeEdges(audio) {
   const samples = audio.length / bytesPerSample;
-  const edge = Math.min(toSamples(.015), Math.floor(samples / 2));
+  const edge = Math.min(toSamples(0.015), Math.floor(samples / 2));
   for (let i = 0; i < edge; i++) {
     for (const offset of [i * bytesPerSample, (samples - 1 - i) * bytesPerSample]) {
       audio.writeInt16LE(Math.round(audio.readInt16LE(offset) * i / edge), offset);
@@ -64,83 +65,128 @@ function fadeEdges(audio) {
   return audio;
 }
 
-const { changes } = JSON.parse(readFileSync(copyFile, "utf8"));
-const byTime = new Map(changes.map(clip => [clip.sourceTime, clip]));
-if (byTime.size !== 6 || [130, 168, 466, 473, 815, 951].some(time => {
-  const clip = byTime.get(time);
-  return !clip?.text || !/^claimagent-v4-[a-z]+\.mp3$/.test(clip.file);
-})) throw new Error("V4 定稿须包含六条已核准的替换台词");
+const spec = JSON.parse(readFileSync(specFile, "utf8"));
+const processSlides = spec.slides.filter(slide => slide.section_id === "S01");
+const recapSlides = spec.slides.filter(slide => slide.section_id === "S02");
+if (processSlides.length !== 4 || recapSlides.length !== 4) {
+  throw new Error("四轨定稿须包含 4 页开发过程（S01）与 4 页项目复盘（S02）");
+}
+const processBeats = processSlides.flatMap(slide => slide.beats);
+const recapBeats = recapSlides.flatMap(slide => slide.beats);
+if (processBeats.length !== 12 || recapBeats.length !== 12) {
+  throw new Error("两章各须包含 12 条逐句配音（B001–B024）");
+}
 
-const master = decode(masterFile, "anull");
-const anchors = [[0, 0]];
+const master = decode(masterFile, "volume=2.8dB,alimiter=limit=0.81:level=false:attack=5:release=50");
 const parts = [];
-let length = 0;
-const playbackTime = () => length / rate;
+const cueStarts = [];
+let samplesTotal = 0;
+const nowSec = () => Math.round((samplesTotal / rate) * 1000) / 1000;
 function add(audio) {
   parts.push(audio);
-  length += audio.length / bytesPerSample;
-}
-function mark(source, advance = 0) {
-  const logical = source >= 600 ? source - removed : source;
-  const playback = Math.round((playbackTime() + advance) * 1000) / 1000;
-  if (logical <= anchors.at(-1)[0] || playback <= anchors.at(-1)[1]) {
-    throw new Error("重排后的字幕时间轴不递增：" + logical);
-  }
-  anchors.push([logical, playback]);
-}
-function keep(start, end) {
-  const from = toSamples(rawTime(start));
-  for (const [at, raw] of sourceAnchors) {
-    if (at > start && at < end) mark(at, (toSamples(raw) - from) / rate);
-  }
-  const until = toSamples(rawTime(end));
-  add(fadeEdges(Buffer.from(master.subarray(from * bytesPerSample, until * bytesPerSample))));
-  mark(end);
+  samplesTotal += audio.length / bytesPerSample;
 }
 
-const recapThanks = sourceTime(rawTime(896) + 44.5, 1, 0);
-const edits = [
-  { from: 130, to: 140, minimum: 15 },
-  { from: 168, to: 180, minimum: 18 },
-  { from: 466, to: 473, minimum: 10.5 },
-  { from: 473, to: 600 },
-  { from: 815, to: 836 },
-  { from: recapThanks, to: 951 },
-  { from: 951, to: 960.4, minimum: rawTime(960.4) - rawTime(951) },
-];
-let cursor = 0;
-for (const { from, to, minimum = 0 } of edits) {
-  if (from > cursor) keep(cursor, from);
-  const clip = byTime.get(from);
-  if (clip) {
-    const audio = decode(join(voiceDir, clip.file), "loudnorm=I=-17:TP=-2:LRA=9");
-    if (audio.length < rate || !audio.some(Boolean)) throw new Error("空音轨：" + clip.file);
-    add(fadeEdges(audio));
-    add(silence(Math.max(.5, minimum - audio.length / (rate * bytesPerSample))));
-  } else {
-    // 开发复盘原声的独立致谢句移出连播，制作彩蛋和现场实操仍在后面。
-    add(silence(.65));
+function addClip(file, pauseAfterSec, { headSilence = 0, minimumTotal = 0 } = {}) {
+  const fullPath = join(voiceDir, file);
+  if (!existsSync(fullPath)) throw new Error("缺少 Cola 音频文件：" + fullPath);
+  const rawDuration = secondsAt(fullPath);
+  const clip = decode(
+    fullPath,
+    "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse,loudnorm=I=-15.0:TP=-1.8:LRA=9",
+  );
+  const clipSec = clip.length / (rate * bytesPerSample);
+  if (clipSec < Math.max(0.8, rawDuration - 0.9) || !clip.some(Boolean)) {
+    throw new Error(`裁剪后音轨异常：${file}（原始 ${rawDuration.toFixed(2)}s，裁剪后 ${clipSec.toFixed(2)}s）`);
   }
-  mark(to);
-  cursor = to;
+  cueStarts.push(nowSec());
+  if (headSilence > 0) add(silence(headSilence));
+  add(fadeEdges(clip));
+  const used = headSilence + clipSec;
+  const tail = Math.max(pauseAfterSec, minimumTotal - used);
+  if (tail > 0) add(silence(tail));
 }
-keep(cursor, sourceDuration);
 
-const duration = Math.ceil(playbackTime());
-add(silence(duration - playbackTime()));
-anchors.at(-1)[1] = duration;
+// 1. 开发过程（P01–P04，B001–B012）
+for (const [i, beat] of processBeats.entries()) {
+  const file = `claimagent-v4-${beat.id.toLowerCase()}.mp3`;
+  addClip(file, pauseSeconds(beat.pause_after), { headSilence: i === 0 ? 0.4 : 0 });
+}
+
+// 2. 理赔演练（沿用 V3 原速母带 180..466 四角色真声 + V4 合成回执 466 + 新衔接桥 473）
+const demoBase = nowSec();
+const demoScenes = originalScenes.slice(4, 12);
+const demoPre466 = demoScenes.flatMap(scene =>
+  scene.lines.map(([offset]) => scene.start + offset).filter(at => at < 466),
+);
+for (const demoAt of demoPre466) {
+  cueStarts.push(Math.round((demoBase + (rawTime(demoAt) - rawTime(180))) * 1000) / 1000);
+}
+const demoSliceFrom = toSamples(rawTime(180));
+const demoSliceUntil = toSamples(rawTime(466));
+add(fadeEdges(Buffer.from(master.subarray(demoSliceFrom * bytesPerSample, demoSliceUntil * bytesPerSample))));
+
+addClip("claimagent-v4-receipt.mp3", 0.6);
+addClip("claimagent-v4-demo-bridge.mp3", 1.8);
+
+// 3. 项目复盘（P05–P08，B013–B024）
+for (const beat of recapBeats) {
+  const file = `claimagent-v4-${beat.id.toLowerCase()}.mp3`;
+  addClip(file, pauseSeconds(beat.pause_after));
+}
+
+// 4. 制作彩蛋（约 30 秒，沿用 claimagent-v4-bonus.mp3 + V3 母带 960.4..981）
+const bonusStart = nowSec();
+addClip("claimagent-v4-bonus.mp3", 0.25, { minimumTotal: rawTime(960.4) - rawTime(951) });
+const bonusTailBase = nowSec();
+cueStarts.push(bonusTailBase);
+cueStarts.push(Math.round((bonusTailBase + (rawTime(971.8) - rawTime(960.4))) * 1000) / 1000);
+const bonusFrom = toSamples(rawTime(960.4));
+const bonusUntil = toSamples(rawTime(981));
+add(fadeEdges(Buffer.from(master.subarray(bonusFrom * bytesPerSample, bonusUntil * bytesPerSample))));
+
+if (cueStarts.length !== 65) throw new Error("预期 65 条字幕起点，实际 " + cueStarts.length);
+for (let i = 1; i < cueStarts.length; i++) {
+  if (cueStarts[i] <= cueStarts[i - 1]) {
+    throw new Error("重排后的字幕时间轴不递增：index=" + i);
+  }
+}
+
+const duration = Math.ceil(nowSec());
+add(silence(duration - samplesTotal / rate));
+
 execFileSync("ffmpeg", [
   "-v", "error", "-n", "-ar", String(rate), "-ac", "1", "-f", "s16le", "-i", "-",
   "-map_metadata", "-1", "-b:a", "128k", audioPath,
 ], { input: Buffer.concat(parts) });
-if (Math.abs(secondsAt(audioPath) - duration) > .05) throw new Error("V4 音轨时长不符");
+
+const probed = secondsAt(audioPath);
+if (Math.abs(probed - duration) > 0.05) {
+  throw new Error(`V4 音轨时长不符：预期 ${duration}s，实测 ${probed}s`);
+}
+const bonusLength = duration - bonusStart;
+if (Math.abs(bonusLength - 30) >= 2) {
+  throw new Error(`制作彩蛋时长偏离 30 秒目标：实测 ${bonusLength.toFixed(3)}s`);
+}
+const audioHash = digest(readFileSync(audioPath));
+
 writeFileSync(mediaPath, [
-  "// 由 scripts/build-v4-roadshow-voice.mjs 生成。坐标为 V4 分镜秒数、原速音轨秒数。",
+  "// 由 scripts/build-v4-roadshow-voice.mjs 生成。坐标为 V4 全部 65 条台词的原速音轨起点（秒）。",
   "export const v4AudioFile = " + JSON.stringify(audioName) + ";",
-  "export const v4Anchors = " + JSON.stringify(anchors) + ";",
-  "export const v4SourceDuration = " + (sourceDuration - removed) + ";",
-  "export const v4Duration = v4Anchors.at(-1)[1];",
-  "export const v4Narration = new Map(" + JSON.stringify(changes.map(({ sourceTime, text }) => [sourceTime, text]), null, 2) + ");",
+  "export const v4CueStarts = " + JSON.stringify(cueStarts) + ";",
+  "export const v4BonusStart = " + JSON.stringify(bonusStart) + ";",
+  "export const v4Duration = " + JSON.stringify(duration) + ";",
+  "export const v4AudioSha256 = " + JSON.stringify(audioHash) + ";",
   "",
 ].join("\n"), { flag: "wx" });
-console.log(audioPath, secondsAt(audioPath), digest(readFileSync(audioPath)));
+
+console.log(JSON.stringify({
+  audioPath,
+  mediaPath,
+  cues: cueStarts.length,
+  duration,
+  probed,
+  bonusStart,
+  bonusLength: Number(bonusLength.toFixed(3)),
+  audioHash,
+}, null, 2));

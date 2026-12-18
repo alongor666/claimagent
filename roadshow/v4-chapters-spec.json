@@ -1,0 +1,617 @@
+{
+  "schema_version": "1.0.0",
+  "slug": "claimagent-v4-process-and-recap",
+  "title": "ClaimAgent V4 路演：开发过程与项目复盘",
+  "authoring_model": "gemini-4-neon",
+  "tts_provider": "cola",
+  "speed_profile": {
+    "default_rate": 1.0,
+    "supported_rates": [0.8, 1.0, 1.5, 2.0],
+    "base_cps": 3.8,
+    "pause_damping_alpha": 0.5
+  },
+  "voices": {
+    "narrator": {
+      "voice_id": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+      "label": "解说",
+      "default_style": "沉稳清晰、节奏克制、务实直白",
+      "rate_offset": 0.0
+    }
+  },
+  "pronunciation_dict": {
+    "重复": { "tts_text": "重[chong2]复", "pinyin": "chong2 fu4" },
+    "重拍": { "tts_text": "重[chong2]拍", "pinyin": "chong2 pai1" },
+    "重新": { "tts_text": "重[chong2]新", "pinyin": "chong2 xin1" },
+    "处理": { "tts_text": "处[chu3]理", "pinyin": "chu3 li3" },
+    "核对": { "tts_text": "核[he2]对", "pinyin": "he2 dui4" },
+    "核查": { "tts_text": "核[he2]查", "pinyin": "he2 cha2" },
+    "卡点": { "tts_text": "卡[ka3]点", "pinyin": "ka3 dian3" },
+    "角色": { "tts_text": "角[jue2]色", "pinyin": "jue2 se4" },
+    "账单": { "tts_text": "账[zhang4]单", "pinyin": "zhang4 dan1" },
+    "还是": { "tts_text": "还[hai2]是", "pinyin": "hai2 shi4" }
+  },
+  "fact_spine": [
+    {
+      "id": "F01",
+      "claim": "项目组及河南、山西理赔骨干通过 WorkBuddy 访谈共创 30 份业务需求与 10 份原型，核心取舍是让 AI 传递事实与追进度、由授权岗位承担专业判断和对客承诺",
+      "value": 30,
+      "unit": "份",
+      "caliber": "既有审定统计快照（需求 30 份）",
+      "source": "docs/14-v4-roadshow.md + web/chat/v3-show-extension.js",
+      "as_of": "2026-12-18",
+      "authenticity": "scripted-demo"
+    },
+    {
+      "id": "F02",
+      "claim": "业务共创沉淀 10 份原型，用于对齐理赔服务分工",
+      "value": 10,
+      "unit": "份",
+      "caliber": "既有审定统计快照（原型 10 份）",
+      "source": "docs/14-v4-roadshow.md + web/chat/v3-show-extension.js",
+      "as_of": "2026-12-18",
+      "authenticity": "scripted-demo"
+    },
+    {
+      "id": "F03",
+      "claim": "反光近照案例串联客服、查勘、定损、流程、品质 5 个岗位，将整套重拍收敛为只补 1 张缺项近照",
+      "value": 5,
+      "unit": "个",
+      "caliber": "理赔 5 岗位对齐链路",
+      "source": "web/chat/v3-show-scenes.js + docs/14-v4-roadshow.md",
+      "as_of": "2026-12-18",
+      "authenticity": "scripted-demo"
+    },
+    {
+      "id": "F04",
+      "claim": "反光近照定向补拍只需客户补传 1 张清晰近照，已合格全景保留",
+      "value": 1,
+      "unit": "张",
+      "caliber": "02 组倒车碰柱补拍口径",
+      "source": "docs/14-v4-roadshow.md + scripts/browser-v4-show.mjs",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F05",
+      "claim": "3 张真实任务卡（#148 影像预检、#53 逐项补拍与账单复算、#35 人工接手规则）把办理边界写进验收标准",
+      "value": 3,
+      "unit": "张",
+      "caliber": "GitHub 已闭环任务卡样例",
+      "source": "GitHub Issues #148, #53, #35",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F06",
+      "claim": "代码在 src/rules/engine.ts 已落地 5 类确定性规则护栏（R3/R4/R5/R8/R9），对应 docs/02-guardrails.md 中 12 条制度护栏蓝图",
+      "value": 5,
+      "unit": "类",
+      "caliber": "当前代码实装护栏类别数",
+      "source": "src/rules/engine.ts + docs/02-guardrails.md",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F07",
+      "claim": "客户体验按关怀、掌控感、速度、便捷 4 项指标衡量，与后续试点财务账分列",
+      "value": 4,
+      "unit": "项",
+      "caliber": "业务衡量口径",
+      "source": "AGENTS.md + docs/13-management-review.md",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F08",
+      "claim": "合成演练支持 10 组合成案与 20 个独立席位，未接入公司核心理赔、真实企微与资金系统",
+      "value": 10,
+      "unit": "组",
+      "caliber": "演练分组容量",
+      "source": "AGENTS.md + docs/13-management-review.md",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F09",
+      "claim": "演练配对共设 20 个独立席位，两两同号隔离",
+      "value": 20,
+      "unit": "席",
+      "caliber": "演练隔离席位数",
+      "source": "docs/13-management-review.md + tests/v3-access.test.ts",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F10",
+      "claim": "大屏每 5 秒轮询只读质量接口，实测客户提交合成补拍到大屏呈现不超过 6 秒",
+      "value": 5,
+      "unit": "秒",
+      "caliber": "v4-live.js 轮询周期",
+      "source": "web/chat/v4-live.js + scripts/browser-v4-show.mjs",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F11",
+      "claim": "客户端提交到大屏可见的同步目标上限为 6 秒，超期自动清屏",
+      "value": 6,
+      "unit": "秒",
+      "caliber": "v4-live.js freshnessMs=6000",
+      "source": "web/chat/v4-live.js + scripts/browser-v4-show.mjs",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F12",
+      "claim": "20 席 10 群并发隔离共验证 180 次跨群越权请求全部拒绝",
+      "value": 180,
+      "unit": "次",
+      "caliber": "跨群越权拦截测试次数",
+      "source": "docs/13-management-review.md + tests/v3-access.test.ts",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F13",
+      "claim": "全仓 35 组测试共 342 项单元测试在基于 066e73a 的候选工作树实测通过，治理与脱敏门禁 0 告警",
+      "value": 342,
+      "unit": "项",
+      "caliber": "npm run check 实测通过数",
+      "source": "npm run check（066e73a 基线的候选工作树）",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F14",
+      "claim": "全仓单元测试覆盖 35 个测试文件",
+      "value": 35,
+      "unit": "组",
+      "caliber": "vitest 测试文件数",
+      "source": "npm run check（066e73a 基线的候选工作树）",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F15",
+      "claim": "制度护栏文档规划 12 条硬护栏，当前代码仅实装其中 5 类，其余仍为蓝图",
+      "value": 12,
+      "unit": "条",
+      "caliber": "docs/02-guardrails.md 护栏蓝图总数",
+      "source": "docs/02-guardrails.md + src/rules/engine.ts",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F16",
+      "claim": "三级督办演练时钟设为 3 小时提醒、18 小时预警、24 小时上报，尚未经过正式长周期业务验证",
+      "value": 24,
+      "unit": "小时",
+      "caliber": "L3 熔断阈值（演练时钟）",
+      "source": "src/rules/engine.ts + docs/02-guardrails.md",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F17",
+      "claim": "V5 切片 S1b（#157 / ADR 0024）新增 3 张增量表并规定 3000 毫秒撤权清屏租期",
+      "value": 3,
+      "unit": "张",
+      "caliber": "ADR-0024 增量持久化表数",
+      "source": "GitHub #157 + docs/15-v5-roadshow-and-rehearsal.md",
+      "as_of": "2026-12-18",
+      "authenticity": "scripted-demo"
+    },
+    {
+      "id": "F18",
+      "claim": "V5 同源只读镜像按 3000 毫秒请求起算租期验收撤权清屏",
+      "value": 3000,
+      "unit": "毫秒",
+      "caliber": "ADR-0024 观察租期",
+      "source": "docs/15-v5-roadshow-and-rehearsal.md",
+      "as_of": "2026-12-18",
+      "authenticity": "scripted-demo"
+    },
+    {
+      "id": "F19",
+      "claim": "2 部真手机搭配真实平台与模型网关的线上真人复验尚未补录",
+      "value": 2,
+      "unit": "部",
+      "caliber": "现场客户与顾问双机席位",
+      "source": "docs/14-v4-roadshow.md",
+      "as_of": "2026-12-18",
+      "authenticity": "synthetic-live"
+    },
+    {
+      "id": "F20",
+      "claim": "后续复盘阶段按 3 类主要缺口与 3 步在册任务逐项收口",
+      "value": 3,
+      "unit": "项",
+      "caliber": "复盘缺口与路线分组数",
+      "source": "docs/14-v4-roadshow.md + docs/15-v5-roadshow-and-rehearsal.md",
+      "as_of": "2026-12-18",
+      "authenticity": "scripted-demo"
+    }
+  ],
+  "sections": [
+    {
+      "id": "S01",
+      "title": "开发过程",
+      "goal": "讲清业务现场卡点、核心取舍如何落成任务卡边界与验收项，并划清合成演练红线"
+    },
+    {
+      "id": "S02",
+      "title": "项目复盘",
+      "goal": "用同案回执与失权异常证据说明验证了什么、诚实标明缺口、给出后续在册改动"
+    }
+  ],
+  "slides": [
+    {
+      "id": "P01",
+      "section_id": "S01",
+      "question": "业务现场卡在哪？为什么不让 AI 替人做理赔决定？",
+      "takeaway": "AI 管传事实与追任务，授权岗位管判断与对客承诺",
+      "authenticity": "scripted-demo",
+      "fact_refs": ["F01", "F02"],
+      "visual": {
+        "layout": "two-column-compare",
+        "headline": "现场卡点与核心取舍",
+        "bullets": [
+          "卡点：反复讲案情、重复交材料",
+          "取舍：AI 传事实，授权岗担承诺",
+          "来源：30 份需求 · 10 份原型"
+        ],
+        "callout": "从「客户催着办」到「公司主动办」",
+        "anchor": "左卡业务现场卡点 vs 右卡人机权责分工，底栏标明 30 份需求与 10 份原型出处",
+        "visual_lead_ms": 350
+      },
+      "beats": [
+        {
+          "id": "B001",
+          "role": "narrator",
+          "spoken": "理赔里最磨人的，是换个人就得把案情重新讲1遍。",
+          "subtitle": "理赔里最磨人的，是换个人就得把案情重新讲1遍",
+          "pause_after": "L1",
+          "visual_cue": "highlight-pain"
+        },
+        {
+          "id": "B002",
+          "role": "narrator",
+          "spoken": "业务骨干共创30份需求和10份原型，定下核心取舍。",
+          "subtitle": "业务骨干共创30份需求和10份原型，定下核心取舍",
+          "pause_after": "L2",
+          "visual_cue": "highlight-source"
+        },
+        {
+          "id": "B003",
+          "role": "narrator",
+          "spoken": "精灵只管传事实和追进度，专业判断与承诺留给人。",
+          "subtitle": "精灵只管传事实和追进度，专业判断与承诺留给人",
+          "pause_after": "L4",
+          "visual_cue": "highlight-tradeoff"
+        }
+      ]
+    },
+    {
+      "id": "P02",
+      "section_id": "S01",
+      "question": "反光照片怎么从整套重拍改成只补 1 张？",
+      "takeaway": "5 个岗位对齐内外清单，把补件负担留在公司内部",
+      "authenticity": "scripted-demo",
+      "fact_refs": ["F03", "F04"],
+      "visual": {
+        "layout": "flow-path",
+        "headline": "反光近照：5 岗位对齐",
+        "bullets": [
+          "客服查勘：留全景，标反光缺项",
+          "定损流程：拆内外清单，只补 1 张",
+          "品质收口：每条回应对应留痕"
+        ],
+        "callout": "02 组案例 · 补件减负留内部",
+        "anchor": "5 岗位横向对齐链，末尾落到客户侧单张补拍结果卡",
+        "visual_lead_ms": 350
+      },
+      "beats": [
+        {
+          "id": "B004",
+          "role": "narrator",
+          "spoken": "拿反光近照来说，客户最怕漏拍1处就得整套重拍。",
+          "subtitle": "拿反光近照来说，客户最怕漏拍1处就得整套重拍",
+          "pause_after": "L1",
+          "visual_cue": "highlight-customer-fear"
+        },
+        {
+          "id": "B005",
+          "role": "narrator",
+          "spoken": "5个岗位对着同案拆清单，把内部调取揽下来。",
+          "subtitle": "5个岗位对着同案拆清单，把内部调取揽下来",
+          "pause_after": "L1",
+          "visual_cue": "highlight-five-roles"
+        },
+        {
+          "id": "B006",
+          "role": "narrator",
+          "spoken": "最后达成共识，已合格全景保留，客户只补1张近照。",
+          "subtitle": "最后达成共识，已合格全景保留，客户只补1张近照",
+          "pause_after": "L4",
+          "visual_cue": "highlight-single-retake"
+        }
+      ]
+    },
+    {
+      "id": "P03",
+      "section_id": "S01",
+      "question": "团队的取舍怎么变成不能越线的办理边界？",
+      "takeaway": "3 张真实任务卡把边界写进验收，5 类硬护栏写进代码",
+      "authenticity": "synthetic-live",
+      "fact_refs": ["F05", "F06", "F07"],
+      "visual": {
+        "layout": "step-list",
+        "headline": "任务卡锁死办理边界",
+        "bullets": [
+          "#148 预检：反光补拍，异常转人工",
+          "#35/#53 接手：静默对客，顾问认领",
+          "代码护栏 5 类 · 体验指标 4 项"
+        ],
+        "callout": "3 张真实任务卡写清验收",
+        "anchor": "3 张任务卡摘要卡片并排，底栏列出 5 类已实装规则与 4 项体验维度",
+        "visual_lead_ms": 350
+      },
+      "beats": [
+        {
+          "id": "B007",
+          "role": "narrator",
+          "spoken": "光有口头共识会跑偏，必须把取舍落进3张任务卡。",
+          "subtitle": "光有口头共识会跑偏，必须把取舍落进3张任务卡",
+          "pause_after": "L1",
+          "visual_cue": "highlight-cards"
+        },
+        {
+          "id": "B008",
+          "role": "narrator",
+          "spoken": "卡里写清边界，预检只提示缺项，转人工立刻静默。",
+          "subtitle": "卡里写清边界，预检只提示缺项，转人工立刻静默",
+          "pause_after": "L2",
+          "visual_cue": "highlight-boundary"
+        },
+        {
+          "id": "B009",
+          "role": "narrator",
+          "spoken": "5类硬护栏写进代码，关怀与掌控等4项体验单独量。",
+          "subtitle": "5类硬护栏写进代码，关怀与掌控等4项体验单独量",
+          "pause_after": "L4",
+          "visual_cue": "highlight-guardrails"
+        }
+      ]
+    },
+    {
+      "id": "P04",
+      "section_id": "S01",
+      "question": "原型上线前划了什么红线？接下来演什么？",
+      "takeaway": "10 组 20 席全程合成演练，正式业务系统不接入",
+      "authenticity": "synthetic-live",
+      "fact_refs": ["F08", "F09"],
+      "visual": {
+        "layout": "hero-title",
+        "headline": "合成原型与演练红线",
+        "bullets": [
+          "工程门禁：评审、隔离加脱敏扫描",
+          "演练容量：10 组合成案 · 20 席对练",
+          "红线：不接核心理赔、企微与资金"
+        ],
+        "callout": "下章切入：02 组同案演练",
+        "anchor": "上部工程闭环条 + 中部醒目合成红线框 + 底部转入理赔演练预告",
+        "visual_lead_ms": 350
+      },
+      "beats": [
+        {
+          "id": "B010",
+          "role": "narrator",
+          "spoken": "按任务卡开发完，先过评审、权限隔离和脱敏扫描。",
+          "subtitle": "按任务卡开发完，先过评审、权限隔离和脱敏扫描",
+          "pause_after": "L1",
+          "visual_cue": "highlight-gate"
+        },
+        {
+          "id": "B011",
+          "role": "narrator",
+          "spoken": "现网跑10组20席合成演练，不碰正式理赔与资金。",
+          "subtitle": "现网跑10组20席合成演练，不碰正式理赔与资金",
+          "pause_after": "L2",
+          "visual_cue": "highlight-redline"
+        },
+        {
+          "id": "B012",
+          "role": "narrator",
+          "spoken": "接下来看合成车主演练，核对这些边界怎么落地。",
+          "subtitle": "接下来看合成车主演练，核对这些边界怎么落地",
+          "pause_after": "L5",
+          "visual_cue": "highlight-bridge-demo"
+        }
+      ]
+    },
+    {
+      "id": "P05",
+      "section_id": "S02",
+      "question": "做完后验证了什么？「只补 1 张」3 端能对上账吗？",
+      "takeaway": "客户补拍回执、顾问工单结案、大屏 6 秒投影逐项对齐",
+      "authenticity": "synthetic-live",
+      "fact_refs": ["F04", "F10", "F11"],
+      "visual": {
+        "layout": "two-column-compare",
+        "headline": "已验证：02 组 3 端对账",
+        "bullets": [
+          "客户：反光提示后仅补 1 张近照",
+          "顾问：补拍工单转已完成，认领留痕",
+          "大屏：每 5 秒轮询，6 秒内呈现"
+        ],
+        "callout": "02 组回执闭环 · 标清模拟来源",
+        "anchor": "3 列回执对账卡：客户端 × 顾问工单 × 大屏只读投影",
+        "visual_lead_ms": 350
+      },
+      "beats": [
+        {
+          "id": "B013",
+          "role": "narrator",
+          "spoken": "演练看完进复盘，先拿02组同案回执逐项对账。",
+          "subtitle": "演练看完进复盘，先拿02组同案回执逐项对账",
+          "pause_after": "L1",
+          "visual_cue": "highlight-reconcile"
+        },
+        {
+          "id": "B014",
+          "role": "narrator",
+          "spoken": "客户只补1张近照后，顾问待办自动转成已完成。",
+          "subtitle": "客户只补1张近照后，顾问待办自动转成已完成",
+          "pause_after": "L1",
+          "visual_cue": "highlight-order-done"
+        },
+        {
+          "id": "B015",
+          "role": "narrator",
+          "spoken": "大屏每5秒拉只读回执，6秒内呈现并标清模拟项。",
+          "subtitle": "大屏每5秒拉只读回执，6秒内呈现并标清模拟项",
+          "pause_after": "L4",
+          "visual_cue": "highlight-board-sync"
+        }
+      ]
+    },
+    {
+      "id": "P06",
+      "section_id": "S02",
+      "question": "遇到失权、越权或模型异常，门禁真的拦住了吗？",
+      "takeaway": "失权清屏、180 次跨群全拒、342 项单测与 0 写播控已实证",
+      "authenticity": "synthetic-live",
+      "fact_refs": ["F06", "F11", "F12", "F13", "F14"],
+      "visual": {
+        "layout": "metric-card",
+        "headline": "已验证：失权与异常门禁",
+        "bullets": [
+          "清屏：断权停滞、超 6 秒或切后台",
+          "隔离：180 次跨群全拒，prod 阻断",
+          "基线：35 组 342 项单测全绿"
+        ],
+        "callout": "模型异常转人工 · 播控 0 写请求",
+        "anchor": "2×2 门禁证据卡矩阵，逐项挂接测试脚本与断言结论",
+        "visual_lead_ms": 350
+      },
+      "beats": [
+        {
+          "id": "B016",
+          "role": "narrator",
+          "spoken": "顺风路通不算完，关键看失权和异常能不能硬拦。",
+          "subtitle": "顺风路通不算完，关键看失权和异常能不能硬拦",
+          "pause_after": "L1",
+          "visual_cue": "highlight-fail-safe"
+        },
+        {
+          "id": "B017",
+          "role": "narrator",
+          "spoken": "大屏断权停滞或超6秒即清屏，180次跨群全拒。",
+          "subtitle": "大屏断权停滞或超6秒即清屏，180次跨群全拒",
+          "pause_after": "L2",
+          "visual_cue": "highlight-isolation"
+        },
+        {
+          "id": "B018",
+          "role": "narrator",
+          "spoken": "视觉异常退人工，35组342项单测和脱敏门禁全绿。",
+          "subtitle": "视觉异常退人工，35组342项单测和脱敏门禁全绿",
+          "pause_after": "L4",
+          "visual_cue": "highlight-ci-green"
+        }
+      ]
+    },
+    {
+      "id": "P07",
+      "section_id": "S02",
+      "question": "还有哪些关键环节没有被证明？缺口在哪里？",
+      "takeaway": "线上真人实操、真网关响应与正式业务财务账均待补验",
+      "authenticity": "synthetic-live",
+      "fact_refs": ["F06", "F15", "F16", "F19"],
+      "visual": {
+        "layout": "two-column-compare",
+        "headline": "未证明项与诚实缺口",
+        "bullets": [
+          "线上：2 部真机加真网关待现场录证",
+          "代演：查勘后台模拟，24 小时走演练钟",
+          "业务：12 条护栏落 5 类，硬账待试点"
+        ],
+        "callout": "本机合成通过 ≠ 正式业务已证",
+        "anchor": "3 栏缺口清单：线上真人缺口 · 模拟时钟边界 · 正式业务准入条件",
+        "visual_lead_ms": 350
+      },
+      "beats": [
+        {
+          "id": "B019",
+          "role": "narrator",
+          "spoken": "说清成绩更要亮明缺口，还有几块尚未被证明。",
+          "subtitle": "说清成绩更要亮明缺口，还有几块尚未被证明",
+          "pause_after": "L1",
+          "visual_cue": "highlight-gap-head"
+        },
+        {
+          "id": "B020",
+          "role": "narrator",
+          "spoken": "2部真机连真实网关的线上真人实操，还缺录证。",
+          "subtitle": "2部真机连真实网关的线上真人实操，还缺录证",
+          "pause_after": "L1",
+          "visual_cue": "highlight-online-gap"
+        },
+        {
+          "id": "B021",
+          "role": "narrator",
+          "spoken": "12条护栏只落地5类，24小时督办与财务账待试点。",
+          "subtitle": "12条护栏只落地5类，24小时督办与财务账待试点",
+          "pause_after": "L4",
+          "visual_cue": "highlight-biz-gap"
+        }
+      ]
+    },
+    {
+      "id": "P08",
+      "section_id": "S02",
+      "question": "后续具体改哪里？按什么顺序推进与验收？",
+      "takeaway": "先补彩排取证，再建 V5 同源镜像底座，最终走专项授权试点",
+      "authenticity": "scripted-demo",
+      "fact_refs": ["F17", "F18", "F20"],
+      "visual": {
+        "layout": "step-list",
+        "headline": "后续改动与演进路线",
+        "bullets": [
+          "近期：#142 评分彩排 · #163 字体层级",
+          "中期：#157 落 3 张表，3000 毫秒镜像",
+          "远期：#72 统一内核，接入走变更闸门"
+        ],
+        "callout": "工具、机型与研发快照详表见选讲",
+        "anchor": "3 阶段路线卡片 + 底部选讲抽屉触发按钮（不占主线篇幅）",
+        "visual_lead_ms": 350
+      },
+      "beats": [
+        {
+          "id": "B022",
+          "role": "narrator",
+          "spoken": "针对这些缺口，后续按3项在册任务逐段推进。",
+          "subtitle": "针对这些缺口，后续按3项在册任务逐段推进",
+          "pause_after": "L1",
+          "visual_cue": "highlight-near"
+        },
+        {
+          "id": "B023",
+          "role": "narrator",
+          "spoken": "先落彩排清单，再上3张表和3000毫秒只读镜像。",
+          "subtitle": "先落彩排清单，再上3张表和3000毫秒只读镜像",
+          "pause_after": "L1",
+          "visual_cue": "highlight-mid"
+        },
+        {
+          "id": "B024",
+          "role": "narrator",
+          "spoken": "工具与研发详表放进选讲，接下来看制作彩蛋。",
+          "subtitle": "工具与研发详表放进选讲，接下来看制作彩蛋",
+          "pause_after": "L5",
+          "visual_cue": "highlight-optional-and-bonus"
+        }
+      ]
+    }
+  ]
+}

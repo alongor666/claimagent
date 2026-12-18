@@ -106,6 +106,9 @@ main { min-height:0; min-width:0; overflow:auto; scrollbar-width:thin }
 .compose b { color:white; background:#3a6c62; border-radius:8px; padding:.35em .85em }
 .compose.typing b { background:#09744c }
 .desk { background:linear-gradient(145deg,#183747,#0f2333); padding:clamp(14px,2vw,36px); border:1px solid #2a5061; overflow:auto; scrollbar-width:thin }
+@media (min-width:801px) and (min-height:801px) {
+  .desk:has(.work-level--L3) { padding-block:clamp(14px,1.4vw,28px) }
+}
 .desk h2 { margin:.7em 0 .45em; font-size:1.37em; letter-spacing:-.025em }
 .desk dl { display:grid; grid-template-columns:36% 1fr }
 .desk dt,.desk dd { padding:.65em 0; border-top:1px solid #365061 }
