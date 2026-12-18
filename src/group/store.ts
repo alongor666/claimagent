@@ -1198,12 +1198,16 @@ export function sanitizeUserTextForStorage(raw: string, maxLen: number):
   const sensitivePatterns = [
     /(?<!\d)(?:\+?86[\s-]{0,2})?1[3-9]\d(?:[\s-]{1,3}\d{4}[\s-]{1,3}\d{4}|\d{8})(?!\d)/u,
     /share_token\s*=|shr-[A-Za-z0-9]{12,}|\bshr-[\p{L}\p{N}_-]+/iu,
-    /\/(?:Users|home)\/[^\s/\\,，。；;：:！!？?'"]+|[A-Za-z]:\\Users\\[^\s/\\,，。；;：:！!？?'"]+/iu,
     /[〔【\[]20\d{2}[〕】\]]\s*第?\d+\s*号/u,
   ];
   if (sensitivePatterns.some((pattern) => pattern.test(normalized))) {
     return { ok: false, reason: "内容含敏感特征" };
   }
+  // 先按原文的中文标点切分链接，保留紧随标点的独立路径。
+  const withoutHttpUrls = text.replace(/https?:\/\/(?:\[[\da-f:.]+\]|[^\s，。；：！？、)\]}）］｝】〕〉》」』])+/giu, " ")
+    .normalize("NFKC");
+  const localPath = /(?<![A-Za-z0-9._:/\\-])(?:\/(?:Users|home)\/|[A-Za-z]:\\Users\\)[^\s/\\,，。；;：:！!？?'"]*[\p{L}\p{N}_]/iu;
+  if (localPath.test(withoutHttpUrls)) return { ok: false, reason: "内容含敏感特征" };
   if ([...text].length > maxLen) return { ok: false, reason: "内容超过长度上限" };
   return { ok: true, text };
 }

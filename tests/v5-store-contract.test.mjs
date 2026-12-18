@@ -302,6 +302,45 @@ it("R7 敏感文本变体无法落入评价、回执和逐问摘录，正常业�
   expect(getExcerpt.get(question.customerMessageId).question_excerpt).toBe(normal);
 });
 
+it.each([
+  "请查阅帮助中心（https://example.com/home/）。",
+  "请看 https://example.com/Users/(guide) 说明",
+  "https://example.com/docs/v5",
+  "目录示例（/home/）。",
+])("R4 普通链接或目录标记在评价、回执和逐问摘录中保留原文：%s", (text) => {
+  const target = message("agent");
+  expect(submitMessageFeedback(feedbackInput(target, { comment: text }), db).ok).toBe(true);
+  const feedback = db.prepare("SELECT comment FROM group_message_feedback WHERE message_id = ?").get(target.id);
+  expect(feedback.comment).toBe(text);
+  const receipt = db.prepare("SELECT response_json FROM group_feedback_requests WHERE message_id = ?").get(target.id);
+  expect(JSON.parse(receipt.response_json).feedback.comment).toBe(text);
+  const question = pending({ questionExcerpt: text });
+  const resolution = db.prepare("SELECT question_excerpt FROM group_question_resolutions WHERE customer_message_id = ?")
+    .get(question.customerMessageId);
+  expect(resolution.question_excerpt).toBe(text);
+});
+
+it.each([
+  ["https://example.com/share?share_", "token=", "shr-", "abcdef123456"].join(""),
+  "/Users/(test)/a",
+  "/Users/（测试）/a",
+  "/Users/alice，请查收",
+  "/home/alice/data",
+  String.raw`C:\Users\张三\a`,
+  String.raw`C:\Users\(test)\a`,
+  "请看 https://example.com/docs/v5。/Users/(test)/a",
+  "请看（https://example.com/docs/v5）/home/alice/data",
+])("R4 分享凭据和独立本机路径无法落入评价、回执和逐问摘录：%s", (text) => {
+  const target = message("agent");
+  expect(submitMessageFeedback(feedbackInput(target, { comment: text }), db)).toMatchObject({ code: "INVALID_INPUT" });
+  expect(count("group_message_feedback")).toBe(0);
+  expect(count("group_feedback_requests")).toBe(0);
+  const question = pending({ questionExcerpt: text });
+  const resolution = db.prepare("SELECT question_excerpt FROM group_question_resolutions WHERE customer_message_id = ?")
+    .get(question.customerMessageId);
+  expect(resolution.question_excerpt).toBe("");
+});
+
 it.each(["agent", "adjuster"])("公开 %s 支持赞、踩和独立评论，保存双方独立来源", (senderRole) => {
   const first = message(senderRole, { senderStandIn: "backend_sim" });
   const up = submitMessageFeedback(feedbackInput(first), db);
