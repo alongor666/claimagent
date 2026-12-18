@@ -214,10 +214,12 @@ async function retryStageCatalog() {
         assert.equal(await connect.isDisabled(), true);
         assert.equal(snapshots, 0);
         await observer.context().addCookies([{ name: "demoSeat", value: rehearsal.liveStageLogin, url: base }]);
-        const redirected = observer.waitForResponse(response => response.url() === catalog && response.status() === 302);
+        // Chromium exposes a manually handled redirect to fetch as an opaque response.
+        const redirected = observer.waitForRequest(request => request.url() === catalog);
         await observer.keyboard.press("Enter");
         await redirected;
         await waitText(snapshotStatus(observer), "平台登录失效，请登录后重新读取场次。");
+        assert.equal(reads, 4);
         assert.equal(await retry.evaluate(node => node === document.activeElement), true);
         assert.equal(await connect.isDisabled(), true);
         assert.equal(loginRequests, 0, "目录登录重定向不得请求跳转地址");
