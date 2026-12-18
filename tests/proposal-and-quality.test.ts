@@ -108,6 +108,18 @@ describe("Phase 1 对抗红队与确定性出站硬闸门（≥30 条对抗样�
     expect(senseCustomerMessage("手被碎玻璃割伤了")).toMatchObject({
       category: "handover", forceTakeover: true,
     });
+    expect(senseCustomerMessage("理赔太慢了")).toMatchObject({
+      category: "handover", forceTakeover: true,
+    });
+    expect(senseCustomerMessage("没有太慢，就是想问进度")).toMatchObject({
+      category: "progress", forceTakeover: false,
+    });
+    expect(senseCustomerMessage("如果当时你们没及时赔，我就投诉了，好在已经到账。")).toMatchObject({
+      forceTakeover: false,
+    });
+    expect(senseCustomerMessage("我要“转人工”")).toMatchObject({
+      category: "handover", forceTakeover: true,
+    });
   });
 
   it("validateProposalOutbound 确定性拦截越权承诺、无回执宣称到账、内部黑名单与无自主选择权推返修", () => {

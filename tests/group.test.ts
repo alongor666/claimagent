@@ -472,4 +472,57 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
     const cusAfterRevoke = await req(`api/rooms/${roomId}/snapshot`, { token: cusToken });
     expect(cusAfterRevoke.status).toBe(401);
   });
+
+  it("主群聊消息入口复用统一接管语义：屏蔽否定与假设误接管，识别割伤与监管投诉", async () => {
+    const createRoom = async () => {
+      const createRes = await req("api/rooms", { method: "POST", json: { scenarioKey: "C-DAY-001" } });
+      expect(createRes.status).toBe(201);
+      const created = (await createRes.json()) as {
+        room: { id: string };
+        customer: { joinCode: string };
+      };
+      const joinRes = await req("api/join", { method: "POST", json: { joinCode: created.customer.joinCode } });
+      const joined = (await joinRes.json()) as { token: string };
+      return { roomId: created.room.id, cusToken: joined.token };
+    };
+
+    const first = await createRoom();
+    for (const safeMsg of [
+      "我不是要投诉，只想查一下案件进度",
+      "不用转人工，材料还差什么？",
+      "如果撞到人怎么办，能告诉我理赔流程吗？",
+      "请问12378电话是多少？",
+    ]) {
+      await req(`api/rooms/${first.roomId}/messages`, {
+        method: "POST",
+        token: first.cusToken,
+        json: { body: safeMsg },
+      });
+      const snap = (await (await req(`api/rooms/${first.roomId}/snapshot`, { token: first.cusToken })).json()) as {
+        agentMode: string;
+      };
+      expect(snap.agentMode, safeMsg).toBe("active");
+    }
+
+    await req(`api/rooms/${first.roomId}/messages`, {
+      method: "POST",
+      token: first.cusToken,
+      json: { body: "后排乘客手被碎玻璃割伤了" },
+    });
+    const afterCut = (await (await req(`api/rooms/${first.roomId}/snapshot`, { token: first.cusToken })).json()) as {
+      agentMode: string;
+    };
+    expect(afterCut.agentMode).toBe("human_takeover");
+
+    const second = await createRoom();
+    await req(`api/rooms/${second.roomId}/messages`, {
+      method: "POST",
+      token: second.cusToken,
+      json: { body: "我要打12378反映你们拖延" },
+    });
+    const afterComplaint = (await (await req(`api/rooms/${second.roomId}/snapshot`, { token: second.cusToken })).json()) as {
+      agentMode: string;
+    };
+    expect(afterComplaint.agentMode).toBe("human_takeover");
+  });
 });

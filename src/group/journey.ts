@@ -1337,9 +1337,9 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
       save(roomId, run);
     }
     const text = body.normalize("NFKC").replace(/[\s\p{Cf}\p{P}]/gu, "");
+    if (room.agentMode !== "active") return;
     const injury = classifyCustomerInjury(body);
     const signal = senseCustomerMessage(body);
-    if (room.agentMode !== "active") return;
     if (injury !== "none") {
       handover(
         room,
@@ -1351,7 +1351,7 @@ export function talkInJourney(roomId: string, role: GroupRole, input: Record<str
       save(roomId, run);
       return;
     }
-    if (signal.forceTakeover || /(?<!没|不|不算|并非)太慢了/.test(text)) {
+    if (signal.forceTakeover) {
       handover(room, run, `客户消息请求人工或出现投诉线索。已收案情：${describeReport(run.report)}`);
       save(roomId, run);
       return;

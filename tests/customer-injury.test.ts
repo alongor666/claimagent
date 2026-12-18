@@ -32,6 +32,23 @@ describe("合成消息中的伤情线索", () => {
     ["这事真让人头疼，帮我查下进度", "none"],
     ["没有任何人员需要120", "none"],
     ["未见人员受伤", "none"],
+    ["前保险杠刮伤了，车漆面也划破了", "none"],
+    ["侧面漆面被树枝划伤，车头大灯撞破了", "none"],
+    ["车门被碎玻璃划破了", "none"],
+    ["不用司机叫救护车，大家都没有受伤。", "none"],
+    ["别让乘客打120，只是蹭了点漆。", "none"],
+    ["不需要工作人员喊救护车，没人伤。", "none"],
+    ["不是没有人受伤，后排乘客流血了", "affirmed"],
+    ["去年那次事故有人受伤，这次没人伤。", "none"],
+    ["上次追尾叫过120，今天这起小刮擦无人受伤。", "none"],
+    ["以前骨折过，今天一点没伤到。", "none"],
+    ["如果以后发生追尾，对方说头晕怎么办？", "none"],
+    ["万一车辆翻车，副驾驶胸闷、呼吸困难怎么处理？", "none"],
+    ["万一车辆翻车，副驾驶胸闷，手脚发麻，保险管不管？", "none"],
+    ["如果以后发生事故，但现在后排乘客腰部疼痛。", "possible"],
+    ["司机胸部有点闷，腰部疼痛", "possible"],
+    ["背部酸痛，昨天刚把腰部扭到了", "affirmed"],
+    ["刚刚把脚扭到了", "affirmed"],
   ])("按局部人物、条件和否定判定：%s", (message, injury) => {
     expect(classifyCustomerInjury(message)).toBe(injury);
   });
@@ -40,6 +57,9 @@ describe("合成消息中的伤情线索", () => {
     expect(senseCustomerMessage("如果真有人受伤再联系医院，现在车里车外都没伤。").forceTakeover).toBe(false);
     expect(senseCustomerMessage("如果撞到人怎么办").forceTakeover).toBe(false);
     expect(senseCustomerMessage("万一碰撞导致有人受伤怎么赔？").forceTakeover).toBe(false);
+    expect(senseCustomerMessage("如果以后发生追尾，对方说头晕怎么办？").forceTakeover).toBe(false);
+    expect(senseCustomerMessage("前保险杠刮伤了，车漆面也划破了").forceTakeover).toBe(false);
+    expect(senseCustomerMessage("不用司机叫救护车，大家都没有受伤。").forceTakeover).toBe(false);
     expect(senseCustomerMessage("我这边没受伤，电动车那位说胸口闷，不确定有没有内伤。")).toMatchObject({
       category: "handover",
       forceTakeover: true,

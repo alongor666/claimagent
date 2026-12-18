@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { orchestrate } from "../agents/orchestrator";
+import { senseCustomerMessage } from "../core/proposal-engine";
 import {
   checkAcceptance,
   checkAssessmentLock,
@@ -634,17 +635,17 @@ export async function handleCustomerTextMessage(
 ): Promise<void> {
   const room = getRoom(roomId);
   if (!room) return;
-  const normalized = text.trim();
+  const normalized = text.normalize("NFKC").trim();
   if (!normalized) return;
 
-  // L3 强触发词：即便原本是 active，也立刻秒切人工接管
-  if (/转人工|找真人|找经理|投诉|监管|银保监|人伤|住院|伤亡|受伤了|太慢了|骗人|气死了/.test(normalized)) {
-    triggerHumanTakeover(roomId, `客户消息命中 L3 接管条件：「${normalized.slice(0, 40)}」`);
+  // 若已处于人工接管态，Agent 严格静默，不抢答，只给理赔岗留内部提示
+  if (room.agentMode !== "active") {
     return;
   }
 
-  // 若已处于人工接管态，Agent 严格静默，不抢答，只给理赔岗留内部提示
-  if (room.agentMode === "human_takeover") {
+  // L3 接管红线：统一复用核心语义与伤情/风险意图判定（屏蔽否定、假设与纯咨询）
+  if (senseCustomerMessage(text).forceTakeover) {
+    triggerHumanTakeover(roomId, `客户消息命中 L3 接管条件：「${normalized.slice(0, 40)}」`);
     return;
   }
 
