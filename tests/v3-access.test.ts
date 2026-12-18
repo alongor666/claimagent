@@ -42,9 +42,9 @@ afterAll(() => {
 });
 
 type Seat = typeof demo[number] & { simulate?: "adjuster" };
-function app(batch: string, seats: Seat[] | undefined, proposalEngineEnabled = true) {
+function app(batch: string, seats: Seat[] | undefined, proposalEngineEnabled = true, stopAfterIntakeConfirmation?: boolean) {
   if (seats) {
-    writeFileSync(path, JSON.stringify({ batch, seats, session: {
+    writeFileSync(path, JSON.stringify({ batch, seats, stopAfterIntakeConfirmation, session: {
       socketPath: join(dir, "mock.sock"), path: "/session", cookie: "example",
     } }));
   }
@@ -55,8 +55,9 @@ function app(batch: string, seats: Seat[] | undefined, proposalEngineEnabled = t
 
 type Options = { token?: string; body?: object; status?: number; managerMode?: string; improvementAction?: boolean };
 type Call = (who: string, route: string, options?: Options) => Promise<any>;
-async function verify(batch: string, seats: Seat[] | undefined, work: (call: Call) => Promise<void>, proposalEngineEnabled = true) {
-  const server = app(batch, seats, proposalEngineEnabled).listen(0, "127.0.0.1");
+async function verify(batch: string, seats: Seat[] | undefined, work: (call: Call) => Promise<void>, proposalEngineEnabled = true,
+  stopAfterIntakeConfirmation?: boolean) {
+  const server = app(batch, seats, proposalEngineEnabled, stopAfterIntakeConfirmation).listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/api/";
   const call: Call = async (who, route, { token = "", body, status = 200, managerMode, improvementAction } = {}) => {
@@ -70,7 +71,7 @@ async function verify(batch: string, seats: Seat[] | undefined, work: (call: Cal
     expect(response.status, route).toBe(status);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     if (response.headers.get("content-type") === "image/png") return Buffer.from(await response.arrayBuffer());
-    return response.json();
+    return response.headers.get("content-type")?.includes("application/json") ? response.json() : response.text();
   };
   try { await work(call); } finally { server.close(); }
 }
@@ -675,5 +676,213 @@ describe("实时管理视图", () => {
         vi.useRealTimers();
       }
     });
+  });
+});
+
+
+describe("V5 合成业务裁定、收单和提案回执", () => {
+  async function enter(call: Call, pack: string) {
+    const client = "c" + pack;
+    const staff = "a" + pack;
+    const { roomId } = (await call(staff, "v3/rooms")).rooms[0];
+    const { token: customerToken } = await call(client, `v3/rooms/${roomId}/session`, { body: {} });
+    const { token: adjusterToken } = await call(staff, `v3/rooms/${roomId}/session`, { body: {} });
+    const endpoint = `journeys/${roomId}`;
+    const act = (who: "customer" | "adjuster", action: string, params: object = {}, status = 200) =>
+      call(who === "customer" ? client : staff, endpoint + "/actions", {
+        token: who === "customer" ? customerToken : adjusterToken, status,
+        body: { action, requestId: crypto.randomUUID(), ...params },
+      });
+    await act("customer", "contacted");
+    await act("adjuster", "groupCreated");
+    await act("customer", "joined");
+    return { act, roomId, endpoint, customerToken, adjusterToken, client, staff };
+  }
+
+  it("02 组按号确认独立全景和补拍近照，再核验两项合成证件，只签收一次且巡检仍停驻", async () => {
+    await verify("synthetic-v5-intake", [demo[1]], async call => {
+      const { act, roomId, endpoint, staff, adjusterToken } = await enter(call, "02");
+      const { getJourney, scanV3Services } = await import("../src/group/journey");
+      await act("adjuster", "firstReply", { note: "我来核对本案查勘安排。" });
+      await act("customer", "self");
+      const first = await act("customer", "photo");
+      const { panorama, closeup: glare } = first.intakeMaterials;
+      expect(glare.clear).toBe(false);
+      expect(panorama.mediaId).not.toBe(glare.mediaId);
+      expect(group.verifyStoredMediaSyntheticIntegrity(roomId, panorama.mediaId)?.verification.assetKind).toBe("panorama");
+      await act("adjuster", "photoConfirmed", {}, 403);
+      const rephoto = await act("customer", "rephoto");
+      expect(rephoto.intakeMaterials.panorama.mediaId).toBe(panorama.mediaId);
+      expect(rephoto.intakeMaterials.closeup).toMatchObject({ clear: true });
+      expect(rephoto.intakeMaterials.closeup.mediaId).not.toBe(glare.mediaId);
+      const now = Date.now;
+      vi.spyOn(Date, "now").mockImplementation(() => now() + 5000);
+      try { scanV3Services(() => {}, "synthetic-v5-intake"); } finally { vi.restoreAllMocks(); }
+      expect(getJourney(roomId)?.events.some(event => event.key === "photoConfirmed")).toBe(true);
+      const snapshot = await call(staff, endpoint, { token: adjusterToken });
+      expect(snapshot.repairPreparation).toMatchObject({ status: "pending_manual_verify", candidates: [] });
+      expect(snapshot.v5Profile.map((field: { layer: number }) => field.layer)).toEqual([1, 1, 1, 2, 3, 4]);
+
+      const driver = (await act("customer", "submitIntakeDocs", { documentKind: "driver_license" }))
+        .intakeMaterials.documents.driver_license;
+      const vehicle = (await act("customer", "submitIntakeDocs", { documentKind: "vehicle_license" }))
+        .intakeMaterials.documents.vehicle_license;
+      await act("adjuster", "verifyIntakeDocs", { documentKind: "driver_license", documentId: vehicle.id }, 409);
+      await act("adjuster", "verifyIntakeDocs", { documentKind: "driver_license", documentId: driver.id });
+      expect(getJourney(roomId)?.events.some(event => event.key === "intakeConfirmed")).toBe(false);
+      const requestId = crypto.randomUUID();
+      for (let retry = 0; retry < 2; retry++) {
+        await act("adjuster", "verifyIntakeDocs", { documentKind: "vehicle_license", documentId: vehicle.id, requestId });
+      }
+      const completed = getJourney(roomId)!;
+      expect(completed.events.filter(event => event.key === "intakeConfirmed")).toHaveLength(1);
+      expect(completed.intakeMaterials?.confirmation?.evidence).toEqual([panorama.mediaId,
+        rephoto.intakeMaterials.closeup.mediaId, driver.id, vehicle.id]);
+      vi.spyOn(Date, "now").mockImplementation(() => now() + 180_000);
+      try { for (let i = 0; i < 4; i++) scanV3Services(() => {}, "synthetic-v5-intake"); } finally { vi.restoreAllMocks(); }
+      expect(getJourney(roomId)?.events.map(event => event.key)).not.toEqual(expect.arrayContaining(["plan"]));
+      expect(getJourney(roomId)?.events.some(event => ["plan", "assessment", "approved", "bill"].includes(event.key))).toBe(false);
+    }, true, true);
+  });
+
+  it("真实客户问句唯一裁定，交接后只回填本次顾问接管提案，并返回实际发送编号", async () => {
+    await verify("synthetic-v5-questions", [demo[2]], async call => {
+      const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "03");
+      const { getJourney } = await import("../src/group/journey");
+      expect(group.getRoom(roomId)).toMatchObject({ title: "两车追尾（小额纯车损）", facts: { estimatedAmount: 3200,
+        consentSelfService: false } });
+      expect(getJourney(roomId)).toMatchObject({ scenario: "quick", report: { collision: "multiple" }, selfServiceEligible: true });
+      const talk = (text: string, requestId = crypto.randomUUID()) => call(client, endpoint + "/talk", {
+        token: customerToken, body: { text, requestId },
+      });
+      const id = crypto.randomUUID();
+      await talk("尾灯被撞了，照片怎么拍？", id);
+      await talk("尾灯被撞了，照片怎么拍？", id);
+      const records = () => group.listRoomQuestionResolutions(roomId);
+      await vi.waitFor(() => expect(records()).toMatchObject([{ resolutionType: "knowledge_auto",
+        knowledgeSource: "synthetic", citationRef: "SYN-PHOTO:1", replyMessageId: expect.any(String) }]));
+      const publicView = await call(client, endpoint, { token: customerToken });
+      expect(publicView.v5Profile).toBeUndefined();
+      expect(publicView.repairPreparation).toBeUndefined();
+      await talk("4S 店喷漆能按原厂件全额报销吗？");
+      await vi.waitFor(() => expect(records().at(-1)).toMatchObject({ resolutionType: "knowledge_gap_handoff",
+        handoffMessageId: expect.any(String), handoffEventAt: expect.any(Number) }));
+      const q1 = records().at(-1)!;
+      await act("adjuster", "humanClaim");
+      expect(getJourney(roomId)?.events.some(event => event.key === "humanReply")).toBe(false);
+      await talk("维修安排进行到哪一步？");
+      await vi.waitFor(() => expect(records().at(-1)?.resolutionType).toBe("takeover_assist"));
+      const q2 = records().at(-1)!;
+      const out = await call(staff, endpoint + `/proposals/${q2.proposalId}/resolve`, { token: adjusterToken,
+        body: { action: "edit_send", editedBody: "我已接手本案，接下来会核对维修安排并在群里回复。" } });
+      expect(out).toMatchObject({ sentMessageId: expect.any(String) });
+      expect(records().find(question => question.customerMessageId === q1.customerMessageId)?.humanReplyMessageId).toBeNull();
+      expect(records().find(question => question.customerMessageId === q2.customerMessageId)?.humanReplyMessageId).toBe(out.sentMessageId);
+      expect(getJourney(roomId)?.events.find(event => event.key === "humanReply")?.at).toBeGreaterThanOrEqual(q1.handoffEventAt!);
+      const receipt = await call(staff, endpoint + `/proposals?proposalId=${q2.proposalId}`, { token: adjusterToken });
+      expect(receipt).toMatchObject({ proposal: { id: q2.proposalId }, sentMessageId: out.sentMessageId });
+
+      await talk("接下来怎么核对材料？");
+      await vi.waitFor(() => expect(records().at(-1)?.resolutionType).toBe("takeover_assist"));
+      const q3 = records().at(-1)!;
+      const prefill = await call(staff, endpoint + "/actions", { token: adjusterToken, body: {
+        action: "resolveProposal", proposalId: q3.proposalId,
+        resolution: { action: "prefill", editedBody: "我会核对本案材料清单，再向您反馈需要补交的资料。" },
+      } });
+      expect(prefill.proposal.status).toBe("awaiting_callback");
+      const callback = { action: "confirm_callback", externalMessageId: crypto.randomUUID() };
+      const finish = () => call(staff, endpoint + `/proposals/${q3.proposalId}/resolve`, {
+        token: adjusterToken, body: callback,
+      });
+      const synced = await finish();
+      expect((await finish()).sentMessageId).toBe(synced.sentMessageId);
+      expect(records().at(-1)?.humanReplyMessageId).toBe(synced.sentMessageId);
+      expect(await call(staff, endpoint + `/proposals?proposalId=${q3.proposalId}`, { token: adjusterToken }))
+        .toMatchObject({ proposal: { id: q3.proposalId }, sentMessageId: synced.sentMessageId });
+
+    }, true, true);
+  });
+
+  it("独立 01 组核准前仅备料，核准五分钟才定时推修，正式发送并单列模拟动作回执", async () => {
+    await verify("synthetic-v5-referral", [demo[0]], async call => {
+      const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "01");
+      const { getJourney, scanV3Services } = await import("../src/group/journey");
+      const { isActiveJourneyTrigger, reconcileProactiveTriggers } = await import("../src/group/proactive-bridge");
+      const { drainDueProactiveTriggers } = await import("../src/core/proactive-worker");
+      const { createDemoCoreClaimPort } = await import("../src/adapters/demo/demo-ports");
+      const db = appStore.getDb();
+      const talk = (who: string, token: string, text: string, status = 200) => call(who, endpoint + "/talk", {
+        token, status, body: { text, requestId: crypto.randomUUID() },
+      });
+      await act("adjuster", "firstReply", { note: "我来核对本案查勘安排。" });
+      await act("customer", "self");
+      await act("customer", "photo");
+      const time = Date.now;
+      let mockTime = time();
+      vi.spyOn(Date, "now").mockImplementation(() => mockTime);
+      try {
+        const scan = () => { mockTime += 13_000; scanV3Services(() => {}, "synthetic-v5-referral"); };
+        scan();
+        expect(getJourney(roomId)?.events.some(event => event.key === "photoConfirmed")).toBe(true);
+        const prepared = await call(staff, endpoint, { token: adjusterToken });
+        expect(prepared.repairPreparation).toMatchObject({ status: "ready", candidates: [{ shopId: "SHOP-SYN-01" }] });
+        await talk(staff, adjusterToken, "推荐您到示例甲号认证钣喷中心维修。", 422);
+        await talk(client, customerToken, "可以推荐合作修理厂吗？");
+        await vi.waitFor(() => expect(group.listRoomQuestionResolutions(roomId).at(-1)?.resolutionType).toBe("repair_inquiry"));
+        const before = await call(staff, endpoint + "/proposals", { token: adjusterToken });
+        expect(before.activeProposal).toMatchObject({ category: "repair_guidance" });
+        expect(before.activeProposal.suggestedBody).not.toContain("示例甲号");
+        await call(staff, endpoint + `/proposals/${before.activeProposal.id}/resolve`, {
+          token: adjusterToken, body: { action: "reject" },
+        });
+        for (let i = 0; i < 3; i++) scan();
+        const approved = getJourney(roomId)?.events.find(event => event.key === "approved");
+        expect(approved).toBeDefined();
+        const approvedAt = approved!.at;
+        const tick = (wallNow: number) => {
+          mockTime = wallNow;
+          const { activeTriggerIds } = reconcileProactiveTriggers(db, { wallNow, workOrderNow: wallNow });
+          return drainDueProactiveTriggers(db, { wallNow, clockType: "wall", activeTriggerIds,
+            validateTrigger: isActiveJourneyTrigger, corePort: createDemoCoreClaimPort(),
+            getLatestCustomerMessageId: group.getLatestCustomerMessageId });
+        };
+        tick(approvedAt + 299_999);
+        expect((await call(staff, endpoint + "/proposals", { token: adjusterToken })).activeProposal).toBeNull();
+        tick(approvedAt + 300_000);
+        const formal = (await call(staff, endpoint + "/proposals", { token: adjusterToken })).activeProposal;
+        expect(formal).toMatchObject({ category: "repair_referral" });
+        expect(formal.suggestedBody).toContain("示例甲号");
+        expect(formal.suggestedBody).toContain("自主选择");
+        await talk(staff, adjusterToken, "建议您去示例甲号认证钣喷中心，您也可以自主选择，不影响赔付。", 422);
+        const result = await call(staff, endpoint + `/proposals/${formal.id}/resolve`, {
+          token: adjusterToken, body: { action: "approve" },
+        });
+        expect(result).toMatchObject({ sentMessageId: expect.any(String),
+          executedBundledActions: ["schedule_repair_referral: 已登记合成网点跟进"], skippedBundledActions: [] });
+        expect(getJourney(roomId)?.events.some(event => event.key === "humanReply")).toBe(false);
+      } finally { vi.restoreAllMocks(); }
+    }, true, false);
+  });
+
+  it("恢复同批待决记录前重核锚点，换批终结旧记录且不补发", async () => {
+    const { talkInJourney, recoverV5Questions } = await import("../src/group/journey");
+    let previous = "";
+    await verify("synthetic-v5-recovery", [demo[0]], async call => {
+      const { act, roomId } = await enter(call, "01");
+      previous = roomId;
+      talkInJourney(roomId, "customer", { text: "照片怎么拍？", requestId: crypto.randomUUID() });
+      await recoverV5Questions(() => {}, Date.now() + 16_000);
+      expect(group.listRoomQuestionResolutions(roomId).at(-1)?.resolutionType).toBe("knowledge_auto");
+      talkInJourney(roomId, "customer", { text: "照片怎么拍？", requestId: crypto.randomUUID() });
+      await act("adjuster", "firstReply", { note: "我来核对查勘安排。" });
+      await recoverV5Questions(() => {}, Date.now() + 16_000);
+      expect(group.listRoomQuestionResolutions(roomId).at(-1)).toMatchObject({ resolutionType: "expired", reason: "recovered_stale" });
+      talkInJourney(roomId, "customer", { text: "照片怎么拍？", requestId: crypto.randomUUID() });
+    }, true, false);
+    await verify("synthetic-v5-next", [demo[0]], async () => {
+      await recoverV5Questions(() => {}, Date.now() + 16_000);
+      expect(group.listRoomQuestionResolutions(previous).at(-1)).toMatchObject({ resolutionType: "expired",
+        reason: "batch_deactivated", replyMessageId: null });
+    }, true, false);
   });
 });

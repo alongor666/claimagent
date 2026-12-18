@@ -1,14 +1,14 @@
 // 每群最多一个在途调用和一个待处理问题。新问题替换同群排队项并移至队尾。
-type Pending = {
-  start: (signal: AbortSignal) => Promise<string | null>;
-  resolve: (text: string | null) => void;
+type Pending<T> = {
+  start: (signal: AbortSignal) => Promise<T | null>;
+  resolve: (text: T | null) => void;
   deadline: number;
   timer: ReturnType<typeof setTimeout>;
 };
 
-export function createAnswerQueue() {
+export function createAnswerQueue<T = string>() {
   const running = new Set<string>();
-  const waiting = new Map<string, Pending>();
+  const waiting = new Map<string, Pending<T>>();
   let minute = -1;
   let calls = 0;
   let wake: ReturnType<typeof setTimeout> | undefined;
@@ -46,7 +46,7 @@ export function createAnswerQueue() {
     }
   }
 
-  return (roomId: string, start: Pending["start"]) => new Promise<string | null>(resolve => {
+  return (roomId: string, start: Pending<T>["start"]) => new Promise<T | null>(resolve => {
     const prior = waiting.get(roomId);
     if (prior) {
       clearTimeout(prior.timer);

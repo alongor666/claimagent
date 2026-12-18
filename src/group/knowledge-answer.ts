@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { callChat, sendCustomerSafeMessage, type ChatChannel } from "./agent";
-import type { AnswerEvidence } from "./knowledge";
+import { loadV5Library, lookup, type AnswerEvidence } from "./knowledge";
 import { filterOutbound } from "./outbound-filter";
 import { claimsReceipt } from "./v3-service";
 import { createAnswerQueue } from "./v3-service-queue";
@@ -83,6 +83,51 @@ export async function generateAnswer(evidence: AnswerEvidence, config: ChatChann
 }
 
 const schedule = createAnswerQueue();
+const scheduleV5 = createAnswerQueue<{ answer?: string; reason: string }>();
+
+export function v5KnowledgeEvidence(question: string) {
+  const { kind, library } = loadV5Library();
+  const normalized = question.normalize("NFKC").replace(/[\s\p{Cf}\p{P}]/gu, "");
+  const compact = normalized.replace(/^(?:请问)?(?:车尾灯|尾灯|前灯|大灯|保险杠|车门|车身)(?:被撞了?|撞坏了?|划伤了?|刮擦了?|坏了?)/, "");
+  const result = lookup(compact, library);
+  const mixed = /责任|金额|赔付|报销|4s|定损|价格|投诉|时限|多久|什么时候/i.test(normalized);
+  const allowedTopics = kind === "synthetic" ? ["现场拍照规范", "理赔所需材料"]
+    : process.env.CLAIM_KNOWLEDGE_AUTO_TOPICS?.split("|") ?? [];
+  const reason = kind === "broken_local" ? "broken_local" : mixed ? "policy_restricted"
+    : result.reason ?? (!result.evidence?.approvedReply || !allowedTopics.includes(result.evidence.topic)
+      || !(photoQuestion.test(compact) || simpleMaterialsQuestion.test(compact)) ? "policy_restricted" : null);
+  return { ...result, kind, version: library?.version, reason };
+}
+
+export async function verifyV5Knowledge(roomId: string, evidence: AnswerEvidence, kind: "local" | "synthetic") {
+  const expected = evidence.approvedReply!;
+  if (expected.includes(evidence.summary) || claimsReceipt(expected) ||
+      /[0-9@¥￥<>]|https?:|手册|调研|内部|保证|一定赔|拒赔|已到账|已收到|已核实|已通过|无需核实|免审核|赔付金额|全责/u.test(expected) ||
+      !filterOutbound({ body: expected }, { assessmentApproved: false }).allowed) return { reason: "outbound_blocked" };
+  const modelConfigured = Boolean(process.env.CLAIM_KNOWLEDGE_KEY_FILE || process.env.CLAIM_KNOWLEDGE_BASE ||
+    process.env.CLAIM_KNOWLEDGE_MODEL);
+  if (!modelConfigured) return kind === "synthetic" || process.env.CLAIM_KNOWLEDGE_DETERMINISTIC_AUTO === "1"
+    ? { answer: expected, reason: "deterministic_handbook" }
+    : { reason: "policy_restricted" };
+  const channel = knowledgeChannel();
+  if (!channel) return { reason: "model_fallback" };
+
+  const verified = await scheduleV5(roomId, async signal => {
+    const { topic, terms, summary } = evidence;
+    const prompt = instruction + "能够依据手册核准时原样返回候选答复，否则返回空答案。";
+    const result = await callChat({ ...channel, signal }, prompt, JSON.stringify({ topic, terms, summary, candidate: expected }));
+    if (!result.ok) return { reason: result.reason.includes("空内容") ? "model_empty" : "model_fallback" };
+    try {
+      const raw: unknown = JSON.parse(result.text)?.answer;
+      const body = typeof raw === "string" ? raw.normalize("NFKC").trim() : "";
+      if (!body) return { reason: "model_empty" };
+      return body === expected ? { answer: body, reason: "model_verified_handbook" } : { reason: "model_mismatch" };
+    } catch {
+      return { reason: "model_mismatch" };
+    }
+  });
+  return verified ?? { reason: "queue_replaced" };
+}
 const auditRule = "KNOWLEDGE_ANSWER";
 
 export function answerStats(roomId: string) {

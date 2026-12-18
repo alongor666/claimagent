@@ -54,6 +54,8 @@ export interface ReadonlyCaseState {
   handoverActive: boolean;
   handoverWaiting: boolean;
   payoutReceiptConfirmed: boolean;
+  v5?: boolean;
+  closed?: boolean;
   pendingWorkOrders: Array<{
     id: string;
     role: string;

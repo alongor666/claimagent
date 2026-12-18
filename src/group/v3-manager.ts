@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Request, Response } from "express";
 import { getDb } from "../store";
+import { getRoom } from "./store";
 import { journeyManagerSnapshot } from "./journey";
 import { reconcileClaims } from "./manager-evidence";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
@@ -45,7 +46,7 @@ function snapshot(batch: string, actor: string) {
   const cases = rooms.map(({ room_id, pack_id }) => {
     if (!Object.hasOwn(v3Packs, pack_id)) throw new Error("演练资料包无效");
     const detail = journeyManagerSnapshot(room_id, pack_id, asOf);
-    return { id: pack_id, batch, title: v3Packs[pack_id].title, ...detail };
+    return { id: pack_id, batch, title: getRoom(room_id)?.title || v3Packs[pack_id].title, ...detail };
   });
   const report = reconcileClaims({ synthetic: true, batch, asOf, cases });
   const experience = managerExperience(batch, rooms, asOf);
