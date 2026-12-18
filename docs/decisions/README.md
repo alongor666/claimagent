@@ -32,6 +32,7 @@
 | [0023](0023-formal-build-isolation.md) | 独立正式构件与隔离探针 | accepted |
 | [0024](0024-v5-dual-mirror-anan-and-sync-contract.md) | 路演 V5 同源双端只读镜像、安安零编造裁定链、逐条评价与双证收单契约（有限取代 0014 观察披露条款，扩展 0017 查勘后内部备料） | accepted |
 | [0025](0025-v4-project-live-stage.md) | 项目超管跨场次三端只读镜像 | accepted |
+| [0026](0026-v4-single-case-rehearsal.md) | V4 单案合成实操的受控报案与续办 | accepted |
 
 ## 规则
 
