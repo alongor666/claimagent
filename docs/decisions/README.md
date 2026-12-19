@@ -39,6 +39,7 @@
 | [0030](0030-owner-manual-merge-handoff.md) | 所有者本人合并的可信交接与影子验证 | proposed |
 | [0031](0031-decouple-production-drift-from-pr-gate.md) | 将生产漂移检查从 PR 合并必需门禁解耦至运维与发布侧（取代 0006、0028 主干 PR 门禁条款） | accepted |
 | [0032](0032-v3-multi-seat-membership.md) | 分组演练多席位成员模型与跨包权限边界 | accepted |
+| [0033](0033-worktree-branch-session-isolation.md) | 工作树、分支与会话隔离：不介入其他工作单元的工作实施 | accepted |
 
 ## 规则
 
