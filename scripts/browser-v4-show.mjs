@@ -25,50 +25,129 @@ const waitText = (locator, expected) => locator.getByText(expected, { exact: tru
 const headings = ["开发过程", "理赔演练", "开发复盘", "制作彩蛋"];
 
 async function desktopLayout(page) {
+  const toggle = page.locator(".claim-live-toggle");
+  const chrome = page.locator(".claim-live-chrome");
   for (const size of [
     { width: 1280, height: 654 }, { width: 1280, height: 720 },
     { width: 1440, height: 900 }, { width: 1920, height: 1080 },
     { width: 1024, height: 576 },
   ]) {
     await page.setViewportSize(size);
-    const { columns, heading, toolbar, textLines, documentWidth } = await page.locator(".claim-live-mirror").evaluate(root => {
+    assert.equal(await chrome.isVisible(), false, "三端展示时顶部自动隐藏");
+    assert.equal(await toggle.isVisible(), true, "保留浮窗折叠按钮");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    const { columns, toggleBox, documentWidth, documentHeight } = await page.locator(".claim-live-mirror").evaluate(root => {
       const rectangle = node => node.getBoundingClientRect().toJSON();
-      const title = root.querySelector(".claim-live-case");
-      const textRange = document.createRange();
-      textRange.selectNodeContents(title);
       return {
         columns: [...root.querySelectorAll(".claim-live-grid [data-pane]")].map(column => ({
           box: rectangle(column), role: column.dataset.pane,
           actions: [...column.querySelectorAll(".claim-frame-actions button:not([hidden])")].map(rectangle),
         })),
-        heading: rectangle(title),
-        toolbar: rectangle(root.querySelector(".claim-live-toolbar")),
-        textLines: [...textRange.getClientRects()].map(rect => rect.toJSON()),
+        toggleBox: rectangle(root.querySelector(".claim-live-toggle")),
         documentWidth: document.documentElement.scrollWidth,
+        documentHeight: document.documentElement.scrollHeight,
       };
     });
     assert.deepEqual(columns.map(column => column.role), ["customer", "desk", "manager"], "三栏业务顺序一致");
     const [client, staff, observer] = columns.map(column => column.box);
     const contained = (inner, outer) => inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1 &&
       inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
-    assert.ok(documentWidth <= size.width + 1 && heading.right <= toolbar.left + 1 &&
-      Math.max(heading.bottom, toolbar.bottom) <= client.top + 1 &&
-      textLines.length && textLines.every(line => contained(line, heading)), "案标完整显示并与控件、三栏分开");
+    assert.ok(documentWidth <= size.width + 1 && documentHeight <= size.height + 1);
+    assert.ok(toggleBox.bottom <= client.top + 1 && toggleBox.right <= size.width - 28, "折叠按钮留在顶部留白处且不遮挡三栏");
     for (const { box: panel, role, actions } of columns) {
-      assert.ok(Math.abs(panel.width / panel.height - 78 / 163.4) < .002, "三栏采用 iPhone 18 Pro Max 机身比例");
+      assert.ok(Math.abs(panel.width - (size.width - 120) / 3) <= 1 &&
+        Math.abs(panel.height - (size.height - 60)) <= 1,
+        `${size.width}×${size.height} ${role} 栏实测 ${panel.width}×${panel.height}，顶部 ${panel.top}，底部 ${panel.bottom}`);
       assert.ok(Math.abs(panel.width - client.width) <= 1 &&
         Math.abs(panel.top - client.top) <= 1 && Math.abs(panel.bottom - client.bottom) <= 1, "三栏等宽且上下对齐");
-      assert.ok(panel.top >= 60 && size.height - panel.bottom >= 63 &&
-        panel.left >= 55 && size.width - panel.right >= 55, "完整机身上下及两侧均留白");
+      assert.ok(Math.abs(panel.top - 30) <= 1 && Math.abs(size.height - panel.bottom - 30) <= 1, "三栏上下均留 30px 全屏展示");
       assert.ok(actions.length && actions.every(action => contained(action, panel)),
         `${size.width}×${size.height} ${role} 栏的底部操作留在框内`);
     }
-    const gap = Math.min(88, size.width * .05);
-    assert.ok(Math.abs(staff.left - client.right - gap) <= 1 &&
-      Math.abs(observer.left - staff.right - gap) <= 1, "客户、员工和管理端按相同间距排布");
-    assert.ok(Math.abs(client.left + observer.right - size.width) <= 1, "三栏整体居中");
+    const gaps = [client.left, staff.left - client.right, observer.left - staff.right, size.width - observer.right];
+    assert.ok(gaps.every(gap => Math.abs(gap - 30) <= 1), "两侧和栏间均为 30px");
+
+    await toggle.click();
+    assert.equal(await chrome.isVisible(), true);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    const expanded = await page.locator(".claim-live-mirror").evaluate(root => {
+      const rectangle = node => node.getBoundingClientRect().toJSON();
+      const title = root.querySelector(".claim-live-case");
+      const textRange = document.createRange();
+      textRange.selectNodeContents(title);
+      return {
+        chrome: rectangle(root.querySelector(".claim-live-chrome")),
+        toggleBox: rectangle(root.querySelector(".claim-live-toggle")),
+        heading: rectangle(title),
+        toolbar: rectangle(root.querySelector(".claim-live-toolbar")),
+        textLines: [...textRange.getClientRects()].map(rect => rect.toJSON()),
+      };
+    });
+    assert.ok(expanded.toggleBox.bottom <= expanded.chrome.top + 1 &&
+      expanded.heading.right <= expanded.toolbar.left + 1 &&
+      expanded.textLines.length && expanded.textLines.every(line => contained(line, expanded.heading)),
+    "展开浮窗内案标完整显示并与控件及折叠按钮分开");
+    await toggle.click();
+    assert.equal(await chrome.isVisible(), false);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+async function handsetLayout() {
+  const page = await open(app.liveStageLogin, { width: 390, height: 844 });
+  try {
+    for (const size of [{ width: 390, height: 844 }, { width: 932, height: 430 }]) {
+      await page.setViewportSize(size);
+      await page.goto(app.base + "v4-live-stage.html");
+      await choose(page);
+      await result(page).waitFor();
+      const toggle = page.locator(".claim-live-toggle");
+      const chrome = page.locator(".claim-live-chrome");
+      assert.equal(await chrome.isVisible(), false, "手机展示时顶部自动隐藏");
+      assert.equal(await toggle.isVisible(), true, "手机保留浮窗折叠按钮");
+      const picker = page.getByRole("group", { name: "切换展示端" });
+      for (const [role, label] of [["customer", "客户端"], ["desk", "员工端"], ["manager", "管理端"]]) {
+        await button(picker, label).click();
+        assert.equal(await button(picker, label).getAttribute("aria-pressed"), "true");
+        assert.equal(await result(page).locator(".claim-frame:visible").count(), 1);
+        const box = await pane(page, role).boundingBox();
+        const toggleBox = await toggle.boundingBox();
+        assert.equal(box.width, size.width);
+        assert.ok(toggleBox.y + toggleBox.height <= box.y + 1, "手机折叠按钮与切换栏同列不遮挡内容");
+        assert.ok(Math.abs(box.y + box.height - size.height) <= 1, "单栏填满手机浏览器剩余高度");
+      }
+      await toggle.click();
+      assert.equal(await chrome.isVisible(), true);
+      await toggle.click();
+      assert.equal(await chrome.isVisible(), false);
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+async function standaloneRoleLayout() {
+  for (const [seat, entry, selector] of [
+    ["c02", "live.html", ".claim-live-shell"],
+    ["a02", "v3.html", ".claim-role-shell"],
+    ["manager", "manager.html", ".claim-manager-page > .claim-frame"],
+  ]) {
+    const page = await open(seat);
+    try {
+      await page.goto(app.base + entry);
+      for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(size);
+        const box = await page.locator(selector).boundingBox();
+        const desktop = size.width > 900;
+        assert.ok(Math.abs(box.width - (desktop ? (size.width - 120) / 3 : size.width)) <= 1);
+        assert.ok(Math.abs(box.height - (desktop ? size.height - 60 : size.height)) <= 1);
+        assert.ok(Math.abs(2 * box.x + box.width - size.width) <= 1 &&
+          Math.abs(2 * box.y + box.height - size.height) <= 1, "独立角色页居中");
+      }
+    } finally {
+      await page.close();
+    }
+  }
 }
 
 async function open(who, size, base = app.base) {
@@ -147,8 +226,10 @@ async function stopBeforeReport() {
     for (const observer of observers) {
       await expectCleared(observer);
       await choose(observer, "02", rehearsal.liveStageSession);
-      await observer.locator(".claim-live-case").filter({ hasText: caseId }).waitFor();
       await result(observer).waitFor();
+      await observer.locator(".claim-live-toggle").click();
+      await observer.locator(".claim-live-case").filter({ hasText: caseId }).waitFor();
+      await observer.locator(".claim-live-toggle").click();
     }
     console.log("待报案时两挂载均可停止。实际提交后未重新轮询，重新确认才显示同案。");
   } finally {
@@ -282,9 +363,12 @@ async function longLabelLayout() {
       await manager.goto(standalone ? app.base + "v4-live-stage.html" : path);
       if (!standalone) await button(manager, "进入现场互动").click();
       await choose(manager, "02", batch);
+      await result(manager).waitFor();
       const heading = manager.locator(".claim-live-case");
+      await manager.locator(".claim-live-toggle").click();
       await heading.filter({ hasText: caseId }).waitFor();
       assert.ok((await heading.textContent()).includes(batch));
+      await manager.locator(".claim-live-toggle").click();
       await desktopLayout(manager);
     } finally {
       await manager.close();
@@ -682,7 +766,9 @@ try {
     await result(direct).waitFor();
     await desktopLayout(direct);
     await direct.close();
-    console.log("路演内嵌和独立大屏等尺寸、栏间距及外侧留白通过 1280×654、1280×720、1440×900、1920×1080 核验。");
+    await handsetLayout();
+    await standaloneRoleLayout();
+    console.log("大屏三栏、手机角色切换及三端独立页同尺寸通过 Chrome 核验。");
     await pairedPhones(manager);
 
     let requestSeen;
@@ -697,6 +783,7 @@ try {
     };
     try {
       await pending;
+      await manager.locator(".claim-live-toggle").click();
       await button(manager, "返回路演").click();
       await expectCleared(manager);
     } finally { release(); }
