@@ -76,19 +76,78 @@ async function verifyRemovedWorkOrderFocus(worker) {
     "已回填工单消失后，同名余项不能继承焦点或收到提交动作");
 }
 
+async function confirmPracticeMessage(sender, recipient, role, text, { keyboard = false } = {}) {
+  const dialog = sender.getByRole("dialog", { name: "发消息" });
+  const editor = dialog.getByRole("textbox", { name: "群消息", exact: true });
+  const before = (await readState(sender, role)).data.messages;
+  const option = dialog.getByRole("button").filter({ hasText: text });
+  assert.equal(await editor.inputValue(), text);
+  assert.equal(await option.getAttribute("aria-pressed"), "true");
+  assert.equal(await dialog.locator("[data-sent-message-id]").count(), 0);
+  const request = sender.waitForResponse(response => response.url().endsWith("/talk") &&
+    response.request().method() === "POST" && response.request().postDataJSON()?.text === text);
+  if (keyboard) await editor.press("Enter");
+  else await dialog.getByRole("button", { name: "发送", exact: true }).click();
+  const response = await request;
+  assert.equal(response.status(), 200);
+  const { requestId } = response.request().postDataJSON();
+  const snapshot = await response.json();
+  const posted = snapshot.messages.find(message => message.senderRole === role && message.clientTxnId === requestId);
+  assert.ok(posted?.id && !before.some(message => message.id === posted.id));
+  const confirmed = dialog.locator("[data-sent-message-id]");
+  await confirmed.waitFor();
+  assert.equal(await confirmed.getAttribute("data-sent-message-id"), posted.id);
+  assert.equal(await dialog.locator(".v5-send-status").getAttribute("data-message-id"), posted.id);
+  await recipient.locator('[data-message-id="' + posted.id + '"]').waitFor();
+  assert.equal(await editor.inputValue(), "");
+  await sender.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  return requestId;
+}
+
+async function verifyPracticeMessageRetry(worker, customer) {
+  const text = "我会先核对材料，再在群里反馈进度。";
+  await worker.getByRole("button", { name: "发消息", exact: true }).click();
+  const dialog = worker.getByRole("dialog", { name: "发消息" });
+  await dialog.getByRole("button", { name: /我会先核对材料/ }).click();
+  await worker.route("**/talk", route => route.abort("internetdisconnected"), { times: 1 });
+  const interrupted = worker.waitForRequest(request => request.url().endsWith("/talk") && request.method() === "POST");
+  await dialog.getByRole("button", { name: "发送", exact: true }).click();
+  const original = (await interrupted).postDataJSON();
+  await dialog.getByText(/发送结果待核对，请保留草稿/).waitFor();
+  assert.equal(await dialog.locator("[data-sent-message-id]").count(), 0);
+  assert.equal(await dialog.getByRole("textbox", { name: "群消息", exact: true }).isEditable(), false);
+  assert.ok(!(await readState(customer, "customer")).data.messages.some(message => message.clientTxnId === original.requestId));
+  assert.equal(await confirmPracticeMessage(worker, customer, "adjuster", text), original.requestId);
+  const received = (await readState(customer, "customer")).data.messages.filter(message => message.clientTxnId === original.requestId);
+  assert.equal(received.length, 1, "断线后使用原请求重试，客户仍只收到一条");
+}
+
 async function verifyShortcuts(customer, worker) {
   await verifyRemovedWorkOrderFocus(worker);
   const bar = customer.getByRole("navigation", { name: "客户快捷服务" });
-  for (const name of ["查看我的案件", "补传资料", "转人工", "群详情", "进度与时间 ›"]) {
+  for (const name of ["发消息", "查看我的案件", "补传资料", "转人工", "群详情", "进度与时间 ›"]) {
     assert.equal(await bar.getByRole("button", { name, exact: true }).count(), 1);
   }
   const employeeBar = worker.getByRole("navigation", { name: "员工快捷操作" });
+  assert.equal(await employeeBar.getByRole("button", { name: "发消息", exact: true }).count(), 1);
   assert.equal(await employeeBar.getByRole("button", { name: /^案件工单/ }).count(), 1);
   assert.equal(await employeeBar.getByRole("button", { name: "转人工", exact: true }).count(), 0);
   assert.equal(await customer.locator(".stream").evaluate(node => node.scrollTop), 0);
   await capture(customer, "welcome");
-  await customer.locator(".suggestions").getByText("单方事故").click();
-  await seen(worker, "单方事故");
+  const beforeSelection = (await readState(customer, "customer")).data.messages.map(message => message.id);
+  await customer.locator(".suggestions").getByText("单方事故", { exact: true }).click();
+  const sendSheet = customer.getByRole("dialog", { name: "发消息" });
+  const inputInSheet = sendSheet.getByRole("textbox", { name: "群消息", exact: true });
+  await sendSheet.getByRole("button", { name: /多方事故/ }).click();
+  assert.equal(await inputInSheet.inputValue(), "多方事故");
+  assert.equal(await sendSheet.locator("[data-sent-message-id]").count(), 0);
+  assert.deepEqual((await readState(customer, "customer")).data.messages.map(message => message.id), beforeSelection,
+    "两个选项的切换不能发出任何一条消息");
+  await sendSheet.getByRole("button", { name: "取消草稿", exact: true }).click();
+  assert.equal(await sendSheet.getByRole("button", { name: "发送", exact: true }).isDisabled(), true);
+  await sendSheet.getByRole("button", { name: /单方事故/ }).click();
+  await confirmPracticeMessage(customer, worker, "customer", "单方事故");
   assert.equal(await customer.locator(".composer-input").inputValue(), "");
   const dialog = customer.getByRole("dialog");
   const input = customer.getByRole("textbox", { name: "群消息", exact: true });
@@ -106,16 +165,24 @@ async function verifyShortcuts(customer, worker) {
   assert.equal(await materials.evaluate(node => node === document.activeElement), true);
   await materials.click();
   await dialog.getByText("照片要怎么拍？").click();
-  await seen(worker, "照片要怎么拍？");
+  await seen(customer, "请先处理正在编辑的草稿");
+  assert.equal(await dialog.getByRole("heading", { name: "补传资料", exact: true }).count(), 1);
+  assert.ok(!(await readState(customer, "customer")).data.messages.some(message => message.body === "照片要怎么拍？"));
+  await customer.keyboard.press("Escape");
   assert.equal(await input.inputValue(), "合成草稿");
   await input.fill("");
+  await materials.click();
+  await dialog.getByText("照片要怎么拍？").click();
+  await confirmPracticeMessage(customer, worker, "customer", "照片要怎么拍？", { keyboard: true });
+  assert.equal(await materials.evaluate(node => node === document.activeElement), true);
   await bar.getByText("查看我的案件").click();
   const { caseId } = (await readState(customer, "customer")).data;
   await dialog.getByText(caseId, { exact: true }).waitFor();
   assert.equal(await dialog.locator(".case-info__step").count(), 7);
   await dialog.locator('[aria-current="step"]').getByText("入群接待").waitFor();
   await capture(customer, "case");
-  await dialog.getByText(/发送 · 我的案件到哪一步了/).click();
+  await dialog.getByText(/准备发送 · 我的案件到哪一步了/).click();
+  await confirmPracticeMessage(customer, worker, "customer", "我的案件到哪一步了？");
   assert.equal(await input.inputValue(), "");
   await seen(customer, "当前等待理赔顾问");
   await worker.getByRole("button", { name: /^知识参考/ }).click();
@@ -160,6 +227,7 @@ async function verifyShortcuts(customer, worker) {
     assert.doesNotMatch(JSON.stringify((await readState(customer, "customer")).data), /H-example|S-example|匹配词/);
   }
   await evidence.getByRole("button", { name: "关闭", exact: true }).click();
+  await verifyPracticeMessageRetry(worker, customer);
   console.log("群内快捷服务、案件信息、草稿保护和岗位规则隔离通过");
 }
 
@@ -676,8 +744,14 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
       await materials.locator('[data-material="photo"]').waitFor();
       assert.equal(await question.evaluate(node => node === document.activeElement), true,
         "新出现的材料办理按钮不能抢走原提问的焦点");
+      const questionIds = async () => (await readState(customer, "customer")).data.messages
+        .filter(message => message.senderRole === "customer" && message.body === "照片要怎么拍？").map(message => message.id);
+      const beforeQuestion = await questionIds();
       await customer.keyboard.press("Enter");
-      await materials.waitFor({ state: "hidden" });
+      await customer.getByRole("dialog", { name: "发消息" }).waitFor({ state: "visible" });
+      assert.deepEqual(await questionIds(), beforeQuestion,
+        "键盘选择问题时不能直接提交群消息");
+      await confirmPracticeMessage(customer, worker, "customer", "照片要怎么拍？", { keyboard: true });
       assert.ok(!(await readState(customer, "customer")).data.events.some(event => event.key === "photo"),
         "键盘发送问题时不得误提交照片");
     }
