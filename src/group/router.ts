@@ -160,7 +160,7 @@ export function createGroupRouter(
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
     const snapshot = journeyResponse(session, res);
-    if (snapshot.joined && req.query.peek !== "1") markV3Read(session);
+    if (snapshot.joined && req.query.peek !== "1") markV3Read(session, res.locals.v3?.actor);
     res.json(snapshot);
   });
 
@@ -179,8 +179,11 @@ export function createGroupRouter(
       const actor = res.locals.v3?.actor as string | undefined;
       const batch = activeV3Batch();
       const outcome = inGroupTransaction(() => {
-        if (!actor || !batch || !getDb().prepare("SELECT 1 FROM group_v3_rooms WHERE room_id=? AND batch=? AND active=1 AND adjuster=?")
-          .get(session.roomId, batch, actor) || getJourney(session.roomId)?.standIn === "adjuster") {
+        if (!actor || !batch || !getDb().prepare(`SELECT 1 FROM group_v3_rooms v
+          WHERE v.room_id=? AND v.batch=? AND v.active=1 AND (v.adjuster=?
+            OR EXISTS (SELECT 1 FROM group_v3_room_members m
+              WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
+          .get(session.roomId, batch, actor, actor) || getJourney(session.roomId)?.standIn === "adjuster") {
           return { ok: false as const, status: 403, error: "仅限同批次同案理赔顾问办理" };
         }
         if (materialAction === "verifyMaterials") {
@@ -207,6 +210,7 @@ export function createGroupRouter(
         });
       });
       if (!outcome.ok) return void res.status(outcome.status).json({ error: outcome.error });
+      if (!outcome.idempotent) realtime.notifyRoom(session.roomId);
       return void res.json(outcome);
     }
     if (requestReferral) {
@@ -261,8 +265,10 @@ export function createGroupRouter(
     const actor: unknown = res.locals.v3?.actor;
     const batch = activeV3Batch();
     // 会话核验之后、读取旧回执之前，再以活动批次和客户席位校验。
-    if (typeof actor !== "string" || !batch || !getDb().prepare(`SELECT 1 FROM group_v3_rooms
-      WHERE room_id=? AND batch=? AND active=1 AND customer=?`).get(roomId, batch, actor)) {
+    if (typeof actor !== "string" || !batch || !getDb().prepare(`SELECT 1 FROM group_v3_rooms v
+      WHERE v.room_id=? AND v.batch=? AND v.active=1 AND (v.customer=?
+        OR EXISTS (SELECT 1 FROM group_v3_room_members m
+          WHERE m.room_id=v.room_id AND m.role='customer' AND m.actor=?))`).get(roomId, batch, actor, actor)) {
       return void res.status(403).json({ error: "当前席位无权评价" });
     }
     const run = getJourney(roomId);

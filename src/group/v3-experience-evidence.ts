@@ -255,8 +255,18 @@ function verifyReopenSource(
   if (typeof sourceKind !== "string" || typeof sourceId !== "string" || !sourceId.trim()) return undefined;
   if (sourceKind === "customer_media") {
     if (isConsumedIntakeMedia(journey, sourceId)) return undefined;
-    const media = getDb().prepare("SELECT id, created_at FROM group_media WHERE id=? AND room_id=? AND uploader_role='customer'")
-      .get(sourceId, scope.roomId) as { id: string; created_at: number } | undefined;
+    const media = getDb().prepare(`
+      SELECT g.id, g.created_at
+      FROM group_media g
+      WHERE g.id=? AND g.room_id=? AND g.uploader_role='customer'
+        AND EXISTS (
+          SELECT 1 FROM group_messages m, json_each(m.media_ids_json) AS ref
+          WHERE m.room_id=g.room_id AND m.sender_role='customer' AND m.visibility='all'
+            AND m.recalled_at IS NULL AND m.created_at <= ?
+            AND COALESCE(m.sender_stand_in, 'unknown') IN ('real', 'unknown')
+            AND ref.value=g.id
+        )
+    `).get(sourceId, scope.roomId, asOf) as { id: string; created_at: number } | undefined;
     if (!media || !Number.isSafeInteger(media.created_at) || media.created_at > asOf) return undefined;
     return { kind: "customer_media", id: media.id, at: media.created_at };
   }
@@ -641,9 +651,10 @@ export function adjusterExperienceMaterials(roomId: string) {
   if (!scope) return undefined;
   const now = Date.now();
   const rows = replay(scope, now);
-  const { summarize, episodeMeta, consumedCredentials, consumedReopenEvidences, journey } = replayCaseNeeds(scope, rows, now);
+  const { tracker, summarize, episodeMeta, consumedCredentials, consumedReopenEvidences, journey } = replayCaseNeeds(scope, rows, now);
   if (!journey) return undefined;
   const summary = summarize();
+  const hasOpenMaterials = Boolean(tracker.activeOf(scope.caseId, "materials"));
 
   const credentials: Array<{ kind: MaterialCredentialKind; id: string; at: number }> = [];
   if (journey.intakeMaterials?.confirmation) {
@@ -658,6 +669,7 @@ export function adjusterExperienceMaterials(roomId: string) {
   }
 
   const reopenEvidences: Array<{ kind: MaterialReopenEvidenceKind; id: string; at: number }> = [];
+  const receiptSourceKeys = new Set<string>();
   for (const ev of journey.events) {
     if (!ev.requestId) continue;
     const map = { returned: "returned", rephoto: "rephoto", clientSupply: "client_supply" } as const;
@@ -673,12 +685,35 @@ export function adjusterExperienceMaterials(roomId: string) {
     const verified = verifyReopenEvidence(scope, journey, rows, "supplement_receipt", row.eventId, now);
     if (verified && !consumedReopenEvidences.has(`${verified.kind}:${verified.id}`) && !consumedReopenEvidences.has(verified.sourceKey)) {
       reopenEvidences.push({ kind: verified.kind, id: verified.id, at: verified.at });
+      receiptSourceKeys.add(verified.sourceKey);
+    }
+  }
+
+  const mediaRows = getDb().prepare(`
+    SELECT id, created_at FROM group_media
+    WHERE room_id=? AND uploader_role='customer'
+    ORDER BY created_at ASC
+  `).all(scope.roomId) as Array<{ id: string; created_at: number }>;
+  const reopenSources: Array<{ kind: "customer_media"; id: string; at: number }> = [];
+  for (const row of mediaRows) {
+    const key = `customer_media:${row.id}`;
+    if (consumedReopenEvidences.has(key) || receiptSourceKeys.has(key)) continue;
+    const verified = verifyReopenSource(scope, journey, "customer_media", row.id, now);
+    if (verified && verified.kind === "customer_media") {
+      reopenSources.push({ kind: "customer_media", id: verified.id, at: verified.at });
     }
   }
 
   return {
     demands: summary.episodes.filter(ep => ep.label === "materials").map(ep => {
       const meta = episodeMeta.get(`materials:${ep.openedBy}`);
+      const eligibleCredentials = ep.status === "open" && meta
+        ? credentials.filter(c => c.at >= meta.lastTransitionAt) : [];
+      const canReopen = ep.status === "resolved" && Boolean(meta?.latestResolved) && !hasOpenMaterials;
+      const eligibleReopenEvidences = canReopen && meta?.latestResolved
+        ? reopenEvidences.filter(ev => ev.at >= meta.latestResolved!.at && ev.id !== meta.latestResolved!.credentialId) : [];
+      const eligibleReopenSources = canReopen && meta?.latestResolved
+        ? reopenSources.filter(src => src.at >= meta.latestResolved!.at) : [];
       return {
         openedBy: ep.openedBy,
         at: meta?.openedAt ?? ep.evidence[0]?.at ?? 0,
@@ -686,10 +721,14 @@ export function adjusterExperienceMaterials(roomId: string) {
         followUps: ep.followUps,
         reopens: ep.reopens,
         resolvedId: meta?.latestResolved?.id ?? null,
+        eligibleCredentials,
+        eligibleReopenEvidences,
+        eligibleReopenSources,
       };
     }),
     credentials,
     reopenEvidences,
+    reopenSources,
   };
 }
 

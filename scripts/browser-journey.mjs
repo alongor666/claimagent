@@ -134,17 +134,17 @@ async function verifyShortcuts(customer, worker) {
   await worker.setViewportSize({ width: 1920, height: 1080 });
   for (const page of [customer, worker]) {
     const phone = await page.locator("#mobile").boundingBox();
-    assert.equal(phone.width, 430, "独立实操的两个角色在桌面仍为同宽手机单栏");
-    assert.equal(phone.x * 2 + phone.width, 1920);
+    assert.ok(Math.abs(phone.width - (1920 - 120) / 3) <= 1, "独立实操的两个角色在桌面与三端同屏单栏同宽");
+    assert.ok(Math.abs(phone.x * 2 + phone.width - 1920) <= 1);
   }
   await capture(customer, "desktop");
   await materials.click();
   await dialog.waitFor({ state: "visible" });
   const panel = await dialog.boundingBox();
   const frame = await customer.locator("#mobile").boundingBox();
-  assert.ok(panel.width <= 430);
+  assert.ok(panel.width <= frame.width);
   assert.ok(panel.y >= frame.y && panel.y + panel.height <= frame.y + frame.height,
-    "桌面尺寸的弹层上下边界须留在手机主屏内");
+    "桌面尺寸的弹层上下边界须留在角色主框内");
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   await customer.setViewportSize(original);

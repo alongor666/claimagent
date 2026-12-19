@@ -15,7 +15,7 @@ import {
 import type { QualityReviewSummary } from "../core/quality-judge";
 import { getDb } from "../store";
 import {
-  currentV5Adjuster, getJourney, recordProposalReplyInTx, recordSingleCaseReferral,
+  currentV5Adjuster, getJourney, isV5AdjusterMember, recordProposalReplyInTx, recordSingleCaseReferral,
   reviewJourneyConversation, singleCaseReferralPolicy, singleCaseSettlementStage,
 } from "./journey";
 import { singleCaseSettlementConflict } from "./v4-single-case";
@@ -207,7 +207,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
     const v5 = journey?.stopAfterIntakeConfirmation !== undefined;
     const human = journey?.events.find(event => event.key === "human");
     const currentAdjuster = v5 ? currentV5Adjuster(input.roomId) : undefined;
-    const authorizedAssist = Boolean(currentAdjuster && input.operatorHash === currentAdjuster &&
+    const authorizedAssist = Boolean(currentAdjuster && isV5AdjusterMember(input.roomId, input.operatorHash) &&
       journey?.claimedAdjuster === currentAdjuster && human && existing.handoffEventAt === human.at &&
       existing.handoffOperator === currentAdjuster &&
       (existing.category === "handover" || existing.category === "takeover_assist") &&
