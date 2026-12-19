@@ -57,7 +57,8 @@ export async function authenticateLiveStage(req: Request, res: Response,
         current.session.cookie !== before.session.cookie) return forbidden(res);
     const account = digest(identity.username);
     if (isDedicatedSeat?.(identity.subject) ||
-      getDb().prepare("SELECT 1 FROM group_v3_rooms WHERE active=1 AND (customer=? OR adjuster=?)").get(account, account)) {
+      getDb().prepare(`SELECT 1 FROM group_v3_rooms v WHERE v.active=1 AND (v.customer=? OR v.adjuster=?
+        OR EXISTS (SELECT 1 FROM group_v3_room_members m WHERE m.room_id=v.room_id AND m.actor=?))`).get(account, account, account)) {
       return forbidden(res);
     }
     return subject;

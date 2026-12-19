@@ -120,8 +120,11 @@ function roleInCase(policy: ScriptPolicy, principal: Principal, id: string): Rol
 function getCase(policy: ScriptPolicy, id: string, organization: string) {
   const assignment = policy.cases.find(item => item.id === id && item.organization === organization);
   if (!assignment) return undefined;
-  const row = getDb().prepare("SELECT room_id FROM group_v3_rooms WHERE batch=? AND pack_id=? AND active=1 AND adjuster=?")
-    .get(policy.batch, id, assignment.seat) as { room_id: string } | undefined;
+  const row = getDb().prepare(`SELECT v.room_id FROM group_v3_rooms v
+    WHERE v.batch=? AND v.pack_id=? AND v.active=1 AND (v.adjuster=?
+      OR EXISTS (SELECT 1 FROM group_v3_room_members m
+        WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
+    .get(policy.batch, id, assignment.seat, assignment.seat) as { room_id: string } | undefined;
   const scope = row && openExperienceCase(row.room_id);
   return scope?.batch === policy.batch && scope.caseId === id ? scope : undefined;
 }

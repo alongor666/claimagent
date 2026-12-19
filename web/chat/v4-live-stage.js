@@ -129,8 +129,11 @@ export function mountLiveMirror(container, options = {}) {
   notice.tabIndex = -1;
   const heading = el("p", "claim-live-case");
   const panels = el("div", "claim-live-panels");
+  const rolePicker = el("div", "claim-live-role-picker");
+  rolePicker.setAttribute("role", "group");
+  rolePicker.setAttribute("aria-label", "切换展示端");
   const grid = el("div", "claim-live-grid");
-  grid.hidden = true;
+  grid.dataset.selected = "customer";
 
   sessionLabel.append(session);
   packLabel.append(pack);
@@ -147,18 +150,76 @@ export function mountLiveMirror(container, options = {}) {
   retry.hidden = true;
   toolbar.append(sessionLabel, packLabel, connect, stop, retry, notice);
   const instance = ++stageInstance;
+  const chrome = el("div", "claim-live-chrome");
+  chrome.id = "claim-live-chrome-" + instance;
+  const headerNodes = (options.headerNodes ?? []).filter(Boolean);
+  chrome.append(...headerNodes, heading, toolbar);
   const customer = frame(instance, "customer", "客户端", "客户对话");
   const staff = frame(instance, "desk", "员工端", "理赔顾问");
   const management = frame(instance, "manager", "管理端", "案件监看 · 只读");
   const columns = [customer, staff, management];
+  for (const pane of columns) {
+    const role = pane.box.dataset.pane;
+    const choice = action(pane.box.getAttribute("aria-label"), () => {
+      const previous = columns.find(column => column.box.dataset.pane === grid.dataset.selected);
+      previous.overlay.close();
+      mediaOverlays.delete(previous);
+      grid.dataset.selected = role;
+      for (const button of rolePicker.children) {
+        button.setAttribute("aria-pressed", String(button === choice));
+      }
+      choice.focus({ preventScroll: true });
+    });
+    choice.setAttribute("aria-pressed", String(role === grid.dataset.selected));
+    rolePicker.append(choice);
+  }
   for (const pane of [customer, staff]) {
     pane.stage = el("p", "claim-frame-stage");
     pane.stream.before(pane.stage);
   }
   grid.append(...columns.map(pane => pane.box));
-  panels.append(grid);
-  root.append(toolbar, heading, panels);
+  panels.append(rolePicker, grid);
+
+  let liveActive = false;
+  let controlsOpen = false;
+  const toggle = action("场次控制 ▾", () => {
+    if (!liveActive) return;
+    applyChromeState(true, !controlsOpen);
+  });
+  toggle.className = "claim-live-toggle";
+  toggle.setAttribute("aria-controls", chrome.id);
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.hidden = true;
+
+  function applyChromeState(nextActive, nextOpen) {
+    liveActive = nextActive;
+    controlsOpen = nextActive ? nextOpen : false;
+    root.dataset.liveActive = String(liveActive);
+    root.dataset.controlsOpen = String(liveActive ? controlsOpen : true);
+    toggle.hidden = !liveActive;
+    toggle.setAttribute("aria-expanded", String(controlsOpen));
+    toggle.textContent = controlsOpen ? "收起控制 ▴" : "场次控制 ▾";
+    const hideChrome = liveActive && !controlsOpen;
+    const focusInsideChrome = chrome.contains(document.activeElement);
+    chrome.hidden = hideChrome;
+    if (hideChrome && focusInsideChrome) toggle.focus({ preventScroll: true });
+  }
+
+  root.append(toggle, chrome, panels);
   container.append(root);
+
+  document.addEventListener("pointerdown", event => {
+    if (!liveActive || !controlsOpen) return;
+    if (chrome.contains(event.target) || toggle.contains(event.target)) return;
+    applyChromeState(true, false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !liveActive || !controlsOpen) return;
+    if (root.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    applyChromeState(true, false);
+    toggle.focus({ preventScroll: true });
+  });
 
   let catalog = [];
   let catalogRequest;
@@ -203,8 +264,9 @@ export function mountLiveMirror(container, options = {}) {
       pane.stream.replaceChildren();
       if (pane.stage) pane.stage.textContent = "";
     }
-    grid.hidden = true;
+    rolePicker.hidden = grid.hidden = true;
     stop.hidden = true;
+    applyChromeState(false, false);
   }
 
   function clearCatalog() {
@@ -261,8 +323,10 @@ export function mountLiveMirror(container, options = {}) {
       mediaCurrent = media;
       const sessionTitle = catalog.find(item => item.id === payload.session)?.title ?? "合成演练";
       heading.textContent = [sessionTitle, payload.pack + " 组", data.caseId, data.stageLabel].filter(Boolean).join(" · ");
-      grid.hidden = false;
+      const wasActive = liveActive;
+      rolePicker.hidden = grid.hidden = false;
       stop.hidden = false;
+      if (!wasActive) applyChromeState(true, false);
       for (const [pane, projection, side] of [
         [customer, data.customerPane, "customer"], [staff, data.staffPane, "adjuster"],
       ]) {

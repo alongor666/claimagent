@@ -63,7 +63,14 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
-type Seat = typeof demo[number] & { simulate?: "customer" | "adjuster" };
+type Seat = {
+  packId: string;
+  customer?: string;
+  adjuster?: string;
+  customers?: string[];
+  adjusters?: string[];
+  simulate?: "customer" | "adjuster";
+};
 function app(batch: string, seats: Seat[] | undefined, proposalEngineEnabled = true, stopAfterIntakeConfirmation?: boolean) {
   if (seats) {
     writeFileSync(path, JSON.stringify({ batch, seats, stopAfterIntakeConfirmation, session: {
@@ -1465,4 +1472,275 @@ describe("V5 只读观察与逐条评价", () => {
       await call("c02", feedback, { token, body: request, status: 403 });
     }, true, true);
   }, 15000);
+});
+
+describe("V3 多席位成员模型与权限隔离", () => {
+  it("校验多席位数组合法性、角色全局不相交、旧格式兼容与重启幂等", async () => {
+    // 非法数组、重复成员、首元素不一致、客户顾问跨包重叠均拒绝
+    expect(() => app("multi-bad", [{ packId: "01", customers: [], adjusters: ["a01"] }])).toThrow("演练席位配置无效");
+    expect(() => app("multi-bad", [{ packId: "01", customers: ["c01", "c01"], adjusters: ["a01"] }])).toThrow("演练席位配置无效");
+    expect(() => app("multi-bad", [{ packId: "01", customer: "c01", customers: ["c02", "c01"], adjuster: "a01", adjusters: ["a01"] }])).toThrow("演练席位配置无效");
+    expect(() => app("multi-bad", [
+      { packId: "01", customer: "c01", customers: ["c01", "c02"], adjuster: "a01", adjusters: ["a01"] },
+      { packId: "02", customer: "c02", customers: ["c02"], adjuster: "a02", adjusters: ["a02", "c01"] },
+    ])).toThrow("演练席位配置无效");
+
+    // 单案实操仍限制单客户单顾问
+    writeFileSync(path, JSON.stringify({
+      batch: "single-multi-bad",
+      singleCaseRehearsal: true,
+      stopAfterIntakeConfirmation: false,
+      seats: [{ packId: "02", customer: "c02", customers: ["c02", "c01"], adjuster: "a02", adjusters: ["a02"] }],
+      session: { socketPath: join(dir, "mock.sock"), path: "/session", cookie: "example" },
+    }));
+    vi.stubEnv("CLAIM_V3_CONFIG", path);
+    const hub = { issueTicket: () => "test-ticket", notifyRoom() {}, disconnectRole() {}, close() {} } satisfies GroupRealtimeHub;
+    expect(() => createGroupRouter(hub)).toThrow("演练席位配置无效");
+
+    // 先以旧单值格式建房，再升级为多席位数组并连续重启，验证既有房间与消息不丢且成员表幂等
+    const batch = "multi-upgrade-" + crypto.randomUUID().slice(0, 8);
+    let room01 = "";
+    let msgCountBefore = 0;
+    await verify(batch, demo.slice(0, 2), async call => {
+      room01 = (await call("c01", "v3/rooms")).rooms[0].roomId;
+      const { token: cToken } = await call("c01", `v3/rooms/${room01}/session`, { body: {} });
+      const { token: aToken } = await call("a01", `v3/rooms/${room01}/session`, { body: {} });
+      await call("c01", `journeys/${room01}/actions`, { token: cToken, body: { action: "contacted", requestId: crypto.randomUUID() } });
+      await call("a01", `journeys/${room01}/actions`, { token: aToken, body: { action: "groupCreated", requestId: crypto.randomUUID() } });
+      await call("c01", `journeys/${room01}/actions`, { token: cToken, body: { action: "joined", requestId: crypto.randomUUID() } });
+      msgCountBefore = Number((appStore.getDb().prepare("SELECT COUNT(*) AS n FROM group_messages WHERE room_id=?").get(room01) as { n: number }).n);
+    });
+
+    const multiSeats: Seat[] = [
+      { packId: "01", customer: "c01", adjuster: "a01", customers: ["c01", "c02"], adjusters: ["a01", "a02"] },
+      { packId: "02", customer: "c02", adjuster: "a02", customers: ["c02", "c01"], adjusters: ["a02", "a01"] },
+    ];
+    for (let round = 0; round < 2; round++) {
+      await verify(batch, multiSeats, async call => {
+        const c2Rooms = (await call("c02", "v3/rooms")).rooms;
+        expect(c2Rooms.map((r: { packId: string; role: string }) => [r.packId, r.role])).toEqual([["01", "customer"], ["02", "customer"]]);
+        expect(c2Rooms[0].roomId).toBe(room01);
+        const a2Rooms = (await call("a02", "v3/rooms")).rooms;
+        expect(a2Rooms.map((r: { packId: string; role: string }) => [r.packId, r.role])).toEqual([["01", "adjuster"], ["02", "adjuster"]]);
+        const msgCountAfter = Number((appStore.getDb().prepare("SELECT COUNT(*) AS n FROM group_messages WHERE room_id=?").get(room01) as { n: number }).n);
+        expect(msgCountAfter).toBe(msgCountBefore);
+      });
+    }
+  });
+
+  it("非主席位独立记读位、越权 403、移除席位即时生效且经理排除覆盖非主席位成员", async () => {
+    const batch = "multi-read-" + crypto.randomUUID().slice(0, 8);
+    const seats: Seat[] = [
+      { packId: "01", customer: "c01", adjuster: "a01", customers: ["c01", "c02"], adjusters: ["a01", "a02"] },
+      { packId: "02", customer: "c02", adjuster: "a02", customers: ["c02", "c01"], adjusters: ["a02", "a01"] },
+    ];
+    writeFileSync(managerPath, JSON.stringify({
+      batch,
+      managerHashes: [managerHash("lead-mgr"), managerHash("c02"), managerHash("a02")],
+      session: { socketPath: join(dir, "mock.sock"), path: "/session", cookie: "example" },
+    }), { mode: 0o600 });
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+
+    let room01 = "";
+    let c02Token = "";
+    await verify(batch, seats, async call => {
+      room01 = (await call("c02", "v3/rooms")).rooms.find((r: { packId: string }) => r.packId === "01").roomId;
+      const { token: c2 } = await call("c02", `v3/rooms/${room01}/session`, { body: {} });
+      const { token: a2 } = await call("a02", `v3/rooms/${room01}/session`, { body: {} });
+      c02Token = c2;
+      await call("c02", `journeys/${room01}/actions`, { token: c2, body: { action: "contacted", requestId: crypto.randomUUID() } });
+      await call("a02", `journeys/${room01}/actions`, { token: a2, body: { action: "groupCreated", requestId: crypto.randomUUID() } });
+      await call("c02", `journeys/${room01}/actions`, { token: c2, body: { action: "joined", requestId: crypto.randomUUID() } });
+      await call("a02", `journeys/${room01}/actions`, {
+        token: a2,
+        body: { action: "firstReply", note: "我先核实您的查勘与处理安排。", requestId: crypto.randomUUID() },
+      });
+
+      // 非主席位 c02 读取后自身未读归零，但同房主席位 c01 仍有未读（按真实 actor 独立记账）
+      await call("c02", `journeys/${room01}`, { token: c2 });
+      const c02Overview = (await call("c02", "v3/rooms")).rooms.find((r: { packId: string }) => r.packId === "01");
+      const c01Overview = (await call("c01", "v3/rooms")).rooms.find((r: { packId: string }) => r.packId === "01");
+      expect(c02Overview.unread).toBe(0);
+      expect(c01Overview.unread).toBeGreaterThan(0);
+
+      // 越权与经理参与人排除：客户拿顾问 token 被拒；非主席位参与人 c02/a02 禁止查看经理视图，纯经理可查看
+      await call("c02", `journeys/${room01}`, { token: a2, status: 403 });
+      await call("outsider", "v3/rooms", { status: 403 });
+      await call("c02", "v3/quality?view=manager", { managerMode: "regular", status: 403 });
+      await call("a02", "v3/quality?view=manager", { managerMode: "regular", status: 403 });
+      expect((await call("lead-mgr", "v3/quality?view=manager", { managerMode: "regular" })).cases).toHaveLength(2);
+    });
+
+    // 从 01 包移除 c02 后重启：c02 立即失去 01 包旧 token 权限，但仍可访问 02 包
+    await verify(batch, [
+      { packId: "01", customer: "c01", adjuster: "a01", customers: ["c01"], adjusters: ["a01"] },
+      { packId: "02", customer: "c02", adjuster: "a02", customers: ["c02"], adjusters: ["a02"] },
+    ], async call => {
+      await call("c02", `journeys/${room01}`, { token: c02Token, status: 403 });
+      expect((await call("c02", "v3/rooms")).rooms.map((r: { packId: string }) => r.packId)).toEqual(["02"]);
+    });
+  });
+
+  it("非主席位顾问可查看并回填经理登记的本案整改，经理复验通过且未分配顾问被拦截", async () => {
+    const batch = "multi-improv-" + crypto.randomUUID().slice(0, 8);
+    const policyPath = join(dir, "multi-improv.json");
+    const manager = "improv-mgr";
+    const configurer = "improv-cfg";
+    const auditor = "improv-aud";
+    writeFileSync(managerPath, JSON.stringify({
+      batch,
+      managerHashes: [managerHash(manager)],
+      session: { socketPath: join(dir, "mock.sock"), path: "/session", cookie: "example" },
+    }), { mode: 0o600 });
+    const policy = {
+      batch,
+      managerHash: managerHash(manager),
+      configuredByHash: managerHash(configurer),
+      reviewerHash: managerHash(auditor),
+      expiresAt: Date.now() + 90 * 60_000,
+    };
+    const rawPolicy = JSON.stringify(policy);
+    writeFileSync(policyPath, rawPolicy, { mode: 0o600 });
+    writeFileSync(policyPath + ".review.json", JSON.stringify({
+      reviewedByHash: policy.reviewerHash,
+      approvalRef: "multi-seat-review",
+      reviewedAt: Date.now() - 1000,
+      policyDigest: createHash("sha256").update(rawPolicy).digest("hex"),
+    }), { mode: 0o600 });
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+    vi.stubEnv("CLAIM_V3_IMPROVEMENT_CONFIG", policyPath);
+
+    const seats: Seat[] = [
+      { packId: "01", customer: "c01", adjuster: "a01", customers: ["c01", "c02"], adjusters: ["a01", "a02"] },
+      { packId: "02", customer: "c03", adjuster: "a03", customers: ["c03"], adjusters: ["a03"] },
+    ];
+    try {
+      await verify(batch, seats, async call => {
+        const room01 = (await call("a02", "v3/rooms")).rooms[0].roomId;
+        const room02 = (await call("a03", "v3/rooms")).rooms[0].roomId;
+        const { token: c1 } = await call("c01", `v3/rooms/${room01}/session`, { body: {} });
+        const { token: a2 } = await call("a02", `v3/rooms/${room01}/session`, { body: {} });
+        const { token: a3 } = await call("a03", `v3/rooms/${room02}/session`, { body: {} });
+        const journey = `journeys/${room01}`;
+        const act = (who: string, token: string, action: string, data = {}) => call(who, `${journey}/actions`, {
+          token, body: { action, requestId: crypto.randomUUID(), ...data },
+        });
+        await act("c01", c1, "contacted");
+        await act("a02", a2, "groupCreated");
+        await act("c01", c1, "joined");
+        await act("a02", a2, "firstReply", { note: "已介入核查本案查勘安排。" });
+        const sendPromise = async (seconds: number) => {
+          const snap = await act("a02", a2, "promise", { seconds });
+          const dueAt = snap.promises.find((p: { sentAt?: number }) => p.sentAt === undefined).dueAt;
+          await act("a02", a2, "fulfillPromise", { dueAt, message: "已核实进度并告知下一步安排。" });
+        };
+        await sendPromise(60);
+
+        const route = "v3/quality?view=manager";
+        const [{ evidence: [baseline] }] = (await call(manager, route, { managerMode: "regular" })).improvements.cases;
+        const registered = await call(manager, route, {
+          managerMode: "regular",
+          improvementAction: true,
+          body: {
+            action: "register",
+            requestId: crypto.randomUUID(),
+            caseId: "01",
+            category: "service",
+            evidenceId: baseline.id,
+            baselineId: baseline.id,
+            minutes: 10,
+          },
+        });
+
+        // 非主席位顾问 a02 应能看到经理登记的整改项并提交回填，未分配到 01 包的 a03 回填被拒
+        const advisorView = await call("a02", journey, { token: a2 });
+        expect(advisorView.improvements.records.map((r: { id: string }) => r.id)).toContain(registered.id);
+        await call("a03", `journeys/${room02}/actions`, {
+          token: a3,
+          status: 404,
+          body: { action: "reportImprovement", id: registered.id, requestId: crypto.randomUUID(), evidenceId: null },
+        });
+        await sendPromise(60);
+        const followup = (await call("a02", journey, { token: a2 })).improvements.evidence.at(-1);
+        await act("a02", a2, "reportImprovement", { id: registered.id, evidenceId: followup.id });
+
+        // 经理复验应成功且达标
+        await call(manager, route, {
+          managerMode: "regular",
+          improvementAction: true,
+          body: { action: "review", caseId: "01", id: registered.id, requestId: crypto.randomUUID() },
+        });
+        const reviewed = (await call(manager, route, { managerMode: "regular" })).improvements.cases[0].records[0];
+        expect(reviewed.state).toBe("reviewed");
+        expect(reviewed.assessment.outcome).toBe("已达标");
+      });
+    } finally {
+      vi.stubEnv("CLAIM_V3_IMPROVEMENT_CONFIG", undefined);
+      vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", undefined);
+    }
+  });
+
+  it("V5 多席位下非主席位客户可逐条评价、非主席位顾问可接管并发送人工交接协同提案", async () => {
+    const batch = "multi-v5-" + crypto.randomUUID().slice(0, 8);
+    const seats: Seat[] = [
+      { packId: "02", customer: "c02", adjuster: "a02", customers: ["c02", "c01"], adjusters: ["a02", "a01"] },
+    ];
+    await verify(batch, seats, async call => {
+      const roomId = (await call("c01", "v3/rooms")).rooms[0].roomId;
+      const { token: c1 } = await call("c01", `v3/rooms/${roomId}/session`, { body: {} });
+      const { token: a1 } = await call("a01", `v3/rooms/${roomId}/session`, { body: {} });
+      const endpoint = `journeys/${roomId}`;
+      const act = (who: string, token: string, action: string, data = {}) => call(who, `${endpoint}/actions`, {
+        token, body: { action, requestId: crypto.randomUUID(), ...data },
+      });
+      await act("c01", c1, "contacted");
+      await act("a01", a1, "groupCreated");
+      await act("c01", c1, "joined");
+
+      // 非主席位客户 c01 可逐条评价，顾问 a01 不可评价
+      const aiMsg = group.appendMessage({ roomId, senderRole: "agent", senderName: "安安", body: "已收到您的合成咨询，正在核实。" }).message;
+      const fb = await call("c01", `${endpoint}/feedback`, {
+        token: c1,
+        body: { messageId: aiMsg.id, requestId: crypto.randomUUID(), sentiment: "up", comment: "非主席位示例评价" },
+      });
+      expect(fb.feedback.version).toBe(1);
+      await call("a01", `${endpoint}/feedback`, {
+        token: a1,
+        status: 403,
+        body: { messageId: aiMsg.id, requestId: crypto.randomUUID(), sentiment: "up" },
+      });
+
+      // 触发客户人工交接，构造 V5 交接提案，非主席位顾问 a01 接手后应可通过 authorizedAssist 审批发送
+      const customerMsg = group.appendMessage({ roomId, senderRole: "customer", senderName: "示例客户", body: "我需要理赔管家人工确认进度。" }).message;
+      await act("c01", c1, "human");
+      const { getJourney, currentV5Adjuster } = await import("../src/group/journey");
+      const { openCoreStores } = await import("../src/core/ports");
+      const { generateProposal } = await import("../src/core/proposal-engine");
+      const { createDemoCoreClaimPort } = await import("../src/adapters/demo/demo-ports");
+      const humanAt = getJourney(roomId)!.events.find(e => e.key === "human")!.at;
+      const room = group.getRoom(roomId)!;
+      openCoreStores(appStore.getDb());
+      const proposal = generateProposal(appStore.getDb(), {
+        caseId: room.caseId,
+        roomId,
+        triggerEventId: `ev_${crypto.randomUUID()}`,
+        latestCustomerMessageId: customerMsg.id,
+        customerText: customerMsg.body,
+        corePort: createDemoCoreClaimPort(),
+        agentMode: room.agentMode,
+        overrideCategory: "handover",
+        supersedePending: false,
+        v5: { handoffEventAt: humanAt, handoffOperator: currentV5Adjuster(roomId) },
+      });
+
+      await act("a01", a1, "humanClaim");
+      const resolved = await act("a01", a1, "resolveProposal", {
+        proposalId: proposal.id,
+        resolution: { action: "edit_send", editedBody: "我已接手核实本案材料进度，下一步为您跟进处理并及时同步结果。" },
+      });
+      expect(resolved.ok).toBe(true);
+      expect(resolved.sentMessageId).toBeTruthy();
+    }, true, true);
+  });
 });
