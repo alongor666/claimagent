@@ -21,8 +21,8 @@
 #inbox p,#inbox small,.mast { font-size:var(--ca-compact); color:#4f6879; }
 .mast,#filters { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 .mast a:last-child { color:#24647c; }
-#inbox .btn,#inbox input,#inbox select { background:#f7fbfd; border:1px solid #bcd0dd; border-radius:11px; color:#283f53; font-size:var(--ca-label); padding:10px; }
-#inbox input { min-width:0; width:100%; }
+#inbox .btn,#inbox input:not([type=checkbox]),#inbox select { background:#f7fbfd; border:1px solid #bcd0dd; border-radius:11px; color:#283f53; font-size:var(--ca-label); padding:10px; }
+#inbox input:not([type=checkbox]) { min-width:0; width:100%; }
 #inbox input::placeholder { color:#597387; }
 #inbox option { color:#18334a; }
 #inbox #quality { background:#e1f0ed; color:#214f50; }
@@ -47,10 +47,12 @@
 .desk .claim-overlay .suggestions { display:grid; margin:0; }
 .desk .claim-overlay .suggestions .btn { justify-content:flex-start; text-align:start; }
 .desk .claim-overlay .suggestions .btn[data-sent-message-id] { border-color:#b2d1c0; }
-.desk .claim-overlay .v5-send-status { margin:6px 0 0; }
+.desk .claim-overlay .v5-send-status { margin:6px 0 0; text-align:left; }
 .desk .claim-overlay-underlay { filter:blur(8px) saturate(.8); }
 .desk .stage-bar .btn { font-size:var(--ca-meta); }
 .desk .kit { padding:14px; background:#fff; border-radius:15px; display:grid; gap:10px; line-height:1.6; }
+#rooms .kit label:has(input[type=checkbox]) { display:flex; align-items:flex-start; gap:9px; padding:6px 2px; cursor:pointer; color:#233f56; }
+#rooms .kit input[type=checkbox] { width:18px; height:18px; margin:3px 0 0; flex:none; accent-color:#1f604c; }
 .desk .kit time,.desk .kit small {color:var(--muted)}
 .desk .kit dt { color:var(--muted); font-size:var(--ca-compact); }
 .desk .kit dd { margin:0 0 9px; }

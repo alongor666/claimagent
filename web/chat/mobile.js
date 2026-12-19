@@ -544,10 +544,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const sendStatus = el("p", "v5-send-status");
   sendStatus.hidden = true;
   sendStatus.setAttribute("role", "status");
+  const sendStatusSlot = document.createComment("发送状态原位置");
   stream.append(messages);
   if (practiceSuggestions) stream.append(practiceSuggestions);
-  stream.append(sendStatus);
-  phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, form, shortcuts);
+  phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, sendStatusSlot, sendStatus, form, shortcuts);
 
   function confirmMessage({ text, choice }, messageId) {
     // 旧版待核对草稿可能保存了改写前的选项。
@@ -555,6 +555,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     sendStatus.hidden = false;
     sendStatus.textContent = "✅ 已发送";
     sendStatus.dataset.messageId = messageId;
+    showLatest();
     if (input.value.trim() === text) input.value = "";
     input.readOnly = false;
     talkRequest = undefined;
@@ -577,7 +578,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (effectiveReply) content.append(effectiveReply);
     sheet.addEventListener("close", () => {
       if (editorSlot.isConnected) editorSlot.replaceWith(form);
-      if (stream.isConnected) stream.append(sendStatus);
+      if (sendStatusSlot.isConnected) sendStatusSlot.after(sendStatus);
     }, { once: true });
     overlay.open({ title: "发消息", content, view: "message", opener });
   }
@@ -1369,8 +1370,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     more.textContent = state.joined ? "群详情" : "接待详情";
     form.hidden = !state.joined;
     stage.replaceChildren();
-    const step = el("span", "stage-label", state.intakeMaterials?.confirmation
-      ? "收单确认（材料齐备待定损）" : stages[state.stage - 1]);
+    const step = el("span", "stage-label", state.singleCase?.stageLabel ??
+      (state.intakeMaterials?.confirmation ? "收单确认（材料齐备待定损）" : stages[state.stage - 1]));
     const roleCaption = heading.querySelector(".bar-title small");
     if (state.v5Enabled && role === "adjuster") roleCaption.textContent = "企业微信 · 专属理赔管家";
     const progress = el("div", "mini-progress");

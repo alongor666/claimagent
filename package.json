@@ -17,6 +17,8 @@
     "check": "bun run typecheck && bun run test",
     "build:formal": "node scripts/build-formal.mjs",
     "status": "node scripts/update-status.mjs",
+    "lifecycle:update": "node scripts/update-lifecycle.mjs",
+    "lifecycle:bundle": "node scripts/update-lifecycle.mjs --no-fetch --bundle dist/lifecycle-standalone.html",
     "test:browser": "node scripts/browser-smoke.mjs",
     "test:browser:chat": "node scripts/browser-chat-smoke.mjs",
     "test:browser:journey": "node scripts/browser-journey.mjs"
