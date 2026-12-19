@@ -294,6 +294,7 @@ function scriptPanel() {
   let wallDeadline = 0;
   let expiry, poll, reading, writing;
   let waitingForView = false;
+  let denied = false;
   let adopted;
 
   function clearAccess() {
@@ -496,6 +497,12 @@ function scriptPanel() {
     const timeout = setTimeout(() => controller.abort(), 4000);
     try {
       const response = await fetch(endpoint, { ...options, signal: controller.signal });
+      if (reading !== controller || document.hidden) return;
+      if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") {
+        denied = true;
+        clearAccess();
+        return;
+      }
       const data = response.ok ? await response.json() : null;
       if (reading !== controller || document.hidden) return;
       waitingForView = false;
@@ -520,7 +527,7 @@ function scriptPanel() {
       clearTimeout(timeout);
       if (reading === controller) {
         reading = undefined;
-        if (!document.hidden) poll = setTimeout(read, panel.hidden ? 5000 : 2500);
+        if (!document.hidden && !denied) poll = setTimeout(read, panel.hidden ? 5000 : 2500);
       }
     }
   }
@@ -591,9 +598,13 @@ function scriptPanel() {
     adopted = undefined;
     showDetail(false);
   };
-  document.addEventListener("visibilitychange", () => document.hidden ? pause() : read());
+  function resume() {
+    denied = false;
+    read();
+  }
+  document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume());
   window.addEventListener("pagehide", pause);
-  window.addEventListener("pageshow", event => { if (event.persisted) read(); });
+  window.addEventListener("pageshow", event => { if (event.persisted) resume(); });
   read();
 }
 

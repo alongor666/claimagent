@@ -286,12 +286,14 @@ dialog::backdrop { background: #15334f55; backdrop-filter: blur(4px); }
 .shortcuts {
   display: flex;
   flex: none;
-  gap: 6px;
-  padding: 5px 12px calc(7px + var(--safe-bottom));
+  gap: 5px;
+  padding: 5px 22px calc(7px + var(--safe-bottom)) 12px;
   overflow-x: auto;
   scrollbar-width: thin;
   background: rgb(247 251 253 / 88%);
   border-top: 1px solid #d3e1e9;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), transparent 100%);
 }
 .shortcuts .btn {
   flex: none;
@@ -299,13 +301,13 @@ dialog::backdrop { background: #15334f55; backdrop-filter: blur(4px); }
   font-size: var(--ca-label);
   border: 1px solid #c4deda;
   border-radius: 99px;
-  padding-inline: 10px;
+  padding-inline: 9px;
   color: #125d52;
   background: #f5fcfa;
 }
 .phone--adjuster .shortcuts .btn { color: #155a80; border-color: #c4dbe9; background: #f3f9ff; }
 .shortcuts .btn:disabled { opacity: 1; color: var(--muted); cursor: default; }
-.proposal-panel { flex: none; padding-inline: 12px; max-height: 36dvh; overflow-y: auto; }
+.proposal-panel { flex: none; padding: 0 12px 8px; max-height: 46dvh; overflow-y: auto; scrollbar-gutter: stable; }
 .proposal-panel > summary { color: #28587b; font-size: var(--ca-compact); padding: 6px 0; }
 .materials-summary { padding: 16px; border-radius: 16px; color: #174f47; background: #def2ea; }
 .materials .materials-summary h3 { font-size: var(--ca-section); margin: 5px 0; }
@@ -345,7 +347,7 @@ dialog::backdrop { background: #15334f55; backdrop-filter: blur(4px); }
   background: #e9f4ee;
   box-shadow: 0 1px 5px #162d2630;
 }
-.v5-send-status { margin: 6px 14px; color: #28594f; font-size: .875rem; }
+.v5-send-status { flex: none; margin: 2px 14px 0; text-align: right; color: #28594f; font-size: var(--ca-meta); }
 .v5-expired-draft { padding: 10px 12px; border: 1px solid #c4d0d9; border-radius: 8px; background: #f4f7fa; }
 .v5-expired-draft p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-feedback { display: block; margin-top: 4px; }
