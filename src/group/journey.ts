@@ -25,7 +25,14 @@ import {
   singleCaseRecipient, singleCaseSettlementConflict,
   singleCaseSettlementReplies, singleCaseVehicleModel, type SingleCaseDetails, type SingleCaseSettlementStage,
 } from "./v4-single-case";
-import { customerExperienceTargets, experienceObservation, experienceRating, experienceTarget } from "./v3-experience-evidence";
+import {
+  adjusterExperienceMaterials,
+  customerExperienceTargets,
+  experienceObservation,
+  experienceRating,
+  experienceTarget,
+  verifyIntakeConfirmationStructure,
+} from "./v3-experience-evidence";
 import { FORBIDDEN_AFTER_INTAKE, claimsReceipt, dueEscalations, hasArrangement, isBackend, simulatedStep, type Simulation, type Escalation } from "./v3-service";
 import { answerStats, mentionsPhoto, photoQuestion, prepareAnswer, reviewHint, v5KnowledgeEvidence, verifyV5Knowledge } from "./knowledge-answer";
 import { reviewSyntheticPhoto, visionPrecheckEnabled, type VisionPrecheck } from "./vision-precheck";
@@ -78,6 +85,7 @@ type Event = {
   simulatedAt: number;
   public: boolean;
   requestId?: string;
+  mediaId?: string;
   workOffset?: number;
   round?: number;
 };
@@ -530,8 +538,8 @@ function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: stri
   const run = getJourney(room.id);
   if (role === "customer") {
     const { message } = appendMessage({ roomId: room.id, senderRole: role, senderName: room.customerName,
-      body, clientTxnId: requestId, mediaIds, senderStandIn: run?.stopAfterIntakeConfirmation === undefined ? undefined
-        : source === "客户代演" ? "customer_stand_in" : "real" });
+      body, clientTxnId: requestId, mediaIds,
+      senderStandIn: source === "客户代演" || run?.standIn === "customer" ? "customer_stand_in" : "real" });
     return { ok: true, messageId: message.id };
   }
   if (role === "adjuster" && run?.stopAfterIntakeConfirmation !== undefined && isConcreteRepairRecommendation(body)) {
@@ -590,17 +598,29 @@ function makeBill(scenario: Scenario) {
   return { items, total: items.reduce((sum, item) => sum + item.amount - item.deduction, 0) };
 }
 
-function addPhoto(room: GroupRoomRecord, data: unknown, label: string, source?: Simulation) {
+function addPhoto(room: GroupRoomRecord, data: unknown, label: string, source?: Simulation): string | undefined {
   // 代演只记合成资料提交事件，不伪造用户媒体或外部上传回执。
   if (source === "客户代演") {
     post(room, "customer", label + "（合成资料示意）", undefined, undefined, source);
-    return;
+    return undefined;
   }
   if (typeof data !== "string" || data.length > 850_000 || !data.startsWith("data:image/")) {
     return reject(400, "请在演练页面生成并发送合成照片");
   }
   const image = saveMedia({ roomId: room.id, uploaderRole: "customer", buffer: Buffer.from(data.split(",")[1] ?? "", "base64") });
   post(room, "customer", label, undefined, [image.id], source);
+  return image.id;
+}
+
+function attachEventMedia(run: Journey, key: EventKey, requestId: string | undefined, mediaId: string | undefined) {
+  if (!mediaId) return;
+  for (let i = run.events.length - 1; i >= 0; i--) {
+    const entry = run.events[i];
+    if (entry.key === key && (!requestId || entry.requestId === requestId)) {
+      entry.mediaId = mediaId;
+      break;
+    }
+  }
 }
 
 function saveIntakePhoto(room: GroupRoomRecord, sampleId: "panorama" | "clear" | "glare", source?: Simulation): IntakePhoto {
@@ -947,7 +967,7 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         }
         break;
       case "clientSupply":
-        addPhoto(room, input.photo, mark + "已提交合成现场补充照片", source);
+        attachEventMedia(run, "clientSupply", requestId, addPhoto(room, input.photo, mark + "已提交合成现场补充照片", source));
         break;
       case "photoConfirmed":
         if (run.stopAfterIntakeConfirmation !== undefined) {
@@ -973,11 +993,13 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         break;
       case "rephoto":
         if (run.stopAfterIntakeConfirmation !== undefined && run.intakeMaterials) {
-          run.intakeMaterials.closeup = { ...saveIntakePhoto(room, "clear", source), clear: true };
+          const intakePhoto = saveIntakePhoto(room, "clear", source);
+          run.intakeMaterials.closeup = { ...intakePhoto, clear: true };
+          attachEventMedia(run, "rephoto", requestId, intakePhoto.mediaId);
           if (room.agentMode === "active") post(room, "agent", "已收到清晰近照，原现场全景会保留。");
           break;
         }
-        addPhoto(room, input.photo, mark + "已补一张合成清晰近照", source);
+        attachEventMedia(run, "rephoto", requestId, addPhoto(room, input.photo, mark + "已补一张合成清晰近照", source));
         if (room.agentMode === "active") post(room, "agent", "已收到这张补拍近照，交查勘员核对。");
         break;
       case "human":
@@ -1734,6 +1756,8 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
     ? readSyntheticSettlement(roomId) : undefined;
   const experienceTargets = !summary && role === "customer" && run.packId && run.standIn !== "customer"
     ? customerExperienceTargets(roomId) : undefined;
+  const experienceMaterials = !summary && role === "adjuster" && run.packId && run.standIn !== "adjuster"
+    ? adjusterExperienceMaterials(roomId) : undefined;
   const intake = has(run, "joined") ? "joined" : has(run, "groupCreated") ? "invited"
     : has(run, "contacted") ? "contacted" : "contact";
   const progress = (["closed", "approved", "assessment", "photoConfirmed", "firstReply"] as const)
@@ -1759,6 +1783,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
     } }),
     ...(run.packId ? { packId: run.packId, standIn: run.standIn ?? null, ratings: summary ? null : readRatings(roomId), needsRephoto: needsRephoto(run), ...(visionPrecheckEnabled(run.packId) ? { visionDemo: true } : {}) } : {}),
     ...(experienceTargets ? { experienceTargets } : {}),
+    ...(experienceMaterials ? { experienceMaterials } : {}),
     ...(run.packId && role === "customer" && run.escalations?.length && !has(run, "humanReply")
       ? { assistanceRequested: true } : {}),
     ...(run.packId ? { promises: (run.promises ?? []).map(({ dueAt, sentAt, remindedAt }) => ({
@@ -1829,26 +1854,8 @@ export function journeyQualitySnapshot(roomId: string) {
 }
 
 function projectIntakeReceipt(run: Journey, asOf: number) {
-  const materials = run.intakeMaterials;
-  const confirmation = materials?.confirmation;
-  if (!materials || confirmation?.version !== "v5-intake-1" || !Number.isSafeInteger(confirmation.at) ||
-      confirmation.at < 0 || confirmation.at > asOf || !Array.isArray(confirmation.evidence)) return undefined;
-
-  const { panorama, closeup, documents } = materials;
-  const driverLicense = documents.driver_license;
-  const vehicleLicense = documents.vehicle_license;
-  const verified = {
-    panorama: { id: panorama?.mediaId, at: panorama?.confirmedAt },
-    closeup: { id: closeup?.clear ? closeup.mediaId : undefined, at: closeup?.confirmedAt },
-    driverLicense: { id: driverLicense?.id, at: driverLicense?.verification?.at },
-    vehicleLicense: { id: vehicleLicense?.id, at: vehicleLicense?.verification?.at },
-  };
-  const sources = Object.values(verified);
-  if (confirmation.evidence.length !== sources.length || new Set(confirmation.evidence).size !== sources.length ||
-      sources.some(({ id, at }, index) => !id || id !== confirmation.evidence[index] ||
-        at === undefined || !Number.isSafeInteger(at) || at < 0 || at > confirmation.at)) return undefined;
-
-  return { version: confirmation.version, at: confirmation.at, verifiedMaterials: Object.keys(verified) };
+  const verified = verifyIntakeConfirmationStructure(run.intakeMaterials, asOf);
+  return verified ? { version: verified.version, at: verified.at, verifiedMaterials: verified.verifiedMaterials } : undefined;
 }
 
 // 管理者仅取得结构化事件和固定岗位字段，无需载入群消息、工作备注和知识。

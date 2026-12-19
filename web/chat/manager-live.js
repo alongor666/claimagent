@@ -88,9 +88,19 @@ function renderSelected() {
   const timeline = item.events.map(event => time(event.at) + " · " + (roleLabel[event.role] ?? "系统") + " · " +
     (event.round ? "第 " + event.round + " 轮 · " : "") + event.label + (event.simulatedBy ? "（" + event.simulatedBy + "）" : ""));
   const experience = snapshot.experience?.cases.find(row => row.id === item.id);
+  const needStatus = { open: "未办结", resolved: "已办结" };
+  const needEvidenceKind = { observation: "观察", resolved: "办结凭证", reopened: "重开凭证" };
+  const needRows = experience ? experience.needs.map(need => {
+    const episodes = (need.episodes ?? []).map((episode, index) => {
+      const proofs = episode.evidence.map(entry =>
+        `${needEvidenceKind[entry.kind] ?? "证据"} ${evidenceLabel(entry)}`).join("，");
+      return `第 ${index + 1} 条（${needStatus[episode.status] ?? "未办结"} · 追问 ${episode.followUps} 次 · 重开 ${episode.reopens} 次）：${proofs}`;
+    }).join("；");
+    const summary = `${need.label} · 诉求 ${need.demands ?? 1} 条 · 已办结 ${need.resolved ?? 0} · 未办结 ${need.open ?? 0} · 追问 ${need.followUps} 次 · 重开 ${need.reopens ?? 0} 次`;
+    return episodes ? `${summary} · ${episodes}` : `${summary} · ${need.evidence.map(evidenceLabel).join("；")}`;
+  }) : [];
   const extra = experience ? [
-    subsection("customer-needs", "客户需求证据", experience.needs.map(need => `${need.label} · 追问 ${need.followUps} 次 · ` +
-      need.evidence.map(evidenceLabel).join("；")), experience.observed ? "暂无可展示的分类需求。" : "暂无客户观察证据。"),
+    subsection("customer-needs", "客户需求证据", needRows, experience.observed ? "暂无可展示的分类需求。" : "暂无客户观察证据。"),
     subsection("customer-receipts", "客户前台回执", [
       ...experience.feedback.map(({ sent, read }) => `已发送 ${evidenceLabel(sent)} · ${read ? "已读 " + evidenceLabel(read) : "暂无逐条已读回执"}`),
       ...experience.invitations.map(({ eligible, delivered }) => `邀评资格 ${evidenceLabel(eligible)} · ${delivered ? "已触达 " + evidenceLabel(delivered) : "暂无触达回执"}`),
@@ -176,9 +186,19 @@ function render(response) {
     for (const group of open) row.append(" ", makeLink(group, group.id + " 群" + (group.simulated ? " · 代演" : ""), label));
     return row;
   }));
-  setText("customer-needs-basis", response.experience ? "自由提问按有观察证据的案件去重，逐案查看追问。逐需求办结与重开待关联。" : "客户自由提问的派生统计未启用。");
-  byId("customer-needs-rates").replaceChildren(...(response.experience?.totals.needs ?? []).map(item =>
-    el("li", "", `${item.label} · ${experienceRate(item)}`)));
+  setText("customer-needs-basis", response.experience
+    ? "自由提问按有观察证据的案件去重；「补传材料」凭同案核验回执逐条办结，凭原办结与新证据重开，其余标签保持待取证。"
+    : "客户自由提问的派生统计未启用。");
+  const demandCountByLabel = new Map((response.experience?.totals.demandCounts ?? []).map(item => [item.label, item]));
+  byId("customer-needs-rates").replaceChildren(...(response.experience?.totals.needs ?? []).map(item => {
+    const row = el("li");
+    row.append(el("span", "", `${item.label} · ${experienceRate(item)}`));
+    const counts = demandCountByLabel.get(item.label);
+    if (counts) {
+      row.append(el("span", "", ` · 诉求 ${counts.demands} · 已办结 ${counts.resolved} · 未办结 ${counts.open} · 追问 ${counts.followUps} · 重开 ${counts.reopens}`));
+    }
+    return row;
+  }));
   if (!cases.some(item => item.id === selected)) selected = cases[0]?.id;
   const ids = [...byId("groups").children].map(button => button.dataset.group);
   if (ids.join(",") !== cases.map(item => item.id).join(",")) {
