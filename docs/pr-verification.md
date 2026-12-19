@@ -7,13 +7,13 @@ bun run pr:verify -- --pr 12
 bun run pr:verify -- --merge-status 12
 ```
 
-`--pr` 输出目标仓库、完整提交号与工作流运行编号，核对任务、评审及两项 Actions 检查，供可信入口在发布漂移状态前调用。`--merge-status` 读取 GitHub 合并状态及当前 PR 头提交的漂移状态。退出码 0 表示所选模式的检查通过，1 表示有阻断项，2 表示参数错误或证据不完整。实际合并须由可信入口重验。
+`--pr` 输出目标仓库、完整提交号与工作流运行编号，核对任务、评审及两项 Actions 必需检查。`--merge-status` 读取 GitHub 合并状态及当前头提交的检查汇总。退出码 0 表示所选模式的检查通过，1 表示有阻断项，2 表示参数错误或证据不完整。
 
 ## 查看合并阻断
 
-- `Production drift gate` 是 [ADR 0006](decisions/0006-production-drift-pr-gates.md) 定义的独立提交状态，由可信维护入口在合并前重验并发布。普通 CI、独立脱敏与主干快照由 Actions 运行。Actions 全绿时仍可缺少该状态。
-- `BEHIND` 表示分支落后于受严格保护的主干，`DIRTY` 表示存在合并冲突。同步或解冲突后，按新头提交和最新主干重新取证。
-- 创建前走可信入口取得回执。已绕过创建前门禁的候选按现行规则在可信入口重新预检并创建，原 PR 的评审和证据保留供对照。新 PR 在进入合并流程前重新核对适用证据。
+- 按 [ADR 0031](decisions/0031-decouple-production-drift-from-pr-gate.md)，主干合并仅要求两项仓内 GitHub Actions 必需检查（`Typecheck, test and sanitize` 与 `Scan for sensitive content`）及与主干同步；生产漂移核验已下沉至独立运维巡检与发布门禁，不再作为主干 PR 必需状态检查。
+- `BEHIND` 表示分支落后于受严格保护的主干，`DIRTY` 表示存在合并冲突。同步或解冲突后，按新头提交等待两项 Actions 检查重新通过。
+- 任意授权终端推送前运行 `bun run check`、`python3 scripts/check-sanitization.py` 和 `python3 scripts/check-governance.py` 即可在本地预检，不再依赖单机私有建单回执。
 
 ## 合并前
 
@@ -49,13 +49,11 @@ PR 增量检查使用共同祖先比较文件，拒绝改写或删除历史决�
 
 打开、重新打开、推送、编辑及切换草稿状态会刷新检查。单独修改任务状态、提交评审或解决讨论可能不会触发新运行。此时重新运行对应提交的脱敏检查，合并前仍执行完整的 `bun run pr:verify -- --pr N`。证据不完整或已变化时重新核验。
 
-## 发布预检与生产基线
+## 发布预检与独立线上巡检
 
 发布候选运行 `node scripts/verify-mirror-contract.mjs`。同一命令在 CI 中执行，验证两个挂载、V5 镜像开启与关闭、匿名拒绝正文摘要，以及无权和获准观察会话。契约见 [镜像访问契约](../deploy/mirror-access-contract.json)。
 
-按 [ADR 0028](decisions/0028-managed-production-drift-gate.md) 登记获准应用构件、知识镜像版本和状态快照来源。以批准的场次模式核对生产匿名拒绝，切换模式须先获得相应授权并取证。应用发布后应核对实际构件、现行授权和探针结果。仅刷新快照时仍按独立发布记录验收知识镜像。
-
-可信维护入口使用专用 GitHub App。按任务授权提交合并请求时，应绑定 PR、完整头提交与目标主干。分支变化、授权撤回、持续集成失败或证据缺失都会阻止该请求放行。查看状态可用 `bun run pr:verify -- --merge-status N`。线上接入与凭据使用项目已获准的私有运维记录。
+按 [ADR 0031](decisions/0031-decouple-production-drift-from-pr-gate.md)，线上应用构件、知识镜像版本、状态快照来源与批准场次契约的只读漂移核验作为独立的运维巡检与发布门禁运行，发现漂移时触发核查或阻断下次发布，不再锁死日常 PR 合入 `main`。应用发布后应同步登记并核对实际构件、现行授权和探针结果。线上接入与凭据仍保留在项目已获准的私有运维记录中，不进入公开仓。
 
 ## 项目动态快照
 

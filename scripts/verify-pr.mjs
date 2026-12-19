@@ -188,23 +188,20 @@ async function showMergeStatus(number, read, io) {
       !pr.mergeStateStatus || !Array.isArray(pr.statusCheckRollup)) {
     throw new Error("incomplete merge status");
   }
-  const context = "Production drift gate";
-  const statuses = pr.statusCheckRollup.filter(check => check.context === context);
-  if (statuses.length > 1 || (statuses.length === 1 && !statuses[0].state)) {
-    throw new Error("ambiguous drift status");
-  }
-  const drift = statuses[0]?.state;
   io.log(`${repo} #${number} ${pr.headRefOid}`);
   io.log(`GitHub 合并状态 ${pr.mergeStateStatus}`);
   if (pr.mergeStateStatus === "BEHIND") io.log("分支落后于主干，同步后须核验新的头提交");
   if (pr.mergeStateStatus === "DIRTY") io.log("分支与主干有合并冲突，解决后须核验新的头提交");
-  io.log(`${context} ${drift ?? "缺少当前头提交的状态"}`);
-  if (drift !== "SUCCESS") io.log("由可信维护入口核对创建前回执、候选验收和生产证据");
+  const required = workflows.map(([, name]) => name);
+  const failed = required.filter(name => !pr.statusCheckRollup.some(
+    check => check.name === name && check.status === "COMPLETED" && check.conclusion === "SUCCESS",
+  ));
+  if (failed.length) io.log(`待通过必需检查：${failed.join("、")}`);
   if (pr.state !== "OPEN" || pr.isDraft || pr.baseRefName !== "main") {
     io.log("目标须为面向主干的开放、非草稿 PR");
     return 1;
   }
-  return pr.mergeStateStatus === "CLEAN" && drift === "SUCCESS" ? 0 : 1;
+  return pr.mergeStateStatus === "CLEAN" && !failed.length ? 0 : 1;
 }
 
 export async function runCli(argv, read = gh, io = { log: console.log, error: console.error }) {
@@ -225,7 +222,7 @@ export async function runCli(argv, read = gh, io = { log: console.log, error: co
     io.log(`${result.repo} #${result.number} ${result.sha}`);
     if (ci) io.log("只读核验当前任务与评审证据，严重问题仍需人工确认");
     else io.log(result.merged ? "仅核验合并后主干检查，不追认此前审批" :
-      "只读核验任务、评审与 Actions。GitHub 合并状态及漂移回执另用 --merge-status 查看");
+      "只读核验任务、评审与 Actions。GitHub 合并状态另用 --merge-status 查看");
     for (const c of result.checks) io.log(`${c.ok ? "PASS" : "BLOCKED"} ${c.name} (${c.id ?? "未找到运行"})`);
     for (const reason of result.reasons) io.log("BLOCKED", reason);
     io.log(result.ok ? "PASS" : "BLOCKED");

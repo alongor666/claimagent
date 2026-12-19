@@ -201,7 +201,10 @@ async function enterLive(returnPosition) {
   try {
     const { mountLiveMirror } = await import("./v4-live-stage.js");
     if (liveEntry !== entry) return;
-    live ??= mountLiveMirror(byId("live-mirror"), liveOptions);
+    live ??= mountLiveMirror(byId("live-mirror"), {
+      ...liveOptions,
+      headerNodes: [liveStage.querySelector(".live-heading"), liveStage.querySelector(".live-context")],
+    });
     liveStatus.hidden = true;
     await live.enter();
   } catch {
