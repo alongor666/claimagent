@@ -795,7 +795,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   }
 
   function serviceView(view) {
-    if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter, reportImprovement);
+    if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter, reportImprovement, runMaterialAction);
     if (view === "references") return renderEvidence(state, role);
     if (view === "profile" && role === "adjuster") {
       const panel = el("div", "sheet-content");
@@ -870,6 +870,99 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (error.status >= 400 && error.status < 500) improvementRequests.delete(key);
     } finally {
       request.sending = trigger.disabled = false;
+    }
+  }
+
+  const materialRequests = new Map();
+
+  async function runMaterialAction(payload, trigger, retryKey) {
+    const entry = materialRequests.get(retryKey) ?? { requestId: crypto.randomUUID(), sending: false, receipt: null };
+    if (entry.sending) return;
+    materialRequests.set(retryKey, entry);
+    entry.sending = true;
+    if (sheet.open && sheet.contains(trigger) && document.activeElement === trigger) {
+      sheet.querySelector("h2")?.focus({ preventScroll: true });
+    }
+    trigger.disabled = true;
+    const isTwoStep = Boolean(payload?.receipt && payload?.reopen);
+    let receiptCreated = false;
+    try {
+      if (isTwoStep) {
+        if (!entry.receipt) {
+          const receiptRes = await api(endpoint + "/actions", {
+            method: "POST",
+            json: { ...payload.receipt, requestId: entry.requestId },
+          });
+          if (current !== generation) return;
+          if (!receiptRes?.ok) throw new Error(receiptRes?.error || "补件回执登记失败");
+          entry.receipt = receiptRes;
+          receiptCreated = true;
+        }
+        const reopenRes = await api(endpoint + "/actions", {
+          method: "POST",
+          json: {
+            ...payload.reopen,
+            evidenceKind: entry.receipt.evidenceKind,
+            evidenceId: entry.receipt.evidenceId,
+          },
+        });
+        if (current !== generation) return;
+        if (!reopenRes?.ok) throw new Error(reopenRes?.error || "材料诉求重开失败");
+        materialRequests.delete(retryKey);
+        const reloaded = await reload();
+        if (current !== generation) return;
+        announce(reloaded ? "已凭新证据重开材料诉求。" : "诉求已重开，但界面刷新失败，请手动刷新确认最新状态。");
+        return;
+      }
+      const body = payload.action === "verifyMaterials" || payload.action === "recordMaterialReopenReceipt"
+        ? { ...payload, requestId: entry.requestId }
+        : payload;
+      const result = await api(endpoint + "/actions", { method: "POST", json: body });
+      if (current !== generation) return;
+      if (!result?.ok) throw new Error(result?.error || "材料核验操作失败");
+      materialRequests.delete(retryKey);
+      const reloaded = await reload();
+      if (current !== generation) return;
+      if (reloaded) {
+        const messages = {
+          verifyMaterials: "已登记材料核验凭证。",
+          resolveMaterialDemand: "已办结该条材料诉求。",
+          reopenMaterialDemand: "已凭新证据重开材料诉求。",
+          recordMaterialReopenReceipt: "已登记补件回执。",
+        };
+        announce(messages[payload.action] || "操作已登记。");
+      } else {
+        announce("操作已登记，但界面刷新失败，请手动刷新确认最新状态。");
+      }
+    } catch (error) {
+      if (current !== generation) return;
+      if (error.status === 401) {
+        materialRequests.delete(retryKey);
+        leave();
+        announce(error.message);
+        return;
+      }
+      if (receiptCreated) {
+        const reloaded = await reload();
+        if (current !== generation) return;
+        if (reloaded) {
+          materialRequests.delete(retryKey);
+          announce("补件回执已登记，但重开失败：" + error.message);
+        } else {
+          announce("补件回执已登记，但重开及刷新失败：" + error.message + "；可再次点击继续重开。");
+        }
+        return;
+      }
+      if (error.status >= 400 && error.status < 500) {
+        materialRequests.delete(retryKey);
+      }
+      announce(error.message || "操作失败，请稍后重试。");
+      if (error.status === 403 || error.status === 409) {
+        void reload();
+      }
+    } finally {
+      entry.sending = false;
+      trigger.disabled = false;
     }
   }
 

@@ -1,7 +1,7 @@
-# 0033 · 工作树、分支与会话隔离
+# 0034 · 工作树、分支与会话隔离
 
 ```yaml
-id: 0033
+id: 0034
 date: 2026-12-19
 owner: alongor666
 status: accepted

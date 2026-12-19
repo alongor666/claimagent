@@ -678,6 +678,139 @@ describe("实时管理视图", () => {
     });
   });
 
+  it("HTTP 逐条办结与重开：凭同案 v5-intake-1 或核验回执办结，凭原办结+新证据重开并严格拦截越权与泄露", async () => {
+    const batch = "experience-material-http";
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+    access(batch, [codename]);
+    const { scanV3Services } = await import("../src/group/journey");
+    await verify(batch, [demo[1], demo[2]], async call => {
+      const { rooms: [room02] } = await call("c02", "v3/rooms");
+      const { rooms: [room03] } = await call("c03", "v3/rooms");
+      const { token: cus02 } = await call("c02", `v3/rooms/${room02.roomId}/session`, { body: {} });
+      const { token: adj02 } = await call("a02", `v3/rooms/${room02.roomId}/session`, { body: {} });
+      const { token: cus03 } = await call("c03", `v3/rooms/${room03.roomId}/session`, { body: {} });
+      const { token: adj03 } = await call("a03", `v3/rooms/${room03.roomId}/session`, { body: {} });
+      const act = (who: string, roomId: string, token: string, action: string, payload: object = {}, status = 200) =>
+        call(who, `journeys/${roomId}/actions`, { token, status, body: { action, requestId: crypto.randomUUID(), ...payload } });
+
+      for (const [who, roomId, token, staff, adjToken] of [
+        ["c02", room02.roomId, cus02, "a02", adj02],
+        ["c03", room03.roomId, cus03, "a03", adj03],
+      ] as const) {
+        await act(who, roomId, token, "contacted");
+        await act(staff, roomId, adjToken, "groupCreated");
+        await act(who, roomId, token, "joined");
+        await act(staff, roomId, adjToken, "firstReply", { note: "我来核对本案查勘和材料清单。" });
+      }
+
+      const secretQuestion = "还要补传哪些资料？HTTP白名单校验句";
+      await call("c02", `journeys/${room02.roomId}/talk`, { token: cus02, body: { requestId: crypto.randomUUID(), text: secretQuestion } });
+      await call("c02", `journeys/${room02.roomId}/talk`, { token: cus02, body: { requestId: crypto.randomUUID(), text: "可不可以给我发补件清单？" } });
+      await call("c03", `journeys/${room03.roomId}/talk`, { token: cus03, body: { requestId: crypto.randomUUID(), text: "理赔进度到哪一步？" } });
+      await vi.waitFor(() => expect(group.listRoomQuestionResolutions(room02.roomId)).toHaveLength(2));
+      if (group.getRoom(room02.roomId)?.agentMode === "human_takeover") {
+        await act("a02", room02.roomId, adj02, "humanClaim");
+        await act("a02", room02.roomId, adj02, "humanReply", { note: "我来核对本案材料清单和后续进度。" });
+      }
+
+      // 完成 02 组 v5-intake-1 收单核验（时钟单调递增，避免 photoConfirmed 时间晚于证件核验）
+      let mockTime = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => mockTime);
+      try {
+        mockTime += 100;
+        await act("c02", room02.roomId, cus02, "self");
+        await act("c02", room02.roomId, cus02, "photo");
+        await act("c02", room02.roomId, cus02, "rephoto");
+        mockTime += 5000;
+        scanV3Services(() => {}, batch);
+        mockTime += 100;
+        const driver = (await act("c02", room02.roomId, cus02, "submitIntakeDocs", { documentKind: "driver_license" }))
+          .intakeMaterials.documents.driver_license;
+        const vehicle = (await act("c02", room02.roomId, cus02, "submitIntakeDocs", { documentKind: "vehicle_license" }))
+          .intakeMaterials.documents.vehicle_license;
+        await act("a02", room02.roomId, adj02, "verifyIntakeDocs", { documentKind: "driver_license", documentId: driver.id });
+        await act("a02", room02.roomId, adj02, "verifyIntakeDocs", { documentKind: "vehicle_license", documentId: vehicle.id });
+
+        const adjView02 = await call("a02", `journeys/${room02.roomId}`, { token: adj02 });
+        const cusView02 = await call("c02", `journeys/${room02.roomId}`, { token: cus02 });
+        expect(cusView02.experienceMaterials).toBeUndefined();
+        expect(adjView02.experienceMaterials.demands).toHaveLength(1);
+        const openedBy02 = adjView02.experienceMaterials.demands[0].openedBy;
+        const intakeCred = adjView02.experienceMaterials.credentials.find((c: { kind: string }) => c.kind === "v5-intake-1");
+        expect(intakeCred).toBeDefined();
+
+        // 客户与跨室顾问均不得办理；缺凭证或跨室均拒收
+        await act("c02", room02.roomId, cus02, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: intakeCred.kind, credentialId: intakeCred.id,
+        }, 403);
+        await act("a03", room02.roomId, adj03, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: intakeCred.kind, credentialId: intakeCred.id,
+        }, 403);
+        await act("a02", room02.roomId, adj02, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: "v5-intake-1", credentialId: "0".repeat(64),
+        }, 404);
+
+        // 用同案 v5-intake-1 凭证办结并做幂等重试
+        mockTime += 100;
+        const resolved = await act("a02", room02.roomId, adj02, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: intakeCred.kind, credentialId: intakeCred.id,
+        });
+        expect(resolved).toMatchObject({ ok: true, idempotent: false, openedBy: openedBy02 });
+        expect(await act("a02", room02.roomId, adj02, "resolveMaterialDemand", {
+          openedBy: openedBy02, credentialKind: intakeCred.kind, credentialId: intakeCred.id,
+        })).toMatchObject({ ok: true, idempotent: true, resolvedId: resolved.resolvedId });
+
+        // 03 组仅是 progress 诉求，用 03 组核验动作凭证关联 progress 必须拒绝
+        const check03 = await act("a03", room03.roomId, adj03, "verifyMaterials", { materialsCount: 1 });
+        const report1 = await call(codename, route, normal);
+        const progressOpened03 = report1.experience.cases.find((c: { id: string }) => c.id === "03")
+          .needs.find((n: { label: string }) => n.label === "案件进度").episodes[0].openedBy;
+        await act("a03", room03.roomId, adj03, "resolveMaterialDemand", {
+          openedBy: progressOpened03, credentialKind: "adjuster_material_check", credentialId: check03.credentialId,
+        }, 400);
+
+        // P1-c: 已被同案 v5-intake-1 消费过的 panorama / closeup 媒体 ID 不可包装为重开新证据
+        const intakeEvidenceIds = group.getRoom(room02.roomId) ? (await import("../src/group/journey")).getJourney(room02.roomId)!.intakeMaterials!.confirmation!.evidence : [];
+        for (const consumedMediaId of intakeEvidenceIds.slice(0, 2)) {
+          await act("a02", room02.roomId, adj02, "recordMaterialReopenReceipt", {
+            sourceKind: "customer_media", sourceId: consumedMediaId,
+          }, 404);
+        }
+
+        // 客户上传新媒体并登记补件回执 -> 凭原办结 + 新证据重开 02 组 materials
+        mockTime += 100;
+        const media = group.saveVerifiedSyntheticMedia({ roomId: room02.roomId, uploaderRole: "customer",
+          source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear" });
+        group.appendMessage({ roomId: room02.roomId, senderRole: "customer", senderName: "示例客户",
+          body: "合成补件照片", mediaIds: [media.id], senderStandIn: "real", createdAt: mockTime });
+        const reopenReceipt = await act("a02", room02.roomId, adj02, "recordMaterialReopenReceipt", {
+          sourceKind: "customer_media", sourceId: media.id,
+        });
+        expect(reopenReceipt).toMatchObject({ ok: true, evidenceKind: "supplement_receipt" });
+        const reopened = await act("a02", room02.roomId, adj02, "reopenMaterialDemand", {
+          openedBy: openedBy02, resolvedId: resolved.resolvedId,
+          evidenceKind: reopenReceipt.evidenceKind, evidenceId: reopenReceipt.evidenceId,
+        });
+        expect(reopened).toMatchObject({ ok: true, idempotent: false, reopens: 1 });
+
+        const report2 = await call(codename, route, normal);
+        const matTotal = report2.experience.totals.demandCounts.find((d: { key: string }) => d.key === "materials");
+        expect(matTotal).toMatchObject({ demands: 1, open: 1, resolved: 0, followUps: 1, reopens: 1 });
+        const serialized = JSON.stringify(report2.experience);
+        expect(serialized).not.toContain(secretQuestion);
+        expect(serialized).not.toContain(room02.roomId);
+        expect(serialized).not.toContain(room03.roomId);
+        expect(serialized).not.toContain(driver.id);
+        expect(serialized).not.toContain(vehicle.id);
+        expect(serialized).not.toContain("MED-");
+        expect(serialized).not.toContain("DOC-");
+      } finally {
+        vi.restoreAllMocks();
+      }
+    }, true, true);
+  });
+
   it("单独授予普通会话本批只读权限，拒绝所有席位、替代模式、旧批及非精确查询", async () => {
     vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
     access("cohort-before", [codename]);
@@ -1815,5 +1948,138 @@ describe("V3 多席位成员模型与权限隔离", () => {
       expect(resolved.ok).toBe(true);
       expect(resolved.sentMessageId).toBeTruthy();
     }, true, true);
+  });
+
+  it("多席位下四类材料核验动作覆盖次席顾问、主席位轮换、移除撤权与跨房越权拒绝", async () => {
+    const batch = "multi-mat-" + crypto.randomUUID().slice(0, 8);
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+    let room04 = "";
+    let room05 = "";
+    let openedBy = "";
+    let resolvedId = "";
+    let removedSecToken = "";
+    let oldPrimaryToken = "";
+    const mediaAfterResolve = () => {
+      const m = group.saveVerifiedSyntheticMedia({
+        roomId: room04, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+      });
+      group.appendMessage({
+        roomId: room04, senderRole: "customer", senderName: "示例客户", body: "合成补件照",
+        mediaIds: [m.id], senderStandIn: "real", createdAt: Date.now(),
+      });
+      return m;
+    };
+    const countDomainEvents = () => Number((appStore.getDb()
+      .prepare("SELECT COUNT(*) AS n FROM domain_events WHERE room_id=?").get(room04) as { n: number }).n);
+    try {
+      // 1) 旧单席格式建房并触发材料诉求
+      await verify(batch, [{ packId: "04", customer: "c04", adjuster: "a04" }, { packId: "05", customer: "c05", adjuster: "a05" }], async call => {
+        room04 = (await call("c04", "v3/rooms")).rooms[0].roomId;
+        room05 = (await call("c05", "v3/rooms")).rooms[0].roomId;
+        const { token: c4 } = await call("c04", `v3/rooms/${room04}/session`, { body: {} });
+        const { token: a4 } = await call("a04", `v3/rooms/${room04}/session`, { body: {} });
+        oldPrimaryToken = a4;
+        await call("c04", `journeys/${room04}/actions`, { token: c4, body: { action: "contacted", requestId: crypto.randomUUID() } });
+        await call("a04", `journeys/${room04}/actions`, { token: a4, body: { action: "groupCreated", requestId: crypto.randomUUID() } });
+        await call("c04", `journeys/${room04}/actions`, { token: c4, body: { action: "joined", requestId: crypto.randomUUID() } });
+        await call("c04", `journeys/${room04}/talk`, { token: c4, body: { text: "还要补传哪些资料？", requestId: crypto.randomUUID() } });
+        const snap = await call("a04", `journeys/${room04}`, { token: a4 });
+        openedBy = snap.experienceMaterials.demands[0].openedBy;
+      });
+
+      // 2) 升级多席位：次席 a06 执行全部四类动作 + 客户/跨房/代演拒绝
+      await verify(batch, [
+        { packId: "04", customer: "c04", adjuster: "a04", customers: ["c04"], adjusters: ["a04", "a06"] },
+        { packId: "05", customer: "c05", adjuster: "a05" },
+      ], async call => {
+        const { token: c4 } = await call("c04", `v3/rooms/${room04}/session`, { body: {} });
+        const { token: a6 } = await call("a06", `v3/rooms/${room04}/session`, { body: {} });
+        const { token: a5 } = await call("a05", `v3/rooms/${room05}/session`, { body: {} });
+        removedSecToken = a6;
+        const postMat = (who: string, room: string, token: string, body: Record<string, unknown>, status = 200) =>
+          call(who, `journeys/${room}/actions`, { token, body: { requestId: crypto.randomUUID(), ...body }, status });
+
+        // 客户席位、跨房顾问 a05 均被 403 拒绝且零新增事件
+        const beforeReject = countDomainEvents();
+        await postMat("c04", room04, c4, { action: "verifyMaterials", materialsCount: 1 }, 403);
+        await postMat("a05", room04, a5, { action: "verifyMaterials", materialsCount: 1 }, 403);
+        expect(countDomainEvents()).toBe(beforeReject);
+
+        // 次席 a06 执行 verifyMaterials -> resolveMaterialDemand -> recordMaterialReopenReceipt -> reopenMaterialDemand
+        const check = await postMat("a06", room04, a6, { action: "verifyMaterials", materialsCount: 2 });
+        expect(check).toMatchObject({ ok: true, credentialKind: "adjuster_material_check" });
+        const resolved = await postMat("a06", room04, a6, {
+          action: "resolveMaterialDemand", openedBy, credentialKind: check.credentialKind, credentialId: check.credentialId,
+        });
+        expect(resolved).toMatchObject({ ok: true, idempotent: false, openedBy });
+        resolvedId = resolved.resolvedId;
+
+        const m = mediaAfterResolve();
+        const receipt = await postMat("a06", room04, a6, {
+          action: "recordMaterialReopenReceipt", sourceKind: "customer_media", sourceId: m.id,
+        });
+        expect(receipt).toMatchObject({ ok: true, evidenceKind: "supplement_receipt" });
+        const reopened = await postMat("a06", room04, a6, {
+          action: "reopenMaterialDemand", openedBy, resolvedId,
+          evidenceKind: receipt.evidenceKind, evidenceId: receipt.evidenceId,
+        });
+        expect(reopened).toMatchObject({ ok: true, idempotent: false, reopens: 1 });
+      });
+
+      // 3) 主席位轮换为 a07（移除原主席 a04 与原次席 a06，保留新次席 a08）：原 token 与有效 cookie 失权后四动作均 403 零写入
+      await verify(batch, [
+        { packId: "04", customer: "c04", adjuster: "a07", customers: ["c04"], adjusters: ["a07", "a08"] },
+        { packId: "05", customer: "c05", adjuster: "a05" },
+      ], async call => {
+        const { token: a7 } = await call("a07", `v3/rooms/${room04}/session`, { body: {} });
+        const { token: a8 } = await call("a08", `v3/rooms/${room04}/session`, { body: {} });
+        const { token: a5 } = await call("a05", `v3/rooms/${room05}/session`, { body: {} });
+        const beforeEvents = countDomainEvents();
+        const mProbe = mediaAfterResolve();
+        for (const payload of [
+          { action: "verifyMaterials", materialsCount: 1 },
+          { action: "recordMaterialReopenReceipt", sourceKind: "customer_media", sourceId: mProbe.id },
+          { action: "resolveMaterialDemand", openedBy, credentialKind: "adjuster_material_check", credentialId: "0".repeat(64) },
+          { action: "reopenMaterialDemand", openedBy, resolvedId, evidenceKind: "supplement_receipt", evidenceId: "0".repeat(64) },
+        ]) {
+          // 移除次席/原主席旧 token 已被吊销（401），持有效平台 cookie 但失权请求会话（403），他案顾问 token 跨房越权（403）
+          await call("a06", `journeys/${room04}/actions`, { token: removedSecToken, body: { requestId: crypto.randomUUID(), ...payload }, status: 401 });
+          await call("a04", `journeys/${room04}/actions`, { token: oldPrimaryToken, body: { requestId: crypto.randomUUID(), ...payload }, status: 401 });
+          await call("a06", `v3/rooms/${room04}/session`, { body: {}, status: 403 });
+          await call("a05", `journeys/${room04}/actions`, { token: a5, body: { requestId: crypto.randomUUID(), ...payload }, status: 403 });
+        }
+        // 模拟持有效平台 cookie 且未吊销的会话失去成员资格（直接移除 member 行但保留 token）：四动作全部 403 零写入
+        const { token: a8BeforeDrop } = await call("a08", `v3/rooms/${room04}/session`, { body: {} });
+        const a8Hash = createHash("sha256").update("a08").digest("hex");
+        appStore.getDb().prepare("DELETE FROM group_v3_room_members WHERE room_id=? AND role='adjuster' AND actor=?").run(room04, a8Hash);
+        for (const payload of [
+          { action: "verifyMaterials", materialsCount: 1 },
+          { action: "recordMaterialReopenReceipt", sourceKind: "customer_media", sourceId: mProbe.id },
+          { action: "resolveMaterialDemand", openedBy, credentialKind: "adjuster_material_check", credentialId: "0".repeat(64) },
+          { action: "reopenMaterialDemand", openedBy, resolvedId, evidenceKind: "supplement_receipt", evidenceId: "0".repeat(64) },
+        ]) {
+          await call("a08", `journeys/${room04}/actions`, { token: a8BeforeDrop, body: { requestId: crypto.randomUUID(), ...payload }, status: 403 });
+        }
+        // 恢复 a08 成员行后继续验证新主席 a07 与新次席 a08 协作办结
+        appStore.getDb().prepare("INSERT OR IGNORE INTO group_v3_room_members (room_id, role, actor) VALUES (?, 'adjuster', ?)").run(room04, a8Hash);
+        expect(countDomainEvents()).toBe(beforeEvents);
+
+        // 新主席 a07 与新次席 a08 可正常协作办结
+        const cNew = await call("a07", `journeys/${room04}/actions`, { token: a7, body: { action: "verifyMaterials", materialsCount: 1, requestId: crypto.randomUUID() } });
+        const rNew = await call("a08", `journeys/${room04}/actions`, { token: a8, body: {
+          action: "resolveMaterialDemand", openedBy, credentialKind: cNew.credentialKind, credentialId: cNew.credentialId, requestId: crypto.randomUUID(),
+        } });
+        expect(rNew).toMatchObject({ ok: true, idempotent: false });
+
+        // 顾问代演状态拒绝
+        const { setStandIn } = await import("../src/group/journey");
+        setStandIn(room04, "adjuster");
+        const beforeStandIn = countDomainEvents();
+        await call("a07", `journeys/${room04}/actions`, { token: a7, body: { action: "verifyMaterials", materialsCount: 1, requestId: crypto.randomUUID() }, status: 403 });
+        expect(countDomainEvents()).toBe(beforeStandIn);
+      });
+    } finally {
+      vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", undefined);
+    }
   });
 });

@@ -32,7 +32,13 @@ import {
 import { applyJourneyHttpAction, finishV5Question, getJourney, journeyScenarios, journeySnapshot, startJourney, talkInJourney } from "./journey";
 import { activeV3Batch, isV3Room, markV3Read, mountV3Access, reservedReport } from "./v3-access";
 import { finishAnswer } from "./knowledge-answer";
-import { confirmExperienceDisplay } from "./v3-experience-evidence";
+import {
+  confirmExperienceDisplay,
+  recordExperienceMaterialCheck,
+  recordExperienceMaterialReopenReceipt,
+  reopenExperienceMaterialDemand,
+  resolveExperienceMaterialDemand,
+} from "./v3-experience-evidence";
 import { advisorImprovements, mutateImprovement } from "./v3-improvements";
 import { publicMessageFeedback } from "./v5-observation";
 import { advisorScriptDesk } from "./v3-script-route";
@@ -163,9 +169,50 @@ export function createGroupRouter(
     const reportImprovement = req.body?.action === "reportImprovement";
     const resolveProposal = req.body?.action === "resolveProposal";
     const requestReferral = req.body?.action === "requestRepairReferral";
+    const materialAction = ["verifyMaterials", "recordMaterialReopenReceipt", "resolveMaterialDemand", "reopenMaterialDemand"]
+      .includes(req.body?.action) ? String(req.body.action) : null;
     const session = requireSession(req, res, { roomId: req.params.roomId,
-      role: confirmDisplay ? "customer" : reportImprovement || resolveProposal || requestReferral ? "adjuster" : undefined });
+      role: confirmDisplay ? "customer" : reportImprovement || resolveProposal || requestReferral || materialAction ? "adjuster" : undefined });
     if (!session) return;
+    if (materialAction) {
+      if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
+      const actor = res.locals.v3?.actor as string | undefined;
+      const batch = activeV3Batch();
+      const outcome = inGroupTransaction(() => {
+        if (!actor || !batch || !getDb().prepare(`SELECT 1 FROM group_v3_rooms v
+          WHERE v.room_id=? AND v.batch=? AND v.active=1 AND (v.adjuster=?
+            OR EXISTS (SELECT 1 FROM group_v3_room_members m
+              WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
+          .get(session.roomId, batch, actor, actor) || getJourney(session.roomId)?.standIn === "adjuster") {
+          return { ok: false as const, status: 403, error: "仅限同批次同案理赔顾问办理" };
+        }
+        if (materialAction === "verifyMaterials") {
+          return recordExperienceMaterialCheck(session.roomId, req.body?.requestId, req.body?.materialsCount);
+        }
+        if (materialAction === "recordMaterialReopenReceipt") {
+          return recordExperienceMaterialReopenReceipt(session.roomId, req.body?.requestId, {
+            kind: req.body?.sourceKind,
+            id: req.body?.sourceId,
+          });
+        }
+        if (materialAction === "resolveMaterialDemand") {
+          return resolveExperienceMaterialDemand(session.roomId, {
+            openedBy: req.body?.openedBy,
+            credentialKind: req.body?.credentialKind,
+            credentialId: req.body?.credentialId,
+          });
+        }
+        return reopenExperienceMaterialDemand(session.roomId, {
+          openedBy: req.body?.openedBy,
+          resolvedId: req.body?.resolvedId,
+          evidenceKind: req.body?.evidenceKind,
+          evidenceId: req.body?.evidenceId,
+        });
+      });
+      if (!outcome.ok) return void res.status(outcome.status).json({ error: outcome.error });
+      if (!outcome.idempotent) realtime.notifyRoom(session.roomId);
+      return void res.json(outcome);
+    }
     if (requestReferral) {
       if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
       if (!proposalEngineEnabled) return void res.status(409).json({ error: "协同提案已暂停" });
@@ -552,6 +599,7 @@ export function createGroupRouter(
     }
 
     // 客户发言：始终对群内可见，并交由理赔 Agent 判断 L1/L2/L3 响应
+    const journeyRun = getJourney(room.id);
     const { message, deduplicated } = appendMessage({
       roomId: room.id,
       clientTxnId,
@@ -562,6 +610,7 @@ export function createGroupRouter(
       body: text,
       replyToId,
       mediaIds,
+      ...(journeyRun ? { senderStandIn: journeyRun.standIn === "customer" ? "customer_stand_in" : "real" } : {}),
     });
     if (!deduplicated && text) {
       realtime.notifyRoom(room.id);
@@ -656,6 +705,7 @@ export function createGroupRouter(
         });
         if (!survey) return { id: saved.id, mimeType: saved.mimeType };
 
+        const journeyRun = getJourney(room.id);
         const { message } = appendMessage({
           roomId: room.id,
           clientTxnId: txn,
@@ -664,6 +714,7 @@ export function createGroupRouter(
           kind: "image",
           body: caption || "已上传合成查勘照片",
           mediaIds: [saved.id],
+          ...(journeyRun ? { senderStandIn: journeyRun.standIn === "customer" ? "customer_stand_in" : "real" } : {}),
         });
         handleCustomerPhotoSurvey(room.id, photoMeta, saved.id);
         return { id: saved.id, mimeType: saved.mimeType, message };
