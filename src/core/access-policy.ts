@@ -7,6 +7,7 @@ export type AccessChannel = "read" | "write" | "attachment" | "export" | "subscr
 export type SessionContext = "new_request" | "existing_page" | "existing_subscription";
 export type SessionType = "human_formal" | "human_temporary" | "service_token" | "model_runtime" | "anonymous";
 export type AccountStatus = "active" | "disabled" | "offboarded";
+export type AuthoritativeResourceKind = "org_board" | "case" | "review_task" | "script" | "auth_request" | "service_target" | "model_tool";
 export type AccessRole =
   | "adjuster" | "manager_readonly" | "manager_improvement" | "risk_reviewer" | "quality_reviewer"
   | "script_business_reviewer" | "script_compliance_reviewer" | "script_publisher"
@@ -59,6 +60,7 @@ export interface ClaimGrant {
   readonly allowedServiceTargets?: readonly string[]; readonly allowedModelTools?: readonly string[];
 }
 export interface AuthoritativeOwnership {
+  readonly resourceKind: AuthoritativeResourceKind;
   readonly ownerEnv: ClaimEnv; readonly ownerOrgId: string; readonly ownerBatchId: string; readonly ownerResourceRef: string;
   readonly publicAuditRef?: string; readonly ownerCaseId?: string; readonly ownerTaskId?: string;
   readonly ownerServiceTarget?: string; readonly ownerScriptId?: string; readonly ownerScriptVersion?: string;
@@ -90,6 +92,14 @@ export interface AuthApprovalRecord {
   readonly targetRoles: readonly AccessRole[]; readonly targetPolicyVersion: string;
   readonly approved: boolean; readonly expiresAt: number; readonly revoked?: boolean; readonly approvalEvidenceRef: string;
 }
+export interface AuthoritativeAuthRecord {
+  readonly requestId: string; readonly targetActorKey: string; readonly requestedByActorKey: string;
+  readonly targetEnv: ClaimEnv; readonly targetOrgIds: readonly string[]; readonly targetBatchIds: readonly string[];
+  readonly targetRoles: readonly AccessRole[]; readonly targetPolicyVersion: string;
+  readonly kind: "grant" | "revoke" | "expire";
+  readonly approval?: AuthApprovalRecord; readonly evidenceRef?: string;
+  readonly evidenceApproved?: boolean; readonly evidenceExpiresAt?: number; readonly evidenceRevoked?: boolean;
+}
 export interface AuthOperation {
   readonly requestId: string; readonly targetActorKey: string; readonly requestedByActorKey: string;
   readonly targetEnv: ClaimEnv; readonly targetOrgIds?: readonly string[]; readonly targetBatchIds?: readonly string[];
@@ -112,8 +122,10 @@ export interface AccessRequest {
 export interface AccessContext {
   readonly now: number; readonly identitySourceAvailable: boolean; readonly activePolicyVersions: readonly string[];
   readonly identity: PlatformIdentity | null; readonly grant: ClaimGrant | null;
+  readonly currentSessionId?: string | null;
   readonly establishedSession?: EstablishedSessionProof | null;
   readonly authoritativeScripts?: Readonly<Record<string, AuthoritativeScriptVersionRecord>>;
+  readonly authoritativeAuthRecords?: Readonly<Record<string, AuthoritativeAuthRecord>>;
 }
 export interface AuditRecord {
   readonly actorKey: string; readonly effectiveRole: AccessRole | "none"; readonly action: AccessAction | "invalid_action";
@@ -127,6 +139,7 @@ export interface AccessDecision {
 
 const ALLOWED_ENVS = new Set<string>(["demo", "prod"]);
 const ALLOWED_CHANNELS = new Set<string>(["read", "write", "attachment", "export", "subscribe"]);
+const ALLOWED_RESOURCE_KINDS = new Set<string>(["org_board", "case", "review_task", "script", "auth_request", "service_target", "model_tool"]);
 const ALLOWED_ROLES = new Set<string>([
   "adjuster", "manager_readonly", "manager_improvement", "risk_reviewer", "quality_reviewer",
   "script_business_reviewer", "script_compliance_reviewer", "script_publisher",
@@ -161,17 +174,26 @@ const FORBIDDEN_AUDIT_KEYWORD_RE = /(?:verbatim|raw|transcript|message|msg|attac
 const isSafeId = (v: unknown): v is string => typeof v === "string" && SAFE_ID_RE.test(v) && !SENSITIVE_TOKEN_RE.test(v);
 const isSafePublicAuditRef = (v: unknown): v is string =>
   typeof v === "string" && PUBLIC_AUDIT_REF_RE.test(v) && !SENSITIVE_TOKEN_RE.test(v) && !FORBIDDEN_AUDIT_KEYWORD_RE.test(v);
+function isDenseOwnArray(v: unknown): v is unknown[] {
+  if (!Array.isArray(v)) return false;
+  for (let i = 0; i < v.length; i += 1) {
+    if (!Object.hasOwn(v, i)) return false;
+  }
+  return true;
+}
+const hasOwnTrue = (obj: unknown, key: string): boolean =>
+  Boolean(obj && typeof obj === "object" && Object.hasOwn(obj, key) && (obj as Record<string, unknown>)[key] === true);
 const hasSafeMember = (list: unknown, target: string): boolean =>
-  Array.isArray(list) && isSafeId(target) && list.some(v => typeof v === "string" && v === target);
-const isNonEmptySafeIdArray = (v: unknown): v is readonly string[] => Array.isArray(v) && v.length > 0 && v.every(isSafeId);
+  isDenseOwnArray(list) && isSafeId(target) && list.some(v => typeof v === "string" && v === target);
+const isNonEmptySafeIdArray = (v: unknown): v is readonly string[] => isDenseOwnArray(v) && v.length > 0 && v.every(isSafeId);
 const isNonEmptyRoleArray = (v: unknown): v is readonly AccessRole[] =>
-  Array.isArray(v) && v.length > 0 && v.every((x): x is AccessRole => typeof x === "string" && ALLOWED_ROLES.has(x));
+  isDenseOwnArray(v) && v.length > 0 && v.every((x): x is AccessRole => typeof x === "string" && ALLOWED_ROLES.has(x));
 const intersect = (a: unknown, b: unknown): string[] =>
-  Array.isArray(a) && Array.isArray(b)
+  isDenseOwnArray(a) && isDenseOwnArray(b)
     ? [...new Set(a.filter((v): v is string => isSafeId(v) && b.some(x => typeof x === "string" && x === v)))]
     : [];
 const sameSet = (a: unknown, b: unknown): boolean =>
-  Array.isArray(a) && Array.isArray(b) && a.length > 0 &&
+  isDenseOwnArray(a) && isDenseOwnArray(b) && a.length > 0 &&
   new Set(a).size === new Set(b).size && a.every(v => typeof v === "string" && b.some(x => typeof x === "string" && x === v));
 
 function verifyPublishRecord(authRec: AuthoritativeScriptVersionRecord, now: number): boolean {
@@ -187,7 +209,9 @@ function verifyPublishRecord(authRec: AuthoritativeScriptVersionRecord, now: num
 function verifyDualScriptReviews(authRec: AuthoritativeScriptVersionRecord): AccessReasonCode {
   if (!isSafeId(authRec.submittedByActorKey)) return "SCRIPT_SUBMITTER_MISSING";
   const { businessReview: biz, complianceReview: comp } = authRec;
-  if (biz?.approved !== true || comp?.approved !== true || !isSafeId(biz.actorKey) || !isSafeId(comp.actorKey)) return "SCRIPT_REVIEW_INCOMPLETE";
+  if (!hasOwnTrue(biz, "approved") || !hasOwnTrue(comp, "approved") || !biz || !comp || !isSafeId(biz.actorKey) || !isSafeId(comp.actorKey)) {
+    return "SCRIPT_REVIEW_INCOMPLETE";
+  }
   if (biz.scriptId !== authRec.scriptId || comp.scriptId !== authRec.scriptId) return "RESOURCE_OWNERSHIP_MISMATCH";
   if (biz.version !== authRec.version || comp.version !== authRec.version) return "SCRIPT_VERSION_MISMATCH";
   if (biz.env !== authRec.env || comp.env !== authRec.env ||
@@ -204,8 +228,8 @@ function resolveAuthoritativeScript(
   req: AccessRequest, ctx: AccessContext, grant: ClaimGrant,
 ): { readonly ok: true; readonly record: AuthoritativeScriptVersionRecord } | { readonly ok: false; readonly reason: AccessReasonCode } {
   const { script, ownership, resourceRef, orgId, batchId } = req.resource;
-  if (!script || !isSafeId(script.scriptId) || !isSafeId(script.version) ||
-      ownership?.ownerScriptId !== script.scriptId || ownership?.ownerScriptVersion !== script.version ||
+  if (!script || !isSafeId(script.scriptId) || !isSafeId(script.version) || ownership?.resourceKind !== "script" ||
+      ownership.ownerScriptId !== script.scriptId || ownership.ownerScriptVersion !== script.version ||
       resourceRef !== `script:${script.scriptId}/${script.version}`) {
     return { ok: false, reason: "RESOURCE_OWNERSHIP_MISMATCH" };
   }
@@ -248,6 +272,18 @@ function evaluateScriptConsume(req: AccessRequest, ctx: AccessContext, grant: Cl
   return "ALLOW";
 }
 
+function matchesApprovalRecord(candidate: unknown, expected: AuthApprovalRecord): boolean {
+  if (!candidate || typeof candidate !== "object") return false;
+  const c = candidate as AuthApprovalRecord;
+  return c.requestId === expected.requestId && c.targetActorKey === expected.targetActorKey &&
+    c.requestedByActorKey === expected.requestedByActorKey && c.reviewedByActorKey === expected.reviewedByActorKey &&
+    c.targetEnv === expected.targetEnv && c.targetPolicyVersion === expected.targetPolicyVersion &&
+    c.approvalEvidenceRef === expected.approvalEvidenceRef && hasOwnTrue(c, "approved") === hasOwnTrue(expected, "approved") &&
+    c.expiresAt === expected.expiresAt && Boolean(c.revoked) === Boolean(expected.revoked) &&
+    sameSet(c.targetOrgIds, expected.targetOrgIds) && sameSet(c.targetBatchIds, expected.targetBatchIds) &&
+    sameSet(c.targetRoles, expected.targetRoles);
+}
+
 function evaluateRolePolicy(
   req: AccessRequest, ctx: AccessContext, identity: PlatformIdentity, grant: ClaimGrant,
   effectiveOrgIds: readonly string[], activeVersions: readonly string[],
@@ -259,6 +295,7 @@ function evaluateRolePolicy(
     if (isSafeId(resource.borrowedFromCaseId) && resource.borrowedFromCaseId !== resource.caseId) return "CROSS_CASE_GRANT_FORBIDDEN";
     if (!hasSafeMember(grant.assignedCaseIds, resource.caseId)) return "CASE_NOT_ASSIGNED";
     if (action === "script.consume") return channel === "read" ? evaluateScriptConsume(req, ctx, grant) : "CHANNEL_NOT_ALLOWED";
+    if (ownership.resourceKind !== "case") return "RESOURCE_OWNERSHIP_MISMATCH";
     if (action === "case.read") return channel === "read" || channel === "attachment" || channel === "subscribe" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
     if (action !== "case.service_action") return "ACTION_NOT_ALLOWED";
     if (channel !== "write") return "CHANNEL_NOT_ALLOWED";
@@ -267,13 +304,19 @@ function evaluateRolePolicy(
     return isSafeId(resource.caseStage) && hasSafeMember(stages, resource.caseStage) ? "ALLOW" : "STAGE_ACTION_NOT_ALLOWED";
   }
   if (role === "manager_readonly") {
-    if (action === "manager.summary_read" || action === "manager.drilldown_read") return channel === "read" || channel === "subscribe" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
-    if (action === "manager.customer_verbatim_read") return channel !== "read" ? "CHANNEL_NOT_ALLOWED" : grant.managerFlags?.allowCustomerVerbatim === true ? "ALLOW" : "MANAGER_VERBATIM_CLOSED";
-    if (action === "manager.attachment_read") return channel !== "attachment" ? "CHANNEL_NOT_ALLOWED" : grant.managerFlags?.allowAttachment === true ? "ALLOW" : "MANAGER_ATTACHMENT_CLOSED";
-    if (action === "manager.export") return channel !== "export" ? "CHANNEL_NOT_ALLOWED" : grant.managerFlags?.allowExport === true ? "ALLOW" : "MANAGER_EXPORT_CLOSED";
+    if (action === "manager.summary_read") {
+      if (ownership.resourceKind !== "org_board") return "RESOURCE_OWNERSHIP_MISMATCH";
+      return channel === "read" || channel === "subscribe" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
+    }
+    if (ownership.resourceKind !== "org_board" && ownership.resourceKind !== "case") return "RESOURCE_OWNERSHIP_MISMATCH";
+    if (action === "manager.drilldown_read") return channel === "read" || channel === "subscribe" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
+    if (action === "manager.customer_verbatim_read") return channel !== "read" ? "CHANNEL_NOT_ALLOWED" : hasOwnTrue(grant.managerFlags, "allowCustomerVerbatim") ? "ALLOW" : "MANAGER_VERBATIM_CLOSED";
+    if (action === "manager.attachment_read") return channel !== "attachment" ? "CHANNEL_NOT_ALLOWED" : hasOwnTrue(grant.managerFlags, "allowAttachment") ? "ALLOW" : "MANAGER_ATTACHMENT_CLOSED";
+    if (action === "manager.export") return channel !== "export" ? "CHANNEL_NOT_ALLOWED" : hasOwnTrue(grant.managerFlags, "allowExport") ? "ALLOW" : "MANAGER_EXPORT_CLOSED";
     return "ACTION_NOT_ALLOWED";
   }
   if (role === "manager_improvement") {
+    if (ownership.resourceKind !== "org_board" && ownership.resourceKind !== "case") return "RESOURCE_OWNERSHIP_MISMATCH";
     if (action === "improvement.evidence_read") return channel === "read" || channel === "subscribe" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
     if (action === "improvement.register" || action === "improvement.dispatch" || action === "improvement.verify") return channel === "write" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
     return "ACTION_NOT_ALLOWED";
@@ -285,7 +328,7 @@ function evaluateRolePolicy(
     if (action === peerAction) return "CROSS_GATEKEEPER_FORBIDDEN";
     if (action !== ownAction && action !== "review.read") return "ACTION_NOT_ALLOWED";
     const task = resource.reviewTask;
-    if (!task || !isSafeId(task.taskId) || ownership.ownerTaskId !== task.taskId) return "RESOURCE_OWNERSHIP_MISMATCH";
+    if (ownership.resourceKind !== "review_task" || !task || !isSafeId(task.taskId) || ownership.ownerTaskId !== task.taskId) return "RESOURCE_OWNERSHIP_MISMATCH";
     if (task.gatekeeper !== gate) return "CROSS_GATEKEEPER_FORBIDDEN";
     if (!hasSafeMember(grant.assignedReviewTaskIds, task.taskId)) return "REVIEW_NOT_ASSIGNED";
     if (action === "review.read") return channel === "read" || channel === "subscribe" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
@@ -316,29 +359,44 @@ function evaluateRolePolicy(
     if (action === "auth.grant_read") return channel === "read" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
     if (channel !== "write") return "CHANNEL_NOT_ALLOWED";
     const op = resource.authOperation;
-    if (!op || !isSafeId(op.requestId) || !isSafeId(op.targetActorKey) || !isSafeId(op.requestedByActorKey) ||
+    if (ownership.resourceKind !== "auth_request" || !op || !isSafeId(op.requestId) || !isSafeId(op.targetActorKey) || !isSafeId(op.requestedByActorKey) ||
         !isSafeId(ownership.ownerAuthRequestId) || ownership.ownerAuthRequestId !== op.requestId || resource.resourceRef !== `auth:${op.requestId}` ||
         !isSafeId(op.targetPolicyVersion) || !hasSafeMember(activeVersions, op.targetPolicyVersion) ||
         !ALLOWED_ENVS.has(op.targetEnv) || op.targetEnv !== req.env ||
         !isNonEmptySafeIdArray(op.targetOrgIds) || !isNonEmptySafeIdArray(op.targetBatchIds) || !isNonEmptyRoleArray(op.targetRoles)) {
       return "RESOURCE_OWNERSHIP_MISMATCH";
     }
+    const authMap = ctx.authoritativeAuthRecords;
+    if (!authMap || typeof authMap !== "object" || !Object.hasOwn(authMap, op.requestId)) return "RESOURCE_OWNERSHIP_MISMATCH";
+    const authRec = authMap[op.requestId];
+    if (!authRec || typeof authRec !== "object" || authRec.requestId !== op.requestId ||
+        authRec.targetActorKey !== op.targetActorKey || authRec.requestedByActorKey !== op.requestedByActorKey ||
+        authRec.targetEnv !== op.targetEnv || authRec.targetPolicyVersion !== op.targetPolicyVersion ||
+        !isNonEmptySafeIdArray(authRec.targetOrgIds) || !isNonEmptySafeIdArray(authRec.targetBatchIds) || !isNonEmptyRoleArray(authRec.targetRoles) ||
+        !sameSet(authRec.targetOrgIds, op.targetOrgIds) || !sameSet(authRec.targetBatchIds, op.targetBatchIds) || !sameSet(authRec.targetRoles, op.targetRoles)) {
+      return "RESOURCE_OWNERSHIP_MISMATCH";
+    }
     if (op.targetActorKey === identity.actorKey) return "AUTH_SELF_APPROVAL_FORBIDDEN";
     const allowedOrgs = intersect(grant.approvedAuthOrgIds, effectiveOrgIds);
-    const allowedRoles = Array.isArray(grant.approvedAuthRoles)
+    const allowedRoles = isDenseOwnArray(grant.approvedAuthRoles)
       ? grant.approvedAuthRoles.filter((r): r is AccessRole => typeof r === "string" && ALLOWED_ROLES.has(r)) : [];
     if (op.targetOrgIds.some(o => !hasSafeMember(allowedOrgs, o)) ||
         op.targetBatchIds.some(b => !hasSafeMember(grant.batchIds, b)) ||
         op.targetRoles.some(r => !hasSafeMember(allowedRoles, r))) return "AUTH_SCOPE_ESCALATION_FORBIDDEN";
     if (role === "auth_reviewer") {
       if (action !== "auth.grant_review") return "ACTION_NOT_ALLOWED";
+      if (authRec.kind !== "grant") return "AUTH_APPROVAL_MISMATCH";
       if (op.requestedByActorKey === identity.actorKey) return "AUTH_SELF_APPROVAL_FORBIDDEN";
       return isSafeId(op.approvalEvidenceRef) ? "ALLOW" : "AUTH_APPROVAL_EVIDENCE_REQUIRED";
     }
-    if (action === "auth.grant_apply") return op.requestedByActorKey === identity.actorKey ? "ALLOW" : "RESOURCE_OWNERSHIP_MISMATCH";
+    if (action === "auth.grant_apply") {
+      if (authRec.kind !== "grant") return "AUTH_APPROVAL_MISMATCH";
+      return op.requestedByActorKey === identity.actorKey ? "ALLOW" : "RESOURCE_OWNERSHIP_MISMATCH";
+    }
     if (action === "auth.grant_execute") {
-      const rec = op.approvalRecord;
-      if (!rec || typeof rec !== "object" || rec.approved !== true || rec.revoked === true ||
+      if (authRec.kind !== "grant") return "AUTH_APPROVAL_MISMATCH";
+      const rec = authRec.approval;
+      if (!rec || typeof rec !== "object" || !hasOwnTrue(rec, "approved") || rec.revoked === true ||
           !Number.isSafeInteger(rec.expiresAt) || ctx.now >= rec.expiresAt || !isSafeId(rec.reviewedByActorKey)) return "AUTH_DUAL_REVIEW_REQUIRED";
       if (!isSafeId(rec.approvalEvidenceRef)) return "AUTH_APPROVAL_EVIDENCE_REQUIRED";
       if (!isNonEmptySafeIdArray(rec.targetOrgIds) || !isNonEmptySafeIdArray(rec.targetBatchIds) || !isNonEmptyRoleArray(rec.targetRoles)) {
@@ -349,16 +407,26 @@ function evaluateRolePolicy(
           !sameSet(rec.targetOrgIds, op.targetOrgIds) || !sameSet(rec.targetBatchIds, op.targetBatchIds) || !sameSet(rec.targetRoles, op.targetRoles)) {
         return "AUTH_APPROVAL_MISMATCH";
       }
+      if (op.approvalRecord !== undefined && !matchesApprovalRecord(op.approvalRecord, rec)) return "AUTH_APPROVAL_MISMATCH";
       return new Set([op.requestedByActorKey, rec.reviewedByActorKey, identity.actorKey, op.targetActorKey]).size === 4 ? "ALLOW" : "AUTH_SELF_APPROVAL_FORBIDDEN";
     }
-    return (action === "auth.grant_revoke" || action === "auth.grant_expire")
-      ? (isSafeId(op.approvalEvidenceRef) ? "ALLOW" : "AUTH_APPROVAL_EVIDENCE_REQUIRED") : "ACTION_NOT_ALLOWED";
+    if (action === "auth.grant_revoke" || action === "auth.grant_expire") {
+      const expectedKind = action === "auth.grant_revoke" ? "revoke" : "expire";
+      if (authRec.kind !== expectedKind) return "AUTH_APPROVAL_MISMATCH";
+      if (!hasOwnTrue(authRec, "evidenceApproved") || authRec.evidenceRevoked === true ||
+          typeof authRec.evidenceExpiresAt !== "number" || !Number.isSafeInteger(authRec.evidenceExpiresAt) || ctx.now >= authRec.evidenceExpiresAt ||
+          !isSafeId(authRec.evidenceRef) || !isSafeId(op.approvalEvidenceRef) || authRec.evidenceRef !== op.approvalEvidenceRef) {
+        return "AUTH_APPROVAL_EVIDENCE_REQUIRED";
+      }
+      return "ALLOW";
+    }
+    return "ACTION_NOT_ALLOWED";
   }
   if (role === "service_account") {
-    if (resource.automationDelegation && (resource.automationDelegation.humanWouldBeAllowed !== true || !isSafeId(resource.automationDelegation.humanActorKey) || !isSafeId(resource.automationDelegation.approvalEvidenceRef))) {
+    if (resource.automationDelegation && (!hasOwnTrue(resource.automationDelegation, "humanWouldBeAllowed") || !isSafeId(resource.automationDelegation.humanActorKey) || !isSafeId(resource.automationDelegation.approvalEvidenceRef))) {
       return "AUTOMATION_HUMAN_ESCALATION_FORBIDDEN";
     }
-    if (!isSafeId(resource.serviceTarget) || ownership.ownerServiceTarget !== resource.serviceTarget) return "RESOURCE_OWNERSHIP_MISMATCH";
+    if (ownership.resourceKind !== "service_target" || !isSafeId(resource.serviceTarget) || ownership.ownerServiceTarget !== resource.serviceTarget) return "RESOURCE_OWNERSHIP_MISMATCH";
     if (!hasSafeMember(grant.allowedServiceTargets, resource.serviceTarget)) return "SERVICE_TARGET_NOT_ALLOWED";
     if (action === "service.task_read" || action === "service.projection_read") return channel === "read" || channel === "subscribe" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
     if (action === "service.task_write" || action === "service.projection_write") return channel === "write" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
@@ -367,7 +435,7 @@ function evaluateRolePolicy(
   if (role === "model") {
     if (MODEL_APPROVAL_ACTIONS.has(action)) return "MODEL_APPROVAL_FORBIDDEN";
     if (channel === "write" || MUTATING_ACTIONS.has(action)) return "MODEL_WRITE_FORBIDDEN";
-    if (resource.automationDelegation && (resource.automationDelegation.humanWouldBeAllowed !== true || !isSafeId(resource.automationDelegation.humanActorKey) || !isSafeId(resource.automationDelegation.approvalEvidenceRef))) {
+    if (resource.automationDelegation && (!hasOwnTrue(resource.automationDelegation, "humanWouldBeAllowed") || !isSafeId(resource.automationDelegation.humanActorKey) || !isSafeId(resource.automationDelegation.approvalEvidenceRef))) {
       return "AUTOMATION_HUMAN_ESCALATION_FORBIDDEN";
     }
     if (action === "model.readonly_tool") {
@@ -385,28 +453,35 @@ function evaluateRolePolicy(
 /** ADR 0020（proposed）离线合成权限裁定核心：交集裁定、fail-closed 拒绝与受控脱敏审计。 */
 export function evaluateAccessDecision(request: AccessRequest, context: AccessContext): AccessDecision {
   const { now, identitySourceAvailable, activePolicyVersions, identity, grant } = context;
-  const activeVersions = Array.isArray(activePolicyVersions) ? activePolicyVersions.filter(isSafeId) : [];
+  const activeVersions = isNonEmptySafeIdArray(activePolicyVersions) ? activePolicyVersions : [];
   const own = request.resource?.ownership;
   const safeActorKey = identitySourceAvailable !== true ? "unverified" : identity == null ? "anonymous" : isSafeId(identity.actorKey) ? identity.actorKey : "redacted";
   const safePolicyVersion = identitySourceAvailable !== true ? "invalid_policy" : grant == null ? "none" : (isSafeId(grant.policyVersion) && hasSafeMember(activeVersions, grant.policyVersion) ? grant.policyVersion : "invalid_policy");
   const safeAction: AccessAction | "invalid_action" = ALLOWED_ACTIONS.has(request.action) ? request.action : "invalid_action";
-  const safeResRef = isSafePublicAuditRef(own?.publicAuditRef) ? own.publicAuditRef : "redacted_ref";
-  const safeScope = ALLOWED_ENVS.has(request.env) && own?.ownerEnv === request.env &&
-    isSafeId(request.resource?.orgId) && own?.ownerOrgId === request.resource.orgId &&
-    isSafeId(request.resource?.batchId) && own?.ownerBatchId === request.resource.batchId
-    ? `${request.env}:${request.resource.orgId}:${request.resource.batchId}` : "invalid_scope";
+  let safeResRef = "redacted_ref";
+  let safeScope = "invalid_scope";
+
   const es = context.establishedSession && typeof context.establishedSession === "object" ? context.establishedSession : null;
-  const reqSessionCtx = request.sessionContext;
+  const verifiedEs =
+    identitySourceAvailable === true && identity !== null && isSafeId(identity.actorKey) &&
+    es !== null && isSafeId(context.currentSessionId) && isSafeId(es.sessionId) && es.sessionId === context.currentSessionId &&
+    (es.kind === "page" || es.kind === "subscription") && es.actorKey === identity.actorKey &&
+    ALLOWED_ENVS.has(es.env) && es.env === request.env && Boolean(request.resource) &&
+    isSafeId(es.orgId) && es.orgId === request.resource.orgId &&
+    isSafeId(es.batchId) && es.batchId === request.resource.batchId &&
+    isSafeId(es.resourceRef) && es.resourceRef === request.resource.resourceRef
+      ? es : null;
 
   const finish = (reasonCode: AccessReasonCode, effectiveRole: AccessRole | "none", effectiveOrgIds: readonly string[]): AccessDecision => {
     const allowed = reasonCode === "ALLOW";
-    const isSub = request.channel === "subscribe" || reqSessionCtx === "existing_subscription" || es?.kind === "subscription";
-    const isPage = reqSessionCtx === "existing_page" || es?.kind === "page";
+    const isSub = request.channel === "subscribe" || verifiedEs?.kind === "subscription";
+    const isVerifiedPage = verifiedEs?.kind === "page";
+    const auditResRef = reasonCode === "RESOURCE_OWNERSHIP_MISMATCH" ? "redacted_ref" : safeResRef;
     return {
-      allowed, reasonCode, effectiveOrgIds, stopDelivery: !allowed && isSub, clearScreen: !allowed && (isPage || isSub),
+      allowed, reasonCode, effectiveOrgIds, stopDelivery: !allowed && isSub, clearScreen: !allowed && (isVerifiedPage || isSub),
       audit: {
         actorKey: safeActorKey, effectiveRole: effectiveRole !== "none" && ALLOWED_ROLES.has(effectiveRole) ? effectiveRole : "none",
-        action: safeAction, resourceRef: safeResRef, scope: safeScope, policyVersion: safePolicyVersion,
+        action: safeAction, resourceRef: auditResRef, scope: safeScope, policyVersion: safePolicyVersion,
         allowed, decidedAt: Number.isSafeInteger(now) ? now : 0, reasonCode,
       },
     };
@@ -432,19 +507,13 @@ export function evaluateAccessDecision(request: AccessRequest, context: AccessCo
     if (typeof grant.revokedAt !== "number" || !Number.isSafeInteger(grant.revokedAt) || now < grant.revokedAt) {
       return finish("GRANT_REVOKED_CLOCK_UNTRUSTED", "none", []);
     }
-    const channelMatchesKind = es !== null && (
-      (es.kind === "page" && request.channel === "read") || (es.kind === "subscription" && request.channel === "subscribe")
+    const channelMatchesKind = verifiedEs !== null && (
+      (verifiedEs.kind === "page" && request.channel === "read") || (verifiedEs.kind === "subscription" && request.channel === "subscribe")
     );
-    const reqCtxMatchesKind = es !== null && (
-      reqSessionCtx === undefined || reqSessionCtx === (es.kind === "page" ? "existing_page" : "existing_subscription")
-    );
-    const proofBound = es !== null && Boolean(request.resource) && isSafeId(es.sessionId) &&
-      es.actorKey === identity.actorKey && ALLOWED_ENVS.has(es.env) && es.env === request.env &&
-      isSafeId(es.orgId) && es.orgId === request.resource.orgId &&
-      isSafeId(es.batchId) && es.batchId === request.resource.batchId &&
-      isSafeId(es.resourceRef) && es.resourceRef === request.resource.resourceRef;
-    if (!channelMatchesKind || !reqCtxMatchesKind || !proofBound) return finish("GRANT_REVOKED_NEW_REQUEST", "none", []);
-    if (!Number.isSafeInteger(es.establishedAt) || es.establishedAt <= 0 || es.establishedAt > grant.revokedAt) {
+    const reqCtxMatchesKind = verifiedEs !== null &&
+      request.sessionContext === (verifiedEs.kind === "page" ? "existing_page" : "existing_subscription");
+    if (!channelMatchesKind || !reqCtxMatchesKind) return finish("GRANT_REVOKED_NEW_REQUEST", "none", []);
+    if (!Number.isSafeInteger(verifiedEs.establishedAt) || verifiedEs.establishedAt <= 0 || verifiedEs.establishedAt > grant.revokedAt) {
       return finish("GRANT_REVOKED_CLOCK_UNTRUSTED", "none", []);
     }
     if (now - grant.revokedAt >= READ_REVOCATION_GRACE_MS) return finish("GRANT_REVOKED_READ_GRACE_EXCEEDED", "none", []);
@@ -462,15 +531,26 @@ export function evaluateAccessDecision(request: AccessRequest, context: AccessCo
 
   const effectiveOrgIds = intersect(identity.platformOrgIds, grant.orgIds);
   const { resource } = request;
-  if (!resource || !own || !isSafeId(resource.resourceRef) || !isSafeId(resource.orgId) || !isSafeId(resource.batchId) ||
+  if (!resource || !own || !ALLOWED_RESOURCE_KINDS.has(own.resourceKind) ||
+      !isSafeId(resource.resourceRef) || !isSafeId(resource.orgId) || !isSafeId(resource.batchId) ||
       own.ownerEnv !== request.env || own.ownerOrgId !== resource.orgId ||
       own.ownerBatchId !== resource.batchId || own.ownerResourceRef !== resource.resourceRef) {
     return finish("RESOURCE_OWNERSHIP_MISMATCH", request.role, effectiveOrgIds);
   }
-  if ((resource.caseId !== undefined || own.ownerCaseId !== undefined) &&
-      (!isSafeId(resource.caseId) || !isSafeId(own.ownerCaseId) || resource.caseId !== own.ownerCaseId)) {
-    return finish("RESOURCE_OWNERSHIP_MISMATCH", request.role, effectiveOrgIds);
+  const hasCaseField = resource.caseId !== undefined || own.ownerCaseId !== undefined;
+  if (own.resourceKind === "case") {
+    if (!isSafeId(resource.caseId) || !isSafeId(own.ownerCaseId) || resource.caseId !== own.ownerCaseId) {
+      return finish("RESOURCE_OWNERSHIP_MISMATCH", request.role, effectiveOrgIds);
+    }
+  } else if (hasCaseField) {
+    if (own.resourceKind !== "script" || !isSafeId(resource.caseId) || !isSafeId(own.ownerCaseId) || resource.caseId !== own.ownerCaseId) {
+      return finish("RESOURCE_OWNERSHIP_MISMATCH", request.role, effectiveOrgIds);
+    }
   }
+  // 公共资源归属核验全部通过后，才允许赋值受控公开审计引用与范围（P1-07）
+  safeResRef = isSafePublicAuditRef(own.publicAuditRef) ? own.publicAuditRef : "redacted_ref";
+  safeScope = `${request.env}:${resource.orgId}:${resource.batchId}`;
+
   if (!hasSafeMember(effectiveOrgIds, resource.orgId)) return finish("ORG_SCOPE_MISMATCH", request.role, effectiveOrgIds);
   if (!hasSafeMember(grant.batchIds, resource.batchId)) return finish("BATCH_SCOPE_MISMATCH", request.role, effectiveOrgIds);
   if (grant.allowedChannels !== undefined && !hasSafeMember(grant.allowedChannels, request.channel)) {
