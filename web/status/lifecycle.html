@@ -84,7 +84,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 12px;
     }
     .brand {
       display: flex;
@@ -129,7 +129,7 @@
       color: var(--muted);
       font-size: 12.5px;
       font-weight: 600;
-      padding: 6px 11px;
+      padding: 6px 10px;
       border-radius: 8px;
       white-space: nowrap;
     }
@@ -145,7 +145,7 @@
     .topbar-right {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex: none;
       white-space: nowrap;
     }
@@ -169,12 +169,39 @@
       background: var(--surface-subtle);
       color: var(--ink);
     }
+    .nav-home {
+      color: var(--ink);
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .nav-home:hover {
+      border-color: var(--ink);
+      background: var(--surface-subtle);
+    }
+    a[aria-disabled="true"] {
+      color: var(--faint);
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .offline-badge {
+      display: inline-block;
+      margin-left: 4px;
+      padding: 0 5px;
+      font-size: 10px;
+      font-weight: 600;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--muted);
+      vertical-align: middle;
+    }
 
     /* ===== 主舞台 ===== */
     .stage-shell {
       max-width: 1320px;
       margin: 0 auto;
-      padding: calc(var(--topbar-h) + 22px) 20px calc(var(--footbar-h) + 28px);
+      padding: calc(var(--topbar-h) + 18px) 20px calc(var(--footbar-h) + 22px);
       min-height: 100vh;
     }
     .screen {
@@ -236,7 +263,6 @@
       padding: 7px 14px;
       font-size: 13px;
       font-weight: 600;
-      transition: background 140ms ease, border-color 140ms ease;
       white-space: nowrap;
     }
     .btn:hover:not(:disabled) {
@@ -253,8 +279,8 @@
       font-size: 12px;
     }
     .btn-lg {
-      padding: 12px 24px;
-      font-size: 14.5px;
+      padding: 11px 22px;
+      font-size: 14px;
       border-radius: 10px;
     }
     .btn-primary {
@@ -307,33 +333,34 @@
       box-shadow: var(--shadow-xs);
     }
     .notice-bar {
-      margin-bottom: 14px;
+      margin-bottom: 12px;
       padding: 9px 14px;
       border-radius: 10px;
       border: 1px solid var(--warn-border);
       background: var(--warn-bg);
       color: var(--warn-text);
       font-size: 12.5px;
+      display: block;
     }
 
-    /* ===== 第 1 屏：30 秒看懂（零术语 · 单屏舒展） ===== */
+    /* ===== 第 1 屏：30 秒看懂整体（零术语 · 面向所有人 · 单屏舒展） ===== */
     .s1-wrap {
       max-width: 1060px;
       margin: 0 auto;
-      min-height: calc(100vh - var(--topbar-h) - var(--footbar-h) - 52px);
+      min-height: calc(100vh - var(--topbar-h) - var(--footbar-h) - 44px);
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 28px;
+      gap: 20px;
     }
     .s1-hero {
       text-align: center;
-      max-width: 860px;
+      max-width: 840px;
       margin: 0 auto;
     }
     .s1-headline {
-      margin: 14px 0 0;
-      font-size: clamp(26px, 3.1vw, 36px);
+      margin: 12px 0 0;
+      font-size: clamp(24px, 3vw, 34px);
       line-height: 1.24;
       font-weight: 800;
       color: var(--ink);
@@ -341,32 +368,32 @@
       text-wrap: balance;
     }
     .s1-lead {
-      margin: 14px auto 0;
-      font-size: 15.5px;
-      line-height: 1.65;
+      margin: 10px auto 0;
+      font-size: 15px;
+      line-height: 1.62;
       color: var(--muted);
-      max-width: 720px;
+      max-width: 700px;
       text-wrap: balance;
     }
     .s1-roles {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
+      gap: 14px;
     }
     .s1-role-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 22px 20px;
+      padding: 18px 18px;
       box-shadow: var(--shadow-sm);
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
     .s1-role-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
       border: 1px solid var(--border);
       background: var(--surface-hover);
       color: var(--ink);
@@ -375,15 +402,15 @@
     }
     .s1-role-card h2 {
       margin: 0;
-      font-size: 17px;
+      font-size: 16.5px;
       font-weight: 700;
       color: var(--ink);
     }
     .s1-role-card p {
       margin: 0;
-      font-size: 13.5px;
+      font-size: 13px;
       color: var(--text);
-      line-height: 1.6;
+      line-height: 1.58;
     }
     .s1-facts {
       display: grid;
@@ -394,7 +421,7 @@
       overflow: hidden;
     }
     .s1-fact {
-      padding: 14px 18px;
+      padding: 12px 16px;
       text-align: center;
     }
     .s1-fact + .s1-fact {
@@ -402,13 +429,13 @@
     }
     .s1-fact strong {
       display: block;
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 700;
       color: var(--ink);
     }
     .s1-fact span {
       display: block;
-      margin-top: 3px;
+      margin-top: 2px;
       font-size: 12px;
       color: var(--muted);
     }
@@ -416,26 +443,187 @@
       display: flex;
       flex-direction: column;
       align-items: center;
+      gap: 8px;
+    }
+    .s1-cta-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
       gap: 10px;
+      flex-wrap: wrap;
     }
     .s1-cta small {
       font-size: 12px;
       color: var(--muted);
+      text-align: center;
     }
 
-    /* ===== 第 2 屏：亲手体验流程 ===== */
-    .s2-wrap {
+    /* ===== 屏头 ===== */
+    .screen-head {
+      margin-bottom: 14px;
+    }
+    .screen-head h1 {
+      margin: 0;
+      font-size: 21px;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+    .screen-head p {
+      margin: 4px 0 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* ===== 第 2 屏：拆解环节与边界（先局部再体验） ===== */
+    .rules-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .rule-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-xs);
+    }
+    .rule-card small {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1px 7px;
+    }
+    .rule-card h2 {
+      margin: 8px 0 4px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .rule-card p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--text);
+    }
+
+    .matrix-head-bar {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-hover);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .matrix-head-bar strong { font-size: 13.5px; color: var(--ink); }
+    .matrix-head-bar span { font-size: 12px; color: var(--muted); }
+
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th {
+      text-align: left;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-hover);
+      white-space: nowrap;
+    }
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--surface-subtle);
+      vertical-align: top;
+      color: var(--text);
+    }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr.matrix-row { cursor: pointer; }
+    tbody tr.matrix-row:hover { background: var(--surface-hover); }
+    tbody tr.matrix-row td:first-child { border-left: 3px solid transparent; }
+    tbody tr.matrix-row.active { background: var(--surface-subtle); }
+    tbody tr.matrix-row.active td:first-child { border-left: 3px solid var(--ink); }
+    .matrix-btn {
+      border: 0;
+      background: transparent;
+      padding: 0;
+      margin: 0;
+      text-align: left;
+      color: inherit;
+      font-size: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .boundary-detail {
+      margin-top: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 15px 18px;
+      box-shadow: var(--shadow-xs);
+    }
+    .boundary-detail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .boundary-detail-head strong {
+      font-size: 15px;
+      color: var(--ink);
+    }
+    .boundary-cols {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .boundary-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: var(--surface-hover);
+    }
+    .boundary-box small {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .boundary-box div {
+      font-size: 13px;
+      color: var(--ink);
+      line-height: 1.55;
+    }
+
+    /* ===== 第 3 屏：亲手体验流程 ===== */
+    .s3-wrap {
       display: grid;
       gap: 14px;
     }
-    .s2-top-controls {
+    .s3-top-controls {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
     }
-    .s2-rail {
+    .s3-rail {
       display: grid;
       grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 8px;
@@ -486,7 +674,7 @@
     }
     .rail-step.active .rail-title { color: #FFFFFF; }
 
-    .s2-mode-box {
+    .s3-mode-box {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -515,7 +703,7 @@
       box-shadow: var(--shadow-xs);
     }
 
-    .s2-guide {
+    .s3-guide {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
@@ -527,28 +715,28 @@
       flex-wrap: wrap;
       box-shadow: var(--shadow-xs);
     }
-    .s2-guide-main { flex: 1 1 520px; min-width: 0; }
-    .s2-guide-title {
+    .s3-guide-main { flex: 1 1 520px; min-width: 0; }
+    .s3-guide-title {
       display: flex;
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
     }
-    .s2-guide-title h1 {
+    .s3-guide-title h1 {
       margin: 0;
       font-size: 17.5px;
       font-weight: 700;
       color: var(--ink);
     }
-    .s2-guide-main p {
+    .s3-guide-main p {
       margin: 4px 0 0;
       font-size: 13px;
       color: var(--text);
     }
     .try-box {
       margin-top: 7px;
-      display: inline-block;
-      padding: 5px 11px;
+      display: block;
+      padding: 6px 11px;
       border-radius: 7px;
       background: var(--surface-subtle);
       border: 1px solid var(--border);
@@ -674,6 +862,28 @@
       flex-direction: column;
       gap: 9px;
     }
+    .device-body.cleared-body {
+      background: var(--ink);
+      color: #FFFFFF;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px 18px;
+    }
+    .cleared-time {
+      font-size: 28px;
+      font-weight: 700;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      color: #FFFFFF;
+    }
+    .cleared-note {
+      margin: 0;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.8);
+      max-width: 260px;
+      line-height: 1.55;
+    }
     .device-foot {
       padding: 9px 14px;
       border-top: 1px solid var(--border);
@@ -786,12 +996,11 @@
       font-weight: 600;
     }
     .proposal-actions button.p-primary {
-      background: var(--ink);
       border-color: var(--ink);
-      color: #FFFFFF;
+      background: var(--surface-subtle);
+      color: var(--ink);
     }
-    .proposal-actions button:hover { background: var(--surface-subtle); }
-    .proposal-actions button.p-primary:hover { background: var(--ink-soft); }
+    .proposal-actions button:hover { background: var(--surface-subtle); border-color: var(--ink); }
     .proposal-feedback {
       margin: 0 10px 10px;
       padding: 7px 9px;
@@ -858,11 +1067,6 @@
       gap: 8px;
       border-top: 3px solid var(--bad-dot);
     }
-    .revoke-overlay.cleared {
-      background: #111827;
-      color: #FFFFFF;
-      border-top-color: #111827;
-    }
     .revoke-overlay .rev-time {
       font-size: 28px;
       font-weight: 700;
@@ -870,11 +1074,9 @@
       font-variant-numeric: tabular-nums;
       color: var(--bad-text);
     }
-    .revoke-overlay.cleared .rev-time { color: #FFFFFF; }
     .revoke-overlay p { margin: 0; font-size: 12.5px; color: var(--muted); max-width: 240px; }
-    .revoke-overlay.cleared p { color: rgba(255, 255, 255, 0.76); }
 
-    .s2-pager {
+    .s3-pager {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -884,135 +1086,10 @@
       border-radius: var(--radius-md);
       padding: 10px 14px;
     }
-    .s2-pager-status {
+    .s3-pager-status {
       font-size: 12.5px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
-    }
-
-    /* ===== 屏头 ===== */
-    .screen-head {
-      margin-bottom: 16px;
-    }
-    .screen-head h1 {
-      margin: 0;
-      font-size: 22px;
-      font-weight: 800;
-      color: var(--ink);
-      letter-spacing: -0.02em;
-    }
-    .screen-head p {
-      margin: 4px 0 0;
-      font-size: 13.5px;
-      color: var(--muted);
-    }
-
-    /* ===== 第 3 屏：规则与边界 ===== */
-    .rules-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
-      margin-bottom: 16px;
-    }
-    .rule-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 16px 18px;
-      box-shadow: var(--shadow-xs);
-    }
-    .rule-card small {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--ink);
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 1px 7px;
-    }
-    .rule-card h2 {
-      margin: 10px 0 6px;
-      font-size: 15.5px;
-      font-weight: 700;
-      color: var(--ink);
-    }
-    .rule-card p {
-      margin: 0;
-      font-size: 13px;
-      color: var(--text);
-    }
-
-    .table-wrap { overflow-x: auto; }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12.5px;
-    }
-    th {
-      text-align: left;
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--muted);
-      padding: 10px 14px;
-      border-bottom: 1px solid var(--border);
-      background: var(--surface-hover);
-      white-space: nowrap;
-    }
-    td {
-      padding: 10px 14px;
-      border-bottom: 1px solid var(--surface-subtle);
-      vertical-align: top;
-      color: var(--text);
-    }
-    tr:last-child td { border-bottom: 0; }
-    tbody tr.matrix-row { cursor: pointer; transition: background 120ms ease; }
-    tbody tr.matrix-row:hover { background: var(--surface-hover); }
-    tbody tr.matrix-row.active { background: var(--surface-subtle); }
-    tbody tr.matrix-row.active td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
-
-    .boundary-detail {
-      margin-top: 14px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 16px 18px;
-      box-shadow: var(--shadow-xs);
-    }
-    .boundary-detail-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 12px;
-    }
-    .boundary-detail-head strong {
-      font-size: 15px;
-      color: var(--ink);
-    }
-    .boundary-cols {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
-    }
-    .boundary-box {
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-      background: var(--surface-hover);
-    }
-    .boundary-box small {
-      display: block;
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--muted);
-      margin-bottom: 4px;
-    }
-    .boundary-box div {
-      font-size: 13px;
-      color: var(--ink);
-      line-height: 1.55;
     }
 
     /* ===== 第 4 屏：上线准备与验收 ===== */
@@ -1240,8 +1317,8 @@
     }
 
     @media (max-width: 1120px) {
-      .brand span, .nav-link { display: none; }
-      .s2-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .brand span, .nav-link:not(.nav-home) { display: none; }
+      .s3-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .rules-grid, .boundary-cols, .check-groups { grid-template-columns: 1fr; }
       .summary-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .human-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1265,10 +1342,10 @@
       }
       .screen-tab { padding: 5px 9px; font-size: 12px; }
       .stage-shell { padding: calc(var(--topbar-h) + 14px) 12px calc(var(--footbar-h) + 20px); }
-      .s1-wrap { min-height: auto; gap: 18px; }
+      .s1-wrap { min-height: auto; gap: 16px; }
       .s1-roles, .s1-facts { grid-template-columns: 1fr; }
       .s1-fact + .s1-fact { border-left: 0; border-top: 1px solid var(--border); }
-      .s2-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .s3-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .bus-wrap { display: none; }
       .mobile-role-tabs { display: flex; }
       .devices-grid { grid-template-columns: 1fr; }
@@ -1299,18 +1376,18 @@
       </div>
 
       <nav class="screen-nav" aria-label="导览分区">
-        <button type="button" class="screen-tab active" data-screen-tab="1">1. 30秒看懂</button>
-        <button type="button" class="screen-tab" data-screen-tab="2">2. 亲手体验流程</button>
-        <button type="button" class="screen-tab" data-screen-tab="3">3. 规则与边界</button>
-        <button type="button" class="screen-tab" data-screen-tab="4">4. 上线准备与验收</button>
-        <button type="button" class="screen-tab" data-screen-tab="5">5. 实时进度与实操</button>
+        <button type="button" class="screen-tab active" data-screen-tab="overview" aria-pressed="true">1. 30秒看懂整体</button>
+        <button type="button" class="screen-tab" data-screen-tab="parts" aria-pressed="false">2. 拆解环节与边界</button>
+        <button type="button" class="screen-tab" data-screen-tab="experience" aria-pressed="false">3. 亲手体验流程</button>
+        <button type="button" class="screen-tab" data-screen-tab="readiness" aria-pressed="false">4. 上线准备与验收</button>
+        <button type="button" class="screen-tab" data-screen-tab="live" aria-pressed="false">5. 实时进度与实操</button>
       </nav>
 
       <div class="topbar-right">
         <span class="step-badge" id="screen-progress">第 1 / 5 屏</span>
-        <a class="nav-link" href="../nav/">总导航</a>
+        <a class="nav-link nav-home" href="../nav/">总导航</a>
         <a class="nav-link" href="index.html">项目动态</a>
-        <a class="nav-link" href="../chat/">演练中心</a>
+        <a class="nav-link" href="../chat/" data-online-only="true">演练中心</a>
       </div>
     </div>
   </header>
@@ -1318,28 +1395,57 @@
   <main class="stage-shell">
     <div id="load-notice" class="notice-bar" hidden></div>
 
-    <!-- 第 1 屏：30 秒看懂 -->
-    <section class="screen" data-screen="1" aria-label="30 秒看懂项目">
+    <!-- 第 1 屏：30 秒看懂整体 -->
+    <section class="screen" data-screen="1" data-screen-id="overview" aria-label="30 秒看懂整体">
       <div class="s1-wrap" id="screen-1-body"></div>
     </section>
 
-    <!-- 第 2 屏：亲手体验流程 -->
-    <section class="screen" data-screen="2" hidden aria-label="亲手体验 6 步流程">
-      <div class="s2-wrap">
-        <div class="s2-top-controls">
-          <div class="s2-rail" id="stage-rail"></div>
-          <div class="s2-mode-box">
+    <!-- 第 2 屏：拆解环节与边界（先局部） -->
+    <section class="screen" data-screen="2" data-screen-id="parts" hidden aria-label="拆解环节与边界">
+      <div class="screen-head">
+        <h1>先看清全局拆解：6 个环节、3 种角色与安全红线</h1>
+        <p>先看三条安全护栏，再点击「六环节 × 三角色总览」任意一行，看清谁能做什么、谁必须把关，然后直达该步亲手体验。</p>
+      </div>
+      <div class="rules-grid" id="iron-rules-grid"></div>
+      <div class="panel" style="overflow:hidden;">
+        <div class="matrix-head-bar">
+          <strong>六环节 × 三角色总览</strong>
+          <span>点击或用键盘 Tab / Enter 选择任意环节查看权责与留痕</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:185px;">流程环节</th>
+                <th>客户看到的</th>
+                <th>顾问做的</th>
+                <th>管理端看到的</th>
+              </tr>
+            </thead>
+            <tbody id="matrix-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="boundary-detail" id="boundary-detail"></div>
+    </section>
+
+    <!-- 第 3 屏：亲手体验流程（再体验） -->
+    <section class="screen" data-screen="3" data-screen-id="experience" hidden aria-label="亲手体验流程">
+      <div class="s3-wrap">
+        <div class="s3-top-controls">
+          <div class="s3-rail" id="stage-rail"></div>
+          <div class="s3-mode-box">
             <div class="segmented" role="group" aria-label="演示模式">
-              <button type="button" id="mode-v4" class="active">标准演示</button>
-              <button type="button" id="mode-v5">严格风控模式</button>
+              <button type="button" id="mode-v4" class="active" aria-pressed="true">标准演示</button>
+              <button type="button" id="mode-v5" aria-pressed="false">严格风控模式</button>
             </div>
-            <button type="button" id="btn-play" class="btn btn-sm">自动播放</button>
+            <button type="button" id="btn-play" class="btn btn-sm" aria-pressed="false">自动播放</button>
           </div>
         </div>
 
-        <div class="s2-guide" aria-live="polite">
-          <div class="s2-guide-main">
-            <div class="s2-guide-title">
+        <div class="s3-guide" aria-live="polite">
+          <div class="s3-guide-main">
+            <div class="s3-guide-title">
               <span class="tag ink mono" id="guide-code">01</span>
               <h1 id="guide-title">—</h1>
               <span class="tag bad" id="guide-stop" hidden>红线停步</span>
@@ -1351,9 +1457,9 @@
         </div>
 
         <div class="mobile-role-tabs" role="tablist" aria-label="手机端查看角色">
-          <button type="button" data-role="customer" class="active">客户手机端</button>
-          <button type="button" data-role="advisor">专属顾问</button>
-          <button type="button" data-role="manager">管理观察</button>
+          <button type="button" role="tab" data-role="customer" class="active" aria-selected="true">客户手机端</button>
+          <button type="button" role="tab" data-role="advisor" aria-selected="false">专属顾问</button>
+          <button type="button" role="tab" data-role="manager" aria-selected="false">管理观察</button>
         </div>
 
         <div class="bus-wrap" aria-hidden="true">
@@ -1368,52 +1474,28 @@
 
         <div class="devices-grid" id="devices-grid"></div>
 
-        <div class="s2-pager">
+        <div class="s3-pager">
           <button type="button" class="btn btn-sm" id="step-prev">← 上一步</button>
-          <span class="s2-pager-status" id="step-status">当前第 1 / 6 步</span>
+          <span class="s3-pager-status" id="step-status">当前第 1 / 6 步</span>
           <button type="button" class="btn btn-primary btn-sm" id="step-next">下一步 →</button>
         </div>
       </div>
     </section>
 
-    <!-- 第 3 屏：规则与边界 -->
-    <section class="screen" data-screen="3" hidden aria-label="规则与边界">
-      <div class="screen-head">
-        <h1>哪些事 AI 能做，哪些事必须真人拍板？</h1>
-        <p>先看三条安全护栏，再点击表格任意一行，查看对应环节的具体权责和留痕依据。</p>
-      </div>
-      <div class="rules-grid" id="iron-rules-grid"></div>
-      <div class="panel" style="overflow:hidden;">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:170px;">流程环节</th>
-                <th>客户看到的</th>
-                <th>顾问做的</th>
-                <th>管理端看到的</th>
-              </tr>
-            </thead>
-            <tbody id="matrix-body"></tbody>
-          </table>
-        </div>
-      </div>
-      <div class="boundary-detail" id="boundary-detail"></div>
-    </section>
-
     <!-- 第 4 屏：上线准备与验收 -->
-    <section class="screen" data-screen="4" hidden aria-label="上线准备与验收">
+    <section class="screen" data-screen="4" data-screen-id="readiness" hidden aria-label="上线准备与验收">
       <div class="screen-head">
         <h1>离正式交付还差哪些签收与检查？</h1>
         <p>把自动化检查和人工必查分开列清，点下面三个按钮即可逐一查看，一次只看一类。</p>
       </div>
       <div class="summary-4" id="s4-summary"></div>
+      <div id="storage-notice" class="notice-bar" hidden></div>
       <div class="panel" style="overflow:hidden;">
         <div class="subview-bar">
           <div class="segmented" role="tablist" aria-label="验收清单分类">
-            <button type="button" data-s4-tab="gates" class="active">7 项竣工验收门（自动同步）</button>
-            <button type="button" data-s4-tab="checks">17 项现场评审打勾单</button>
-            <button type="button" data-s4-tab="human">5 项真机人工必检</button>
+            <button type="button" role="tab" data-s4-tab="gates" class="active" aria-selected="true">7 项竣工验收门（自动同步）</button>
+            <button type="button" role="tab" data-s4-tab="checks" aria-selected="false">17 项现场评审打勾单</button>
+            <button type="button" role="tab" data-s4-tab="human" aria-selected="false">5 项真机人工必检</button>
           </div>
           <button type="button" class="btn btn-sm" id="btn-clear-checks" hidden>清空勾选记录</button>
         </div>
@@ -1422,7 +1504,7 @@
     </section>
 
     <!-- 第 5 屏：实时进度与实操 -->
-    <section class="screen" data-screen="5" hidden aria-label="实时进度与实操">
+    <section class="screen" data-screen="5" data-screen-id="live" hidden aria-label="实时进度与实操">
       <div class="screen-head">
         <h1>实时工程进度与团队实操工具</h1>
         <p>这一屏留给项目组同事和运维维护者使用：查看最新代码进展、体验优化台账、真人演练指引和常用命令。</p>
@@ -1430,10 +1512,10 @@
       <div class="telemetry-strip" id="s5-telemetry"></div>
       <div class="panel" style="overflow:hidden;">
         <div class="tabs-bar" role="tablist" aria-label="进度与实操分类">
-          <button type="button" class="tab-btn active" data-s5-tab="merged">最近合并进展</button>
-          <button type="button" class="tab-btn" data-s5-tab="ux">体验预检与优化（14 项）</button>
-          <button type="button" class="tab-btn" data-s5-tab="sop">真人三席体验指引</button>
-          <button type="button" class="tab-btn" data-s5-tab="cmds">运维与本地命令</button>
+          <button type="button" role="tab" class="tab-btn active" data-s5-tab="merged" aria-selected="true">最近合并进展</button>
+          <button type="button" role="tab" class="tab-btn" data-s5-tab="ux" aria-selected="false">体验预检与优化（14 项）</button>
+          <button type="button" role="tab" class="tab-btn" data-s5-tab="sop" aria-selected="false">真人三席体验指引</button>
+          <button type="button" role="tab" class="tab-btn" data-s5-tab="cmds" aria-selected="false">运维与本地命令</button>
         </div>
         <div class="tab-body" id="s5-body"></div>
       </div>
@@ -1446,10 +1528,10 @@
 
   <footer class="footbar">
     <div class="footbar-inner">
-      <div class="foot-tip" id="foot-tip"><strong>本屏指引：</strong>先花 30 秒了解项目目标和三种角色，再点右侧按钮亲手体验流程。</div>
+      <div class="foot-tip" id="foot-tip"><strong>本屏指引：</strong>先花 30 秒看清项目目标和三种角色，人人都能零门槛看懂整体。</div>
       <div class="foot-actions">
         <button type="button" class="btn btn-sm" id="foot-prev" disabled>← 上一屏</button>
-        <button type="button" class="btn btn-primary btn-sm" id="foot-next">下一屏：亲手体验流程 →</button>
+        <button type="button" class="btn btn-sm" id="foot-next">下一屏：拆解环节与边界 →</button>
       </div>
     </div>
   </footer>
@@ -1459,43 +1541,62 @@
   <script type="module">
     const STORAGE_KEY = "claimagent_lifecycle_checks_v1";
     const REFRESH_MS = 60_000;
+    const REVOKE_DURATION_MS = 3000;
 
-    const SCREENS = [
+    const SCREEN_META = [
       {
-        id: 1,
-        name: "30秒看懂",
-        tip: "先花 30 秒了解项目目标和三种角色，不需要懂任何技术名词。",
+        id: "overview",
+        num: 1,
+        name: "30秒看懂整体",
+        tip: "先花 30 秒看清项目目标和三种角色，人人都能零门槛看懂整体。",
+        hasInlinePrimary: true,
       },
       {
-        id: 2,
+        id: "parts",
+        num: 2,
+        name: "拆解环节与边界",
+        tip: "先看三条护栏与六环节总表，点任意一行看清谁能做、谁把关，再进入体验。",
+        hasInlinePrimary: false,
+      },
+      {
+        id: "experience",
+        num: 3,
         name: "亲手体验流程",
-        tip: "点上方 01→06 切换环节，或在画面里的建议卡、核验框、撤权按钮上亲手点一点。",
+        tip: "按 01→06 亲手点一遍三端联动，试一试建议卡、5 项核验与模拟清屏。",
+        hasInlinePrimary: true,
       },
       {
-        id: 3,
-        name: "规则与边界",
-        tip: "点表格任意一行，看这一步 AI 能做什么、真人必须把关什么。",
-      },
-      {
-        id: 4,
+        id: "readiness",
+        num: 4,
         name: "上线准备与验收",
-        tip: "切换上方三个分类，查看自动同步的验收门、现场打勾单与真机必检项。",
+        tip: "切换三个分类，查看自动同步验收门、现场评审打勾单与真机必检项。",
+        hasInlinePrimary: false,
       },
       {
-        id: 5,
+        id: "live",
+        num: 5,
         name: "实时进度与实操",
-        tip: "这里汇总项目最新合并记录、优化台账、线上演练指引与复制命令。",
+        tip: "这里汇总最新合并进展、优化台账、真人演练指引与运维命令。",
+        hasInlinePrimary: false,
       },
     ];
+    const SCREEN_BY_ID = new Map(SCREEN_META.map(s => [s.id, s]));
+    const SCREEN_IDS = SCREEN_META.map(s => s.id);
+    const S4_TABS = new Set(["gates", "checks", "human"]);
+    const S5_TABS = new Set(["merged", "ux", "sop", "cmds"]);
+
+    const isOfflineRuntime =
+      document.documentElement.dataset.offlineBundle === "true" ||
+      location.protocol === "file:";
 
     const state = {
       manifest: null,
       data: null,
-      offline: false,
-      screen: 1,
+      offline: isOfflineRuntime,
+      screenId: "overview",
       mode: "v4",
-      stageIdx: 0,
-      boundaryIdx: 0,
+      stageId: 1,      // 1-based stage id (1..6) for experience screen
+      boundaryId: 1,   // 1-based stage id (1..6) for parts matrix
       mobileRole: "customer",
       s4Tab: "gates",
       s5Tab: "merged",
@@ -1503,11 +1604,16 @@
       playing: false,
       playTimer: null,
       revokePhase: "idle", // idle | counting | cleared
-      revokeMs: 3000,
+      revokeStartedAt: 0,
+      revokeMs: REVOKE_DURATION_MS,
       revokeTimer: null,
       proposalNote: "",
       receiptChecks: { 0: true, 1: true, 2: false, 3: false, 4: false },
       checks: loadChecks(),
+      storageWarning: "",
+      userNavigated: false,
+      pendingRoute: null,
+      dataRequestSeq: 0,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -1542,8 +1648,9 @@
     function saveChecks() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state.checks));
+        state.storageWarning = "";
       } catch {
-        // 隐私模式或只读环境静默忽略
+        state.storageWarning = "当前浏览器限制了本地存储，本次勾选仅在当前页面会话内保留，刷新后不会保存。";
       }
     }
 
@@ -1567,6 +1674,114 @@
       return { cls: "", text: "未核实" };
     }
 
+    function stagesList() {
+      return state.manifest?.stages || [];
+    }
+
+    function getStageById(stageId) {
+      const list = stagesList();
+      return list.find(s => Number(s.id) === Number(stageId)) || list[0] || null;
+    }
+
+    function stageIndexById(stageId) {
+      const list = stagesList();
+      const idx = list.findIndex(s => Number(s.id) === Number(stageId));
+      return idx >= 0 ? idx : 0;
+    }
+
+    function clampStageId(id) {
+      const list = stagesList();
+      if (!list.length) return Math.max(1, Math.min(6, Number(id) || 1));
+      const found = list.find(s => Number(s.id) === Number(id));
+      return found ? Number(found.id) : Number(list[0].id);
+    }
+
+    function parseStrictStageId(raw) {
+      if (raw == null || raw === "") return { value: null, invalid: false };
+      if (!/^0?[1-6]$/.test(String(raw))) return { value: null, invalid: true };
+      const num = Number.parseInt(String(raw), 10);
+      return num >= 1 && num <= 6 ? { value: num, invalid: false } : { value: null, invalid: true };
+    }
+
+    function parseRoute(rawHash) {
+      const hash = String(rawHash || "").replace(/^#/, "").trim();
+      if (!hash) return { screenId: "overview", stageId: null, tab: null, hasHash: false, invalid: false };
+      const params = new URLSearchParams(hash);
+      let invalid = false;
+
+      let screenId = "overview";
+      const rawScreen = params.get("screen");
+      if (rawScreen !== null) {
+        if (SCREEN_BY_ID.has(rawScreen)) {
+          screenId = rawScreen;
+        } else if (/^[1-5]$/.test(rawScreen)) {
+          screenId = SCREEN_IDS[Number(rawScreen) - 1];
+        } else {
+          invalid = true;
+        }
+      } else {
+        invalid = true;
+      }
+
+      const stageParsed = parseStrictStageId(params.get("stage"));
+      if (stageParsed.invalid) invalid = true;
+
+      let tab = null;
+      const rawTab = params.get("tab");
+      if (rawTab !== null && rawTab !== "") {
+        if (screenId === "readiness" && S4_TABS.has(rawTab)) tab = rawTab;
+        else if (screenId === "live" && S5_TABS.has(rawTab)) tab = rawTab;
+        else invalid = true;
+      }
+
+      return { screenId, stageId: stageParsed.value, tab, hasHash: true, invalid };
+    }
+
+    function buildHash() {
+      const params = new URLSearchParams();
+      params.set("screen", state.screenId);
+      if (state.screenId === "parts" && state.boundaryId > 1) {
+        params.set("stage", String(state.boundaryId));
+      } else if (state.screenId === "experience") {
+        params.set("stage", String(state.stageId));
+      } else if (state.screenId === "readiness" && state.s4Tab !== "gates") {
+        params.set("tab", state.s4Tab);
+      } else if (state.screenId === "live" && state.s5Tab !== "merged") {
+        params.set("tab", state.s5Tab);
+      }
+      return `#${params.toString()}`;
+    }
+
+    function syncUrlHash(mode) {
+      if (mode === "none") return;
+      const nextHash = buildHash();
+      if (location.hash === nextHash) return;
+      try {
+        if (mode === "push") {
+          history.pushState({ screenId: state.screenId }, "", nextHash);
+        } else if (mode === "replace") {
+          history.replaceState({ screenId: state.screenId }, "", nextHash);
+        }
+      } catch {
+        location.hash = nextHash;
+      }
+    }
+
+    function applyOfflineLinks() {
+      if (!state.offline) return;
+      document.querySelectorAll("[data-online-only]").forEach(el => {
+        el.setAttribute("aria-disabled", "true");
+        el.setAttribute("tabindex", "-1");
+        el.removeAttribute("href");
+        if (!el.querySelector(".offline-badge")) {
+          const badge = document.createElement("span");
+          badge.className = "offline-badge";
+          badge.textContent = "需联网登录";
+          el.appendChild(badge);
+        }
+      });
+    }
+
     function uxStatusMap() {
       const map = new Map();
       for (const item of state.data?.uxStatuses || []) map.set(item.id, item);
@@ -1574,12 +1789,12 @@
     }
 
     function totalCheckCount() {
-      return (state.manifest?.stages || []).reduce((acc, s) => acc + (s.checks?.length || 0), 0);
+      return stagesList().reduce((acc, s) => acc + (s.checks?.length || 0), 0);
     }
 
     function doneCheckCount() {
       let n = 0;
-      for (const s of state.manifest?.stages || []) {
+      for (const s of stagesList()) {
         for (const c of s.checks || []) {
           if (state.checks[c.id]) n++;
         }
@@ -1589,51 +1804,151 @@
 
     function roleIcon(idx) {
       if (idx === 0) {
-        return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="3" width="10" height="18" rx="2.5" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="17.5" r="1" fill="currentColor"/></svg>`;
+        return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="7" y="3" width="10" height="18" rx="2.5" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="17.5" r="1" fill="currentColor"/></svg>`;
       }
       if (idx === 1) {
-        return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M12 5l7 7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+        return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M12 5l7 7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
       }
-      return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8 15v-3m4 3V9m4 6v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8 15v-3m4 3V9m4 6v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
     }
 
-    function setScreen(num, opts = {}) {
-      const next = Math.max(1, Math.min(5, Number(num) || 1));
-      if (next !== 2) stopPlay();
-      if (Number.isInteger(opts.stageIdx)) {
-        const total = state.manifest?.stages?.length || 1;
-        state.stageIdx = Math.max(0, Math.min(total - 1, opts.stageIdx));
+    function cancelRevoke({ silent = false } = {}) {
+      if (state.revokeTimer) {
+        clearInterval(state.revokeTimer);
+        state.revokeTimer = null;
       }
-      state.screen = next;
+      state.revokePhase = "idle";
+      state.revokeStartedAt = 0;
+      state.revokeMs = REVOKE_DURATION_MS;
+      if (!silent && state.screenId === "experience") renderScreenExperience();
+    }
+
+    function stopPlay() {
+      state.playing = false;
+      if (state.playTimer) {
+        clearInterval(state.playTimer);
+        state.playTimer = null;
+      }
+      const btn = $("btn-play");
+      if (btn) {
+        btn.textContent = "自动播放";
+        btn.setAttribute("aria-pressed", "false");
+      }
+    }
+
+    function togglePlay() {
+      if (state.playing) {
+        stopPlay();
+        return;
+      }
+      cancelRevoke({ silent: true });
+      state.playing = true;
+      $("btn-play").textContent = "暂停";
+      $("btn-play").setAttribute("aria-pressed", "true");
+      state.playTimer = setInterval(() => {
+        const list = stagesList();
+        if (!list.length) return;
+        const nextIdx = (stageIndexById(state.stageId) + 1) % list.length;
+        state.stageId = Number(list[nextIdx].id);
+        renderScreenExperience();
+      }, 3600);
+    }
+
+    function triggerRevoke() {
+      if (state.screenId !== "experience" || state.stageId !== 6) return;
+      if (state.revokePhase !== "idle") {
+        cancelRevoke();
+        return;
+      }
+      stopPlay();
+      state.revokePhase = "counting";
+      state.revokeStartedAt = Date.now();
+      state.revokeMs = REVOKE_DURATION_MS;
+      renderScreenExperience();
+      state.revokeTimer = setInterval(() => {
+        if (state.screenId !== "experience" || state.stageId !== 6) {
+          cancelRevoke({ silent: true });
+          return;
+        }
+        const elapsed = Date.now() - state.revokeStartedAt;
+        const left = Math.max(0, REVOKE_DURATION_MS - elapsed);
+        state.revokeMs = left;
+        if (left <= 0) {
+          clearInterval(state.revokeTimer);
+          state.revokeTimer = null;
+          state.revokeMs = 0;
+          state.revokePhase = "cleared";
+        }
+        renderScreenExperience();
+      }, 80);
+    }
+
+    function navigate({ screenId, stageId = null, tab = null, historyMode = "push", scrollTop = true, fromUser = true } = {}) {
+      const targetId = SCREEN_BY_ID.has(screenId) ? screenId : "overview";
+      const prevScreenId = state.screenId;
+
+      if (fromUser) state.userNavigated = true;
+      if (targetId !== "experience") {
+        stopPlay();
+        cancelRevoke({ silent: true });
+      }
+      if (prevScreenId === "experience" && targetId === "parts" && stageId === null) {
+        state.boundaryId = clampStageId(state.stageId);
+      }
+      if (stageId !== null) {
+        const validStage = clampStageId(stageId);
+        if (targetId === "experience") {
+          if (state.stageId !== validStage) cancelRevoke({ silent: true });
+          state.stageId = validStage;
+        } else if (targetId === "parts") {
+          state.boundaryId = validStage;
+        }
+      }
+      if (tab !== null) {
+        if (targetId === "readiness" && S4_TABS.has(tab)) state.s4Tab = tab;
+        if (targetId === "live" && S5_TABS.has(tab)) state.s5Tab = tab;
+      }
+
+      state.screenId = targetId;
+      const meta = SCREEN_BY_ID.get(targetId);
 
       document.querySelectorAll(".screen").forEach(sec => {
-        sec.hidden = Number(sec.dataset.screen) !== next;
+        sec.hidden = sec.dataset.screenId !== targetId;
       });
       document.querySelectorAll(".screen-tab").forEach(btn => {
-        const active = Number(btn.dataset.screenTab) === next;
+        const active = btn.dataset.screenTab === targetId;
         btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
         if (active) btn.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
       });
-      $("screen-progress").textContent = `第 ${next} / 5 屏`;
 
-      const meta = SCREENS[next - 1];
+      $("screen-progress").textContent = `第 ${meta.num} / ${SCREEN_META.length} 屏`;
       $("foot-tip").innerHTML = `<strong>本屏指引：</strong>${esc(meta.tip)}`;
-      $("foot-prev").disabled = next === 1;
-      if (next < 5) {
-        $("foot-next").textContent = `下一屏：${SCREENS[next].name} →`;
+      $("foot-prev").disabled = meta.num === 1;
+
+      const footNext = $("foot-next");
+      if (meta.num < SCREEN_META.length) {
+        footNext.textContent = `下一屏：${SCREEN_META[meta.num].name} →`;
       } else {
-        $("foot-next").textContent = "✓ 已看完导览 · 回到第 1 屏";
+        footNext.textContent = "✓ 已看完导览 · 回到第 1 屏";
       }
+      footNext.classList.toggle("btn-primary", !meta.hasInlinePrimary);
 
-      if (next === 2) renderScreen2();
-      if (next === 3) renderScreen3();
-      if (next === 4) renderScreen4();
-      if (next === 5) renderScreen5();
-
-      window.scrollTo({ top: 0, behavior: "instant" });
+      renderCurrentScreen();
+      syncUrlHash(historyMode);
+      if (scrollTop) window.scrollTo({ top: 0, behavior: "instant" });
     }
 
-    function renderScreen1() {
+    function renderCurrentScreen() {
+      if (!state.manifest) return;
+      if (state.screenId === "overview") renderScreenOverview();
+      else if (state.screenId === "parts") renderScreenParts();
+      else if (state.screenId === "experience") renderScreenExperience();
+      else if (state.screenId === "readiness") renderScreenReadiness();
+      else if (state.screenId === "live") renderScreenLive();
+    }
+
+    function renderScreenOverview() {
       const intro = state.manifest?.intro;
       if (!intro) return;
       const rolesHtml = (intro.roles || []).map((r, i) => `
@@ -1659,11 +1974,90 @@
         <div class="s1-roles">${rolesHtml}</div>
         <div class="s1-facts">${factsHtml}</div>
         <div class="s1-cta">
-          <button type="button" class="btn btn-primary btn-lg" id="s1-start">开始 6 步互动体验 →</button>
-          <small>全程只需点按钮，无需了解背景知识；也可以点顶部 1–5 自由跳转。</small>
+          <div class="s1-cta-row">
+            <button type="button" class="btn btn-primary btn-lg" id="s1-to-parts">先拆解 6 环节与边界 →</button>
+            <button type="button" class="btn btn-lg" id="s1-to-exp">熟悉项目？直接上手 6 步体验 →</button>
+          </div>
+          <small>人人适用：先看整体，再拆局部，最后亲手点完三端联动；顶部 1–5 也可随时直跳。</small>
         </div>`;
 
-      $("s1-start").addEventListener("click", () => setScreen(2, { stageIdx: 0 }));
+      $("s1-to-parts").addEventListener("click", () => navigate({ screenId: "parts", stageId: state.boundaryId }));
+      $("s1-to-exp").addEventListener("click", () => navigate({ screenId: "experience", stageId: 1 }));
+    }
+
+    function renderScreenParts({ restoreFocusId = null } = {}) {
+      const m = state.manifest;
+      if (!m) return;
+      $("iron-rules-grid").innerHTML = (m.ironRules || []).map(r => `
+        <article class="rule-card">
+          <small>${esc(r.code)}</small>
+          <h2>${esc(r.title)}</h2>
+          <p>${esc(r.desc)}</p>
+        </article>`).join("");
+
+      const stages = stagesList();
+      const selected = getStageById(state.boundaryId);
+      if (!selected) return;
+      state.boundaryId = Number(selected.id);
+
+      $("matrix-body").innerHTML = stages.map(s => {
+        const active = Number(s.id) === state.boundaryId;
+        return `
+          <tr class="matrix-row ${active ? "active" : ""}" data-b-id="${esc(s.id)}">
+            <td>
+              <button type="button" class="matrix-btn" data-b-btn="${esc(s.id)}" aria-pressed="${active ? "true" : "false"}">
+                <strong class="mono">${esc(s.code)}</strong>
+                <strong style="color:var(--ink);">${esc(s.shortTitle)}</strong>
+                ${s.v5Tag === "STOP" ? `<span class="tag bad">红线</span>` : ""}
+              </button>
+            </td>
+            <td>${esc(s.customer?.status)} · ${esc(s.customer?.footer)}</td>
+            <td>${esc(s.advisor?.status)} · ${esc(s.advisor?.footer)}</td>
+            <td>${esc(s.manager?.status)} · ${esc(s.manager?.footer)}</td>
+          </tr>`;
+      }).join("");
+
+      const selectBoundary = (id, keepFocus) => {
+        state.userNavigated = true;
+        state.boundaryId = clampStageId(id);
+        syncUrlHash("replace");
+        renderScreenParts({ restoreFocusId: keepFocus ? state.boundaryId : null });
+      };
+
+      $("matrix-body").querySelectorAll("[data-b-btn]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          selectBoundary(Number(btn.dataset.bBtn), true);
+        });
+      });
+      $("matrix-body").querySelectorAll("[data-b-id]").forEach(row => {
+        row.addEventListener("click", () => {
+          selectBoundary(Number(row.dataset.bId), false);
+        });
+      });
+
+      $("boundary-detail").innerHTML = `
+        <div class="boundary-detail-head">
+          <div>
+            <span class="tag ink mono" style="margin-right:6px;">${esc(selected.code)}</span>
+            <strong>${esc(selected.title)} · 权责与留痕明细</strong>
+          </div>
+          <button type="button" class="btn btn-sm" id="jump-to-stage">去第 3 屏亲手体验这一步 →</button>
+        </div>
+        <div class="boundary-cols">
+          <div class="boundary-box"><small>AI 助手职责</small><div>${esc(selected.aiBoundary?.role)}</div></div>
+          <div class="boundary-box"><small>真人把关边界</small><div>${esc(selected.aiBoundary?.humanDecision)}</div></div>
+          <div class="boundary-box"><small>留痕与审计证据</small><div>${esc(selected.aiBoundary?.auditProof)}</div></div>
+        </div>`;
+
+      $("jump-to-stage").addEventListener("click", () => {
+        navigate({ screenId: "experience", stageId: state.boundaryId });
+      });
+
+      if (restoreFocusId !== null) {
+        const focusBtn = $("matrix-body").querySelector(`[data-b-btn="${restoreFocusId}"]`);
+        if (focusBtn) focusBtn.focus();
+      }
     }
 
     function renderCarGlareSvg() {
@@ -1704,23 +2098,22 @@
       }).join("");
     }
 
-    function renderRevokeOverlay() {
-      if (state.revokePhase === "idle") return "";
-      if (state.revokePhase === "counting") {
-        return `
-          <div class="revoke-overlay">
-            <span class="tag bad">正在撤权清屏</span>
-            <div class="rev-time">${(state.revokeMs / 1000).toFixed(1)}s</div>
-            <p>正在收回权限并清空屏幕内容，防止旧登录状态继续显示…</p>
-          </div>`;
-      }
+    function renderCountingOverlay() {
+      if (state.stageId !== 6 || state.revokePhase !== "counting") return "";
       return `
-        <div class="revoke-overlay cleared">
-          <span class="tag" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.24);color:#fff;">已清空</span>
-          <div class="rev-time">0.0s</div>
-          <p>受控画面已全部清空。如需继续观看，请点击下方按钮恢复。</p>
-          <button type="button" class="btn btn-sm" data-restore-revoke style="margin-top:6px;">恢复演播画面</button>
+        <div class="revoke-overlay">
+          <span class="tag bad">正在演示模拟清屏</span>
+          <div class="rev-time">${(state.revokeMs / 1000).toFixed(1)}s</div>
+          <p>正在演练 3 秒清空流程（本页为前端模拟演示，不操作真实登录会话）…</p>
         </div>`;
+    }
+
+    function renderClearedDeviceBody() {
+      return `
+        <span class="tag" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.24);color:#fff;">模拟画面已清空</span>
+        <div class="cleared-time">0.0s</div>
+        <p class="cleared-note">示例对话与卡片内容已从模拟设备视图移除。真实撤权与登录态失效在受权演练环境通过自动化验收独立核验。</p>
+        <button type="button" class="btn btn-sm" data-restore-revoke style="margin-top:4px;">恢复演播画面</button>`;
     }
 
     function renderDeviceBody(spec) {
@@ -1769,20 +2162,24 @@
       return chunks.join("");
     }
 
-    function renderScreen2() {
-      const stages = state.manifest?.stages || [];
-      const stage = stages[state.stageIdx];
+    function renderScreenExperience() {
+      const stages = stagesList();
+      const stage = getStageById(state.stageId);
       if (!stage) return;
+      state.stageId = Number(stage.id);
+      const curIdx = stageIndexById(state.stageId);
 
       $("mode-v4").classList.toggle("active", state.mode === "v4");
+      $("mode-v4").setAttribute("aria-pressed", state.mode === "v4" ? "true" : "false");
       $("mode-v5").classList.toggle("active", state.mode === "v5");
+      $("mode-v5").setAttribute("aria-pressed", state.mode === "v5" ? "true" : "false");
 
-      $("stage-rail").innerHTML = stages.map((s, idx) => {
-        const isActive = idx === state.stageIdx;
+      $("stage-rail").innerHTML = stages.map(s => {
+        const isActive = Number(s.id) === state.stageId;
         const isStop = state.mode === "v5" && s.v5Tag === "STOP";
         const cls = ["rail-step", isActive ? "active" : "", isStop ? "v5-stop" : ""].filter(Boolean).join(" ");
         return `
-          <button type="button" class="${cls}" data-stage="${idx}">
+          <button type="button" class="${cls}" data-stage-id="${esc(s.id)}" aria-pressed="${isActive ? "true" : "false"}">
             <div class="rail-head">
               <span class="mono">${esc(s.code)}</span>
               ${isStop ? `<span class="rail-stop-pill">STOP</span>` : `<span class="mono">${esc(s.timeMark)}</span>`}
@@ -1790,11 +2187,15 @@
             <div class="rail-title">${esc(s.shortTitle || s.title)}</div>
           </button>`;
       }).join("");
-      $("stage-rail").querySelectorAll("[data-stage]").forEach(btn => {
+      $("stage-rail").querySelectorAll("[data-stage-id]").forEach(btn => {
         btn.addEventListener("click", () => {
           stopPlay();
-          state.stageIdx = Number(btn.dataset.stage);
-          renderScreen2();
+          const nextId = Number(btn.dataset.stageId);
+          if (nextId !== 6) cancelRevoke({ silent: true });
+          state.userNavigated = true;
+          state.stageId = nextId;
+          syncUrlHash("push");
+          renderScreenExperience();
         });
       });
 
@@ -1805,26 +2206,26 @@
       $("guide-summary").textContent = state.mode === "v5"
         ? (stage.strictSummary || stage.v5Summary)
         : (stage.plainSummary || stage.v4Summary);
-      $("guide-try").textContent = (state.stageIdx === 1 && state.mode === "v5")
+      $("guide-try").textContent = (state.stageId === 2 && state.mode === "v5")
         ? "红线已生效！看右侧「规则拦截监控」：正式制度正本入库前严禁承诺赔付。"
         : (stage.tryPrompt || "查看下方三块屏幕如何同步配合。");
 
       const quickBox = $("guide-quick-action");
-      if (state.stageIdx === 1) {
+      if (state.stageId === 2) {
         quickBox.innerHTML = state.mode === "v4"
-          ? `<button type="button" class="btn btn-primary btn-sm" id="quick-toggle-strict">切到严格风控看红线</button>`
+          ? `<button type="button" class="btn btn-sm" id="quick-toggle-strict">切到严格风控看红线</button>`
           : `<button type="button" class="btn btn-sm" id="quick-toggle-strict">切回标准演示</button>`;
         $("quick-toggle-strict").addEventListener("click", () => {
           state.mode = state.mode === "v4" ? "v5" : "v4";
-          renderScreen2();
+          renderScreenExperience();
         });
-      } else if (state.stageIdx === 5) {
+      } else if (state.stageId === 6) {
         const label = state.revokePhase === "idle"
-          ? "测试 3 秒撤权清屏"
+          ? "演示 3 秒模拟清屏"
           : state.revokePhase === "counting"
-            ? "取消撤权"
+            ? "取消模拟清屏"
             : "恢复演播画面";
-        const cls = state.revokePhase !== "idle" ? "btn btn-sm btn-danger-active" : "btn btn-primary btn-sm";
+        const cls = state.revokePhase !== "idle" ? "btn btn-sm btn-danger-active" : "btn btn-sm";
         quickBox.innerHTML = `<button type="button" class="${cls}" id="quick-revoke">${label}</button>`;
         $("quick-revoke").addEventListener("click", triggerRevoke);
       } else {
@@ -1833,6 +2234,7 @@
 
       $("bus-label").textContent = stage.busLabel || "";
 
+      const isCleared = state.stageId === 6 && state.revokePhase === "cleared";
       const roles = [
         ["customer", stage.customer],
         ["advisor", stage.advisor],
@@ -1843,89 +2245,48 @@
         return `
           <article class="device ${hiddenCls}">
             <div class="device-top">
-              <div class="device-role"><span class="status-dot ok"></span><span>${esc(spec.role)}</span></div>
+              <div class="device-role"><span class="status-dot ${isCleared ? "bad" : "ok"}"></span><span>${esc(spec.role)}</span></div>
               <span class="device-route">${esc(spec.route)}</span>
             </div>
             <div class="device-head">
-              <h2>${esc(spec.header)}</h2>
-              <span class="tag muted">${esc(spec.status)}</span>
+              <h2>${esc(isCleared ? "模拟清屏演示状态" : spec.header)}</h2>
+              <span class="tag ${isCleared ? "bad" : "muted"}">${esc(isCleared ? "已模拟清空" : spec.status)}</span>
             </div>
-            <div class="device-body">${renderDeviceBody(spec)}</div>
+            <div class="device-body ${isCleared ? "cleared-body" : ""}">
+              ${isCleared ? renderClearedDeviceBody() : renderDeviceBody(spec)}
+            </div>
             <div class="device-foot">
-              <span>${esc(spec.footer)}</span>
+              <span>${esc(isCleared ? "演播室前端模拟清屏演示" : spec.footer)}</span>
               <span style="font-size:11px;">示例画面</span>
             </div>
-            ${renderRevokeOverlay()}
+            ${renderCountingOverlay()}
           </article>`;
       }).join("");
 
       $("devices-grid").querySelectorAll("[data-proposal-action]").forEach(btn => {
         btn.addEventListener("click", () => {
           state.proposalNote = `操作已生效：您模拟点击了「${btn.dataset.proposalAction}」，真实系统中会同步记下操作人与时间。`;
-          renderScreen2();
+          renderScreenExperience();
         });
       });
       $("devices-grid").querySelectorAll("[data-receipt-idx]").forEach(input => {
         input.addEventListener("change", () => {
           state.receiptChecks[Number(input.dataset.receiptIdx)] = input.checked;
-          renderScreen2();
+          renderScreenExperience();
         });
       });
       $("devices-grid").querySelectorAll("[data-restore-revoke]").forEach(btn => {
-        btn.addEventListener("click", restoreRevoke);
+        btn.addEventListener("click", () => cancelRevoke());
       });
 
-      $("step-prev").disabled = state.stageIdx === 0;
-      $("step-status").textContent = `当前第 ${state.stageIdx + 1} / ${stages.length} 步 · ${stage.shortTitle}`;
-      $("step-next").textContent = state.stageIdx < stages.length - 1
-        ? `下一步：${stages[state.stageIdx + 1].shortTitle} →`
-        : "进入第 3 屏：规则与边界 →";
+      $("step-prev").disabled = curIdx === 0;
+      $("step-status").textContent = `当前第 ${curIdx + 1} / ${stages.length} 步 · ${stage.shortTitle}`;
+      $("step-next").textContent = curIdx < stages.length - 1
+        ? `下一步：${stages[curIdx + 1].shortTitle} →`
+        : "进入第 4 屏：上线准备与验收 →";
     }
 
-    function renderScreen3() {
-      const m = state.manifest;
-      if (!m) return;
-      $("iron-rules-grid").innerHTML = (m.ironRules || []).map(r => `
-        <article class="rule-card">
-          <small>${esc(r.code)}</small>
-          <h2>${esc(r.title)}</h2>
-          <p>${esc(r.desc)}</p>
-        </article>`).join("");
-
-      const stages = m.stages || [];
-      $("matrix-body").innerHTML = stages.map((s, idx) => `
-        <tr class="matrix-row ${idx === state.boundaryIdx ? "active" : ""}" data-b-idx="${idx}">
-          <td><strong class="mono" style="margin-right:6px;">${esc(s.code)}</strong><strong style="color:var(--ink);">${esc(s.shortTitle)}</strong>${s.v5Tag === "STOP" ? ` <span class="tag bad" style="margin-left:4px;">红线</span>` : ""}</td>
-          <td>${esc(s.customer?.status)} · ${esc(s.customer?.footer)}</td>
-          <td>${esc(s.advisor?.status)} · ${esc(s.advisor?.footer)}</td>
-          <td>${esc(s.manager?.status)} · ${esc(s.manager?.footer)}</td>
-        </tr>`).join("");
-      $("matrix-body").querySelectorAll("[data-b-idx]").forEach(row => {
-        row.addEventListener("click", () => {
-          state.boundaryIdx = Number(row.dataset.bIdx);
-          renderScreen3();
-        });
-      });
-
-      const selected = stages[state.boundaryIdx] || stages[0];
-      if (!selected) return;
-      $("boundary-detail").innerHTML = `
-        <div class="boundary-detail-head">
-          <div>
-            <span class="tag ink mono" style="margin-right:6px;">${esc(selected.code)}</span>
-            <strong>${esc(selected.title)} · 权责与留痕明细</strong>
-          </div>
-          <button type="button" class="btn btn-sm" id="jump-to-stage">去第 2 屏看这一步画面 →</button>
-        </div>
-        <div class="boundary-cols">
-          <div class="boundary-box"><small>AI 助手职责</small><div>${esc(selected.aiBoundary?.role)}</div></div>
-          <div class="boundary-box"><small>真人把关边界</small><div>${esc(selected.aiBoundary?.humanDecision)}</div></div>
-          <div class="boundary-box"><small>留痕与审计证据</small><div>${esc(selected.aiBoundary?.auditProof)}</div></div>
-        </div>`;
-      $("jump-to-stage").addEventListener("click", () => setScreen(2, { stageIdx: state.boundaryIdx }));
-    }
-
-    function renderScreen4() {
+    function renderScreenReadiness() {
       const m = state.manifest;
       const d = state.data;
       if (!m) return;
@@ -1940,8 +2301,14 @@
         <div class="summary-card"><small>现场评审打勾单</small><b>${doneCheckCount()} / ${totalCheckCount()}</b><span>本机自动保存进度</span></div>
         <div class="summary-card"><small>真机人工必检</small><b>${(m.humanChecks || []).length} 项</b><span>需真手机与投影实测</span></div>`;
 
+      const storageEl = $("storage-notice");
+      storageEl.hidden = !state.storageWarning;
+      storageEl.textContent = state.storageWarning;
+
       document.querySelectorAll("[data-s4-tab]").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.s4Tab === state.s4Tab);
+        const active = btn.dataset.s4Tab === state.s4Tab;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
       });
       $("btn-clear-checks").hidden = state.s4Tab !== "checks";
 
@@ -1988,7 +2355,7 @@
       if (state.s4Tab === "checks") {
         body.innerHTML = `
           <div class="check-groups">
-            ${(m.stages || []).map(s => {
+            ${stagesList().map(s => {
               const list = s.checks || [];
               const done = list.filter(c => state.checks[c.id]).length;
               return `
@@ -2012,7 +2379,7 @@
           input.addEventListener("change", () => {
             state.checks[input.dataset.checkId] = input.checked;
             saveChecks();
-            renderScreen4();
+            renderScreenReadiness();
           });
         });
         return;
@@ -2028,7 +2395,7 @@
         </div>`;
     }
 
-    function renderScreen5() {
+    function renderScreenLive() {
       const m = state.manifest;
       const d = state.data;
       if (!m) return;
@@ -2047,7 +2414,7 @@
         <div class="kpi-cell">
           <div class="kpi-label">主干版本</div>
           <div class="kpi-val mono">${esc(sha)}</div>
-          <div class="kpi-sub" title="${esc(d?.main?.message || "")}">${esc(d?.main?.message || "等待快照")}</div>
+          <div class="kpi-sub" title="${esc(d?.main?.message || "")}">${esc(d?.main?.message || "未核实")}</div>
         </div>
         <div class="kpi-cell">
           <div class="kpi-label">自动体检门禁</div>
@@ -2073,20 +2440,22 @@
           <div class="kpi-label">数据来源</div>
           <div class="kpi-val" style="font-size:13.5px;">${state.offline ? "离线快照" : "在线 60s 刷新"}</div>
           <div class="kpi-sub" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <span>${d?.updatedAt ? esc(formatTime(d.updatedAt)) : "时间未知"}</span>
+            <span>${d?.updatedAt ? esc(formatTime(d.updatedAt)) : "未核实"}</span>
             ${state.offline ? "" : `<button type="button" class="btn btn-sm" id="s5-refresh" style="padding:1px 7px;font-size:11px;">刷新</button>`}
           </div>
         </div>`;
 
       const refreshBtn = $("s5-refresh");
-      if (refreshBtn) refreshBtn.addEventListener("click", loadOnline);
+      if (refreshBtn) refreshBtn.addEventListener("click", () => refreshDynamicData());
 
       $("s5-mode-note").textContent = state.offline
         ? `当前为离线单文件快照（${d?.updatedAt ? formatTime(d.updatedAt) : "时间未知"}） · ${m.dataNotice}`
-        : `当前为在线同源 JSON 模式（每 60 秒自动刷新） · ${m.dataNotice}`;
+        : `当前为在线同源 JSON 模式（每 60 秒后台刷新动态数据，不打断浏览） · ${m.dataNotice}`;
 
       document.querySelectorAll("[data-s5-tab]").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.s5Tab === state.s5Tab);
+        const active = btn.dataset.s5Tab === state.s5Tab;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
       });
       const body = $("s5-body");
 
@@ -2139,7 +2508,7 @@
         };
         body.innerHTML = `
           <div class="filter-pills">
-            ${filters.map(([k, label]) => `<button type="button" class="filter-pill ${state.uxFilter === k ? "active" : ""}" data-ux-filter="${k}">${esc(label)}</button>`).join("")}
+            ${filters.map(([k, label]) => `<button type="button" class="filter-pill ${state.uxFilter === k ? "active" : ""}" data-ux-filter="${k}" aria-pressed="${state.uxFilter === k ? "true" : "false"}">${esc(label)}</button>`).join("")}
           </div>
           <div class="table-wrap">
             <table>
@@ -2164,7 +2533,7 @@
         body.querySelectorAll("[data-ux-filter]").forEach(btn => {
           btn.addEventListener("click", () => {
             state.uxFilter = btn.dataset.uxFilter;
-            renderScreen5();
+            renderScreenLive();
           });
         });
         return;
@@ -2216,158 +2585,184 @@
       });
     }
 
-    function stopPlay() {
-      state.playing = false;
-      if (state.playTimer) {
-        clearInterval(state.playTimer);
-        state.playTimer = null;
-      }
-      $("btn-play").textContent = "自动播放";
-    }
-
-    function togglePlay() {
-      if (state.playing) {
-        stopPlay();
-        return;
-      }
-      state.playing = true;
-      $("btn-play").textContent = "暂停";
-      state.playTimer = setInterval(() => {
-        const total = state.manifest?.stages?.length || 1;
-        state.stageIdx = (state.stageIdx + 1) % total;
-        renderScreen2();
-      }, 3600);
-    }
-
-    function restoreRevoke() {
-      if (state.revokeTimer) {
-        clearInterval(state.revokeTimer);
-        state.revokeTimer = null;
-      }
-      state.revokePhase = "idle";
-      state.revokeMs = 3000;
-      renderScreen2();
-    }
-
-    function triggerRevoke() {
-      if (state.revokePhase !== "idle") {
-        restoreRevoke();
-        return;
-      }
-      stopPlay();
-      state.revokePhase = "counting";
-      state.revokeMs = 3000;
-      renderScreen2();
-      state.revokeTimer = setInterval(() => {
-        state.revokeMs -= 100;
-        if (state.revokeMs <= 0) {
-          clearInterval(state.revokeTimer);
-          state.revokeTimer = null;
-          state.revokeMs = 0;
-          state.revokePhase = "cleared";
-        }
-        renderScreen2();
-      }, 100);
-    }
-
     function showNotice(msg) {
       const el = $("load-notice");
       el.hidden = !msg;
       el.textContent = msg || "";
     }
 
-    function renderAll() {
-      renderScreen1();
-      setScreen(state.screen);
+    async function fetchStrictJson(url) {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (ct && !ct.includes("json")) throw new Error("返回非 JSON（可能未登录或会话已过期）");
+      const json = await res.json();
+      if (!json || typeof json !== "object") throw new Error("JSON 结构无效");
+      return json;
     }
 
-    async function loadOnline() {
+    async function loadManifestOnce() {
+      if (state.manifest) return true;
       try {
-        const ts = Date.now();
-        const [mRes, dRes] = await Promise.all([
-          fetch(`./lifecycle-manifest.json?ts=${ts}`, { cache: "no-store" }),
-          fetch(`./lifecycle-data.json?ts=${ts}`, { cache: "no-store" }),
-        ]);
-        if (!mRes.ok) throw new Error(`清单读取失败 (${mRes.status})`);
-        if (!dRes.ok) throw new Error(`快照读取失败 (${dRes.status})`);
-        state.manifest = await mRes.json();
-        state.data = await dRes.json();
+        const manifest = await fetchStrictJson(`./lifecycle-manifest.json?ts=${Date.now()}`);
+        if (!Array.isArray(manifest.stages) || !manifest.intro) {
+          throw new Error("清单结构不完整");
+        }
+        state.manifest = manifest;
+        if (state.pendingRoute && !state.userNavigated) {
+          const r = state.pendingRoute;
+          state.pendingRoute = null;
+          navigate({
+            screenId: r.screenId,
+            stageId: r.stageId,
+            tab: r.tab,
+            historyMode: r.invalid ? "replace" : "none",
+            scrollTop: false,
+            fromUser: false,
+          });
+        } else {
+          renderScreenOverview();
+          renderCurrentScreen();
+        }
+        return true;
+      } catch (err) {
+        showNotice(`静态导览清单加载失败：${err.message || err}`);
+        return false;
+      }
+    }
+
+    async function refreshDynamicData() {
+      const seq = ++state.dataRequestSeq;
+      try {
+        const data = await fetchStrictJson(`./lifecycle-data.json?ts=${Date.now()}`);
+        if (seq !== state.dataRequestSeq) return;
+        state.data = data;
         state.offline = false;
         showNotice("");
-        renderAll();
+        // 仅局部刷新含动态数据的屏，不切屏、不滚动、不打断演练
+        if (state.screenId === "readiness") renderScreenReadiness();
+        if (state.screenId === "live") renderScreenLive();
       } catch (err) {
-        showNotice(`在线快照加载失败：${err.message || err}（将在 60 秒后重试）`);
+        if (seq !== state.dataRequestSeq) return;
+        state.data = null;
+        showNotice(`在线动态快照加载失败（${err.message || err}），动态指标与验收门状态已置为未核实；前 3 屏互动导览仍可正常使用。`);
+        if (state.screenId === "readiness") renderScreenReadiness();
+        if (state.screenId === "live") renderScreenLive();
       }
+    }
+
+    function handleHashChange() {
+      stopPlay();
+      cancelRevoke({ silent: true });
+      const parsed = parseRoute(location.hash);
+      if (!state.manifest) {
+        state.pendingRoute = parsed;
+        return;
+      }
+      navigate({
+        screenId: parsed.screenId,
+        stageId: parsed.stageId,
+        tab: parsed.tab,
+        historyMode: parsed.invalid ? "replace" : "none",
+        scrollTop: true,
+        fromUser: false,
+      });
     }
 
     function bindEvents() {
       document.querySelectorAll(".screen-tab").forEach(btn => {
-        btn.addEventListener("click", () => setScreen(Number(btn.dataset.screenTab)));
+        btn.addEventListener("click", () => navigate({ screenId: btn.dataset.screenTab }));
       });
       $("foot-prev").addEventListener("click", () => {
-        if (state.screen > 1) setScreen(state.screen - 1);
+        const idx = SCREEN_IDS.indexOf(state.screenId);
+        if (idx > 0) navigate({ screenId: SCREEN_IDS[idx - 1] });
       });
       $("foot-next").addEventListener("click", () => {
-        setScreen(state.screen < 5 ? state.screen + 1 : 1);
+        const idx = SCREEN_IDS.indexOf(state.screenId);
+        const nextId = idx < SCREEN_IDS.length - 1 ? SCREEN_IDS[idx + 1] : SCREEN_IDS[0];
+        navigate({ screenId: nextId });
       });
 
       $("mode-v4").addEventListener("click", () => {
         state.mode = "v4";
-        renderScreen2();
+        renderScreenExperience();
       });
       $("mode-v5").addEventListener("click", () => {
         state.mode = "v5";
-        renderScreen2();
+        renderScreenExperience();
       });
       $("btn-play").addEventListener("click", togglePlay);
       $("step-prev").addEventListener("click", () => {
         stopPlay();
-        if (state.stageIdx > 0) {
-          state.stageIdx--;
-          renderScreen2();
+        const list = stagesList();
+        const curIdx = stageIndexById(state.stageId);
+        if (curIdx > 0) {
+          cancelRevoke({ silent: true });
+          state.userNavigated = true;
+          state.stageId = Number(list[curIdx - 1].id);
+          syncUrlHash("push");
+          renderScreenExperience();
         }
       });
       $("step-next").addEventListener("click", () => {
         stopPlay();
-        const total = state.manifest?.stages?.length || 1;
-        if (state.stageIdx < total - 1) {
-          state.stageIdx++;
-          renderScreen2();
+        const list = stagesList();
+        const curIdx = stageIndexById(state.stageId);
+        if (curIdx < list.length - 1) {
+          cancelRevoke({ silent: true });
+          state.userNavigated = true;
+          state.stageId = Number(list[curIdx + 1].id);
+          syncUrlHash("push");
+          renderScreenExperience();
         } else {
-          setScreen(3);
+          navigate({ screenId: "readiness" });
         }
       });
 
       document.querySelectorAll(".mobile-role-tabs button").forEach(btn => {
         btn.addEventListener("click", () => {
           state.mobileRole = btn.dataset.role;
-          document.querySelectorAll(".mobile-role-tabs button").forEach(b => b.classList.toggle("active", b === btn));
-          renderScreen2();
+          document.querySelectorAll(".mobile-role-tabs button").forEach(b => {
+            const active = b === btn;
+            b.classList.toggle("active", active);
+            b.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          renderScreenExperience();
         });
       });
 
       document.querySelectorAll("[data-s4-tab]").forEach(btn => {
         btn.addEventListener("click", () => {
+          state.userNavigated = true;
           state.s4Tab = btn.dataset.s4Tab;
-          renderScreen4();
+          syncUrlHash("push");
+          renderScreenReadiness();
         });
       });
       $("btn-clear-checks").addEventListener("click", () => {
         state.checks = {};
         saveChecks();
-        renderScreen4();
+        renderScreenReadiness();
       });
 
       document.querySelectorAll("[data-s5-tab]").forEach(btn => {
         btn.addEventListener("click", () => {
+          state.userNavigated = true;
           state.s5Tab = btn.dataset.s5Tab;
-          renderScreen5();
+          syncUrlHash("push");
+          renderScreenLive();
         });
       });
+
+      window.addEventListener("hashchange", handleHashChange);
+      window.addEventListener("popstate", handleHashChange);
     }
 
-    function boot() {
+    async function boot() {
       bindEvents();
+      applyOfflineLinks();
+      state.pendingRoute = parseRoute(location.hash);
+
       const bootstrapEl = $("lifecycle-bootstrap");
       if (bootstrapEl) {
         try {
@@ -2375,7 +2770,17 @@
           state.manifest = payload.manifest;
           state.data = payload.data;
           state.offline = true;
-          renderAll();
+          applyOfflineLinks();
+          const r = state.pendingRoute;
+          state.pendingRoute = null;
+          navigate({
+            screenId: r.screenId,
+            stageId: r.stageId,
+            tab: r.tab,
+            historyMode: r.invalid ? "replace" : "none",
+            scrollTop: false,
+            fromUser: false,
+          });
           return;
         } catch (err) {
           showNotice(`离线快照解析失败：${err.message || err}`);
@@ -2383,10 +2788,13 @@
         }
       }
       if (location.protocol.startsWith("http")) {
-        loadOnline();
-        setInterval(loadOnline, REFRESH_MS);
+        const ok = await loadManifestOnce();
+        if (ok) {
+          await refreshDynamicData();
+          setInterval(refreshDynamicData, REFRESH_MS);
+        }
       } else {
-        showNotice("当前以本地文件打开且缺少离线注入数据，请使用 bun run lifecycle:bundle 生成离线单文件 HTML。");
+        showNotice("当前以本地文件打开且缺少离线注入数据，请使用 node scripts/update-lifecycle.mjs --no-fetch --bundle-suite 生成离线套件。");
       }
     }
 

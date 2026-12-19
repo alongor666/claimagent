@@ -151,12 +151,37 @@
       border-radius: 6px;
     }
     .nav-link:hover { background: var(--surface-subtle); color: var(--ink); }
+    .nav-home {
+      color: var(--ink);
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .nav-home:hover { border-color: var(--ink); background: var(--surface-subtle); }
+
+    a[aria-disabled="true"] {
+      color: var(--faint);
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .offline-badge {
+      display: inline-block;
+      margin-left: 5px;
+      padding: 0 5px;
+      font-size: 10px;
+      font-weight: 600;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--muted);
+      vertical-align: middle;
+    }
 
     /* ===== 主舞台 ===== */
     .stage-shell {
       max-width: 1280px;
       margin: 0 auto;
-      padding: calc(var(--topbar-h) + 22px) 20px calc(var(--footbar-h) + 28px);
+      padding: calc(var(--topbar-h) + 18px) 20px calc(var(--footbar-h) + 22px);
       min-height: 100vh;
     }
     .screen { display: block; }
@@ -248,21 +273,23 @@
       box-shadow: var(--shadow-xs);
     }
     .notice-bar {
-      margin-bottom: 14px;
+      margin-bottom: 12px;
       padding: 9px 14px;
       border-radius: 10px;
       border: 1px solid var(--warn-border);
       background: var(--warn-bg);
       color: var(--warn-text);
       font-size: 12.5px;
+      display: block;
     }
-    .screen-head { margin-bottom: 16px; }
+    .screen-head { margin-bottom: 14px; }
     .screen-head h1 {
       margin: 0;
-      font-size: 22px;
+      font-size: 21px;
       font-weight: 800;
       color: var(--ink);
       letter-spacing: -0.02em;
+      text-wrap: balance;
     }
     .screen-head p { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); }
 
@@ -270,11 +297,11 @@
     .s1-wrap {
       max-width: 1020px;
       margin: 0 auto;
-      min-height: calc(100vh - var(--topbar-h) - var(--footbar-h) - 52px);
+      min-height: calc(100vh - var(--topbar-h) - var(--footbar-h) - 44px);
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 24px;
+      gap: 20px;
     }
     .s1-hero {
       text-align: center;
@@ -282,8 +309,8 @@
       margin: 0 auto;
     }
     .s1-headline {
-      margin: 14px 0 0;
-      font-size: clamp(28px, 3.3vw, 38px);
+      margin: 12px 0 0;
+      font-size: clamp(26px, 3.1vw, 36px);
       line-height: 1.22;
       font-weight: 800;
       color: var(--ink);
@@ -291,9 +318,9 @@
       text-wrap: balance;
     }
     .s1-lead {
-      margin: 12px auto 0;
+      margin: 10px auto 0;
       font-size: 15px;
-      line-height: 1.65;
+      line-height: 1.62;
       color: var(--muted);
       max-width: 680px;
       text-wrap: balance;
@@ -302,7 +329,7 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 18px 22px;
+      padding: 16px 20px;
       box-shadow: var(--shadow-sm);
     }
     .s1-progress-top {
@@ -315,7 +342,7 @@
     }
     .s1-progress-top strong { font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
     .progress-track {
-      margin-top: 10px;
+      margin-top: 9px;
       height: 10px;
       border-radius: 999px;
       background: var(--surface-subtle);
@@ -337,17 +364,17 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 18px;
+      padding: 16px 18px;
       box-shadow: var(--shadow-xs);
     }
     .s1-card small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; }
-    .s1-card strong { display: block; margin-top: 6px; font-size: 19px; color: var(--ink); line-height: 1.3; }
-    .s1-card span { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+    .s1-card strong { display: block; margin-top: 6px; font-size: 18px; color: var(--ink); line-height: 1.3; }
+    .s1-card span { display: block; margin-top: 5px; font-size: 12.5px; color: var(--muted); }
     .s1-actions {
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
 
@@ -393,7 +420,7 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 24px;
+      padding: 22px 24px;
       box-shadow: var(--shadow-sm);
     }
     .phase-detail-head {
@@ -416,7 +443,7 @@
       line-height: 1.65;
     }
     .deliv-label {
-      margin: 20px 0 10px;
+      margin: 18px 0 10px;
       font-size: 12px;
       font-weight: 700;
       color: var(--muted);
@@ -557,10 +584,12 @@
       gap: 10px;
     }
     .link-card:last-child:nth-child(3n+2) { grid-column: span 2; }
-    .link-card:hover { border-color: var(--ink); background: var(--surface-hover); }
+    .link-card:hover:not([aria-disabled="true"]) { border-color: var(--ink); background: var(--surface-hover); }
     .link-card strong { font-size: 14.5px; color: var(--ink); }
+    .link-card[aria-disabled="true"] strong { color: var(--muted); }
     .link-card p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
     .link-card .link-go { font-size: 12px; font-weight: 600; color: var(--ink); }
+    .link-card[aria-disabled="true"] .link-go { color: var(--faint); }
 
     .s4-foot {
       margin-top: 14px;
@@ -574,7 +603,7 @@
     }
 
     @media (max-width: 1120px) {
-      .brand span, .nav-link { display: none; }
+      .brand span, .nav-link:not(.nav-home) { display: none; }
       .phase-rail { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       .deliv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .s3-grid { grid-template-columns: 1fr; }
@@ -588,7 +617,7 @@
       .screen-nav { order: 3; width: 100%; }
       .screen-tab { padding: 5px 9px; font-size: 12px; }
       .stage-shell { padding: calc(var(--topbar-h) + 14px) 12px calc(var(--footbar-h) + 20px); }
-      .s1-wrap { min-height: auto; gap: 18px; }
+      .s1-wrap { min-height: auto; gap: 16px; }
       .s1-cards, .deliv-grid, .s4-metrics, .links-grid { grid-template-columns: 1fr; }
       .phase-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .link-card:last-child:nth-child(3n+2) { grid-column: auto; }
@@ -613,15 +642,15 @@
       </div>
 
       <nav class="screen-nav" aria-label="项目动态分区">
-        <button type="button" class="screen-tab active" data-screen-tab="1">1. 一眼看进度</button>
-        <button type="button" class="screen-tab" data-screen-tab="2">2. 7个阶段进展</button>
-        <button type="button" class="screen-tab" data-screen-tab="3">3. 最新动态与下一步</button>
-        <button type="button" class="screen-tab" data-screen-tab="4">4. 直达入口与状态</button>
+        <button type="button" class="screen-tab active" data-screen-tab="overview" aria-pressed="true">1. 一眼看进度</button>
+        <button type="button" class="screen-tab" data-screen-tab="phases" aria-pressed="false">2. 7个阶段进展</button>
+        <button type="button" class="screen-tab" data-screen-tab="updates" aria-pressed="false">3. 最新动态与下一步</button>
+        <button type="button" class="screen-tab" data-screen-tab="links" aria-pressed="false">4. 直达入口与状态</button>
       </nav>
 
       <div class="topbar-right">
         <span class="step-badge" id="screen-progress">第 1 / 4 屏</span>
-        <a class="nav-link" href="../nav/">总导航</a>
+        <a class="nav-link nav-home" href="../nav/">总导航</a>
         <a class="nav-link" href="lifecycle.html">生命周期导览</a>
         <a class="nav-link" href="../portal/" data-portal hidden>协作门户</a>
       </div>
@@ -631,11 +660,11 @@
   <main class="stage-shell">
     <div id="load-notice" class="notice-bar" hidden></div>
 
-    <section class="screen" data-screen="1" aria-label="一眼看进度">
+    <section class="screen" data-screen="1" data-screen-id="overview" aria-label="一眼看进度">
       <div class="s1-wrap" id="s1-body"></div>
     </section>
 
-    <section class="screen" data-screen="2" hidden aria-label="7 个阶段进展">
+    <section class="screen" data-screen="2" data-screen-id="phases" hidden aria-label="7 个阶段进展">
       <div class="screen-head">
         <h1>从开营到封板，一共 7 个阶段</h1>
         <p>点上方任意阶段卡片，查看这一阶段的目标、日期和主要产出。</p>
@@ -649,7 +678,7 @@
       </div>
     </section>
 
-    <section class="screen" data-screen="3" hidden aria-label="最新动态与下一步">
+    <section class="screen" data-screen="3" data-screen-id="updates" hidden aria-label="最新动态与下一步">
       <div class="screen-head">
         <h1>最近发生了什么，下一步做什么？</h1>
         <p>可以按标签筛选公告，右侧列清接下来要收口的重点事项。</p>
@@ -664,17 +693,17 @@
           </div>
           <div class="guide-promo">
             <strong>想从零亲手体验三端流程？</strong>
-            <p>打开 5 屏「三端全生命周期导览」，不用看技术文档也能一步步点完。</p>
-            <div><a class="btn btn-sm btn-primary" href="lifecycle.html">去体验三端全流程导览 →</a></div>
+            <p>打开 5 屏「三端全生命周期导览」，直接进入第 3 屏一步步点完三端联动。</p>
+            <div><a class="btn btn-sm" href="lifecycle.html#screen=experience">去亲手体验 6 步流程 →</a></div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="screen" data-screen="4" hidden aria-label="直达入口与状态">
+    <section class="screen" data-screen="4" data-screen-id="links" hidden aria-label="直达入口与状态">
       <div class="screen-head">
         <h1>在线状态与常用直达入口</h1>
-        <p>本屏每 30 秒自动刷新仓库快照状态；下方卡片可一键进入各演练与管理页面。</p>
+        <p>在线模式每 30 秒后台刷新仓库快照，不打断浏览；下方卡片可一键进入各演练与管理页面。</p>
       </div>
       <div class="s4-metrics" id="s4-metrics"></div>
       <div class="links-grid" id="links-grid"></div>
@@ -687,10 +716,10 @@
 
   <footer class="footbar">
     <div class="footbar-inner">
-      <div class="foot-tip" id="foot-tip"><strong>本屏指引：</strong>先花 10 秒看当前阶段和整体进度，再点右侧按钮查看全部 7 个阶段。</div>
+      <div class="foot-tip" id="foot-tip"><strong>本屏指引：</strong>先花 10 秒看当前阶段和整体进度，再点按钮查看全部 7 个阶段。</div>
       <div class="foot-actions">
         <button type="button" class="btn btn-sm" id="foot-prev" disabled>← 上一屏</button>
-        <button type="button" class="btn btn-primary btn-sm" id="foot-next">下一屏：7个阶段进展 →</button>
+        <button type="button" class="btn btn-sm" id="foot-next">下一屏：7个阶段进展 →</button>
       </div>
     </div>
   </footer>
@@ -699,26 +728,64 @@
 
   <script type="module">
     const REFRESH_MS = 30_000;
-    const SCREENS = [
-      { id: 1, name: "一眼看进度", tip: "先花 10 秒看当前阶段和整体进度，再点右侧按钮查看全部 7 个阶段。" },
-      { id: 2, name: "7个阶段进展", tip: "点上方任意阶段，查看对应时间与主要交付物。" },
-      { id: 3, name: "最新动态与下一步", tip: "点筛选标签查看不同类型动态，右侧列出下一步重点。" },
-      { id: 4, name: "直达入口与状态", tip: "查看主干自动体检与待办计数，点击卡片直达对应演练页面。" },
+    const OFFLINE_LIFECYCLE_FILE = "./ClaimAgent-三端全生命周期与体验导览.html";
+    const OFFLINE_NAV_FILE = "./ClaimAgent-总导航.html";
+
+    const SCREEN_META = [
+      {
+        id: "overview",
+        num: 1,
+        name: "一眼看进度",
+        tip: "先花 10 秒看当前阶段和整体进度，再点按钮查看全部 7 个阶段。",
+        hasInlinePrimary: true,
+      },
+      {
+        id: "phases",
+        num: 2,
+        name: "7个阶段进展",
+        tip: "点上方任意阶段，查看对应时间与主要交付物。",
+        hasInlinePrimary: true,
+      },
+      {
+        id: "updates",
+        num: 3,
+        name: "最新动态与下一步",
+        tip: "点筛选标签查看不同类型动态，右侧列出下一步重点。",
+        hasInlinePrimary: false,
+      },
+      {
+        id: "links",
+        num: 4,
+        name: "直达入口与状态",
+        tip: "查看主干自动体检与待办计数，点击卡片直达对应演练页面。",
+        hasInlinePrimary: false,
+      },
     ];
+    const SCREEN_BY_ID = new Map(SCREEN_META.map(s => [s.id, s]));
+    const SCREEN_IDS = SCREEN_META.map(s => s.id);
+
     const LINK_HINTS = {
       "理赔演练中心": "统一入口，按「一核三端」选择客户、顾问或管理页面。",
       "V4 正式路演": "打开 18:16 原速讲演与三端同案实操大屏。",
       "办理端（客户端/员工端）": "客户与专属理赔顾问共用的唯一办理界面。",
       "案件看板（管理端）": "实时查看十组演练案件指标与需求办结进度。",
-      "三端生命周期导览": "零门槛 5 屏互动导览，从登录到撤权清屏全覆盖。",
+      "三端生命周期导览": "零门槛 5 屏互动导览，从整体到局部再到亲手体验。",
+      "项目总导航": "返回一站式总导航，按整体 → 局部 → 体验 → 验收切换页面。",
     };
+
+    const isOfflineRuntime =
+      document.documentElement.dataset.offlineBundle === "true" ||
+      location.protocol === "file:";
 
     const state = {
       data: null,
-      offline: false,
-      screen: 1,
+      offline: isOfflineRuntime,
+      screenId: "overview",
       phaseIdx: 0,
       feedTag: "all",
+      userNavigated: false,
+      pendingRoute: null,
+      requestSeq: 0,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -735,7 +802,7 @@
     function safeHref(raw) {
       const str = String(raw ?? "").trim();
       if (str.startsWith("../") || str.startsWith("./") || (str.startsWith("/") && !str.startsWith("//"))) return str;
-      if (/^[a-z0-9._-]+(\/[a-z0-9._-]*)*$/i.test(str)) return str;
+      if (/^[a-z0-9._-]+(\/[a-z0-9._-]*)*(#[-a-z0-9_=&]+)?$/i.test(str)) return str;
       try {
         const u = new URL(str);
         return u.protocol === "https:" || u.protocol === "http:" ? u.href : "#";
@@ -744,9 +811,26 @@
       }
     }
 
+    function resolveSuiteLink(rawHref) {
+      const href = safeHref(rawHref);
+      if (!state.offline) return { href, onlineOnly: false };
+      const [base, hash = ""] = href.split("#");
+      const hashPart = hash ? `#${hash}` : "";
+      if (base === "lifecycle.html" || base === "./lifecycle.html" || base === "../status/lifecycle.html") {
+        return { href: `${OFFLINE_LIFECYCLE_FILE}${hashPart}`, onlineOnly: false };
+      }
+      if (base === "../nav/" || base === "../nav/index.html") {
+        return { href: `${OFFLINE_NAV_FILE}${hashPart}`, onlineOnly: false };
+      }
+      if (base.startsWith("./ClaimAgent-")) {
+        return { href, onlineOnly: false };
+      }
+      return { href: null, onlineOnly: true };
+    }
+
     function formatTime(iso) {
       const ms = Date.parse(iso);
-      if (!Number.isFinite(ms)) return "—";
+      if (!Number.isFinite(ms)) return "未核实";
       return new Date(ms).toLocaleString("zh-CN", {
         hour12: false,
         month: "2-digit",
@@ -754,6 +838,12 @@
         hour: "2-digit",
         minute: "2-digit",
       });
+    }
+
+    function formatDateShort(iso) {
+      const ms = Date.parse(iso);
+      if (!Number.isFinite(ms)) return "日期未知";
+      return new Date(ms).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
     }
 
     function showNotice(msg) {
@@ -768,45 +858,113 @@
       return { cls: "muted", text: "待开始" };
     }
 
-    function setScreen(num) {
-      const next = Math.max(1, Math.min(4, Number(num) || 1));
-      state.screen = next;
+    function parseRoute(rawHash) {
+      const hash = String(rawHash || "").replace(/^#/, "").trim();
+      if (!hash) return { screenId: "overview", phaseNum: null, hasHash: false, invalid: false };
+      const params = new URLSearchParams(hash);
+      let invalid = false;
 
-      document.querySelectorAll(".screen").forEach(sec => {
-        sec.hidden = Number(sec.dataset.screen) !== next;
-      });
-      document.querySelectorAll(".screen-tab").forEach(btn => {
-        const active = Number(btn.dataset.screenTab) === next;
-        btn.classList.toggle("active", active);
-        if (active) btn.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
-      });
-      $("screen-progress").textContent = `第 ${next} / 4 屏`;
+      let screenId = "overview";
+      const rawScreen = params.get("screen");
+      if (rawScreen !== null) {
+        if (SCREEN_BY_ID.has(rawScreen)) {
+          screenId = rawScreen;
+        } else if (/^[1-4]$/.test(rawScreen)) {
+          screenId = SCREEN_IDS[Number(rawScreen) - 1];
+        } else {
+          invalid = true;
+        }
+      } else {
+        invalid = true;
+      }
 
-      const meta = SCREENS[next - 1];
-      $("foot-tip").innerHTML = `<strong>本屏指引：</strong>${esc(meta.tip)}`;
-      $("foot-prev").disabled = next === 1;
-      $("foot-next").textContent = next < 4
-        ? `下一屏：${SCREENS[next].name} →`
-        : "✓ 已看完项目动态 · 回到第 1 屏";
+      let phaseNum = null;
+      const rawPhase = params.get("phase");
+      if (rawPhase !== null && rawPhase !== "") {
+        if (/^[1-7]$/.test(rawPhase)) phaseNum = Number(rawPhase);
+        else invalid = true;
+      }
 
-      renderCurrentScreen();
-      window.scrollTo({ top: 0, behavior: "instant" });
+      return { screenId, phaseNum, hasHash: true, invalid };
     }
 
-    function renderScreen1() {
+    function buildHash() {
+      const params = new URLSearchParams();
+      params.set("screen", state.screenId);
+      if (state.screenId === "phases") {
+        params.set("phase", String(state.phaseIdx + 1));
+      }
+      return `#${params.toString()}`;
+    }
+
+    function syncUrlHash(mode) {
+      if (mode === "none") return;
+      const nextHash = buildHash();
+      if (location.hash === nextHash) return;
+      try {
+        if (mode === "push") history.pushState({ screenId: state.screenId }, "", nextHash);
+        else if (mode === "replace") history.replaceState({ screenId: state.screenId }, "", nextHash);
+      } catch {
+        location.hash = nextHash;
+      }
+    }
+
+    function navigate({ screenId, phaseNum = null, historyMode = "push", scrollTop = true, fromUser = true } = {}) {
+      const targetId = SCREEN_BY_ID.has(screenId) ? screenId : "overview";
+      if (fromUser) state.userNavigated = true;
+
+      if (phaseNum !== null) {
+        const total = (state.data?.phases || []).length || 7;
+        state.phaseIdx = Math.max(0, Math.min(total - 1, phaseNum - 1));
+      }
+      state.screenId = targetId;
+      const meta = SCREEN_BY_ID.get(targetId);
+
+      document.querySelectorAll(".screen").forEach(sec => {
+        sec.hidden = sec.dataset.screenId !== targetId;
+      });
+      document.querySelectorAll(".screen-tab").forEach(btn => {
+        const active = btn.dataset.screenTab === targetId;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+        if (active) btn.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
+      });
+      $("screen-progress").textContent = `第 ${meta.num} / ${SCREEN_META.length} 屏`;
+
+      $("foot-tip").innerHTML = `<strong>本屏指引：</strong>${esc(meta.tip)}`;
+      $("foot-prev").disabled = meta.num === 1;
+      const footNext = $("foot-next");
+      footNext.textContent = meta.num < SCREEN_META.length
+        ? `下一屏：${SCREEN_META[meta.num].name} →`
+        : "✓ 已看完项目动态 · 回到第 1 屏";
+      footNext.classList.toggle("btn-primary", !meta.hasInlinePrimary);
+
+      renderCurrentScreen();
+      syncUrlHash(historyMode);
+      if (scrollTop) window.scrollTo({ top: 0, behavior: "instant" });
+    }
+
+    function renderScreenOverview() {
       const d = state.data;
       if (!d) return;
       const phases = d.phases || [];
-      const current = phases.find(p => p.id === d.currentPhase) || phases.find(p => p.status === "current") || phases[0];
+      const currentIdx = phases.findIndex(p => p.id === d.currentPhase || p.status === "current");
+      const current = currentIdx >= 0 ? phases[currentIdx] : phases[0];
+      const currentOrder = currentIdx >= 0 ? currentIdx + 1 : 1;
       const doneCount = phases.filter(p => p.status === "done").length;
       const pct = Math.max(0, Math.min(100, Number(d.progress) || 0));
       const metrics = d.metrics || {};
-      const demoLabel = metrics.demo === "online" ? "在线运行" : (metrics.demo || "待核实");
+      const demoLabel = metrics.demo === "online" ? "在线运行" : (metrics.demo || "未核实");
+      const deploySub = metrics.lastDeploy ? `最近发布日期：${metrics.lastDeploy}` : "发布日期未核实";
       const latest = (d.announcements || [])[0];
+      const badgeText = state.offline
+        ? `示例与合成演练 · 离线快照（${formatDateShort(d.updatedAt)}）`
+        : "示例与合成演练 · 在线自动同步";
+      const guideLink = resolveSuiteLink("lifecycle.html#screen=overview");
 
       $("s1-body").innerHTML = `
         <div class="s1-hero">
-          <span class="tag muted">示例与合成演练 · 自动同步</span>
+          <span class="tag muted">${esc(badgeText)}</span>
           <h1 class="s1-headline">${esc(current ? current.title : "项目进展总览")}</h1>
           <p class="s1-lead">${esc(current?.summary || "展示项目当前阶段、里程碑交付与演练入口。")}</p>
         </div>
@@ -822,13 +980,13 @@
         <div class="s1-cards">
           <article class="s1-card">
             <small>当前阶段</small>
-            <strong>第 ${esc(current ? current.id + 1 : "—")} / ${phases.length} 阶段</strong>
+            <strong>第 ${esc(currentOrder)} / ${phases.length} 阶段</strong>
             <span>${esc(current?.date || "日期未填")} · 正在推进收口</span>
           </article>
           <article class="s1-card">
             <small>演练环境记录</small>
             <strong>${esc(demoLabel)}</strong>
-            <span>最近发布日期：${esc(metrics.lastDeploy || "待登记")}</span>
+            <span>${esc(deploySub)}</span>
           </article>
           <article class="s1-card">
             <small>最新一条动态</small>
@@ -838,13 +996,13 @@
         </div>
         <div class="s1-actions">
           <button type="button" class="btn btn-primary btn-lg" id="s1-to-phases">查看 7 个阶段完整进展 →</button>
-          <a class="btn btn-lg" href="lifecycle.html">去体验三端全流程导览 →</a>
+          <a class="btn btn-lg" href="${esc(guideLink.href || "lifecycle.html#screen=overview")}">去看三端全流程导览 →</a>
         </div>`;
 
-      $("s1-to-phases").addEventListener("click", () => setScreen(2));
+      $("s1-to-phases").addEventListener("click", () => navigate({ screenId: "phases", phaseNum: state.phaseIdx + 1 }));
     }
 
-    function renderScreen2() {
+    function renderScreenPhases() {
       const d = state.data;
       if (!d) return;
       const phases = d.phases || [];
@@ -855,9 +1013,9 @@
         const isActive = idx === state.phaseIdx;
         const mark = p.status === "done" ? "✓" : isCurrent ? "进行中" : "待开始";
         return `
-          <button type="button" class="phase-step ${isActive ? "active" : ""}" data-p-idx="${idx}">
+          <button type="button" class="phase-step ${isActive ? "active" : ""}" data-p-idx="${idx}" aria-pressed="${isActive ? "true" : "false"}">
             <div class="phase-step-top">
-              <span class="mono">阶段 ${esc(p.id)}</span>
+              <span class="mono">第 ${idx + 1} 阶段</span>
               <span>${esc(mark)}</span>
             </div>
             <div class="phase-step-title">${esc(p.title)}</div>
@@ -866,8 +1024,10 @@
       }).join("");
       $("phase-rail").querySelectorAll("[data-p-idx]").forEach(btn => {
         btn.addEventListener("click", () => {
+          state.userNavigated = true;
           state.phaseIdx = Number(btn.dataset.pIdx);
-          renderScreen2();
+          syncUrlHash("push");
+          renderScreenPhases();
         });
       });
 
@@ -879,7 +1039,7 @@
       $("phase-detail").innerHTML = `
         <div class="phase-detail-head">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <span class="tag ink mono">阶段 ${esc(p.id)}</span>
+            <span class="tag ink mono">第 ${state.phaseIdx + 1} 阶段</span>
             <h2>${esc(p.title)}</h2>
             <span class="tag ${st.cls}">${esc(st.text)}</span>
           </div>
@@ -896,7 +1056,7 @@
         : "进入第 3 屏：最新动态与下一步 →";
     }
 
-    function renderScreen3() {
+    function renderScreenUpdates() {
       const d = state.data;
       if (!d) return;
       const list = d.announcements || [];
@@ -907,12 +1067,12 @@
         ["all", `全部 ${list.length}`],
         ...tags.map(t => [t, `${t} ${list.filter(i => i.tag === t).length}`]),
       ].map(([key, label]) =>
-        `<button type="button" class="filter-pill ${state.feedTag === key ? "active" : ""}" data-feed-tag="${esc(key)}">${esc(label)}</button>`
+        `<button type="button" class="filter-pill ${state.feedTag === key ? "active" : ""}" data-feed-tag="${esc(key)}" aria-pressed="${state.feedTag === key ? "true" : "false"}">${esc(label)}</button>`
       ).join("");
       $("feed-filters").querySelectorAll("[data-feed-tag]").forEach(btn => {
         btn.addEventListener("click", () => {
           state.feedTag = btn.dataset.feedTag;
-          renderScreen3();
+          renderScreenUpdates();
         });
       });
 
@@ -936,7 +1096,7 @@
         </div>`).join("");
     }
 
-    function renderScreen4() {
+    function renderScreenLinks() {
       const d = state.data;
       if (!d) return;
       const m = d.metrics || {};
@@ -948,12 +1108,13 @@
         cancelled: { dot: "warn", text: "已取消" },
       };
       const ci = (sha && ciMap[m.lastCi]) || { dot: "", text: "未核实" };
+      const demoVal = m.demo === "online" ? "在线" : (m.demo || "未核实");
 
       $("s4-metrics").innerHTML = `
         <div class="metric-card">
           <div class="metric-label">演示环境记录</div>
-          <div class="metric-val">${esc(m.demo === "online" ? "在线" : (m.demo || "—"))}</div>
-          <div class="metric-sub">最近发布：${esc(m.lastDeploy || "待登记")}</div>
+          <div class="metric-val">${esc(demoVal)}</div>
+          <div class="metric-sub">${m.lastDeploy ? `最近发布：${esc(m.lastDeploy)}` : "发布日期未核实"}</div>
         </div>
         <div class="metric-card">
           <div class="metric-label">主干自动体检</div>
@@ -962,37 +1123,54 @@
         </div>
         <div class="metric-card">
           <div class="metric-label">开放任务（Issue）</div>
-          <div class="metric-val">${esc(m.openIssues ?? "—")}</div>
+          <div class="metric-val">${esc(m.openIssues ?? "未核实")}</div>
           <div class="metric-sub">来自仓库实时快照</div>
         </div>
         <div class="metric-card">
           <div class="metric-label">评审中改动（PR）</div>
-          <div class="metric-val">${esc(m.openPRs ?? "—")}</div>
+          <div class="metric-val">${esc(m.openPRs ?? "未核实")}</div>
           <div class="metric-sub">合并后自动触发刷新</div>
         </div>`;
 
-      const linksObj = { ...(d.links || {}), "三端生命周期导览": "lifecycle.html" };
-      $("links-grid").innerHTML = Object.entries(linksObj).map(([label, href]) => `
-        <a class="link-card" href="${esc(safeHref(href))}">
-          <div>
-            <strong>${esc(label)}</strong>
-            <p>${esc(LINK_HINTS[label] || "点击进入对应页面。")}</p>
-          </div>
-          <span class="link-go">打开页面 →</span>
-        </a>`).join("");
+      const linksObj = {
+        "项目总导航": "../nav/",
+        "三端生命周期导览": "lifecycle.html#screen=overview",
+        ...(d.links || {}),
+      };
+      $("links-grid").innerHTML = Object.entries(linksObj).map(([label, rawHref]) => {
+        const resolved = resolveSuiteLink(rawHref);
+        if (resolved.onlineOnly) {
+          return `
+            <a class="link-card" aria-disabled="true" tabindex="-1">
+              <div>
+                <strong>${esc(label)}<span class="offline-badge">需联网登录</span></strong>
+                <p>${esc(LINK_HINTS[label] || "需在已部署的线上平台登录后打开。")}</p>
+              </div>
+              <span class="link-go">在线登录后可用</span>
+            </a>`;
+        }
+        return `
+          <a class="link-card" href="${esc(resolved.href)}">
+            <div>
+              <strong>${esc(label)}</strong>
+              <p>${esc(LINK_HINTS[label] || "点击进入对应页面。")}</p>
+            </div>
+            <span class="link-go">打开页面 →</span>
+          </a>`;
+      }).join("");
 
       $("updated-text").textContent = state.offline
         ? `离线快照时间 ${formatTime(d.updatedAt)} · 所有业务案例为示例/合成数据`
-        : `在线快照时间 ${formatTime(d.updatedAt)} · 每 30 秒自动刷新`;
+        : `在线快照时间 ${formatTime(d.updatedAt)} · 每 30 秒后台自动刷新`;
       $("btn-refresh").hidden = state.offline;
     }
 
     function renderCurrentScreen() {
       if (!state.data) return;
-      if (state.screen === 1) renderScreen1();
-      if (state.screen === 2) renderScreen2();
-      if (state.screen === 3) renderScreen3();
-      if (state.screen === 4) renderScreen4();
+      if (state.screenId === "overview") renderScreenOverview();
+      else if (state.screenId === "phases") renderScreenPhases();
+      else if (state.screenId === "updates") renderScreenUpdates();
+      else if (state.screenId === "links") renderScreenLinks();
     }
 
     function setInitialPhase(d) {
@@ -1000,74 +1178,141 @@
       state.phaseIdx = idx >= 0 ? idx : 0;
     }
 
+    function failCloseMetrics(prevData) {
+      return {
+        ...prevData,
+        updatedAt: null,
+        metrics: {
+          ...(prevData.metrics || {}),
+          demo: null,
+          lastDeploy: null,
+          openIssues: null,
+          openPRs: null,
+          lastCi: "unknown",
+          lastCiSha: null,
+        },
+      };
+    }
+
     async function loadOnline() {
+      const seq = ++state.requestSeq;
       try {
         const res = await fetch(`status.json?ts=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (ct && !ct.includes("json")) throw new Error("返回非 JSON（可能未登录或会话已过期）");
         const nextData = await res.json();
+        if (!nextData || typeof nextData !== "object" || !Array.isArray(nextData.phases)) {
+          throw new Error("快照结构无效");
+        }
+        if (seq !== state.requestSeq) return;
         const firstLoad = !state.data;
         state.data = nextData;
         state.offline = false;
-        if (firstLoad) setInitialPhase(nextData);
         showNotice("");
+        if (firstLoad) {
+          setInitialPhase(nextData);
+          if (state.pendingRoute && !state.userNavigated) {
+            const r = state.pendingRoute;
+            state.pendingRoute = null;
+            navigate({
+              screenId: r.screenId,
+              phaseNum: r.phaseNum,
+              historyMode: r.invalid ? "replace" : "none",
+              scrollTop: false,
+              fromUser: false,
+            });
+            return;
+          }
+          navigate({ screenId: state.screenId, historyMode: "none", scrollTop: false, fromUser: false });
+          return;
+        }
+        // 后续后台刷新仅更新当前屏数据，不切屏、不滚动
         renderCurrentScreen();
       } catch (err) {
+        if (seq !== state.requestSeq) return;
         if (state.data) {
-          state.data = {
-            ...state.data,
-            metrics: {
-              ...state.data.metrics,
-              openIssues: null,
-              openPRs: null,
-              lastCi: "unknown",
-              lastCiSha: null,
-            },
-          };
+          state.data = failCloseMetrics(state.data);
           renderCurrentScreen();
         }
-        showNotice(`快照加载失败（${err.message || err}），已清空在线核实指标，将在 30 秒后重试。`);
+        showNotice(`快照加载失败（${err.message || err}），在线环境与仓库状态已清空为未核实，将在 30 秒后重试。`);
       }
+    }
+
+    function handleHashChange() {
+      const parsed = parseRoute(location.hash);
+      if (!state.data) {
+        state.pendingRoute = parsed;
+        return;
+      }
+      navigate({
+        screenId: parsed.screenId,
+        phaseNum: parsed.phaseNum,
+        historyMode: parsed.invalid ? "replace" : "none",
+        scrollTop: true,
+        fromUser: false,
+      });
     }
 
     function bindEvents() {
       document.querySelectorAll(".screen-tab").forEach(btn => {
-        btn.addEventListener("click", () => setScreen(Number(btn.dataset.screenTab)));
+        btn.addEventListener("click", () => navigate({ screenId: btn.dataset.screenTab }));
       });
       $("foot-prev").addEventListener("click", () => {
-        if (state.screen > 1) setScreen(state.screen - 1);
+        const idx = SCREEN_IDS.indexOf(state.screenId);
+        if (idx > 0) navigate({ screenId: SCREEN_IDS[idx - 1] });
       });
       $("foot-next").addEventListener("click", () => {
-        setScreen(state.screen < 4 ? state.screen + 1 : 1);
+        const idx = SCREEN_IDS.indexOf(state.screenId);
+        const nextId = idx < SCREEN_IDS.length - 1 ? SCREEN_IDS[idx + 1] : SCREEN_IDS[0];
+        navigate({ screenId: nextId });
       });
       $("phase-prev").addEventListener("click", () => {
         if (state.phaseIdx > 0) {
+          state.userNavigated = true;
           state.phaseIdx--;
-          renderScreen2();
+          syncUrlHash("push");
+          renderScreenPhases();
         }
       });
       $("phase-next").addEventListener("click", () => {
         const total = (state.data?.phases || []).length;
         if (state.phaseIdx < total - 1) {
+          state.userNavigated = true;
           state.phaseIdx++;
-          renderScreen2();
+          syncUrlHash("push");
+          renderScreenPhases();
         } else {
-          setScreen(3);
+          navigate({ screenId: "updates" });
         }
       });
       $("btn-refresh").addEventListener("click", () => {
         if (!state.offline) loadOnline();
       });
+
+      window.addEventListener("hashchange", handleHashChange);
+      window.addEventListener("popstate", handleHashChange);
     }
 
     function boot() {
       bindEvents();
+      state.pendingRoute = parseRoute(location.hash);
+
       const bootstrapEl = $("status-bootstrap");
       if (bootstrapEl) {
         try {
           state.data = JSON.parse(bootstrapEl.textContent || "{}");
           state.offline = true;
           setInitialPhase(state.data);
-          setScreen(1);
+          const r = state.pendingRoute;
+          state.pendingRoute = null;
+          navigate({
+            screenId: r.screenId,
+            phaseNum: r.phaseNum,
+            historyMode: r.invalid ? "replace" : "none",
+            scrollTop: false,
+            fromUser: false,
+          });
           return;
         } catch (err) {
           showNotice(`离线快照解析失败：${err.message || err}`);
@@ -1078,7 +1323,7 @@
         loadOnline();
         setInterval(loadOnline, REFRESH_MS);
       } else {
-        showNotice("当前以本地文件打开且缺少离线数据注入，请通过本地服务访问或使用导出的离线单文件。");
+        showNotice("当前以本地文件打开且缺少离线数据注入，请通过本地服务访问或使用导出的离线套件。");
       }
     }
 
