@@ -183,6 +183,11 @@ function isDenseOwnArray(v: unknown): v is unknown[] {
 }
 const hasOwnTrue = (obj: unknown, key: string): boolean =>
   Boolean(obj && typeof obj === "object" && Object.hasOwn(obj, key) && (obj as Record<string, unknown>)[key] === true);
+const hasOwnNotRevoked = (obj: unknown, key: string): boolean => {
+  if (!obj || typeof obj !== "object") return false;
+  const v = (obj as Record<string, unknown>)[key];
+  return Object.hasOwn(obj, key) ? v === undefined || v === false : v === undefined;
+};
 const hasSafeMember = (list: unknown, target: string): boolean =>
   isDenseOwnArray(list) && isSafeId(target) && list.some(v => typeof v === "string" && v === target);
 const isNonEmptySafeIdArray = (v: unknown): v is readonly string[] => isDenseOwnArray(v) && v.length > 0 && v.every(isSafeId);
@@ -310,9 +315,10 @@ function evaluateRolePolicy(
     }
     if (ownership.resourceKind !== "org_board" && ownership.resourceKind !== "case") return "RESOURCE_OWNERSHIP_MISMATCH";
     if (action === "manager.drilldown_read") return channel === "read" || channel === "subscribe" ? "ALLOW" : "CHANNEL_NOT_ALLOWED";
-    if (action === "manager.customer_verbatim_read") return channel !== "read" ? "CHANNEL_NOT_ALLOWED" : hasOwnTrue(grant.managerFlags, "allowCustomerVerbatim") ? "ALLOW" : "MANAGER_VERBATIM_CLOSED";
-    if (action === "manager.attachment_read") return channel !== "attachment" ? "CHANNEL_NOT_ALLOWED" : hasOwnTrue(grant.managerFlags, "allowAttachment") ? "ALLOW" : "MANAGER_ATTACHMENT_CLOSED";
-    if (action === "manager.export") return channel !== "export" ? "CHANNEL_NOT_ALLOWED" : hasOwnTrue(grant.managerFlags, "allowExport") ? "ALLOW" : "MANAGER_EXPORT_CLOSED";
+    const ownManagerFlags = Object.hasOwn(grant, "managerFlags") ? grant.managerFlags : undefined;
+    if (action === "manager.customer_verbatim_read") return channel !== "read" ? "CHANNEL_NOT_ALLOWED" : hasOwnTrue(ownManagerFlags, "allowCustomerVerbatim") ? "ALLOW" : "MANAGER_VERBATIM_CLOSED";
+    if (action === "manager.attachment_read") return channel !== "attachment" ? "CHANNEL_NOT_ALLOWED" : hasOwnTrue(ownManagerFlags, "allowAttachment") ? "ALLOW" : "MANAGER_ATTACHMENT_CLOSED";
+    if (action === "manager.export") return channel !== "export" ? "CHANNEL_NOT_ALLOWED" : hasOwnTrue(ownManagerFlags, "allowExport") ? "ALLOW" : "MANAGER_EXPORT_CLOSED";
     return "ACTION_NOT_ALLOWED";
   }
   if (role === "manager_improvement") {
@@ -395,8 +401,8 @@ function evaluateRolePolicy(
     }
     if (action === "auth.grant_execute") {
       if (authRec.kind !== "grant") return "AUTH_APPROVAL_MISMATCH";
-      const rec = authRec.approval;
-      if (!rec || typeof rec !== "object" || !hasOwnTrue(rec, "approved") || rec.revoked === true ||
+      const rec = Object.hasOwn(authRec, "approval") ? authRec.approval : undefined;
+      if (!rec || typeof rec !== "object" || !hasOwnTrue(rec, "approved") || !hasOwnNotRevoked(rec, "revoked") ||
           !Number.isSafeInteger(rec.expiresAt) || ctx.now >= rec.expiresAt || !isSafeId(rec.reviewedByActorKey)) return "AUTH_DUAL_REVIEW_REQUIRED";
       if (!isSafeId(rec.approvalEvidenceRef)) return "AUTH_APPROVAL_EVIDENCE_REQUIRED";
       if (!isNonEmptySafeIdArray(rec.targetOrgIds) || !isNonEmptySafeIdArray(rec.targetBatchIds) || !isNonEmptyRoleArray(rec.targetRoles)) {
@@ -413,7 +419,7 @@ function evaluateRolePolicy(
     if (action === "auth.grant_revoke" || action === "auth.grant_expire") {
       const expectedKind = action === "auth.grant_revoke" ? "revoke" : "expire";
       if (authRec.kind !== expectedKind) return "AUTH_APPROVAL_MISMATCH";
-      if (!hasOwnTrue(authRec, "evidenceApproved") || authRec.evidenceRevoked === true ||
+      if (!hasOwnTrue(authRec, "evidenceApproved") || !hasOwnNotRevoked(authRec, "evidenceRevoked") ||
           typeof authRec.evidenceExpiresAt !== "number" || !Number.isSafeInteger(authRec.evidenceExpiresAt) || ctx.now >= authRec.evidenceExpiresAt ||
           !isSafeId(authRec.evidenceRef) || !isSafeId(op.approvalEvidenceRef) || authRec.evidenceRef !== op.approvalEvidenceRef) {
         return "AUTH_APPROVAL_EVIDENCE_REQUIRED";
@@ -455,7 +461,8 @@ export function evaluateAccessDecision(request: AccessRequest, context: AccessCo
   const { now, identitySourceAvailable, activePolicyVersions, identity, grant } = context;
   const activeVersions = isNonEmptySafeIdArray(activePolicyVersions) ? activePolicyVersions : [];
   const own = request.resource?.ownership;
-  const safeActorKey = identitySourceAvailable !== true ? "unverified" : identity == null ? "anonymous" : isSafeId(identity.actorKey) ? identity.actorKey : "redacted";
+  const validIdentityObj = identity !== null && typeof identity === "object";
+  const safeActorKey = identitySourceAvailable !== true ? "unverified" : !validIdentityObj ? "anonymous" : isSafeId(identity.actorKey) ? identity.actorKey : "redacted";
   const safePolicyVersion = identitySourceAvailable !== true ? "invalid_policy" : grant == null ? "none" : (isSafeId(grant.policyVersion) && hasSafeMember(activeVersions, grant.policyVersion) ? grant.policyVersion : "invalid_policy");
   const safeAction: AccessAction | "invalid_action" = ALLOWED_ACTIONS.has(request.action) ? request.action : "invalid_action";
   let safeResRef = "redacted_ref";
@@ -463,7 +470,7 @@ export function evaluateAccessDecision(request: AccessRequest, context: AccessCo
 
   const es = context.establishedSession && typeof context.establishedSession === "object" ? context.establishedSession : null;
   const verifiedEs =
-    identitySourceAvailable === true && identity !== null && isSafeId(identity.actorKey) &&
+    identitySourceAvailable === true && validIdentityObj && isSafeId(identity.actorKey) &&
     es !== null && isSafeId(context.currentSessionId) && isSafeId(es.sessionId) && es.sessionId === context.currentSessionId &&
     (es.kind === "page" || es.kind === "subscription") && es.actorKey === identity.actorKey &&
     ALLOWED_ENVS.has(es.env) && es.env === request.env && Boolean(request.resource) &&
@@ -492,7 +499,7 @@ export function evaluateAccessDecision(request: AccessRequest, context: AccessCo
   if (!ALLOWED_CHANNELS.has(request.channel)) return finish("CHANNEL_NOT_ALLOWED", "none", []);
   if (!ALLOWED_ACTIONS.has(request.action)) return finish("ACTION_NOT_ALLOWED", "none", []);
   if (!ALLOWED_ROLES.has(request.role)) return finish("ROLE_NOT_GRANTED", "none", []);
-  if (!identity || !isSafeId(identity.actorKey)) return finish("IDENTITY_MISSING", "none", []);
+  if (!validIdentityObj || !isSafeId(identity.actorKey)) return finish("IDENTITY_MISSING", "none", []);
   if (identity.accountStatus !== "active") return finish("ACCOUNT_INACTIVE", "none", []);
   if (identity.sessionValid !== true) return finish("SESSION_INVALID", "none", []);
   if (!grant || !isSafeId(grant.actorKey) || grant.actorKey !== identity.actorKey) return finish("GRANT_MISSING", "none", []);

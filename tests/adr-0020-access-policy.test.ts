@@ -143,6 +143,19 @@ describe("ADR 0020 交集、fail-closed、运行时强校验与防提权（P1-01
     sparseCases[1] = CASES.n1.caseId;
     const inheritedElemArr = new Array<string>(1);
     Object.setPrototypeOf(inheritedElemArr, Object.assign(Object.create(Array.prototype), { 0: CASES.n1.caseId }));
+
+    // 身份投影 undefined / 缺字段均返回 IDENTITY_MISSING，且订阅仍停投递清屏（R2-P1-01）
+    const undefRead = evaluateAccessDecision(mkCaseReq(CASES.n1, { channel: "read" }), mkCtx({ identity: undefined as unknown as PlatformIdentity, currentSessionId: "sess-page-01", establishedSession: { sessionId: "sess-page-01", kind: "page", actorKey: "actor-adj-n1", establishedAt: NOW - 10, env: "prod", orgId: ORG_NORTH, batchId: BATCH_ACTIVE, resourceRef: CASES.n1.ref } }));
+    expect(undefRead.reasonCode).toBe("IDENTITY_MISSING");
+    expect(undefRead.audit.actorKey).toBe("anonymous");
+    const undefSub = evaluateAccessDecision(mkCaseReq(CASES.n1, { channel: "subscribe" }), mkCtx({ identity: undefined as unknown as PlatformIdentity, currentSessionId: "sess-sub-01", establishedSession: { sessionId: "sess-sub-01", kind: "subscription", actorKey: "actor-adj-n1", establishedAt: NOW - 10, env: "prod", orgId: ORG_NORTH, batchId: BATCH_ACTIVE, resourceRef: CASES.n1.ref } }));
+    expect(undefSub.reasonCode).toBe("IDENTITY_MISSING");
+    expect(undefSub.audit.actorKey).toBe("anonymous");
+    expect(undefSub.stopDelivery).toBe(true);
+    expect(undefSub.clearScreen).toBe(true);
+    const missingKey = evaluateAccessDecision(mkCaseReq(CASES.n1, { channel: "read" }), mkCtx({ identity: {} as unknown as PlatformIdentity }));
+    expect(missingKey.reasonCode).toBe("IDENTITY_MISSING");
+    expect(missingKey.audit.actorKey).toBe("redacted");
     const sparseVersions = new Array<string>(2);
     sparseVersions[1] = POLICY_V1;
     expect(evaluateAccessDecision(mkCaseReq(), mkCtx({ grant: mkGrant({ assignedCaseIds: sparseCases }) })).reasonCode).toBe("CASE_NOT_ASSIGNED");
@@ -294,9 +307,14 @@ describe("ADR 0020 七类主体正向与拒绝面矩阵（P1-03 ~ P1-06 / P2-01 
     expect(evaluateAccessDecision({ role: "manager_readonly", channel: "read", action: "manager.drilldown_read", env: "prod", resource: mkBoardRes(ORG_NORTH, BATCH_ACTIVE, { caseId: CASES.n1.caseId }) }, roCtx()).reasonCode).toBe("RESOURCE_OWNERSHIP_MISMATCH");
     expect(evaluateAccessDecision({ role: "manager_readonly", channel: "read", action: "manager.drilldown_read", env: "prod", resource: { ...board, ownership: own({ resourceKind: "org_board", ownerResourceRef: board.resourceRef, publicAuditRef: board.resourceRef, ownerCaseId: CASES.n1.caseId }) } }, roCtx()).reasonCode).toBe("RESOURCE_OWNERSHIP_MISMATCH");
 
-    // 默认关闭与原型继承 managerFlags 拒绝（P1-08）
+    // 默认关闭、内层标志原型继承与外层 managerFlags 原型继承均拒绝（P1-08）
     const inheritedFlags = Object.create({ allowCustomerVerbatim: true, allowAttachment: true, allowExport: true }) as ClaimGrant["managerFlags"];
-    for (const ctx of [roCtx(), roCtx(inheritedFlags)]) {
+    const inheritedOuterGrant = Object.assign(
+      Object.create({ managerFlags: { allowCustomerVerbatim: true, allowAttachment: true, allowExport: true } }),
+      mkGrant({ actorKey: "actor-mgr-ro-n", roles: ["manager_readonly"] }),
+    ) as ClaimGrant;
+    const inheritedOuterCtx = mkCtx({ identity: mkIdentity({ actorKey: "actor-mgr-ro-n" }), grant: inheritedOuterGrant });
+    for (const ctx of [roCtx(), roCtx(inheritedFlags), inheritedOuterCtx]) {
       expect(evaluateAccessDecision({ role: "manager_readonly", channel: "read", action: "manager.customer_verbatim_read", env: "prod", resource: board }, ctx).reasonCode).toBe("MANAGER_VERBATIM_CLOSED");
       expect(evaluateAccessDecision({ role: "manager_readonly", channel: "attachment", action: "manager.attachment_read", env: "prod", resource: board }, ctx).reasonCode).toBe("MANAGER_ATTACHMENT_CLOSED");
       expect(evaluateAccessDecision({ role: "manager_readonly", channel: "export", action: "manager.export", env: "prod", resource: board }, ctx).reasonCode).toBe("MANAGER_EXPORT_CLOSED");
@@ -492,8 +510,15 @@ describe("ADR 0020 七类主体正向与拒绝面矩阵（P1-03 ~ P1-06 / P2-01 
     expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_execute", env: "prod", resource: mkAuthRes(mkOp()) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf({ ...grantAuthRec, approval: { ...approval, targetRoles: ["manager_readonly"] } }))).reasonCode).toBe("AUTH_APPROVAL_MISMATCH");
     expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_execute", env: "prod", resource: mkAuthRes(mkOp()) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf({ ...grantAuthRec, approval: { ...approval, expiresAt: NOW } }))).reasonCode).toBe("AUTH_DUAL_REVIEW_REQUIRED");
     expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_execute", env: "prod", resource: mkAuthRes(mkOp()) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf({ ...grantAuthRec, approval: { ...approval, revoked: true } }))).reasonCode).toBe("AUTH_DUAL_REVIEW_REQUIRED");
+    expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_execute", env: "prod", resource: mkAuthRes(mkOp()) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf({ ...grantAuthRec, approval: { ...approval, revoked: "false" as unknown as boolean } }))).reasonCode).toBe("AUTH_DUAL_REVIEW_REQUIRED");
+    const inheritedApprovalRec = Object.assign(Object.create({ approval }), { ...grantAuthRec }) as AuthoritativeAuthRecord;
+    delete (inheritedApprovalRec as { approval?: unknown }).approval;
+    expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_execute", env: "prod", resource: mkAuthRes(mkOp()) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf(inheritedApprovalRec))).reasonCode).toBe("AUTH_DUAL_REVIEW_REQUIRED");
     expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_revoke", env: "prod", resource: mkAuthRes(mkOp({ requestId: "auth-rev-01", approvalEvidenceRef: "rev-ev-001" })) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf({ ...revokeAuthRec, evidenceApproved: false }))).reasonCode).toBe("AUTH_APPROVAL_EVIDENCE_REQUIRED");
+    expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_revoke", env: "prod", resource: mkAuthRes(mkOp({ requestId: "auth-rev-01", approvalEvidenceRef: "rev-ev-001" })) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf({ ...revokeAuthRec, evidenceRevoked: true }))).reasonCode).toBe("AUTH_APPROVAL_EVIDENCE_REQUIRED");
+    expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_revoke", env: "prod", resource: mkAuthRes(mkOp({ requestId: "auth-rev-01", approvalEvidenceRef: "rev-ev-001" })) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf({ ...revokeAuthRec, evidenceRevoked: "no" as unknown as boolean }))).reasonCode).toBe("AUTH_APPROVAL_EVIDENCE_REQUIRED");
     expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_expire", env: "prod", resource: mkAuthRes(mkOp({ requestId: "auth-exp-01", approvalEvidenceRef: "exp-ev-001" })) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf({ ...expireAuthRec, evidenceExpiresAt: NOW }))).reasonCode).toBe("AUTH_APPROVAL_EVIDENCE_REQUIRED");
+    expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_expire", env: "prod", resource: mkAuthRes(mkOp({ requestId: "auth-exp-01", approvalEvidenceRef: "exp-ev-001" })) }, mkACtx("actor-auth-adm", "auth_admin", authMapOf({ ...expireAuthRec, evidenceRevoked: true }))).reasonCode).toBe("AUTH_APPROVAL_EVIDENCE_REQUIRED");
     expect(evaluateAccessDecision({ role: "auth_admin", channel: "write", action: "auth.grant_revoke", env: "prod", resource: mkAuthRes(mkOp({ requestId: "auth-exp-01", approvalEvidenceRef: "exp-ev-001" })) }, execCtx).reasonCode).toBe("AUTH_APPROVAL_MISMATCH");
 
     const sparseOrgs = new Array<string>(2);
