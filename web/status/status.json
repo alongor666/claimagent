@@ -1,7 +1,7 @@
 {
   "project": "ClaimAgent",
   "tagline": "车险理赔数字客服 Agent",
-  "updatedAt": "2026-12-19T10:45:00.000Z",
+  "updatedAt": "2026-12-19T12:35:17.730Z",
   "currentPhase": 5,
   "progress": 95,
   "phases": [
@@ -135,12 +135,12 @@
     }
   ],
   "metrics": {
-    "openIssues": 22,
-    "openPRs": 5,
+    "openIssues": 23,
+    "openPRs": 6,
     "demo": "online",
-    "lastCi": "success",
+    "lastCi": "pending",
     "lastDeploy": "2026-12-19",
-    "lastCiSha": "b825044f4840e449f46b0cd9b0e1d207d980024e"
+    "lastCiSha": "75904f58e5ccab5849bf78d6050b8307f4df23ac"
   },
   "next": [
     "完成生产端示范直答、整改工作台启用与漂移巡检归零",
