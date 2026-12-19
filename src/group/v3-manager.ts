@@ -119,7 +119,8 @@ export async function authenticateManagerRequest(req: Request, res: Response,
   if (batch !== getBatch() || !current?.managerHashes.includes(actor) ||
       current.session.path !== access.session.path || current.session.cookie !== access.session.cookie ||
       current.session.socketPath !== access.session.socketPath ||
-      getDb().prepare("SELECT 1 FROM group_v3_rooms WHERE active=1 AND (customer=? OR adjuster=?)").get(actor, actor)) {
+      getDb().prepare(`SELECT 1 FROM group_v3_rooms v WHERE v.active=1 AND (v.customer=? OR v.adjuster=?
+        OR EXISTS (SELECT 1 FROM group_v3_room_members m WHERE m.room_id=v.room_id AND m.actor=?))`).get(actor, actor, actor)) {
     return unavailable();
   }
   const grant = mode === "mirror" ? mirrorGrant(current) : null;

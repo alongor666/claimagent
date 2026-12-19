@@ -16,7 +16,14 @@ import { scriptQuality } from "./v3-script-route";
 import { mirrorMediaRoute, observationQuality } from "./v5-observation-route";
 import { mountLiveStage } from "./v4-live-stage";
 
-interface Seat { packId: string; customer: string; adjuster: string; simulate?: GroupRole }
+interface Seat {
+  packId: string;
+  customer?: string;
+  adjuster?: string;
+  customers?: string[];
+  adjusters?: string[];
+  simulate?: GroupRole;
+}
 interface Config {
   batch: string;
   seats: Seat[];
@@ -27,27 +34,60 @@ interface Config {
 type Membership = { room_id: string; pack_id: string; role: GroupRole };
 const hash = (account: string) => createHash("sha256").update(account).digest("hex");
 
+function seatCustomers(seat: Seat): string[] {
+  if (Array.isArray(seat?.customers)) return seat.customers;
+  return typeof seat?.customer === "string" ? [seat.customer] : [];
+}
+
+function seatAdjusters(seat: Seat): string[] {
+  if (Array.isArray(seat?.adjusters)) return seat.adjusters;
+  return typeof seat?.adjuster === "string" ? [seat.adjuster] : [];
+}
+
 function loadConfig(path: string): Config {
   if (!isAbsolute(path)) throw new Error("演练席位配置须使用绝对路径");
   const config: Config = JSON.parse(readFileSync(path, "utf8"));
   const { seats, batch, session } = config;
-  const validUser = (name: string) => typeof name === "string" && name.trim() === name && name.length > 0 && name.length <= 128;
+  const validUser = (name: unknown): name is string =>
+    typeof name === "string" && name.trim() === name && name.length > 0 && name.length <= 128;
+  const validUsers = (list: unknown): list is string[] =>
+    Array.isArray(list) && list.length > 0 && list.length <= 64
+    && list.every(validUser) && new Set(list).size === list.length;
+  const validSeat = (seat: Seat) => {
+    if (!seat || typeof seat.packId !== "string" || !Object.hasOwn(v3Packs, seat.packId)) return false;
+    if (seat.simulate !== undefined && !["customer", "adjuster"].includes(seat.simulate)) return false;
+    if (seat.customers !== undefined && !Array.isArray(seat.customers)) return false;
+    if (seat.adjusters !== undefined && !Array.isArray(seat.adjusters)) return false;
+    if (!validUsers(seatCustomers(seat)) || !validUsers(seatAdjusters(seat))) return false;
+    if (seat.customers !== undefined && seat.customer !== undefined && seat.customer !== seat.customers[0]) return false;
+    if (seat.adjusters !== undefined && seat.adjuster !== undefined && seat.adjuster !== seat.adjusters[0]) return false;
+    return true;
+  };
+  const allCustomers = Array.isArray(seats) ? seats.flatMap(seat => seatCustomers(seat)) : [];
+  const allAdjusters = Array.isArray(seats) ? seats.flatMap(seat => seatAdjusters(seat)) : [];
+  const adjusterSet = new Set(allAdjusters);
   if (!validPlatformSession(session)
     || typeof batch !== "string" || !/^[\w-]{1,64}$/.test(batch)
     || (config.stopAfterIntakeConfirmation !== undefined && typeof config.stopAfterIntakeConfirmation !== "boolean")
     || (config.singleCaseRehearsal !== undefined && typeof config.singleCaseRehearsal !== "boolean")
     || !Array.isArray(seats) || !seats.length || seats.length > 10
-    || seats.some(seat => !seat || typeof seat.packId !== "string" || !Object.hasOwn(v3Packs, seat.packId)
-      || !validUser(seat.customer) || !validUser(seat.adjuster)
-      || (seat.simulate !== undefined && !["customer", "adjuster"].includes(seat.simulate)))
+    || !seats.every(validSeat)
     || new Set(seats.map(s => s.packId)).size !== seats.length
-    || new Set(seats.map(s => s.customer)).size !== seats.length
-    || seats.some(s => seats.some(other => other.adjuster === s.customer))
+    || allCustomers.some(name => adjusterSet.has(name))
     || (config.singleCaseRehearsal && (seats.length !== 1 || seats[0].packId !== "02"
-      || seats[0].simulate !== undefined || config.stopAfterIntakeConfirmation !== false))) {
+      || seats[0].simulate !== undefined || config.stopAfterIntakeConfirmation !== false
+      || seatCustomers(seats[0]).length !== 1 || seatAdjusters(seats[0]).length !== 1))) {
     throw new Error("演练席位配置无效");
   }
   return config;
+}
+
+function syncRoomMembers(roomId: string, customers: string[], adjusters: string[]) {
+  const db = getDb();
+  db.prepare("DELETE FROM group_v3_room_members WHERE room_id=?").run(roomId);
+  const insert = db.prepare("INSERT OR IGNORE INTO group_v3_room_members (room_id, role, actor) VALUES (?, ?, ?)");
+  for (const name of customers) insert.run(roomId, "customer", hash(name));
+  for (const name of adjusters) insert.run(roomId, "adjuster", hash(name));
 }
 
 // 启动时由受控配置分配，浏览器不得自行声明账号、角色或案件归属。
@@ -60,7 +100,16 @@ function provision(config: Config | null) {
     ).get(batch)) throw new Error("单案实操须使用独立合成场次");
     // 每次重启按本批配置重新核准，移除的席位和旧批次保留记录但停止服务。
     db.exec("UPDATE group_v3_rooms SET active=0 WHERE active=1");
-    for (const { packId, customer, adjuster, simulate } of config?.seats ?? []) {
+    db.exec(`INSERT OR IGNORE INTO group_v3_room_members (room_id, role, actor)
+      SELECT room_id, 'customer', customer FROM group_v3_rooms
+      UNION
+      SELECT room_id, 'adjuster', adjuster FROM group_v3_rooms`);
+    for (const seat of config?.seats ?? []) {
+      const { packId, simulate } = seat;
+      const customers = seatCustomers(seat);
+      const adjusters = seatAdjusters(seat);
+      const customer = customers[0];
+      const adjuster = adjusters[0];
       const old = db.prepare("SELECT * FROM group_v3_rooms WHERE batch=? AND pack_id=?").get(batch, packId);
       if (old) {
         const run = getJourney(String(old.room_id));
@@ -78,6 +127,7 @@ function provision(config: Config | null) {
         }
         const current = run?.standIn;
         if (current && current !== simulate) setStandIn(String(old.room_id), null);
+        syncRoomMembers(String(old.room_id), customers, adjusters);
         db.prepare("UPDATE group_v3_rooms SET active=1 WHERE room_id=?").run(old.room_id);
         continue;
       }
@@ -91,6 +141,7 @@ function provision(config: Config | null) {
       revokeRoleTokens(roomId, "adjuster");
       db.prepare("INSERT INTO group_v3_rooms (room_id,batch,pack_id,customer,adjuster) VALUES (?,?,?,?,?)")
         .run(roomId, batch, packId, hash(customer), hash(adjuster));
+      syncRoomMembers(roomId, customers, adjusters);
       if (simulate) setStandIn(roomId, simulate);
     }
     db.prepare(`UPDATE group_tokens SET revoked_at=? WHERE revoked_at IS NULL
@@ -133,8 +184,11 @@ function submitSingleCase(config: Config, body: Record<string, unknown>) {
     const { roomId } = startJourney({ ...singleCaseReport, packId: seat.packId, requestId }, false, { singleCaseRehearsal: true });
     revokeRoleTokens(roomId, "customer");
     revokeRoleTokens(roomId, "adjuster");
+    const customers = seatCustomers(seat);
+    const adjusters = seatAdjusters(seat);
     db.prepare("INSERT INTO group_v3_rooms (room_id,batch,pack_id,customer,adjuster) VALUES (?,?,?,?,?)")
-      .run(roomId, config.batch, seat.packId, hash(seat.customer), hash(seat.adjuster));
+      .run(roomId, config.batch, seat.packId, hash(customers[0]), hash(adjusters[0]));
+    syncRoomMembers(roomId, customers, adjusters);
     return { roomId, caseId: getRoom(roomId)!.caseId, reportId: requestId, reused: false };
   });
 }
@@ -149,14 +203,19 @@ export function reservedReport(requestId: unknown): boolean {
   ).get(requestId));
 }
 
-export function markV3Read(session: AuthSession) {
+export function markV3Read(session: AuthSession, actor?: string) {
   if (!isV3Room(session.roomId)) return;
+  const room = getDb().prepare("SELECT customer, adjuster FROM group_v3_rooms WHERE room_id=?")
+    .get(session.roomId) as { customer: string; adjuster: string } | undefined;
+  if (!room) return;
+  const reader = typeof actor === "string" && actor
+    ? actor : session.role === "customer" ? room.customer : room.adjuster;
   getDb().prepare(`INSERT INTO group_v3_seen (room_id, actor, position)
-    SELECT room_id, CASE WHEN ?='customer' THEN customer ELSE adjuster END,
+    SELECT room_id, ?,
       (SELECT COALESCE(MAX(rowid),0) FROM group_messages WHERE room_id=?)
     FROM group_v3_rooms WHERE room_id=?
     ON CONFLICT(room_id,actor) DO UPDATE SET position=excluded.position WHERE position<excluded.position`)
-    .run(session.role, session.roomId, session.roomId);
+    .run(reader, session.roomId, session.roomId);
 }
 
 function overview({ room_id, role, pack_id }: Membership, actor: string) {
@@ -223,7 +282,9 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   activeStopAfterIntake = config?.stopAfterIntakeConfirmation ?? false;
   initV3Experience(activeBatch);
   const singleSeat = config?.singleCaseRehearsal ? config.seats[0] : undefined;
-  mountLiveStage(router, activeV3Batch, subject => subject === singleSeat?.customer || subject === singleSeat?.adjuster,
+  const singleCustomer = singleSeat ? seatCustomers(singleSeat)[0] : undefined;
+  const singleAdjuster = singleSeat ? seatAdjusters(singleSeat)[0] : undefined;
+  mountLiveStage(router, activeV3Batch, subject => subject === singleCustomer || subject === singleAdjuster,
     () => singleSeat?.packId);
 
   // 旧群保留原会话。新群的每次访问（含图片和实时票据）同时验证平台身份与角色。
@@ -233,12 +294,13 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
       const name = singleSeat ? (await resolveProjectIdentity(config.session, req.headers.cookie))?.subject
         : await resolveIdentity(config.session, req.headers.cookie);
       if (!name) return void res.status(401).json({ error: "请登录平台后重试" });
-      const singleRole = name === singleSeat?.customer ? "customer" : name === singleSeat?.adjuster ? "adjuster" : undefined;
+      const singleRole = name === singleCustomer ? "customer" : name === singleAdjuster ? "adjuster" : undefined;
       if (singleSeat && !singleRole) return void res.status(403).json({ error: "尚未分配演练席位" });
       const actor = hash(name);
-      const rooms = db.prepare(`SELECT room_id,pack_id,CASE WHEN customer=? THEN 'customer' ELSE 'adjuster' END role
-        FROM group_v3_rooms WHERE batch=? AND active=1 AND (customer=? OR adjuster=?) ORDER BY pack_id`)
-        .all(actor, config.batch, actor, actor) as Membership[];
+      const rooms = db.prepare(`SELECT v.room_id AS room_id, v.pack_id AS pack_id, m.role AS role
+        FROM group_v3_room_members m JOIN group_v3_rooms v ON v.room_id = m.room_id
+        WHERE v.batch=? AND v.active=1 AND m.actor=? ORDER BY v.pack_id, m.role`)
+        .all(config.batch, actor) as Membership[];
       if (!rooms.length && !singleRole) return void res.status(403).json({ error: "尚未分配演练席位" });
       res.locals.v3 = { rooms, actor, singleRole };
     } catch {
