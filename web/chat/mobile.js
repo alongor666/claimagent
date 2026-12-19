@@ -555,6 +555,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     sendStatus.hidden = false;
     sendStatus.textContent = "✅ 已发送";
     sendStatus.dataset.messageId = messageId;
+    showLatest();
     if (input.value.trim() === text) input.value = "";
     input.readOnly = false;
     talkRequest = undefined;
