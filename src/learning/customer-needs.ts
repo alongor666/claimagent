@@ -1,4 +1,5 @@
 import { classifyCustomerInjury } from "../core/customer-injury";
+import { currentCustomerRisks } from "../core/customer-risk-intent";
 
 const servicePatterns = {
   progress: /进[度展]|办到哪|走到哪|到哪一步|处理到哪|案件状态/,
@@ -21,24 +22,17 @@ const serviceDenial = /(?:无需|不用|不必|不要|不需要|别|没必要)(?
 // 等待中的回电或答复本身就是跟进诉求，客户不一定用问句。
 const replyPending = /(?:还|仍(?:然)?|一直|至今|到现在)(?:都|也)?(?:没(?:有)?(?:人)?|未)(?:给(?:我们|我))?(?:(?:等到|收到)(?:(?:你们|您|贵司)的)?)?(?:回(?:我们|我|话|消息|电话|电|复)|答复|回应)/;
 
-const riskPatterns = {
-  complaint: /投诉|举报|监管介入|(?:向|找|联系)(?:当地|本地|属地)?(?:(?:金融|保险)?监管(?:部门|机构|机关|总局|分局|局)|(?:国家)?金融监督管理总局)(?:申诉|反映)/g,
-  handoff: /转(?:接)?人工|找人工|人工(?:客服|坐席|处理|服务)|(?:接(?:通)?|转(?:接)?|换(?:成)?|找)(?:一?个)?(?:活人|真人)|真人客服|找顾问|找理赔员|找经理|让.{0,5}(顾问|理赔员).{0,5}(联系|回电)|(?:让|请|叫|安排)(?:你们(?:的)?)?(?:一?[位名个])?(?:真人(?:客服|顾问)?|活人)(?:给(?:我们|我))?(?:(?:回(?:个)?(?:电话|电)|[打拨](?:个)?电话)(?:给(?:我们|我))?|联系(?:我们|我)?|(?:帮(?:忙|我们|我))?(?:来)?接手)/g,
-};
-
 const riskOrder = ["complaint", "injury", "handoff"] as const;
 type Risk = typeof riskOrder[number];
 export type CustomerNeed = ServiceNeed | Risk;
-export const customerNeedsRuleVersion = 5;
+export const customerNeedsRuleVersion = 6;
 
 export const customerNeeds = [
   ...Object.keys(servicePatterns), ...riskOrder,
 ] as CustomerNeed[];
 
 const request = /[?？]|请|麻烦|帮我|想问|想查|想知道|查一下|怎么|如何|何时|什么时候|多久|能否|能不能|可不可以|为什么|哪|几天|还没|没收到|等了|等到现在|吗|要[交补办换]/;
-const riskDenial = /(?:不是要|不用|不必|无需|别|没人|无人|无|(?:不|没(?:有)?|并未|未)(?:打算|准备|考虑|需要|希望|想|要|会)?)(?:再)?(?:去)?(?:找|转(?:接)?)?(?:发现|发生|出现)?(?:任何|一(?:名|个)?)?(?:有人|人员|人)?$/;
 const doubleNegation = /(?:不是|并非|不能|不得)$/;
-const complaintReferral = /(?:保险监管部门|管[^，,。！？!?]{0,8}保险的部门)[^，,。！？!?]{0,10}(?:电话|联系方式)[^。！？!?；;\n]{0,18}我(?:们)?(?:想|要|准备)(?:向.{0,6})?反映/;
 
 function hasAffirmedMatch(clause: string, pattern: RegExp, denialPattern: RegExp): boolean {
   // 每项线索按邻近的否定判断。
@@ -55,10 +49,8 @@ export function identifyCustomerNeeds(text: string): { labels: CustomerNeed[]; r
   const normalized = text.normalize("NFKC");
   const clauses = normalized.split(/[，,。！!；;\n]+|但(?:是)?|不过|然而/).map(value => value.trim());
   const injury = classifyCustomerInjury(normalized);
-  const risks = riskOrder.filter(risk => risk === "injury"
-    ? injury === "affirmed"
-    : clauses.some(clause => hasAffirmedMatch(clause, riskPatterns[risk], riskDenial))
-      || (risk === "complaint" && complaintReferral.test(normalized)));
+  const explicitRisks = currentCustomerRisks(normalized);
+  const risks = riskOrder.filter(risk => (risk === "injury" ? injury === "affirmed" : explicitRisks.has(risk)));
   const requestedText = clauses.filter(clause => request.test(clause));
   const labels = (Object.keys(servicePatterns) as ServiceNeed[]).filter(label => {
     const alternate = requestedServiceTerms[label];

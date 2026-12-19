@@ -522,13 +522,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   input.rows = 1;
   input.maxLength = 800;
   const send = el("button", "btn btn--primary send", "发送");
-  send.disabled = inDesk;
+  send.disabled = true;
   form.append(input, send);
   let state;
   let sequence = 0;
   let rendered = 0;
   let talkRequest;
-  const quickRequests = new Map();
   const workFilter = { value: "all" };
   const workCheckRequests = new Map();
   const workNoteRequests = new Map();
@@ -541,11 +540,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const headingLabel = heading.querySelector(".bar-title").firstChild;
   heading.querySelector(".bar-title").append(el("small", "", roleName[role]));
   const suggestions = el("div", "action-grid suggestions");
+  const practiceSuggestions = inDesk ? null : el("div", "action-grid suggestions");
   const sendStatus = el("p", "v5-send-status");
   sendStatus.hidden = true;
   sendStatus.setAttribute("role", "status");
   stream.append(messages);
-  if (!inDesk) stream.append(suggestions);
+  if (practiceSuggestions) stream.append(practiceSuggestions);
   stream.append(sendStatus);
   phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, form, shortcuts);
 
@@ -651,34 +651,20 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     openSheet("四项服务体验", form);
   }
 
-  async function sendQuick(text) {
+  function sendQuick(text) {
     if (sending) return;
-    if (inDesk) {
-      if (editingProposalId || talkRequest) return announce("请先核对当前草稿或待确认发送");
-      const existing = input.value.trim();
-      if (existing && !messageChoice(existing) && existing !== text) {
-        return announce("请先处理正在编辑的草稿");
-      }
-      if (sheet.open && sheet.dataset.view !== "message") overlay.close();
-      input.value = text;
-      refreshMessageDraft();
-      input.focus();
-      return;
+    if (editingProposalId || talkRequest) return announce("请先核对当前草稿或待确认发送");
+    const existing = input.value.trim();
+    if (existing && !messageChoice(existing) && existing !== text) {
+      return announce("请先处理正在编辑的草稿");
     }
-    sheet.close();
-    const id = quickRequests.get(text) ?? crypto.randomUUID();
-    quickRequests.set(text, id);
-    sending = send.disabled = true;
-    try {
-      await mutate("talk", { text, requestId: id });
-      quickRequests.delete(text);
-      showLatest();
-    } catch (error) {
-      if (error.status >= 400 && error.status < 500) quickRequests.delete(text);
-      announce(error.message);
-    } finally {
-      sending = send.disabled = false;
+    if (sheet.dataset.view !== "message") {
+      if (inDesk && sheet.open) overlay.close();
+      else if (!inDesk) showMessageComposer();
     }
+    input.value = text;
+    refreshMessageDraft();
+    input.focus();
   }
 
   async function showContact() {
@@ -865,7 +851,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (view === "bill") return billDetails(state, takeAction);
     const info = caseInfo(state, role);
     if (state.bill) info.append(button("查看赔款明细", showBill, "secondary"));
-    if (role === "customer") info.append(button("发送 · 我的案件到哪一步了？", () => sendQuick("我的案件到哪一步了？"), "secondary"));
+    if (role === "customer") info.append(button(
+      (inDesk ? "发送" : "准备发送") + " · 我的案件到哪一步了？", () => sendQuick("我的案件到哪一步了？"), "secondary"));
     return info;
   }
 
@@ -1056,7 +1043,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       }
     }
     if (state.packId) entries.push(button("合成资料", () => openSheet("本案体验资料", desk.dossier(state))));
-    if (inDesk && state.joined) {
+    if (state.joined) {
       const compose = button("发消息", () => showMessageComposer(compose));
       entries.unshift(compose);
     }
@@ -1179,7 +1166,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   function messagePresets() {
     if (role === "adjuster") return ["我已接手，下一步核对查勘安排。", "我会先核对材料，再在群里反馈进度。"];
-    const regular = ["我的案件到哪一步了？", "照片怎么拍？", "还需要补哪些材料？"];
+    const regular = inDesk ? ["我的案件到哪一步了？", "照片怎么拍？", "还需要补哪些材料？"]
+      : ["我的案件到哪一步了？", "照片要怎么拍？", "我还要补什么资料？"];
     return state?.reportLine?.includes("事故方数待补充") ? ["单方事故", "多方事故", ...regular] : regular;
   }
 
@@ -1189,7 +1177,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   function refreshSendControls() {
     const awaitingClaim = role === "adjuster" && state?.handover && !state.assigned;
-    send.disabled = awaitingClaim || sending || proposalBusy || (inDesk && !input.value.trim());
+    send.disabled = awaitingClaim || sending || proposalBusy || !input.value.trim();
     const reply = sheet.querySelector("[data-first-message-send]");
     if (reply) reply.disabled = send.disabled;
   }
@@ -1206,46 +1194,48 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   function renderSuggestions() {
     suggestions.replaceChildren();
+    const practiceFocus = practiceSuggestions?.contains(document.activeElement) && document.activeElement.textContent;
+    practiceSuggestions?.replaceChildren();
     if (!state?.joined || editingProposalId) return;
-    if (inDesk) {
-      const presets = messagePresets();
-      // 提交事故方数后，原选项可能退出当前办理步骤，已确认的回执仍保留。
-      const completedPreset = recentSend?.choice;
-      const retired = completedPreset && !presets.includes(completedPreset) ? completedPreset : null;
-      const options = [...presets, ...(retired ? [retired] : []), ""];
-      const text = input.value.trim();
-      const choice = messageChoice(text, presets);
-      const draftOwnMessage = () => {
-        if (choice) input.value = "";
+    const presets = messagePresets();
+    if (practiceSuggestions && role === "customer" && !state.handover && state.messages.length === 1) {
+      for (const text of presets.slice(0, 2)) {
+        const entry = button(text, () => sendQuick(text), "secondary");
+        entry.dataset.overlayEntry = text;
+        practiceSuggestions.append(entry);
+        if (practiceFocus === text) entry.focus({ preventScroll: true });
+      }
+    }
+    // 提交事故方数后，原选项可能退出当前办理步骤，已确认的回执仍保留。
+    const completedPreset = recentSend?.choice;
+    const retired = completedPreset && !presets.includes(completedPreset) ? completedPreset : null;
+    const options = [...presets, ...(retired ? [retired] : []), ""];
+    const text = input.value.trim();
+    const choice = messageChoice(text, presets);
+    const draftOwnMessage = () => {
+      if (choice) input.value = "";
+      refreshMessageDraft();
+      input.focus();
+    };
+    options.forEach((value, index) => {
+      const selected = Boolean(text) && choice === value;
+      const confirmed = recentSend?.choice === value && recentSend.id;
+      const option = button(`${index + 1}. ${value || "自己输入"}` + (confirmed ? " ✅" : ""),
+        value ? () => sendQuick(value) : draftOwnMessage, "secondary");
+      option.setAttribute("aria-pressed", String(selected));
+      option.disabled = sending || proposalBusy || Boolean(talkRequest?.recoverable) || value === retired;
+      if (confirmed) option.dataset.sentMessageId = recentSend.id;
+      suggestions.append(option);
+    });
+    if (text) {
+      const cancel = button("取消草稿", () => {
+        if (talkRequest) return announce("请先核对上次发送结果");
+        input.value = "";
         refreshMessageDraft();
         input.focus();
-      };
-      options.forEach((value, index) => {
-        const selected = Boolean(text) && choice === value;
-        const confirmed = recentSend?.choice === value && recentSend.id;
-        const option = button(`${index + 1}. ${value || "自己输入"}` + (confirmed ? " ✅" : ""),
-          value ? () => sendQuick(value) : draftOwnMessage, "secondary");
-        option.setAttribute("aria-pressed", String(selected));
-        option.disabled = sending || proposalBusy || Boolean(talkRequest?.recoverable) || value === retired;
-        if (confirmed) option.dataset.sentMessageId = recentSend.id;
-        suggestions.append(option);
-      });
-      if (text) {
-        const cancel = button("取消草稿", () => {
-          if (talkRequest) return announce("请先核对上次发送结果");
-          input.value = "";
-          refreshMessageDraft();
-          input.focus();
-        }, "text");
-        cancel.disabled = sending;
-        suggestions.append(cancel);
-      }
-      return;
-    }
-    if (role === "customer" && !state.handover && state.messages.length === 1) {
-      const choices = state.reportLine.includes("事故方数待补充")
-        ? ["单方事故", "多方事故"] : ["我的案件到哪一步了？", "照片要怎么拍？"];
-      for (const text of choices) suggestions.append(button(text, () => sendQuick(text), "secondary"));
+      }, "text");
+      cancel.disabled = sending;
+      suggestions.append(cancel);
     }
   }
 
@@ -1343,7 +1333,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           if (state.messages.at(-1)?.id !== item.id) return announce("已有新消息，请重新核实答复");
           if (input.value.trim()) return announce("请先处理正在编辑的草稿");
           input.value = item.card.subtitle;
-          if (inDesk) refreshMessageDraft();
+          refreshMessageDraft();
           input.focus();
         }, "text"));
       }
@@ -1565,7 +1555,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           }
           editingProposalId = proposal.id;
           input.value = proposal.suggestedBody;
-          if (inDesk) refreshMessageDraft();
+          refreshMessageDraft();
           input.focus();
           render(state, sequence);
           announce("已载入提案正文，微调后点击发送将记录改写差异；也可点击“退出微调”恢复普通发言");
@@ -1780,7 +1770,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     openSheet(item.label, entry);
   }
 
-  if (inDesk) input.addEventListener("input", refreshMessageDraft);
+  input.addEventListener("input", refreshMessageDraft);
   input.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
@@ -1804,27 +1794,25 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       await reload();
       return;
     }
-    if (inDesk && talkRequest && talkRequest.text !== text) {
+    if (talkRequest && talkRequest.text !== text) {
       announce("请恢复上次未确认的草稿，并按原方式重试");
       return;
     }
     if (talkRequest?.text !== text) talkRequest = {
-      requestId: crypto.randomUUID(), text, first, choice: inDesk ? messageChoice(text) : undefined,
-      recoverable: Boolean(inDesk && !first && !editingProposalId),
+      requestId: crypto.randomUUID(), text, first, choice: messageChoice(text),
+      recoverable: !first && !editingProposalId,
     };
-    if (inDesk || state.v5Enabled) {
-      recentSend = null;
-      sendStatus.hidden = false;
-      sendStatus.textContent = "正在等待消息回执…";
-      delete sendStatus.dataset.messageId;
-    }
+    recentSend = null;
+    sendStatus.hidden = false;
+    sendStatus.textContent = "正在等待消息回执…";
+    delete sendStatus.dataset.messageId;
     const active = document.activeElement;
     if (ownsOpenSheet(form) && (active === send || active?.hasAttribute("data-first-message-send"))) {
       sheet.querySelector(".claim-overlay-controls button:last-child")?.focus({ preventScroll: true });
     }
     sending = true;
     refreshSendControls();
-    input.readOnly = inDesk;
+    input.readOnly = true;
     renderSuggestions();
     const pending = talkRequest;
     const definitelyRejected = error => error.status >= 400 && error.status < 500 &&
@@ -1851,7 +1839,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         try {
           snapshot = await mutate(action, payload);
         } catch (error) {
-          if ((!inDesk && !state.v5Enabled) || definitelyRejected(error)) throw error;
+          if (definitelyRejected(error)) throw error;
           snapshot = await api(endpoint + "?peek=1").catch(() => null);
           if (!snapshot?.messages?.some(message => message.clientTxnId === requestId && message.senderRole === role)) throw error;
           render(snapshot, ++sequence);
@@ -1859,24 +1847,17 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         messageId = snapshot.messages?.find(message => message.clientTxnId === requestId && message.senderRole === role)?.id;
       }
       if (current !== generation) return;
-      if (inDesk || state.v5Enabled) {
-        if (!messageId) throw new Error("发送结果待核对，请按原草稿重试");
-        confirmMessage(pending, messageId);
-      } else {
-        if (input.value.trim() === text) input.value = "";
-        talkRequest = undefined;
-      }
+      if (!messageId) throw new Error("发送结果待核对，请按原草稿重试");
+      confirmMessage(pending, messageId);
       showLatest();
     } catch (error) {
       if (current !== generation) return;
       announce(error.message);
-      if (inDesk || state.v5Enabled) {
-        sendStatus.textContent = definitelyRejected(error) ? "发送未完成" : "发送结果待核对，请保留草稿";
-        if (pending.recoverable && !saved && !definitelyRejected(error)) {
-          sendStatus.textContent += "（当前浏览器未保存，请留在本页）";
-        }
-        delete sendStatus.dataset.messageId;
+      sendStatus.textContent = definitelyRejected(error) ? "发送未完成" : "发送结果待核对，请保留草稿";
+      if (pending.recoverable && !saved && !definitelyRejected(error)) {
+        sendStatus.textContent += "（当前浏览器未保存，请留在本页）";
       }
+      delete sendStatus.dataset.messageId;
       if (error.status === 404 || error.status === 409) archiveProposalDraft();
       if (definitelyRejected(error)) {
         talkRequest = undefined;
