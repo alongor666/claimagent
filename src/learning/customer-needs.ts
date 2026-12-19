@@ -25,7 +25,7 @@ const replyPending = /(?:还|仍(?:然)?|一直|至今|到现在)(?:都|也)?(?:
 const riskOrder = ["complaint", "injury", "handoff"] as const;
 type Risk = typeof riskOrder[number];
 export type CustomerNeed = ServiceNeed | Risk;
-export const customerNeedsRuleVersion = 6;
+export const customerNeedsRuleVersion = 7;
 
 export const customerNeeds = [
   ...Object.keys(servicePatterns), ...riskOrder,
