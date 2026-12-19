@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <title>ClaimAgent · 三端全生命周期演播看板</title>
+  <title>ClaimAgent · 理赔数字客服导览</title>
   <style>
     :root {
       --bg: #F7F8FA;
@@ -34,9 +34,11 @@
       --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.05), 0 4px 12px rgba(17, 24, 39, 0.04);
       --radius-sm: 6px;
       --radius-md: 10px;
-      --radius-lg: 12px;
+      --radius-lg: 14px;
       --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --topbar-h: 56px;
+      --footbar-h: 56px;
     }
 
     * { box-sizing: border-box; }
@@ -47,8 +49,8 @@
       background: var(--bg);
       color: var(--text);
       font-family: var(--font);
-      font-size: 13.5px;
-      line-height: 1.5;
+      font-size: 14px;
+      line-height: 1.55;
       -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
     }
@@ -61,31 +63,35 @@
     .num { font-variant-numeric: tabular-nums; }
     .mono { font-family: var(--mono); }
 
-    /* ===== 顶栏 ===== */
+    /* ===== 极简固定顶栏（56px） ===== */
     .topbar {
-      position: sticky;
+      position: fixed;
       top: 0;
+      left: 0;
+      right: 0;
       z-index: 40;
-      background: rgba(255, 255, 255, 0.94);
+      min-height: var(--topbar-h);
+      background: rgba(255, 255, 255, 0.96);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
     }
     .topbar-inner {
-      max-width: 1400px;
+      max-width: 1320px;
+      height: var(--topbar-h);
       margin: 0 auto;
-      padding: 10px 20px;
+      padding: 0 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
+      gap: 14px;
     }
     .brand {
       display: flex;
       align-items: center;
       gap: 9px;
-      min-width: 0;
+      flex: none;
+      white-space: nowrap;
     }
     .brand-mark {
       width: 28px;
@@ -97,26 +103,390 @@
       place-items: center;
       flex: none;
     }
-    .brand-text {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-      min-width: 0;
-      white-space: nowrap;
-    }
-    .brand-text strong {
+    .brand strong {
       font-size: 14px;
       font-weight: 700;
       color: var(--ink);
       letter-spacing: -0.01em;
     }
-    .brand-text span {
+    .brand span {
       font-size: 12.5px;
       color: var(--muted);
+    }
+
+    .screen-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      min-width: 0;
+    }
+    .screen-nav::-webkit-scrollbar { display: none; }
+    .screen-tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+    .screen-tab:hover {
+      background: var(--surface-subtle);
+      color: var(--ink);
+    }
+    .screen-tab.active {
+      background: var(--ink);
+      color: #FFFFFF;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: none;
+      white-space: nowrap;
+    }
+    .step-badge {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+    .nav-link {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 5px 8px;
+      border-radius: 6px;
+    }
+    .nav-link:hover {
+      background: var(--surface-subtle);
+      color: var(--ink);
+    }
+
+    /* ===== 主舞台 ===== */
+    .stage-shell {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: calc(var(--topbar-h) + 22px) 20px calc(var(--footbar-h) + 28px);
+      min-height: 100vh;
+    }
+    .screen {
+      display: block;
+    }
+
+    /* ===== 固定底部引导条（56px） ===== */
+    .footbar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      min-height: var(--footbar-h);
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-top: 1px solid var(--border);
+    }
+    .footbar-inner {
+      max-width: 1320px;
+      min-height: var(--footbar-h);
+      margin: 0 auto;
+      padding: 8px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .foot-tip {
+      font-size: 12.5px;
+      color: var(--text);
+      min-width: 0;
+      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .controls {
+    .foot-tip strong {
+      color: var(--ink);
+      font-weight: 700;
+    }
+    .foot-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+
+    /* ===== 通用按钮与标签 ===== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: background 140ms ease, border-color 140ms ease;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) {
+      background: var(--surface-subtle);
+      border-color: var(--ink);
+    }
+    .btn:disabled {
+      color: var(--faint);
+      border-color: var(--border);
+      cursor: default;
+    }
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+    .btn-lg {
+      padding: 12px 24px;
+      font-size: 14.5px;
+      border-radius: 10px;
+    }
+    .btn-primary {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--ink-soft);
+      border-color: var(--ink-soft);
+    }
+    .btn-danger-active {
+      border-color: var(--bad-dot);
+      background: var(--bad-bg);
+      color: var(--bad-text);
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .tag.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
+    .tag.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+    .tag.bad { background: var(--bad-bg); border-color: var(--bad-border); color: var(--bad-text); }
+    .tag.ink { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
+    .tag.muted { background: var(--surface-subtle); border-color: var(--border); color: var(--muted); }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex: none;
+      background: var(--faint);
+    }
+    .status-dot.ok { background: var(--ok-dot); }
+    .status-dot.warn { background: var(--warn-dot); }
+    .status-dot.bad { background: var(--bad-dot); }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-xs);
+    }
+    .notice-bar {
+      margin-bottom: 14px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--warn-border);
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      font-size: 12.5px;
+    }
+
+    /* ===== 第 1 屏：30 秒看懂（零术语 · 单屏舒展） ===== */
+    .s1-wrap {
+      max-width: 1060px;
+      margin: 0 auto;
+      min-height: calc(100vh - var(--topbar-h) - var(--footbar-h) - 52px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 28px;
+    }
+    .s1-hero {
+      text-align: center;
+      max-width: 860px;
+      margin: 0 auto;
+    }
+    .s1-headline {
+      margin: 14px 0 0;
+      font-size: clamp(26px, 3.1vw, 36px);
+      line-height: 1.24;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: -0.025em;
+      text-wrap: balance;
+    }
+    .s1-lead {
+      margin: 14px auto 0;
+      font-size: 15.5px;
+      line-height: 1.65;
+      color: var(--muted);
+      max-width: 720px;
+      text-wrap: balance;
+    }
+    .s1-roles {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .s1-role-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px 20px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .s1-role-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-hover);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+    }
+    .s1-role-card h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .s1-role-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .s1-facts {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+    .s1-fact {
+      padding: 14px 18px;
+      text-align: center;
+    }
+    .s1-fact + .s1-fact {
+      border-left: 1px solid var(--border);
+    }
+    .s1-fact strong {
+      display: block;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .s1-fact span {
+      display: block;
+      margin-top: 3px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .s1-cta {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .s1-cta small {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* ===== 第 2 屏：亲手体验流程 ===== */
+    .s2-wrap {
+      display: grid;
+      gap: 14px;
+    }
+    .s2-top-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .s2-rail {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
+      flex: 1 1 680px;
+      min-width: 0;
+    }
+    .rail-step {
+      text-align: left;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: var(--radius-md);
+      padding: 8px 11px;
+      min-width: 0;
+    }
+    .rail-step:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+    .rail-step.active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #FFFFFF;
+      box-shadow: var(--shadow-xs);
+    }
+    .rail-step.v5-stop { border-color: var(--bad-dot); }
+    .rail-step.v5-stop:not(.active) { background: var(--bad-bg); }
+    .rail-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .rail-step.active .rail-head { color: rgba(255, 255, 255, 0.72); }
+    .rail-stop-pill {
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: var(--bad-dot);
+      color: #FFFFFF;
+    }
+    .rail-title {
+      margin-top: 3px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rail-step.active .rail-title { color: #FFFFFF; }
+
+    .s2-mode-box {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -135,313 +505,60 @@
       color: var(--muted);
       font-size: 12px;
       font-weight: 600;
-      padding: 4px 10px;
+      padding: 5px 10px;
       border-radius: 6px;
-      transition: background 140ms ease, color 140ms ease;
+      white-space: nowrap;
     }
     .segmented button.active {
       background: var(--surface);
       color: var(--ink);
       box-shadow: var(--shadow-xs);
     }
-    .btn-group {
-      display: inline-flex;
-      align-items: center;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--surface);
-      overflow: hidden;
-    }
-    .btn-group button {
-      border: 0;
-      background: transparent;
-      color: var(--ink);
-      font-size: 12px;
-      font-weight: 600;
-      padding: 5px 10px;
-      transition: background 140ms ease;
-    }
-    .btn-group button + button {
-      border-left: 1px solid var(--border);
-    }
-    .btn-group button:hover:not(:disabled) { background: var(--surface-subtle); }
-    .btn-group button:disabled { color: var(--faint); cursor: default; }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--ink);
-      border-radius: 8px;
-      padding: 5px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
-      white-space: nowrap;
-    }
-    .btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
-    .btn-primary {
-      background: var(--ink);
-      border-color: var(--ink);
-      color: #FFFFFF;
-    }
-    .btn-primary:hover { background: var(--ink-soft); border-color: var(--ink-soft); }
-    .btn-danger-active {
-      border-color: var(--bad-dot);
-      background: var(--bad-bg);
-      color: var(--bad-text);
-    }
-    .kbd-hint {
-      font-size: 11px;
-      color: var(--faint);
-      font-family: var(--mono);
-      padding: 2px 6px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: var(--surface);
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .nav-links a {
-      font-size: 12px;
-      color: var(--muted);
-      padding: 5px 8px;
-      border-radius: 6px;
-      white-space: nowrap;
-    }
-    .nav-links a:hover {
-      background: var(--surface-subtle);
-      color: var(--ink);
-    }
 
-    /* ===== 主容器 ===== */
-    .shell {
-      max-width: 1400px;
-      margin: 0 auto;
-      padding: 18px 20px 44px;
-      display: grid;
-      gap: 16px;
-    }
-
-    /* ===== 遥测与里程碑条 ===== */
-    .telemetry-panel {
+    .s2-guide {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      box-shadow: var(--shadow-xs);
-      overflow: hidden;
-    }
-    .kpi-strip {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      border-bottom: 1px solid var(--border);
-    }
-    .kpi-cell {
-      padding: 12px 14px;
-      min-width: 0;
-    }
-    .kpi-cell + .kpi-cell {
-      border-left: 1px solid var(--border);
-    }
-    .kpi-label {
-      font-size: 11px;
-      color: var(--muted);
-      font-weight: 500;
+      padding: 13px 16px;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-    }
-    .kpi-val {
-      margin-top: 3px;
-      font-size: 17px;
-      font-weight: 700;
-      color: var(--ink);
-      line-height: 1.25;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .kpi-sub {
-      margin-top: 2px;
-      font-size: 11px;
-      color: var(--faint);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .status-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      flex: none;
-      background: var(--faint);
-    }
-    .status-dot.ok { background: var(--ok-dot); }
-    .status-dot.warn { background: var(--warn-dot); }
-    .status-dot.bad { background: var(--bad-dot); }
-
-    .meta-strip {
-      padding: 9px 14px;
-      background: var(--surface-hover);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-    .milestones {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
-    .milestone-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .milestone-item strong {
-      color: var(--ink);
-      font-weight: 600;
-    }
-    .tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 1px 7px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      white-space: nowrap;
-    }
-    .tag.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
-    .tag.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
-    .tag.bad { background: var(--bad-bg); border-color: var(--bad-border); color: var(--bad-text); }
-    .tag.ink { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
-    .tag.muted { background: var(--surface-subtle); border-color: var(--border); color: var(--muted); }
-
-    /* ===== 6 阶段石墨黑导轨 ===== */
-    .stage-rail {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 8px;
-    }
-    .rail-step {
-      text-align: left;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      border-radius: var(--radius-md);
-      padding: 10px 12px;
-      transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
-      position: relative;
-      min-width: 0;
-    }
-    .rail-step:hover {
-      border-color: var(--border-strong);
-      background: var(--surface-hover);
-    }
-    .rail-step.active {
-      background: var(--ink);
-      border-color: var(--ink);
-      color: #FFFFFF;
-      box-shadow: var(--shadow-sm);
-    }
-    .rail-step.v5-stop {
-      border-color: var(--bad-dot);
-    }
-    .rail-step.v5-stop:not(.active) {
-      background: var(--bad-bg);
-    }
-    .rail-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .rail-step.active .rail-head { color: rgba(255, 255, 255, 0.72); }
-    .rail-stop-pill {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 0 5px;
-      border-radius: 4px;
-      background: var(--bad-dot);
-      color: #FFFFFF;
-      letter-spacing: 0.04em;
-    }
-    .rail-title {
-      margin-top: 4px;
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--ink);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .rail-step.active .rail-title { color: #FFFFFF; }
-    .rail-meta {
-      margin-top: 3px;
-      font-size: 11px;
-      color: var(--faint);
-      display: flex;
-      justify-content: space-between;
-    }
-    .rail-step.active .rail-meta { color: rgba(255, 255, 255, 0.65); }
-
-    /* ===== 当前环节摘要条 ===== */
-    .stage-banner {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 14px 18px;
-      display: flex;
-      align-items: flex-start;
       justify-content: space-between;
       gap: 16px;
       flex-wrap: wrap;
       box-shadow: var(--shadow-xs);
     }
-    .stage-banner-left { flex: 1 1 540px; min-width: 0; }
-    .stage-banner-title {
+    .s2-guide-main { flex: 1 1 520px; min-width: 0; }
+    .s2-guide-title {
       display: flex;
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
     }
-    .stage-banner-title h1 {
+    .s2-guide-title h1 {
       margin: 0;
-      font-size: 18px;
+      font-size: 17.5px;
       font-weight: 700;
       color: var(--ink);
-      letter-spacing: -0.015em;
     }
-    .stage-banner p {
-      margin: 5px 0 0;
+    .s2-guide-main p {
+      margin: 4px 0 0;
       font-size: 13px;
       color: var(--text);
     }
-    .stage-banner-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
+    .try-box {
+      margin-top: 7px;
+      display: inline-block;
+      padding: 5px 11px;
+      border-radius: 7px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--ink);
+      font-weight: 500;
+      line-height: 1.5;
     }
+    .try-box strong { color: var(--ink); font-weight: 700; margin-right: 4px; }
 
-    /* ===== 移动端三端切换 ===== */
     .mobile-role-tabs {
       display: none;
       border: 1px solid var(--border);
@@ -465,14 +582,13 @@
       color: #FFFFFF;
     }
 
-    /* ===== 三端联动演播台 ===== */
     .bus-wrap {
       display: flex;
       align-items: center;
       justify-content: center;
       position: relative;
-      height: 28px;
-      margin: -6px 0 -8px;
+      height: 24px;
+      margin: -4px 0 -6px;
     }
     .bus-svg {
       position: absolute;
@@ -492,6 +608,7 @@
       font-weight: 600;
       color: var(--ink);
     }
+
     .devices-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -507,11 +624,11 @@
       flex-direction: column;
       overflow: hidden;
       position: relative;
-      min-height: 300px;
+      min-height: 318px;
       min-width: 0;
     }
     .device-top {
-      padding: 10px 14px;
+      padding: 9px 14px;
       border-bottom: 1px solid var(--border);
       background: var(--surface-hover);
       display: flex;
@@ -520,7 +637,7 @@
       gap: 8px;
     }
     .device-role {
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 700;
       color: var(--ink);
       display: flex;
@@ -530,18 +647,14 @@
     .device-route {
       font-size: 10.5px;
       color: var(--muted);
-      font-family: var(--mono);
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 5px;
-      padding: 1px 6px;
+      padding: 1px 7px;
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 215px;
     }
     .device-head {
-      padding: 12px 14px 8px;
+      padding: 11px 14px 8px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -550,7 +663,7 @@
     }
     .device-head h2 {
       margin: 0;
-      font-size: 14.5px;
+      font-size: 15px;
       font-weight: 700;
       color: var(--ink);
     }
@@ -560,7 +673,6 @@
       display: flex;
       flex-direction: column;
       gap: 9px;
-      background: var(--surface);
     }
     .device-foot {
       padding: 9px 14px;
@@ -575,12 +687,11 @@
     }
     .badges { display: flex; flex-wrap: wrap; gap: 5px; }
 
-    /* 设备内微组件 */
     .msg {
       border-radius: 9px;
       padding: 8px 10px;
       font-size: 12.5px;
-      line-height: 1.45;
+      line-height: 1.5;
       border: 1px solid var(--border);
     }
     .msg.sys {
@@ -592,7 +703,6 @@
     .msg.agent {
       background: var(--surface-hover);
       color: var(--ink);
-      border-color: var(--border);
     }
     .msg.me {
       background: var(--ink);
@@ -609,8 +719,8 @@
     .inner-card {
       border: 1px solid var(--border);
       border-radius: 9px;
-      background: var(--surface);
       padding: 10px 11px;
+      background: var(--surface);
     }
     .inner-card-title {
       font-size: 12px;
@@ -618,10 +728,7 @@
       color: var(--ink);
       margin-bottom: 6px;
     }
-    .kv-list {
-      display: grid;
-      gap: 5px;
-    }
+    .kv-list { display: grid; gap: 5px; }
     .kv-row {
       display: flex;
       justify-content: space-between;
@@ -635,7 +742,6 @@
     .kv-row span:first-child { color: var(--muted); }
     .kv-row span:last-child { color: var(--ink); font-weight: 600; text-align: right; }
 
-    /* 反光 SVG 车辆框 */
     .glare-box {
       border: 1px solid var(--border);
       border-radius: 9px;
@@ -651,7 +757,6 @@
       color: var(--muted);
     }
 
-    /* 炭黑 5 键提案卡 */
     .proposal-card {
       border: 1px solid var(--ink);
       border-radius: 10px;
@@ -676,8 +781,8 @@
       background: var(--surface);
       color: var(--ink);
       border-radius: 6px;
-      padding: 5px 9px;
-      font-size: 11.5px;
+      padding: 6px 10px;
+      font-size: 12px;
       font-weight: 600;
     }
     .proposal-actions button.p-primary {
@@ -689,15 +794,14 @@
     .proposal-actions button.p-primary:hover { background: var(--ink-soft); }
     .proposal-feedback {
       margin: 0 10px 10px;
-      padding: 6px 8px;
+      padding: 7px 9px;
       border-radius: 6px;
-      font-size: 11.5px;
-      background: var(--surface-subtle);
-      color: var(--ink);
-      border: 1px solid var(--border);
+      font-size: 12px;
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      border: 1px solid var(--ok-border);
     }
 
-    /* 五要素核验列表 */
     .verify-list { display: grid; gap: 6px; }
     .verify-item {
       display: flex;
@@ -708,7 +812,6 @@
       border: 1px solid var(--border);
       border-radius: 7px;
       font-size: 12px;
-      cursor: pointer;
       background: var(--surface);
     }
     .verify-item label {
@@ -726,7 +829,6 @@
       margin: 0;
     }
 
-    /* V5 九项复盘 */
     .recap-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -739,20 +841,9 @@
       text-align: center;
       background: var(--surface-hover);
     }
-    .recap-cell b {
-      display: block;
-      font-size: 14px;
-      color: var(--ink);
-      font-variant-numeric: tabular-nums;
-    }
-    .recap-cell span {
-      display: block;
-      margin-top: 2px;
-      font-size: 10.5px;
-      color: var(--muted);
-    }
+    .recap-cell b { display: block; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .recap-cell span { display: block; margin-top: 2px; font-size: 10.5px; color: var(--muted); }
 
-    /* 撤权清屏蒙层 */
     .revoke-overlay {
       position: absolute;
       inset: 0;
@@ -773,7 +864,7 @@
       border-top-color: #111827;
     }
     .revoke-overlay .rev-time {
-      font-size: 26px;
+      font-size: 28px;
       font-weight: 700;
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
@@ -781,63 +872,199 @@
     }
     .revoke-overlay.cleared .rev-time { color: #FFFFFF; }
     .revoke-overlay p { margin: 0; font-size: 12.5px; color: var(--muted); max-width: 240px; }
-    .revoke-overlay.cleared p { color: rgba(255, 255, 255, 0.72); }
+    .revoke-overlay.cleared p { color: rgba(255, 255, 255, 0.76); }
 
-    /* ===== 三栏决策行 ===== */
-    .decision-row {
+    .s2-pager {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+    }
+    .s2-pager-status {
+      font-size: 12.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ===== 屏头 ===== */
+    .screen-head {
+      margin-bottom: 16px;
+    }
+    .screen-head h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }
+    .screen-head p {
+      margin: 4px 0 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* ===== 第 3 屏：规则与边界 ===== */
+    .rules-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 14px;
+      margin-bottom: 16px;
     }
-    .panel {
+    .rule-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-xs);
+    }
+    .rule-card small {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1px 7px;
+    }
+    .rule-card h2 {
+      margin: 10px 0 6px;
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .rule-card p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th {
+      text-align: left;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-hover);
+      white-space: nowrap;
+    }
+    td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--surface-subtle);
+      vertical-align: top;
+      color: var(--text);
+    }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr.matrix-row { cursor: pointer; transition: background 120ms ease; }
+    tbody tr.matrix-row:hover { background: var(--surface-hover); }
+    tbody tr.matrix-row.active { background: var(--surface-subtle); }
+    tbody tr.matrix-row.active td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
+
+    .boundary-detail {
+      margin-top: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-xs);
+    }
+    .boundary-detail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .boundary-detail-head strong {
+      font-size: 15px;
+      color: var(--ink);
+    }
+    .boundary-cols {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .boundary-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: var(--surface-hover);
+    }
+    .boundary-box small {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .boundary-box div {
+      font-size: 13px;
+      color: var(--ink);
+      line-height: 1.55;
+    }
+
+    /* ===== 第 4 屏：上线准备与验收 ===== */
+    .summary-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .summary-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       padding: 14px 16px;
       box-shadow: var(--shadow-xs);
-      min-width: 0;
     }
-    .panel-title {
-      margin: 0 0 10px;
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--ink);
+    .summary-card small { font-size: 11.5px; color: var(--muted); display: block; }
+    .summary-card b { font-size: 20px; color: var(--ink); display: block; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .summary-card span { font-size: 11.5px; color: var(--faint); display: block; margin-top: 2px; }
+
+    .subview-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .subview-body { padding: 16px; }
+    .check-groups {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .check-group {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      background: var(--surface-hover);
+      display: grid;
       gap: 8px;
+      align-content: start;
     }
-    .boundary-item + .boundary-item {
-      margin-top: 9px;
-      padding-top: 9px;
-      border-top: 1px solid var(--surface-subtle);
-    }
-    .boundary-item small {
-      display: block;
-      font-size: 11px;
-      color: var(--muted);
-      font-weight: 600;
-    }
-    .boundary-item div {
-      margin-top: 2px;
+    .check-group-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       font-size: 12.5px;
+      font-weight: 700;
       color: var(--ink);
     }
-    .ux-stat-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-      margin-top: 10px;
-    }
-    .ux-stat {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
-      background: var(--surface-hover);
-    }
-    .ux-stat b { display: block; font-size: 16px; color: var(--ink); font-variant-numeric: tabular-nums; }
-    .ux-stat span { font-size: 11px; color: var(--muted); }
-    .check-list { display: grid; gap: 7px; }
     .check-row {
       display: flex;
       align-items: flex-start;
@@ -845,10 +1072,10 @@
       padding: 7px 9px;
       border: 1px solid var(--border);
       border-radius: 8px;
+      background: var(--surface);
       cursor: pointer;
-      transition: background 120ms ease;
     }
-    .check-row:hover { background: var(--surface-hover); }
+    .check-row:hover { border-color: var(--border-strong); }
     .check-row input[type="checkbox"] {
       width: 15px;
       height: 15px;
@@ -859,42 +1086,61 @@
     .check-row span { font-size: 12.5px; color: var(--ink); }
     .check-row.checked span { color: var(--muted); text-decoration: line-through; }
 
-    /* ===== 6×3 总览矩阵 ===== */
-    .table-wrap { overflow-x: auto; }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12.5px;
+    .human-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
     }
-    th {
-      text-align: left;
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--muted);
-      padding: 9px 12px;
-      border-bottom: 1px solid var(--border);
+    .human-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
       background: var(--surface-hover);
+    }
+    .human-card strong { display: block; font-size: 13px; color: var(--ink); }
+    .human-card p { margin: 6px 0 0; font-size: 12px; color: var(--text); line-height: 1.55; }
+
+    /* ===== 第 5 屏：实时进度与实操 ===== */
+    .telemetry-strip {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-xs);
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .kpi-cell {
+      padding: 12px 14px;
+      min-width: 0;
+    }
+    .kpi-cell + .kpi-cell { border-left: 1px solid var(--border); }
+    .kpi-label { font-size: 11px; color: var(--muted); font-weight: 500; }
+    .kpi-val {
+      margin-top: 3px;
+      font-size: 16.5px;
+      font-weight: 700;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 6px;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    td {
-      padding: 9px 12px;
-      border-bottom: 1px solid var(--surface-subtle);
-      vertical-align: top;
-      color: var(--text);
-    }
-    tr:last-child td { border-bottom: 0; }
-    tbody tr.matrix-row { cursor: pointer; transition: background 120ms ease; }
-    tbody tr.matrix-row:hover { background: var(--surface-hover); }
-    tbody tr.matrix-row.active {
-      background: var(--surface-subtle);
-    }
-    tbody tr.matrix-row.active td:first-child {
-      box-shadow: inset 3px 0 0 var(--ink);
+    .kpi-sub {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--faint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    /* ===== 4 Tab 工具区 ===== */
     .tabs-bar {
       display: flex;
+      align-items: center;
       gap: 2px;
       border-bottom: 1px solid var(--border);
       padding: 0 12px;
@@ -904,66 +1150,15 @@
       border: 0;
       background: transparent;
       color: var(--muted);
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 600;
       padding: 11px 12px;
       border-bottom: 2px solid transparent;
       white-space: nowrap;
     }
     .tab-btn:hover { color: var(--ink); }
-    .tab-btn.active {
-      color: var(--ink);
-      border-bottom-color: var(--ink);
-    }
+    .tab-btn.active { color: var(--ink); border-bottom-color: var(--ink); }
     .tab-body { padding: 16px; }
-    .split-2 {
-      display: grid;
-      grid-template-columns: 1.15fr 1fr;
-      gap: 16px;
-    }
-    .sop-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-    }
-    .sop-card {
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      background: var(--surface-hover);
-    }
-    .sop-num {
-      width: 22px;
-      height: 22px;
-      border-radius: 6px;
-      background: var(--ink);
-      color: #FFFFFF;
-      font-size: 11.5px;
-      font-weight: 700;
-      display: grid;
-      place-items: center;
-    }
-    .sop-card h3 { margin: 8px 0 4px; font-size: 13px; color: var(--ink); }
-    .sop-card p { margin: 0; font-size: 12px; color: var(--muted); }
-    .cmd-list { display: grid; gap: 10px; }
-    .cmd-row {
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 10px 12px;
-      background: var(--surface-hover);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .cmd-label { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
-    .cmd-code {
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--ink);
-      word-break: break-all;
-    }
     .filter-pills {
       display: flex;
       gap: 6px;
@@ -979,27 +1174,47 @@
       font-size: 12px;
       font-weight: 600;
     }
-    .filter-pill.active {
-      background: var(--ink);
-      border-color: var(--ink);
-      color: #FFFFFF;
-    }
-    .human-grid {
+    .filter-pill.active { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
+    .sop-grid {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 10px;
-      margin-top: 14px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
     }
-    .human-card {
+    .sop-card {
       border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 10px 11px;
+      border-radius: 10px;
+      padding: 14px;
       background: var(--surface-hover);
     }
-    .human-card strong { display: block; font-size: 12px; color: var(--ink); }
-    .human-card p { margin: 4px 0 0; font-size: 11.5px; color: var(--muted); }
+    .sop-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--ink);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+    .sop-card h3 { margin: 9px 0 4px; font-size: 13.5px; color: var(--ink); }
+    .sop-card p { margin: 0; font-size: 12.5px; color: var(--text); }
+    .cmd-list { display: grid; gap: 10px; }
+    .cmd-row {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 11px 13px;
+      background: var(--surface-hover);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .cmd-label { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+    .cmd-code { font-family: var(--mono); font-size: 12px; color: var(--ink); word-break: break-all; }
     .empty-note {
-      padding: 14px;
+      padding: 13px 15px;
       border: 1px dashed var(--border-strong);
       border-radius: 9px;
       font-size: 12.5px;
@@ -1013,56 +1228,59 @@
       text-underline-offset: 2px;
     }
     .ext-link:hover { text-decoration-color: var(--ink); }
-    .notice-bar {
-      padding: 9px 14px;
-      border-radius: 9px;
-      border: 1px solid var(--warn-border);
-      background: var(--warn-bg);
-      color: var(--warn-text);
-      font-size: 12px;
+    .s5-foot-note {
+      margin-top: 12px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
-    }
-
-    footer {
-      max-width: 1400px;
-      margin: 0 auto;
-      padding: 0 20px 32px;
-      font-size: 11.5px;
-      color: var(--muted);
-      display: flex;
-      justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
     }
 
     @media (max-width: 1120px) {
-      .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .brand span, .nav-link { display: none; }
+      .s2-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .rules-grid, .boundary-cols, .check-groups { grid-template-columns: 1fr; }
+      .summary-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .human-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .telemetry-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .kpi-cell:nth-child(4) { border-left: 0; }
       .kpi-cell:nth-child(n+4) { border-top: 1px solid var(--border); }
-      .stage-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .decision-row { grid-template-columns: 1fr; }
-      .split-2 { grid-template-columns: 1fr; }
       .sop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .human-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     @media (max-width: 820px) {
-      .topbar-inner { padding: 10px 14px; }
-      .kbd-hint { display: none; }
-      .shell { padding: 12px 14px 36px; }
-      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .kpi-cell:nth-child(odd) { border-left: 0; }
-      .kpi-cell:nth-child(even) { border-left: 1px solid var(--border); }
-      .kpi-cell:nth-child(n+3) { border-top: 1px solid var(--border); }
-      .stage-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      :root { --topbar-h: 96px; --footbar-h: 82px; }
+      .topbar-inner {
+        height: auto;
+        padding: 8px 12px;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .screen-nav {
+        order: 3;
+        width: 100%;
+      }
+      .screen-tab { padding: 5px 9px; font-size: 12px; }
+      .stage-shell { padding: calc(var(--topbar-h) + 14px) 12px calc(var(--footbar-h) + 20px); }
+      .s1-wrap { min-height: auto; gap: 18px; }
+      .s1-roles, .s1-facts { grid-template-columns: 1fr; }
+      .s1-fact + .s1-fact { border-left: 0; border-top: 1px solid var(--border); }
+      .s2-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .bus-wrap { display: none; }
       .mobile-role-tabs { display: flex; }
       .devices-grid { grid-template-columns: 1fr; }
       .device.mobile-hidden { display: none; }
-      .sop-grid, .human-grid { grid-template-columns: 1fr; }
+      .summary-4, .human-grid, .sop-grid { grid-template-columns: 1fr; }
+      .telemetry-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-cell:nth-child(odd) { border-left: 0; }
+      .kpi-cell:nth-child(even) { border-left: 1px solid var(--border); }
+      .kpi-cell:nth-child(n+3) { border-top: 1px solid var(--border); }
+      .footbar-inner { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 12px; }
+      .foot-tip { white-space: normal; font-size: 11.5px; }
+      .foot-actions { justify-content: space-between; }
     }
   </style>
 </head>
@@ -1076,170 +1294,163 @@
             <path d="M8 11l3 3 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
-        <div class="brand-text">
-          <strong>ClaimAgent</strong>
-          <span id="brand-subtitle">三端全生命周期演播看板</span>
-        </div>
+        <strong>ClaimAgent</strong>
+        <span>理赔数字客服导览</span>
       </div>
 
-      <div class="controls">
-        <div class="segmented" role="group" aria-label="演练口径切换">
-          <button type="button" id="mode-v4" class="active">V4 主路演</button>
-          <button type="button" id="mode-v5">V5 严格版</button>
-        </div>
-
-        <div class="btn-group" role="group" aria-label="环节步进">
-          <button type="button" id="btn-prev" title="上一环节 (←)">←</button>
-          <button type="button" id="btn-play" title="自动演播 (Space)">自动演播</button>
-          <button type="button" id="btn-next" title="下一环节 (→)">→</button>
-        </div>
-
-        <button type="button" id="btn-revoke" class="btn" title="模拟撤权 3 秒清屏 (R)">模拟撤权清屏</button>
-        <span class="kbd-hint">← → Space R</span>
-      </div>
-
-      <nav class="nav-links" aria-label="返回入口">
-        <button type="button" id="btn-refresh" class="btn" hidden>刷新快照</button>
-        <a href="index.html">项目动态</a>
-        <a href="../chat/">演练中心</a>
+      <nav class="screen-nav" aria-label="导览分区">
+        <button type="button" class="screen-tab active" data-screen-tab="1">1. 30秒看懂</button>
+        <button type="button" class="screen-tab" data-screen-tab="2">2. 亲手体验流程</button>
+        <button type="button" class="screen-tab" data-screen-tab="3">3. 规则与边界</button>
+        <button type="button" class="screen-tab" data-screen-tab="4">4. 上线准备与验收</button>
+        <button type="button" class="screen-tab" data-screen-tab="5">5. 实时进度与实操</button>
       </nav>
+
+      <div class="topbar-right">
+        <span class="step-badge" id="screen-progress">第 1 / 5 屏</span>
+        <a class="nav-link" href="index.html">项目动态</a>
+        <a class="nav-link" href="../chat/">演练中心</a>
+      </div>
     </div>
   </header>
 
-  <main class="shell">
+  <main class="stage-shell">
     <div id="load-notice" class="notice-bar" hidden></div>
 
-    <section class="telemetry-panel" aria-label="主干动态与验收摘要">
-      <div class="kpi-strip">
-        <div class="kpi-cell">
-          <div class="kpi-label">主干提交</div>
-          <div class="kpi-val mono" id="kpi-sha">—</div>
-          <div class="kpi-sub" id="kpi-sha-sub">等待快照</div>
+    <!-- 第 1 屏：30 秒看懂 -->
+    <section class="screen" data-screen="1" aria-label="30 秒看懂项目">
+      <div class="s1-wrap" id="screen-1-body"></div>
+    </section>
+
+    <!-- 第 2 屏：亲手体验流程 -->
+    <section class="screen" data-screen="2" hidden aria-label="亲手体验 6 步流程">
+      <div class="s2-wrap">
+        <div class="s2-top-controls">
+          <div class="s2-rail" id="stage-rail"></div>
+          <div class="s2-mode-box">
+            <div class="segmented" role="group" aria-label="演示模式">
+              <button type="button" id="mode-v4" class="active">标准演示</button>
+              <button type="button" id="mode-v5">严格风控模式</button>
+            </div>
+            <button type="button" id="btn-play" class="btn btn-sm">自动播放</button>
+          </div>
         </div>
-        <div class="kpi-cell">
-          <div class="kpi-label">主干 CI 门禁</div>
-          <div class="kpi-val"><span class="status-dot" id="kpi-ci-dot"></span><span id="kpi-ci">未核实</span></div>
-          <div class="kpi-sub" id="kpi-ci-sub">CI + 脱敏门禁</div>
+
+        <div class="s2-guide" aria-live="polite">
+          <div class="s2-guide-main">
+            <div class="s2-guide-title">
+              <span class="tag ink mono" id="guide-code">01</span>
+              <h1 id="guide-title">—</h1>
+              <span class="tag bad" id="guide-stop" hidden>红线停步</span>
+            </div>
+            <p id="guide-summary">—</p>
+            <div class="try-box"><strong>试试看：</strong><span id="guide-try">—</span></div>
+          </div>
+          <div id="guide-quick-action"></div>
         </div>
-        <div class="kpi-cell">
-          <div class="kpi-label">竣工验收门</div>
-          <div class="kpi-val num" id="kpi-gates">—</div>
-          <div class="kpi-sub">已关闭 / 合计门禁</div>
+
+        <div class="mobile-role-tabs" role="tablist" aria-label="手机端查看角色">
+          <button type="button" data-role="customer" class="active">客户手机端</button>
+          <button type="button" data-role="advisor">专属顾问</button>
+          <button type="button" data-role="manager">管理观察</button>
         </div>
-        <div class="kpi-cell">
-          <div class="kpi-label">开放事项</div>
-          <div class="kpi-val num" id="kpi-open">—</div>
-          <div class="kpi-sub" id="kpi-open-sub">Issue / PR</div>
+
+        <div class="bus-wrap" aria-hidden="true">
+          <svg class="bus-svg" viewBox="0 0 1200 24" preserveAspectRatio="none">
+            <line x1="200" y1="12" x2="1000" y2="12" stroke="#D1D5DB" stroke-width="1"/>
+            <circle cx="200" cy="12" r="3" fill="#111827"/>
+            <circle cx="600" cy="12" r="3" fill="#111827"/>
+            <circle cx="1000" cy="12" r="3" fill="#111827"/>
+          </svg>
+          <div class="bus-pill" id="bus-label">—</div>
         </div>
-        <div class="kpi-cell">
-          <div class="kpi-label">评审复核进度</div>
-          <div class="kpi-val num" id="kpi-checks">0 / 17</div>
-          <div class="kpi-sub">本机浏览器持久化</div>
-        </div>
-        <div class="kpi-cell">
-          <div class="kpi-label">证据墙钟</div>
-          <div class="kpi-val num" id="kpi-evidence">待回填</div>
-          <div class="kpi-sub" id="kpi-evidence-sub">本机参考 68.4s / 目标 ≤300s</div>
-        </div>
-      </div>
-      <div class="meta-strip">
-        <div class="milestones" id="milestones-bar"></div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="tag muted" id="data-mode-tag">加载中</span>
-          <span id="updated-at" class="num">快照时间 —</span>
+
+        <div class="devices-grid" id="devices-grid"></div>
+
+        <div class="s2-pager">
+          <button type="button" class="btn btn-sm" id="step-prev">← 上一步</button>
+          <span class="s2-pager-status" id="step-status">当前第 1 / 6 步</span>
+          <button type="button" class="btn btn-primary btn-sm" id="step-next">下一步 →</button>
         </div>
       </div>
     </section>
 
-    <section aria-label="全生命周期六环节">
-      <div class="stage-rail" id="stage-rail"></div>
-    </section>
-
-    <section class="stage-banner" aria-live="polite">
-      <div class="stage-banner-left">
-        <div class="stage-banner-title">
-          <span class="tag ink mono" id="banner-code">01</span>
-          <h1 id="banner-title">—</h1>
-          <span class="tag muted mono" id="banner-time">—</span>
-          <span class="tag bad" id="banner-stop" hidden>STOP 红线</span>
+    <!-- 第 3 屏：规则与边界 -->
+    <section class="screen" data-screen="3" hidden aria-label="规则与边界">
+      <div class="screen-head">
+        <h1>哪些事 AI 能做，哪些事必须真人拍板？</h1>
+        <p>先看三条安全护栏，再点击表格任意一行，查看对应环节的具体权责和留痕依据。</p>
+      </div>
+      <div class="rules-grid" id="iron-rules-grid"></div>
+      <div class="panel" style="overflow:hidden;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:170px;">流程环节</th>
+                <th>客户看到的</th>
+                <th>顾问做的</th>
+                <th>管理端看到的</th>
+              </tr>
+            </thead>
+            <tbody id="matrix-body"></tbody>
+          </table>
         </div>
-        <p id="banner-summary">—</p>
       </div>
-      <div class="stage-banner-right">
-        <span class="tag muted" id="banner-mode">V4 主路演</span>
-        <span class="tag muted" id="banner-ref">—</span>
+      <div class="boundary-detail" id="boundary-detail"></div>
+    </section>
+
+    <!-- 第 4 屏：上线准备与验收 -->
+    <section class="screen" data-screen="4" hidden aria-label="上线准备与验收">
+      <div class="screen-head">
+        <h1>离正式交付还差哪些签收与检查？</h1>
+        <p>把自动化检查和人工必查分开列清，点下面三个按钮即可逐一查看，一次只看一类。</p>
+      </div>
+      <div class="summary-4" id="s4-summary"></div>
+      <div class="panel" style="overflow:hidden;">
+        <div class="subview-bar">
+          <div class="segmented" role="tablist" aria-label="验收清单分类">
+            <button type="button" data-s4-tab="gates" class="active">7 项竣工验收门（自动同步）</button>
+            <button type="button" data-s4-tab="checks">17 项现场评审打勾单</button>
+            <button type="button" data-s4-tab="human">5 项真机人工必检</button>
+          </div>
+          <button type="button" class="btn btn-sm" id="btn-clear-checks" hidden>清空勾选记录</button>
+        </div>
+        <div class="subview-body" id="s4-body"></div>
       </div>
     </section>
 
-    <div class="mobile-role-tabs" role="tablist" aria-label="移动端视图切换">
-      <button type="button" data-role="customer" class="active">客户端</button>
-      <button type="button" data-role="advisor">员工端</button>
-      <button type="button" data-role="manager">管理端</button>
-    </div>
-
-    <div class="bus-wrap" aria-hidden="true">
-      <svg class="bus-svg" viewBox="0 0 1200 28" preserveAspectRatio="none">
-        <line x1="200" y1="14" x2="1000" y2="14" stroke="#D1D5DB" stroke-width="1"/>
-        <circle cx="200" cy="14" r="3" fill="#111827"/>
-        <circle cx="600" cy="14" r="3" fill="#111827"/>
-        <circle cx="1000" cy="14" r="3" fill="#111827"/>
-      </svg>
-      <div class="bus-pill" id="bus-label">—</div>
-    </div>
-
-    <section class="devices-grid" id="devices-grid" aria-label="三端同案演播台"></section>
-
-    <section class="decision-row" aria-label="边界、体验与复核">
-      <div class="panel">
-        <h2 class="panel-title"><span>AI 与人工边界</span><span class="tag muted">权责留痕</span></h2>
-        <div id="boundary-box"></div>
+    <!-- 第 5 屏：实时进度与实操 -->
+    <section class="screen" data-screen="5" hidden aria-label="实时进度与实操">
+      <div class="screen-head">
+        <h1>实时工程进度与团队实操工具</h1>
+        <p>这一屏留给项目组同事和运维维护者使用：查看最新代码进展、体验优化台账、真人演练指引和常用命令。</p>
       </div>
-      <div class="panel">
-        <h2 class="panel-title"><span>本环节体验与 PR 状态</span><span class="tag muted" id="ux-stage-tag">预检联动</span></h2>
-        <p id="ux-stage-note" style="margin:0;font-size:12.5px;color:var(--text);"></p>
-        <div class="ux-stat-grid" id="ux-stat-grid"></div>
+      <div class="telemetry-strip" id="s5-telemetry"></div>
+      <div class="panel" style="overflow:hidden;">
+        <div class="tabs-bar" role="tablist" aria-label="进度与实操分类">
+          <button type="button" class="tab-btn active" data-s5-tab="merged">最近合并进展</button>
+          <button type="button" class="tab-btn" data-s5-tab="ux">体验预检与优化（14 项）</button>
+          <button type="button" class="tab-btn" data-s5-tab="sop">真人三席体验指引</button>
+          <button type="button" class="tab-btn" data-s5-tab="cmds">运维与本地命令</button>
+        </div>
+        <div class="tab-body" id="s5-body"></div>
       </div>
-      <div class="panel">
-        <h2 class="panel-title"><span>本环节评审复核单</span><span class="tag muted num" id="stage-check-count">0 / 0</span></h2>
-        <div class="check-list" id="stage-checks"></div>
+      <div class="s5-foot-note">
+        <span id="s5-mode-note">加载中</span>
+        <span>每次主干合入后，自动工作流会生成并上传 <code>main-status</code> 最新快照产物。</span>
       </div>
-    </section>
-
-    <section class="panel" style="padding:0;overflow:hidden;" aria-label="6×3 全生命周期总览矩阵">
-      <div style="padding:13px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <h2 class="panel-title" style="margin:0;">6 × 3 三端全生命周期总览矩阵</h2>
-        <span style="font-size:11.5px;color:var(--muted);">点击任意行切换至对应演播环节</span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th style="width:185px;">环节</th>
-              <th>客户端（合成席）</th>
-              <th>员工端 / 顾问席</th>
-              <th>管理端（只读观察）</th>
-              <th style="width:92px;">参考时标</th>
-            </tr>
-          </thead>
-          <tbody id="matrix-body"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="panel" style="padding:0;overflow:hidden;" aria-label="主干动态与操作指引">
-      <div class="tabs-bar" role="tablist">
-        <button type="button" class="tab-btn active" data-tab="live">主干动态与验收门</button>
-        <button type="button" class="tab-btn" data-tab="sop">线上三席实操指引</button>
-        <button type="button" class="tab-btn" data-tab="cmds">本地与发布命令</button>
-        <button type="button" class="tab-btn" data-tab="ux">UX 体检台账（14 项）</button>
-      </div>
-      <div class="tab-body" id="tab-content"></div>
     </section>
   </main>
 
-  <footer>
-    <span id="footer-notice">所有案例与数据均为示例/合成，未接入正式业务系统。</span>
-    <span>主干 PR 合并后由 <code>status.yml</code> 生成并上传 <code>main-status</code> 快照产物；在线模式每 60 秒重读同源 JSON。</span>
+  <footer class="footbar">
+    <div class="footbar-inner">
+      <div class="foot-tip" id="foot-tip"><strong>本屏指引：</strong>先花 30 秒了解项目目标和三种角色，再点右侧按钮亲手体验流程。</div>
+      <div class="foot-actions">
+        <button type="button" class="btn btn-sm" id="foot-prev" disabled>← 上一屏</button>
+        <button type="button" class="btn btn-primary btn-sm" id="foot-next">下一屏：亲手体验流程 →</button>
+      </div>
+    </div>
   </footer>
 
   <!-- LIFECYCLE_BOOTSTRAP_SLOT -->
@@ -1248,14 +1459,45 @@
     const STORAGE_KEY = "claimagent_lifecycle_checks_v1";
     const REFRESH_MS = 60_000;
 
+    const SCREENS = [
+      {
+        id: 1,
+        name: "30秒看懂",
+        tip: "先花 30 秒了解项目目标和三种角色，不需要懂任何技术名词。",
+      },
+      {
+        id: 2,
+        name: "亲手体验流程",
+        tip: "点上方 01→06 切换环节，或在画面里的建议卡、核验框、撤权按钮上亲手点一点。",
+      },
+      {
+        id: 3,
+        name: "规则与边界",
+        tip: "点表格任意一行，看这一步 AI 能做什么、真人必须把关什么。",
+      },
+      {
+        id: 4,
+        name: "上线准备与验收",
+        tip: "切换上方三个分类，查看自动同步的验收门、现场打勾单与真机必检项。",
+      },
+      {
+        id: 5,
+        name: "实时进度与实操",
+        tip: "这里汇总项目最新合并记录、优化台账、线上演练指引与复制命令。",
+      },
+    ];
+
     const state = {
       manifest: null,
       data: null,
       offline: false,
+      screen: 1,
       mode: "v4",
       stageIdx: 0,
+      boundaryIdx: 0,
       mobileRole: "customer",
-      activeTab: "live",
+      s4Tab: "gates",
+      s5Tab: "merged",
       uxFilter: "all",
       playing: false,
       playTimer: null,
@@ -1300,7 +1542,7 @@
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state.checks));
       } catch {
-        // 隐私模式或只读环境静默跳过持久化
+        // 隐私模式或只读环境静默忽略
       }
     }
 
@@ -1318,8 +1560,8 @@
 
     function ciDisplay(ci) {
       if (ci === "success") return { cls: "ok", text: "通过" };
-      if (ci === "failure") return { cls: "bad", text: "失败" };
-      if (ci === "pending") return { cls: "warn", text: "进行中" };
+      if (ci === "failure") return { cls: "bad", text: "未通过" };
+      if (ci === "pending") return { cls: "warn", text: "检查中" };
       if (ci === "cancelled") return { cls: "warn", text: "已取消" };
       return { cls: "", text: "未核实" };
     }
@@ -1344,106 +1586,101 @@
       return n;
     }
 
-    function renderTelemetry() {
-      const data = state.data;
-      const manifest = state.manifest;
-      if (!manifest) return;
-
-      const sha = data?.main?.shortSha;
-      $("kpi-sha").textContent = sha || "—";
-      $("kpi-sha-sub").textContent = data?.main?.message || "主干提交说明暂无";
-      $("kpi-sha-sub").title = data?.main?.message || "";
-
-      const ci = ciDisplay(data?.main?.ci);
-      $("kpi-ci-dot").className = `status-dot ${ci.cls}`;
-      $("kpi-ci").textContent = ci.text;
-      $("kpi-ci-sub").textContent = data?.main?.committedAt
-        ? `提交 ${formatTime(data.main.committedAt)}`
-        : "CI + 脱敏门禁";
-
-      const gClosed = data?.counts?.gatesClosed;
-      const gTotal = data?.counts?.gatesTotal ?? (manifest.gates?.length || 0);
-      $("kpi-gates").textContent = gClosed === null || gClosed === undefined ? `— / ${gTotal}` : `${gClosed} / ${gTotal}`;
-
-      const oi = data?.counts?.openIssues;
-      const op = data?.counts?.openPRs;
-      $("kpi-open").textContent = `${oi ?? "—"} / ${op ?? "—"}`;
-      $("kpi-open-sub").textContent = `开放 Issue ${oi ?? "—"} · PR ${op ?? "—"}`;
-
-      $("kpi-checks").textContent = `${doneCheckCount()} / ${totalCheckCount()}`;
-
-      const ev = data?.evidence;
-      if (ev && Number.isFinite(ev.wallClockMs)) {
-        $("kpi-evidence").textContent = `${(ev.wallClockMs / 1000).toFixed(1)}s`;
-        $("kpi-evidence-sub").textContent = `${ev.source} · 报错 ${ev.pageErrors ?? "—"}`;
-      } else {
-        $("kpi-evidence").textContent = "待回填";
-        $("kpi-evidence-sub").textContent = "本机参考 68.4s / 目标 ≤300s";
+    function roleIcon(idx) {
+      if (idx === 0) {
+        return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="3" width="10" height="18" rx="2.5" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="17.5" r="1" fill="currentColor"/></svg>`;
       }
-
-      $("milestones-bar").innerHTML = (manifest.milestones || [])
-        .map(m => `<span class="milestone-item" title="${esc(m.note)}"><strong class="mono">${esc(m.date)}</strong><span>${esc(m.label)}</span></span>`)
-        .join("");
-
-      const modeTag = $("data-mode-tag");
-      if (state.offline) {
-        modeTag.textContent = "离线单文件快照";
-        modeTag.className = "tag muted";
-      } else {
-        modeTag.textContent = "在线同源 JSON · 60s 刷新";
-        modeTag.className = "tag ok";
+      if (idx === 1) {
+        return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M12 5l7 7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
       }
-      $("updated-at").textContent = data?.updatedAt ? `快照时间 ${formatTime(data.updatedAt)}` : "快照时间未知";
-      $("footer-notice").textContent = manifest.dataNotice || "";
-      $("brand-subtitle").textContent = manifest.title || "三端全生命周期演播看板";
+      return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8 15v-3m4 3V9m4 6v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
     }
 
-    function renderRail() {
-      const stages = state.manifest?.stages || [];
-      $("stage-rail").innerHTML = stages.map((s, idx) => {
-        const isActive = idx === state.stageIdx;
-        const isStop = state.mode === "v5" && s.v5Tag === "STOP";
-        const cls = ["rail-step", isActive ? "active" : "", isStop ? "v5-stop" : ""].filter(Boolean).join(" ");
-        const checked = (s.checks || []).filter(c => state.checks[c.id]).length;
-        return `
-          <button type="button" class="${cls}" data-stage="${idx}">
-            <div class="rail-head">
-              <span class="mono">${esc(s.code)}</span>
-              ${isStop ? `<span class="rail-stop-pill">STOP</span>` : `<span class="mono">${esc(s.timeMark)}</span>`}
-            </div>
-            <div class="rail-title">${esc(s.shortTitle || s.title)}</div>
-            <div class="rail-meta">
-              <span>${checked}/${(s.checks || []).length} 已核</span>
-              <span>${isActive ? "当前" : ""}</span>
-            </div>
-          </button>`;
-      }).join("");
+    function setScreen(num, opts = {}) {
+      const next = Math.max(1, Math.min(5, Number(num) || 1));
+      if (next !== 2) stopPlay();
+      if (Number.isInteger(opts.stageIdx)) {
+        const total = state.manifest?.stages?.length || 1;
+        state.stageIdx = Math.max(0, Math.min(total - 1, opts.stageIdx));
+      }
+      state.screen = next;
 
-      $("stage-rail").querySelectorAll("[data-stage]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          stopPlay();
-          state.stageIdx = Number(btn.dataset.stage);
-          renderStageArea();
-        });
+      document.querySelectorAll(".screen").forEach(sec => {
+        sec.hidden = Number(sec.dataset.screen) !== next;
       });
+      document.querySelectorAll(".screen-tab").forEach(btn => {
+        const active = Number(btn.dataset.screenTab) === next;
+        btn.classList.toggle("active", active);
+        if (active) btn.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
+      });
+      $("screen-progress").textContent = `第 ${next} / 5 屏`;
+
+      const meta = SCREENS[next - 1];
+      $("foot-tip").innerHTML = `<strong>本屏指引：</strong>${esc(meta.tip)}`;
+      $("foot-prev").disabled = next === 1;
+      if (next < 5) {
+        $("foot-next").textContent = `下一屏：${SCREENS[next].name} →`;
+      } else {
+        $("foot-next").textContent = "✓ 已看完导览 · 回到第 1 屏";
+      }
+
+      if (next === 2) renderScreen2();
+      if (next === 3) renderScreen3();
+      if (next === 4) renderScreen4();
+      if (next === 5) renderScreen5();
+
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+
+    function renderScreen1() {
+      const intro = state.manifest?.intro;
+      if (!intro) return;
+      const rolesHtml = (intro.roles || []).map((r, i) => `
+        <article class="s1-role-card">
+          <div class="s1-role-icon" aria-hidden="true">${roleIcon(i)}</div>
+          <div><span class="tag muted">${esc(r.tag)}</span></div>
+          <h2>${esc(r.title)}</h2>
+          <p>${esc(r.desc)}</p>
+        </article>`).join("");
+
+      const factsHtml = (intro.highlights || []).map(h => `
+        <div class="s1-fact">
+          <strong>${esc(h.value)}</strong>
+          <span>${esc(h.label)}</span>
+        </div>`).join("");
+
+      $("screen-1-body").innerHTML = `
+        <div class="s1-hero">
+          <span class="tag muted">${esc(intro.badge)}</span>
+          <h1 class="s1-headline">${esc(intro.headline)}</h1>
+          <p class="s1-lead">${esc(intro.lead)}</p>
+        </div>
+        <div class="s1-roles">${rolesHtml}</div>
+        <div class="s1-facts">${factsHtml}</div>
+        <div class="s1-cta">
+          <button type="button" class="btn btn-primary btn-lg" id="s1-start">开始 6 步互动体验 →</button>
+          <small>全程只需点按钮，无需了解背景知识；也可以点顶部 1–5 自由跳转。</small>
+        </div>`;
+
+      $("s1-start").addEventListener("click", () => setScreen(2, { stageIdx: 0 }));
     }
 
     function renderCarGlareSvg() {
       return `
         <div class="glare-box">
-          <svg viewBox="0 0 320 112" role="img" aria-label="合成车辆全景留档与反光近照拦截示意">
-            <rect x="4" y="8" width="152" height="96" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+          <svg viewBox="0 0 320 110" role="img" aria-label="示例车辆全景保留与反光近照重拍示意">
+            <rect x="4" y="8" width="152" height="94" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
             <text x="12" y="24" font-size="10" fill="#166534" font-weight="600">✓ 全景照（已保留）</text>
-            <path d="M26 70 L38 50 L108 50 L126 66 L136 72 L136 82 L24 82 Z" fill="#F3F4F6" stroke="#111827" stroke-width="1.5"/>
-            <circle cx="48" cy="83" r="8" fill="#FFFFFF" stroke="#111827" stroke-width="1.5"/>
-            <circle cx="114" cy="83" r="8" fill="#FFFFFF" stroke="#111827" stroke-width="1.5"/>
-            <line x1="68" y1="50" x2="68" y2="66" stroke="#6B7280" stroke-width="1"/>
-            <rect x="164" y="8" width="152" height="96" rx="7" fill="#FEF2F2" stroke="#DC2626"/>
+            <path d="M26 68 L38 48 L108 48 L126 64 L136 70 L136 80 L24 80 Z" fill="#F3F4F6" stroke="#111827" stroke-width="1.5"/>
+            <circle cx="48" cy="81" r="8" fill="#FFFFFF" stroke="#111827" stroke-width="1.5"/>
+            <circle cx="114" cy="81" r="8" fill="#FFFFFF" stroke="#111827" stroke-width="1.5"/>
+            <line x1="68" y1="48" x2="68" y2="64" stroke="#6B7280" stroke-width="1"/>
+            <rect x="164" y="8" width="152" height="94" rx="7" fill="#FEF2F2" stroke="#DC2626"/>
             <text x="172" y="24" font-size="10" fill="#991B1B" font-weight="600">! 近照反光（需补拍）</text>
-            <rect x="180" y="34" width="120" height="58" rx="5" fill="#FFFFFF" stroke="#D1D5DB"/>
-            <path d="M190 80 Q240 48 290 78" fill="none" stroke="#111827" stroke-width="1.5"/>
-            <polygon points="222,42 252,42 268,84 210,84" fill="#FFFFFF" fill-opacity="0.88" stroke="#D97706" stroke-dasharray="3 2"/>
-            <text x="220" y="67" font-size="9.5" fill="#92400E" font-weight="700">反光区</text>
+            <rect x="180" y="34" width="120" height="56" rx="5" fill="#FFFFFF" stroke="#D1D5DB"/>
+            <path d="M190 78 Q240 46 290 76" fill="none" stroke="#111827" stroke-width="1.5"/>
+            <polygon points="222,42 252,42 268,82 210,82" fill="#FFFFFF" fill-opacity="0.88" stroke="#D97706" stroke-dasharray="3 2"/>
+            <text x="220" y="66" font-size="9.5" fill="#92400E" font-weight="700">反光区</text>
           </svg>
           <div class="glare-caption">
             <span>示例/合成图像示意</span>
@@ -1471,17 +1708,17 @@
       if (state.revokePhase === "counting") {
         return `
           <div class="revoke-overlay">
-            <span class="tag bad">正在撤权</span>
+            <span class="tag bad">正在撤权清屏</span>
             <div class="rev-time">${(state.revokeMs / 1000).toFixed(1)}s</div>
-            <p>正在回收会话凭据并清空受控画面，阻止旧 token 与延迟回执复用…</p>
+            <p>正在收回权限并清空屏幕内容，防止旧登录状态继续显示…</p>
           </div>`;
       }
       return `
         <div class="revoke-overlay cleared">
-          <span class="tag" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.22);color:#fff;">已清屏</span>
+          <span class="tag" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.24);color:#fff;">已清空</span>
           <div class="rev-time">0.0s</div>
-          <p>受控内容已清除。如需继续演练，请通过平台重新授权。</p>
-          <button type="button" class="btn" data-restore-revoke style="margin-top:6px;">恢复演播画面</button>
+          <p>受控画面已全部清空。如需继续观看，请点击下方按钮恢复。</p>
+          <button type="button" class="btn btn-sm" data-restore-revoke style="margin-top:6px;">恢复演播画面</button>
         </div>`;
     }
 
@@ -1519,7 +1756,7 @@
             </div>`;
         }).join("");
         const okCount = spec.checksList.filter((_, i) => state.receiptChecks[i]).length;
-        chunks.push(`<div class="verify-list">${rows}</div><div style="font-size:11.5px;color:var(--muted);text-align:right;" class="num">已核对 ${okCount} / ${spec.checksList.length} 项</div>`);
+        chunks.push(`<div class="verify-list">${rows}</div><div style="font-size:12px;color:var(--ink);text-align:right;font-weight:600;" class="num">已核对 ${okCount} / ${spec.checksList.length} 项${okCount === spec.checksList.length ? " · 可放行结案" : ""}</div>`);
       }
       if (spec.rows?.length) {
         const rows = spec.rows.map(([k, v]) => `<div class="kv-row"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("");
@@ -1531,23 +1768,68 @@
       return chunks.join("");
     }
 
-    function renderStageArea() {
+    function renderScreen2() {
       const stages = state.manifest?.stages || [];
       const stage = stages[state.stageIdx];
       if (!stage) return;
 
-      renderRail();
+      $("mode-v4").classList.toggle("active", state.mode === "v4");
+      $("mode-v5").classList.toggle("active", state.mode === "v5");
 
-      $("btn-prev").disabled = state.stageIdx === 0;
-      $("btn-next").disabled = state.stageIdx === stages.length - 1;
-      $("banner-code").textContent = stage.code;
-      $("banner-title").textContent = stage.title;
-      $("banner-time").textContent = `参考时标 ${stage.timeMark}`;
+      $("stage-rail").innerHTML = stages.map((s, idx) => {
+        const isActive = idx === state.stageIdx;
+        const isStop = state.mode === "v5" && s.v5Tag === "STOP";
+        const cls = ["rail-step", isActive ? "active" : "", isStop ? "v5-stop" : ""].filter(Boolean).join(" ");
+        return `
+          <button type="button" class="${cls}" data-stage="${idx}">
+            <div class="rail-head">
+              <span class="mono">${esc(s.code)}</span>
+              ${isStop ? `<span class="rail-stop-pill">STOP</span>` : `<span class="mono">${esc(s.timeMark)}</span>`}
+            </div>
+            <div class="rail-title">${esc(s.shortTitle || s.title)}</div>
+          </button>`;
+      }).join("");
+      $("stage-rail").querySelectorAll("[data-stage]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          stopPlay();
+          state.stageIdx = Number(btn.dataset.stage);
+          renderScreen2();
+        });
+      });
+
       const isStop = state.mode === "v5" && stage.v5Tag === "STOP";
-      $("banner-stop").hidden = !isStop;
-      $("banner-summary").textContent = state.mode === "v5" ? stage.v5Summary : stage.v4Summary;
-      $("banner-mode").textContent = state.mode === "v5" ? "V5 严格版" : "V4 主路演";
-      $("banner-ref").textContent = stage.refNote || "";
+      $("guide-code").textContent = stage.code;
+      $("guide-title").textContent = stage.plainTitle || stage.title;
+      $("guide-stop").hidden = !isStop;
+      $("guide-summary").textContent = state.mode === "v5"
+        ? (stage.strictSummary || stage.v5Summary)
+        : (stage.plainSummary || stage.v4Summary);
+      $("guide-try").textContent = (state.stageIdx === 1 && state.mode === "v5")
+        ? "红线已生效！看右侧「规则拦截监控」：正式制度正本入库前严禁承诺赔付。"
+        : (stage.tryPrompt || "查看下方三块屏幕如何同步配合。");
+
+      const quickBox = $("guide-quick-action");
+      if (state.stageIdx === 1) {
+        quickBox.innerHTML = state.mode === "v4"
+          ? `<button type="button" class="btn btn-primary btn-sm" id="quick-toggle-strict">切到严格风控看红线</button>`
+          : `<button type="button" class="btn btn-sm" id="quick-toggle-strict">切回标准演示</button>`;
+        $("quick-toggle-strict").addEventListener("click", () => {
+          state.mode = state.mode === "v4" ? "v5" : "v4";
+          renderScreen2();
+        });
+      } else if (state.stageIdx === 5) {
+        const label = state.revokePhase === "idle"
+          ? "测试 3 秒撤权清屏"
+          : state.revokePhase === "counting"
+            ? "取消撤权"
+            : "恢复演播画面";
+        const cls = state.revokePhase !== "idle" ? "btn btn-sm btn-danger-active" : "btn btn-primary btn-sm";
+        quickBox.innerHTML = `<button type="button" class="${cls}" id="quick-revoke">${label}</button>`;
+        $("quick-revoke").addEventListener("click", triggerRevoke);
+      } else {
+        quickBox.innerHTML = "";
+      }
+
       $("bus-label").textContent = stage.busLabel || "";
 
       const roles = [
@@ -1570,7 +1852,7 @@
             <div class="device-body">${renderDeviceBody(spec)}</div>
             <div class="device-foot">
               <span>${esc(spec.footer)}</span>
-              <span class="mono" style="font-size:10.5px;">合成</span>
+              <span style="font-size:11px;">示例画面</span>
             </div>
             ${renderRevokeOverlay()}
           </article>`;
@@ -1578,184 +1860,263 @@
 
       $("devices-grid").querySelectorAll("[data-proposal-action]").forEach(btn => {
         btn.addEventListener("click", () => {
-          state.proposalNote = `示例交互：顾问已点击「${btn.dataset.proposalAction}」，留痕记录模拟写入。`;
-          renderStageArea();
+          state.proposalNote = `操作已生效：您模拟点击了「${btn.dataset.proposalAction}」，真实系统中会同步记下操作人与时间。`;
+          renderScreen2();
         });
       });
       $("devices-grid").querySelectorAll("[data-receipt-idx]").forEach(input => {
         input.addEventListener("change", () => {
           state.receiptChecks[Number(input.dataset.receiptIdx)] = input.checked;
-          renderStageArea();
+          renderScreen2();
         });
       });
       $("devices-grid").querySelectorAll("[data-restore-revoke]").forEach(btn => {
         btn.addEventListener("click", restoreRevoke);
       });
 
-      // 三栏决策行
-      $("boundary-box").innerHTML = `
-        <div class="boundary-item"><small>AI 助手职责</small><div>${esc(stage.aiBoundary?.role)}</div></div>
-        <div class="boundary-item"><small>人工裁定边界</small><div>${esc(stage.aiBoundary?.humanDecision)}</div></div>
-        <div class="boundary-item"><small>可审计证据</small><div>${esc(stage.aiBoundary?.auditProof)}</div></div>`;
-
-      $("ux-stage-note").textContent = stage.uxNote || "";
-      const uxList = state.data?.uxStatuses || [];
-      const countBy = (fn) => uxList.filter(fn).length;
-      $("ux-stat-grid").innerHTML = `
-        <div class="ux-stat"><b>${countBy(x => x.state === "open_pr")}</b><span>PR 待合入项</span></div>
-        <div class="ux-stat"><b>${countBy(x => x.state === "merged" || x.state === "closed")}</b><span>已合入 / 关闭</span></div>
-        <div class="ux-stat"><b>${countBy(x => x.state === "policy_keep" || x.state === "boundary_keep")}</b><span>规范与边界维持</span></div>
-        <div class="ux-stat"><b>${countBy(x => x.state === "backlog")}</b><span>后续体验排期</span></div>`;
-
-      const stageChecks = stage.checks || [];
-      const done = stageChecks.filter(c => state.checks[c.id]).length;
-      $("stage-check-count").textContent = `${done} / ${stageChecks.length}`;
-      $("stage-checks").innerHTML = stageChecks.map(c => {
-        const checked = Boolean(state.checks[c.id]);
-        return `
-          <label class="check-row ${checked ? "checked" : ""}">
-            <input type="checkbox" data-check-id="${esc(c.id)}" ${checked ? "checked" : ""}>
-            <span>${esc(c.label)}</span>
-          </label>`;
-      }).join("");
-      $("stage-checks").querySelectorAll("[data-check-id]").forEach(input => {
-        input.addEventListener("change", () => {
-          state.checks[input.dataset.checkId] = input.checked;
-          saveChecks();
-          renderTelemetry();
-          renderRail();
-          renderStageArea();
-        });
-      });
-
-      renderMatrix();
+      $("step-prev").disabled = state.stageIdx === 0;
+      $("step-status").textContent = `当前第 ${state.stageIdx + 1} / ${stages.length} 步 · ${stage.shortTitle}`;
+      $("step-next").textContent = state.stageIdx < stages.length - 1
+        ? `下一步：${stages[state.stageIdx + 1].shortTitle} →`
+        : "进入第 3 屏：规则与边界 →";
     }
 
-    function renderMatrix() {
-      const stages = state.manifest?.stages || [];
+    function renderScreen3() {
+      const m = state.manifest;
+      if (!m) return;
+      $("iron-rules-grid").innerHTML = (m.ironRules || []).map(r => `
+        <article class="rule-card">
+          <small>${esc(r.code)}</small>
+          <h2>${esc(r.title)}</h2>
+          <p>${esc(r.desc)}</p>
+        </article>`).join("");
+
+      const stages = m.stages || [];
       $("matrix-body").innerHTML = stages.map((s, idx) => `
-        <tr class="matrix-row ${idx === state.stageIdx ? "active" : ""}" data-matrix-stage="${idx}">
-          <td><strong class="mono" style="margin-right:6px;">${esc(s.code)}</strong><strong style="color:var(--ink);">${esc(s.shortTitle || s.title)}</strong>${state.mode === "v5" && s.v5Tag === "STOP" ? ` <span class="tag bad" style="margin-left:4px;">STOP</span>` : ""}</td>
+        <tr class="matrix-row ${idx === state.boundaryIdx ? "active" : ""}" data-b-idx="${idx}">
+          <td><strong class="mono" style="margin-right:6px;">${esc(s.code)}</strong><strong style="color:var(--ink);">${esc(s.shortTitle)}</strong>${s.v5Tag === "STOP" ? ` <span class="tag bad" style="margin-left:4px;">红线</span>` : ""}</td>
           <td>${esc(s.customer?.status)} · ${esc(s.customer?.footer)}</td>
           <td>${esc(s.advisor?.status)} · ${esc(s.advisor?.footer)}</td>
           <td>${esc(s.manager?.status)} · ${esc(s.manager?.footer)}</td>
-          <td class="mono">${esc(s.timeMark)}</td>
         </tr>`).join("");
-      $("matrix-body").querySelectorAll("[data-matrix-stage]").forEach(row => {
+      $("matrix-body").querySelectorAll("[data-b-idx]").forEach(row => {
         row.addEventListener("click", () => {
-          stopPlay();
-          state.stageIdx = Number(row.dataset.matrixStage);
-          renderStageArea();
-          $("devices-grid").scrollIntoView({ behavior: "smooth", block: "center" });
+          state.boundaryIdx = Number(row.dataset.bIdx);
+          renderScreen3();
         });
       });
+
+      const selected = stages[state.boundaryIdx] || stages[0];
+      if (!selected) return;
+      $("boundary-detail").innerHTML = `
+        <div class="boundary-detail-head">
+          <div>
+            <span class="tag ink mono" style="margin-right:6px;">${esc(selected.code)}</span>
+            <strong>${esc(selected.title)} · 权责与留痕明细</strong>
+          </div>
+          <button type="button" class="btn btn-sm" id="jump-to-stage">去第 2 屏看这一步画面 →</button>
+        </div>
+        <div class="boundary-cols">
+          <div class="boundary-box"><small>AI 助手职责</small><div>${esc(selected.aiBoundary?.role)}</div></div>
+          <div class="boundary-box"><small>真人把关边界</small><div>${esc(selected.aiBoundary?.humanDecision)}</div></div>
+          <div class="boundary-box"><small>留痕与审计证据</small><div>${esc(selected.aiBoundary?.auditProof)}</div></div>
+        </div>`;
+      $("jump-to-stage").addEventListener("click", () => setScreen(2, { stageIdx: state.boundaryIdx }));
     }
 
-    function renderTab() {
-      document.querySelectorAll(".tab-btn").forEach(b => {
-        b.classList.toggle("active", b.dataset.tab === state.activeTab);
-      });
-      const container = $("tab-content");
+    function renderScreen4() {
       const m = state.manifest;
       const d = state.data;
       if (!m) return;
 
-      if (state.activeTab === "live") {
-        const mergedHtml = Array.isArray(d?.mergedPrs)
-          ? d.mergedPrs.length
-            ? `<div class="table-wrap"><table><thead><tr><th>PR</th><th>标题</th><th>提交</th><th>合并时间</th></tr></thead><tbody>${d.mergedPrs.map(pr => `
-              <tr>
-                <td class="mono"><a class="ext-link" href="${esc(safeUrl(pr.url))}" target="_blank" rel="noreferrer">#${esc(pr.number)}</a></td>
-                <td>${esc(pr.title)}</td>
-                <td class="mono">${esc(pr.mergeCommitSha || "—")}</td>
-                <td class="num" style="white-space:nowrap;">${esc(formatTime(pr.mergedAt))}</td>
-              </tr>`).join("")}</tbody></table></div>`
-            : `<div class="empty-note">暂无近期合并 PR 记录。</div>`
-          : `<div class="empty-note">近期合并 PR 未核实（快照采集失败或尚未刷新）。</div>`;
+      const gClosed = d?.counts?.gatesClosed;
+      const gTotal = d?.counts?.gatesTotal ?? (m.gates?.length || 0);
+      const gatesText = gClosed === null || gClosed === undefined ? `— / ${gTotal}` : `${gClosed} / ${gTotal}`;
 
-        const gateStateMap = new Map((d?.gates || []).map(g => [g.issue, g]));
-        const gatesHtml = `<div class="table-wrap"><table><thead><tr><th>Issue</th><th>验收门</th><th>责任方</th><th>状态</th></tr></thead><tbody>${(m.gates || []).map(g => {
-          const live = gateStateMap.get(g.issue);
-          const st = live?.state || "UNKNOWN";
-          const pill = st === "CLOSED"
-            ? `<span class="tag ok">已关闭</span>`
-            : st === "OPEN"
-              ? `<span class="tag warn">待签收</span>`
-              : `<span class="tag muted">未核实</span>`;
-          const url = safeUrl(live?.url || `https://github.com/${d?.repo || "alongor666/claimagent"}/issues/${g.issue}`);
-          return `
-            <tr>
-              <td class="mono"><a class="ext-link" href="${esc(url)}" target="_blank" rel="noreferrer">#${esc(g.issue)}</a></td>
-              <td><div style="color:var(--ink);font-weight:600;">${esc(g.title)}</div><div style="font-size:11.5px;color:var(--muted);">${esc(g.gateNote)}</div></td>
-              <td style="white-space:nowrap;">${esc(g.owner)}</td>
-              <td>${pill}</td>
-            </tr>`;
-        }).join("")}</tbody></table></div>`;
+      $("s4-summary").innerHTML = `
+        <div class="summary-card"><small>总部交付目标</small><b class="num">12-23 12:00</b><span>12-20 14:00 内部评审</span></div>
+        <div class="summary-card"><small>竣工验收门（自动同步）</small><b>${esc(gatesText)}</b><span>已关闭 / 合计门禁</span></div>
+        <div class="summary-card"><small>现场评审打勾单</small><b>${doneCheckCount()} / ${totalCheckCount()}</b><span>本机自动保存进度</span></div>
+        <div class="summary-card"><small>真机人工必检</small><b>${(m.humanChecks || []).length} 项</b><span>需真手机与投影实测</span></div>`;
 
-        container.innerHTML = `
-          <div class="split-2">
-            <div>
-              <h3 class="panel-title"><span>最近合并 PR（主干实时快照）</span><span class="tag muted">最多 12 条</span></h3>
-              ${mergedHtml}
-            </div>
-            <div>
-              <h3 class="panel-title"><span>7 项竣工验收门</span><span class="tag muted num">${esc(d?.counts?.gatesClosed ?? "—")} / ${esc((m.gates || []).length)}</span></h3>
-              ${gatesHtml}
-            </div>
+      document.querySelectorAll("[data-s4-tab]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.s4Tab === state.s4Tab);
+      });
+      $("btn-clear-checks").hidden = state.s4Tab !== "checks";
+
+      const body = $("s4-body");
+      if (state.s4Tab === "gates") {
+        const gateMap = new Map((d?.gates || []).map(g => [g.issue, g]));
+        body.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:90px;">编号</th>
+                  <th>验收事项与说明</th>
+                  <th style="width:160px;">责任方</th>
+                  <th style="width:105px;">计划日期</th>
+                  <th style="width:95px;">当前状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(m.gates || []).map(g => {
+                  const live = gateMap.get(g.issue);
+                  const st = live?.state || "UNKNOWN";
+                  const pill = st === "CLOSED"
+                    ? `<span class="tag ok">已关闭</span>`
+                    : st === "OPEN"
+                      ? `<span class="tag warn">待签收</span>`
+                      : `<span class="tag muted">未核实</span>`;
+                  const url = safeUrl(live?.url || `https://github.com/${d?.repo || "alongor666/claimagent"}/issues/${g.issue}`);
+                  return `
+                    <tr>
+                      <td class="mono"><a class="ext-link" href="${esc(url)}" target="_blank" rel="noreferrer">#${esc(g.issue)}</a></td>
+                      <td><div style="color:var(--ink);font-weight:600;">${esc(g.title)}</div><div style="font-size:12px;color:var(--muted);">${esc(g.gateNote)}</div></td>
+                      <td>${esc(g.owner)}</td>
+                      <td class="num">${esc(g.targetDate || "—")}</td>
+                      <td>${pill}</td>
+                    </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
           </div>`;
         return;
       }
 
-      if (state.activeTab === "sop") {
-        container.innerHTML = `
-          <div class="sop-grid">
-            ${(m.onlineSop || []).map(item => `
-              <div class="sop-card">
-                <div class="sop-num">${esc(item.step)}</div>
-                <h3>${esc(item.title)}</h3>
-                <p>${esc(item.desc)}</p>
-              </div>`).join("")}
-          </div>
-          <div class="empty-note" style="margin-top:12px;">
-            生产访问路径：<code class="mono">/demos/claimagent/status/lifecycle.html</code> · 继承平台登录态（未登录须返回 302/401，登录后返回 200）。
+      if (state.s4Tab === "checks") {
+        body.innerHTML = `
+          <div class="check-groups">
+            ${(m.stages || []).map(s => {
+              const list = s.checks || [];
+              const done = list.filter(c => state.checks[c.id]).length;
+              return `
+                <div class="check-group">
+                  <div class="check-group-head">
+                    <span>${esc(s.code)} · ${esc(s.shortTitle)}</span>
+                    <span class="tag muted num">${done} / ${list.length}</span>
+                  </div>
+                  ${list.map(c => {
+                    const checked = Boolean(state.checks[c.id]);
+                    return `
+                      <label class="check-row ${checked ? "checked" : ""}">
+                        <input type="checkbox" data-check-id="${esc(c.id)}" ${checked ? "checked" : ""}>
+                        <span>${esc(c.label)}</span>
+                      </label>`;
+                  }).join("")}
+                </div>`;
+            }).join("")}
           </div>`;
-        return;
-      }
-
-      if (state.activeTab === "cmds") {
-        container.innerHTML = `
-          <div class="cmd-list">
-            ${(m.opsCommands || []).map((c, i) => `
-              <div class="cmd-row">
-                <div style="min-width:0;flex:1;">
-                  <div class="cmd-label">${esc(c.label)}</div>
-                  <div class="cmd-code">${esc(c.cmd)}</div>
-                </div>
-                <button type="button" class="btn" data-copy-idx="${i}">复制</button>
-              </div>`).join("")}
-          </div>`;
-        container.querySelectorAll("[data-copy-idx]").forEach(btn => {
-          btn.addEventListener("click", async () => {
-            const cmd = m.opsCommands[Number(btn.dataset.copyIdx)].cmd;
-            try {
-              await navigator.clipboard.writeText(cmd);
-              btn.textContent = "已复制";
-            } catch {
-              const ta = document.createElement("textarea");
-              ta.value = cmd;
-              document.body.appendChild(ta);
-              ta.select();
-              document.execCommand("copy");
-              ta.remove();
-              btn.textContent = "已复制";
-            }
-            setTimeout(() => { btn.textContent = "复制"; }, 1400);
+        body.querySelectorAll("[data-check-id]").forEach(input => {
+          input.addEventListener("change", () => {
+            state.checks[input.dataset.checkId] = input.checked;
+            saveChecks();
+            renderScreen4();
           });
         });
         return;
       }
 
-      if (state.activeTab === "ux") {
+      body.innerHTML = `
+        <div class="human-grid">
+          ${(m.humanChecks || []).map(h => `
+            <div class="human-card">
+              <strong>${esc(h.title)}</strong>
+              <p>${esc(h.detail)}</p>
+            </div>`).join("")}
+        </div>`;
+    }
+
+    function renderScreen5() {
+      const m = state.manifest;
+      const d = state.data;
+      if (!m) return;
+
+      const sha = d?.main?.shortSha || "—";
+      const ci = ciDisplay(d?.main?.ci);
+      const gClosed = d?.counts?.gatesClosed;
+      const gTotal = d?.counts?.gatesTotal ?? (m.gates?.length || 0);
+      const oi = d?.counts?.openIssues ?? "—";
+      const op = d?.counts?.openPRs ?? "—";
+      const ev = d?.evidence;
+      const evVal = ev && Number.isFinite(ev.wallClockMs) ? `${(ev.wallClockMs / 1000).toFixed(1)}s` : "待回填";
+      const evSub = ev && Number.isFinite(ev.wallClockMs) ? `${ev.source} · 报错 ${ev.pageErrors ?? "—"}` : "本机参考 68.4s / 目标 ≤300s";
+
+      $("s5-telemetry").innerHTML = `
+        <div class="kpi-cell">
+          <div class="kpi-label">主干版本</div>
+          <div class="kpi-val mono">${esc(sha)}</div>
+          <div class="kpi-sub" title="${esc(d?.main?.message || "")}">${esc(d?.main?.message || "等待快照")}</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">自动体检门禁</div>
+          <div class="kpi-val"><span class="status-dot ${ci.cls}"></span><span>${esc(ci.text)}</span></div>
+          <div class="kpi-sub">${d?.main?.committedAt ? `提交 ${esc(formatTime(d.main.committedAt))}` : "代码测试 + 脱敏检查"}</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">竣工验收门</div>
+          <div class="kpi-val num">${gClosed === null || gClosed === undefined ? `— / ${gTotal}` : `${gClosed} / ${gTotal}`}</div>
+          <div class="kpi-sub">已关闭 / 合计门禁</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">待办 / 评审中 PR</div>
+          <div class="kpi-val num">${esc(oi)} / ${esc(op)}</div>
+          <div class="kpi-sub">开放 Issue · PR</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">证据耗时</div>
+          <div class="kpi-val num">${esc(evVal)}</div>
+          <div class="kpi-sub">${esc(evSub)}</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">数据来源</div>
+          <div class="kpi-val" style="font-size:13.5px;">${state.offline ? "离线快照" : "在线 60s 刷新"}</div>
+          <div class="kpi-sub" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span>${d?.updatedAt ? esc(formatTime(d.updatedAt)) : "时间未知"}</span>
+            ${state.offline ? "" : `<button type="button" class="btn btn-sm" id="s5-refresh" style="padding:1px 7px;font-size:11px;">刷新</button>`}
+          </div>
+        </div>`;
+
+      const refreshBtn = $("s5-refresh");
+      if (refreshBtn) refreshBtn.addEventListener("click", loadOnline);
+
+      $("s5-mode-note").textContent = state.offline
+        ? `当前为离线单文件快照（${d?.updatedAt ? formatTime(d.updatedAt) : "时间未知"}） · ${m.dataNotice}`
+        : `当前为在线同源 JSON 模式（每 60 秒自动刷新） · ${m.dataNotice}`;
+
+      document.querySelectorAll("[data-s5-tab]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.s5Tab === state.s5Tab);
+      });
+      const body = $("s5-body");
+
+      if (state.s5Tab === "merged") {
+        if (!Array.isArray(d?.mergedPrs)) {
+          body.innerHTML = `<div class="empty-note">近期合并记录未核实（采集失败或尚未刷新）。</div>`;
+          return;
+        }
+        if (!d.mergedPrs.length) {
+          body.innerHTML = `<div class="empty-note">暂无近期合并记录。</div>`;
+          return;
+        }
+        body.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th style="width:85px;">PR</th><th>更新内容</th><th style="width:95px;">提交号</th><th style="width:125px;">合并时间</th></tr></thead>
+              <tbody>
+                ${d.mergedPrs.map(pr => `
+                  <tr>
+                    <td class="mono"><a class="ext-link" href="${esc(safeUrl(pr.url))}" target="_blank" rel="noreferrer">#${esc(pr.number)}</a></td>
+                    <td style="color:var(--ink);">${esc(pr.title)}</td>
+                    <td class="mono">${esc(pr.mergeCommitSha || "—")}</td>
+                    <td class="num" style="white-space:nowrap;">${esc(formatTime(pr.mergedAt))}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>`;
+        return;
+      }
+
+      if (state.s5Tab === "ux") {
         const statusById = uxStatusMap();
         const items = m.uxItems || [];
         const filters = [
@@ -1770,27 +2131,18 @@
           if (state.uxFilter === "keep") return x.kind === "policy_keep" || x.kind === "boundary_keep";
           return x.kind === state.uxFilter;
         });
-
         const pillFor = (st) => {
           if (st?.state === "merged" || st?.state === "closed") return `<span class="tag ok">${esc(st.label)}</span>`;
           if (st?.state === "open_pr") return `<span class="tag warn">${esc(st.label)}</span>`;
           return `<span class="tag muted">${esc(st?.label || "待核实")}</span>`;
         };
-
-        container.innerHTML = `
+        body.innerHTML = `
           <div class="filter-pills">
             ${filters.map(([k, label]) => `<button type="button" class="filter-pill ${state.uxFilter === k ? "active" : ""}" data-ux-filter="${k}">${esc(label)}</button>`).join("")}
           </div>
           <div class="table-wrap">
             <table>
-              <thead>
-                <tr>
-                  <th style="width:76px;">编号</th>
-                  <th>问题与处理说明</th>
-                  <th style="width:200px;">涉及文件</th>
-                  <th style="width:120px;">状态</th>
-                </tr>
-              </thead>
+              <thead><tr><th style="width:78px;">编号</th><th>问题与处理说明</th><th style="width:220px;">涉及文件</th><th style="width:110px;">状态</th></tr></thead>
               <tbody>
                 ${visible.map(u => {
                   const st = statusById.get(u.id);
@@ -1800,26 +2152,67 @@
                   return `
                     <tr>
                       <td class="mono"><strong style="color:var(--ink);">${esc(u.id)}</strong></td>
-                      <td><div style="color:var(--ink);font-weight:600;">${esc(u.title)}</div><div style="font-size:11.5px;color:var(--muted);">${esc(u.summary)}${link}</div></td>
+                      <td><div style="color:var(--ink);font-weight:600;">${esc(u.title)}</div><div style="font-size:12px;color:var(--muted);">${esc(u.summary)}${link}</div></td>
                       <td class="mono" style="font-size:11px;color:var(--muted);">${esc(u.file)}</td>
                       <td>${pillFor(st)}</td>
                     </tr>`;
                 }).join("")}
               </tbody>
             </table>
-          </div>
-          <h3 class="panel-title" style="margin:18px 0 6px;"><span>无头体检无法替代的 5 项真人真机核验</span><span class="tag muted">待彩排补齐</span></h3>
-          <div class="human-grid">
-            ${(m.humanChecks || []).map(h => `<div class="human-card"><strong>${esc(h.title)}</strong><p>${esc(h.detail)}</p></div>`).join("")}
           </div>`;
-
-        container.querySelectorAll("[data-ux-filter]").forEach(btn => {
+        body.querySelectorAll("[data-ux-filter]").forEach(btn => {
           btn.addEventListener("click", () => {
             state.uxFilter = btn.dataset.uxFilter;
-            renderTab();
+            renderScreen5();
           });
         });
+        return;
       }
+
+      if (state.s5Tab === "sop") {
+        body.innerHTML = `
+          <div class="sop-grid">
+            ${(m.onlineSop || []).map(item => `
+              <div class="sop-card">
+                <div class="sop-num">${esc(item.step)}</div>
+                <h3>${esc(item.title)}</h3>
+                <p>${esc(item.desc)}</p>
+              </div>`).join("")}
+          </div>
+          <div class="empty-note" style="margin-top:12px;">
+            生产访问路径：<code class="mono">/demos/claimagent/status/lifecycle.html</code> · 继承既有平台登录态（未登录须返回 302 或 401，登录后返回 200）。
+          </div>`;
+        return;
+      }
+
+      body.innerHTML = `
+        <div class="cmd-list">
+          ${(m.opsCommands || []).map((c, i) => `
+            <div class="cmd-row">
+              <div style="min-width:0;flex:1;">
+                <div class="cmd-label">${esc(c.label)}</div>
+                <div class="cmd-code">${esc(c.cmd)}</div>
+              </div>
+              <button type="button" class="btn btn-sm" data-copy-idx="${i}">复制</button>
+            </div>`).join("")}
+        </div>`;
+      body.querySelectorAll("[data-copy-idx]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const cmd = m.opsCommands[Number(btn.dataset.copyIdx)].cmd;
+          try {
+            await navigator.clipboard.writeText(cmd);
+          } catch {
+            const ta = document.createElement("textarea");
+            ta.value = cmd;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            ta.remove();
+          }
+          btn.textContent = "已复制";
+          setTimeout(() => { btn.textContent = "复制"; }, 1400);
+        });
+      });
     }
 
     function stopPlay() {
@@ -1828,7 +2221,7 @@
         clearInterval(state.playTimer);
         state.playTimer = null;
       }
-      $("btn-play").textContent = "自动演播";
+      $("btn-play").textContent = "自动播放";
     }
 
     function togglePlay() {
@@ -1841,7 +2234,7 @@
       state.playTimer = setInterval(() => {
         const total = state.manifest?.stages?.length || 1;
         state.stageIdx = (state.stageIdx + 1) % total;
-        renderStageArea();
+        renderScreen2();
       }, 3600);
     }
 
@@ -1852,10 +2245,7 @@
       }
       state.revokePhase = "idle";
       state.revokeMs = 3000;
-      const btn = $("btn-revoke");
-      btn.textContent = "模拟撤权清屏";
-      btn.classList.remove("btn-danger-active");
-      renderStageArea();
+      renderScreen2();
     }
 
     function triggerRevoke() {
@@ -1866,11 +2256,7 @@
       stopPlay();
       state.revokePhase = "counting";
       state.revokeMs = 3000;
-      const btn = $("btn-revoke");
-      btn.textContent = "取消撤权";
-      btn.classList.add("btn-danger-active");
-      renderStageArea();
-
+      renderScreen2();
       state.revokeTimer = setInterval(() => {
         state.revokeMs -= 100;
         if (state.revokeMs <= 0) {
@@ -1878,27 +2264,20 @@
           state.revokeTimer = null;
           state.revokeMs = 0;
           state.revokePhase = "cleared";
-          btn.textContent = "恢复演播";
         }
-        renderStageArea();
+        renderScreen2();
       }, 100);
-    }
-
-    function renderAll() {
-      renderTelemetry();
-      renderStageArea();
-      renderTab();
     }
 
     function showNotice(msg) {
       const el = $("load-notice");
-      if (!msg) {
-        el.hidden = true;
-        el.textContent = "";
-        return;
-      }
-      el.hidden = false;
-      el.textContent = msg;
+      el.hidden = !msg;
+      el.textContent = msg || "";
+    }
+
+    function renderAll() {
+      renderScreen1();
+      setScreen(state.screen);
     }
 
     async function loadOnline() {
@@ -1921,71 +2300,68 @@
     }
 
     function bindEvents() {
+      document.querySelectorAll(".screen-tab").forEach(btn => {
+        btn.addEventListener("click", () => setScreen(Number(btn.dataset.screenTab)));
+      });
+      $("foot-prev").addEventListener("click", () => {
+        if (state.screen > 1) setScreen(state.screen - 1);
+      });
+      $("foot-next").addEventListener("click", () => {
+        setScreen(state.screen < 5 ? state.screen + 1 : 1);
+      });
+
       $("mode-v4").addEventListener("click", () => {
         state.mode = "v4";
-        $("mode-v4").classList.add("active");
-        $("mode-v5").classList.remove("active");
-        renderStageArea();
+        renderScreen2();
       });
       $("mode-v5").addEventListener("click", () => {
         state.mode = "v5";
-        $("mode-v5").classList.add("active");
-        $("mode-v4").classList.remove("active");
-        renderStageArea();
+        renderScreen2();
       });
-      $("btn-prev").addEventListener("click", () => {
+      $("btn-play").addEventListener("click", togglePlay);
+      $("step-prev").addEventListener("click", () => {
         stopPlay();
         if (state.stageIdx > 0) {
           state.stageIdx--;
-          renderStageArea();
+          renderScreen2();
         }
       });
-      $("btn-next").addEventListener("click", () => {
+      $("step-next").addEventListener("click", () => {
         stopPlay();
         const total = state.manifest?.stages?.length || 1;
         if (state.stageIdx < total - 1) {
           state.stageIdx++;
-          renderStageArea();
+          renderScreen2();
+        } else {
+          setScreen(3);
         }
-      });
-      $("btn-play").addEventListener("click", togglePlay);
-      $("btn-revoke").addEventListener("click", triggerRevoke);
-      $("btn-refresh").addEventListener("click", () => {
-        if (!state.offline) loadOnline();
       });
 
       document.querySelectorAll(".mobile-role-tabs button").forEach(btn => {
         btn.addEventListener("click", () => {
           state.mobileRole = btn.dataset.role;
           document.querySelectorAll(".mobile-role-tabs button").forEach(b => b.classList.toggle("active", b === btn));
-          renderStageArea();
+          renderScreen2();
         });
       });
 
-      document.querySelectorAll(".tab-btn").forEach(btn => {
+      document.querySelectorAll("[data-s4-tab]").forEach(btn => {
         btn.addEventListener("click", () => {
-          state.activeTab = btn.dataset.tab;
-          renderTab();
+          state.s4Tab = btn.dataset.s4Tab;
+          renderScreen4();
         });
       });
+      $("btn-clear-checks").addEventListener("click", () => {
+        state.checks = {};
+        saveChecks();
+        renderScreen4();
+      });
 
-      document.addEventListener("keydown", (e) => {
-        if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName)) return;
-        const total = state.manifest?.stages?.length || 1;
-        if (e.key === "ArrowRight") {
-          stopPlay();
-          state.stageIdx = Math.min(total - 1, state.stageIdx + 1);
-          renderStageArea();
-        } else if (e.key === "ArrowLeft") {
-          stopPlay();
-          state.stageIdx = Math.max(0, state.stageIdx - 1);
-          renderStageArea();
-        } else if (e.key === " ") {
-          e.preventDefault();
-          togglePlay();
-        } else if (e.key === "r" || e.key === "R") {
-          triggerRevoke();
-        }
+      document.querySelectorAll("[data-s5-tab]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.s5Tab = btn.dataset.s5Tab;
+          renderScreen5();
+        });
       });
     }
 
@@ -1998,7 +2374,6 @@
           state.manifest = payload.manifest;
           state.data = payload.data;
           state.offline = true;
-          $("btn-refresh").hidden = true;
           renderAll();
           return;
         } catch (err) {
@@ -2007,7 +2382,6 @@
         }
       }
       if (location.protocol.startsWith("http")) {
-        $("btn-refresh").hidden = false;
         loadOnline();
         setInterval(loadOnline, REFRESH_MS);
       } else {
