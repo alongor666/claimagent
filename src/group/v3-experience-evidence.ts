@@ -48,6 +48,7 @@ interface JourneyRow {
     role: string;
     simulatedBy?: string;
     requestId?: string;
+    mediaId?: string;
     round?: number;
   }>;
 }
@@ -192,7 +193,7 @@ function verifyReopenEvidence(
   kind: unknown,
   evidenceId: unknown,
   asOf: number,
-): { kind: MaterialReopenEvidenceKind; id: string; at: number; sourceKey: string } | undefined {
+): { kind: MaterialReopenEvidenceKind; id: string; at: number; sourceKey: string; sourceKeys: string[] } | undefined {
   if (typeof kind !== "string" || !reopenEvidenceKinds.has(kind as MaterialReopenEvidenceKind) ||
       typeof evidenceId !== "string" || !evidenceId.trim()) return undefined;
   const evidenceKind = kind as MaterialReopenEvidenceKind;
@@ -208,7 +209,13 @@ function verifyReopenEvidence(
       }
       const verifiedSource = verifyReopenSource(scope, journey, payload.sourceKind, payload.sourceId, receipt.occurredAt);
       if (!verifiedSource || verifiedSource.at !== payload.sourceAt) return undefined;
-      return { kind: evidenceKind, id: receipt.eventId, at: payload.sourceAt, sourceKey: `${verifiedSource.kind}:${verifiedSource.id}` };
+      return {
+        kind: evidenceKind,
+        id: receipt.eventId,
+        at: payload.sourceAt,
+        sourceKey: `${verifiedSource.kind}:${verifiedSource.id}`,
+        sourceKeys: verifiedSource.sourceKeys,
+      };
     } catch {
       return undefined;
     }
@@ -234,7 +241,9 @@ function verifyReopenEvidence(
       return undefined;
     }
   }
-  return { kind: evidenceKind, id: evidenceId, at: matched.at, sourceKey: `${evidenceKind}:${evidenceId}` };
+  const sourceKey = `${evidenceKind}:${evidenceId}`;
+  const sourceKeys = matched.mediaId ? [sourceKey, `customer_media:${matched.mediaId}`] : [sourceKey];
+  return { kind: evidenceKind, id: evidenceId, at: matched.at, sourceKey, sourceKeys };
 }
 
 function isConsumedIntakeMedia(journey: JourneyRow | undefined, mediaId: string): boolean {
@@ -245,13 +254,24 @@ function isConsumedIntakeMedia(journey: JourneyRow | undefined, mediaId: string)
     Boolean(materials.confirmation?.evidence?.includes(mediaId));
 }
 
+function linkedMediaEventKeys(journey: JourneyRow | undefined, mediaId: string): string[] {
+  if (!journey) return [];
+  const keys: string[] = [];
+  for (const ev of journey.events) {
+    if (!ev.requestId || ev.mediaId !== mediaId) continue;
+    if (ev.key === "rephoto") keys.push(`rephoto:${ev.requestId}`);
+    if (ev.key === "clientSupply") keys.push(`client_supply:${ev.requestId}`);
+  }
+  return keys;
+}
+
 function verifyReopenSource(
   scope: Scope,
   journey: JourneyRow | undefined,
   sourceKind: unknown,
   sourceId: unknown,
   asOf: number,
-): { kind: "customer_media" | "returned" | "rephoto" | "client_supply"; id: string; at: number } | undefined {
+): { kind: "customer_media" | "returned" | "rephoto" | "client_supply"; id: string; at: number; sourceKeys: string[] } | undefined {
   if (typeof sourceKind !== "string" || typeof sourceId !== "string" || !sourceId.trim()) return undefined;
   if (sourceKind === "customer_media") {
     if (isConsumedIntakeMedia(journey, sourceId)) return undefined;
@@ -263,16 +283,17 @@ function verifyReopenSource(
           SELECT 1 FROM group_messages m, json_each(m.media_ids_json) AS ref
           WHERE m.room_id=g.room_id AND m.sender_role='customer' AND m.visibility='all'
             AND m.recalled_at IS NULL AND m.created_at <= ?
-            AND COALESCE(m.sender_stand_in, 'unknown') IN ('real', 'unknown')
+            AND m.sender_stand_in = 'real'
             AND ref.value=g.id
         )
     `).get(sourceId, scope.roomId, asOf) as { id: string; created_at: number } | undefined;
     if (!media || !Number.isSafeInteger(media.created_at) || media.created_at > asOf) return undefined;
-    return { kind: "customer_media", id: media.id, at: media.created_at };
+    const sourceKey = `customer_media:${media.id}`;
+    return { kind: "customer_media", id: media.id, at: media.created_at, sourceKeys: [sourceKey, ...linkedMediaEventKeys(journey, media.id)] };
   }
   if (sourceKind === "returned" || sourceKind === "rephoto" || sourceKind === "client_supply") {
     const ev = verifyReopenEvidence(scope, journey, [], sourceKind, sourceId, asOf);
-    return ev ? { kind: sourceKind, id: ev.id, at: ev.at } : undefined;
+    return ev ? { kind: sourceKind, id: ev.id, at: ev.at, sourceKeys: ev.sourceKeys } : undefined;
   }
   return undefined;
 }
@@ -380,10 +401,6 @@ export function recordExperienceMaterialReopenReceipt(
   const { consumedReopenEvidences } = replayCaseNeeds(scope, rows, now);
   const verifiedSource = verifyReopenSource(scope, journey, source.kind, source.id, now);
   if (!verifiedSource) return fail(404, "未找到同案有效的补件或退回来源证据");
-  const sourceKey = `${verifiedSource.kind}:${verifiedSource.id}`;
-  if (consumedReopenEvidences.has(sourceKey)) {
-    return fail(409, "该补件来源证据已用于重开记录，不能重复包装");
-  }
   const id = eventIdFor(scope, "material_reopen_receipt", requestId);
   const existing = rows.find(row => row.type === "v3-experience.material_reopen_receipt" && row.eventId === id);
   if (existing) {
@@ -395,6 +412,16 @@ export function recordExperienceMaterialReopenReceipt(
       ok: true as const, idempotent: true,
       evidenceKind: "supplement_receipt" as const, evidenceId: existing.eventId, at: existing.occurredAt,
     };
+  }
+  if (verifiedSource.sourceKeys.some(key => consumedReopenEvidences.has(key))) {
+    return fail(409, "该补件来源证据已用于重开记录，不能重复包装");
+  }
+  for (const row of rows) {
+    if (row.type !== "v3-experience.material_reopen_receipt") continue;
+    const verified = verifyReopenEvidence(scope, journey, rows, "supplement_receipt", row.eventId, now);
+    if (verified && verified.sourceKeys.some(key => verifiedSource.sourceKeys.includes(key))) {
+      return fail(409, "该补件来源证据已登记补件回执，请直接选用现有回执重开");
+    }
   }
   write(scope, "material_reopen_receipt", requestId, {
     batch: scope.batch, caseId: scope.caseId, roomId: scope.roomId, requestId,
@@ -510,14 +537,14 @@ function replayCaseNeeds(scope: Scope, rows: readonly DomainEvent[], asOf: numbe
       if (!ev || ev.at < meta.latestResolved.at) continue;
       if (ev.id === meta.latestResolved.credentialId) continue;
       const evKey = `${ev.kind}:${ev.id}`;
-      if (consumedReopenEvidences.has(evKey) || consumedReopenEvidences.has(ev.sourceKey)) continue;
+      if (consumedReopenEvidences.has(evKey) || ev.sourceKeys.some(key => consumedReopenEvidences.has(key))) continue;
       const applied = tracker.applyDisposition(
         scope.caseId, event.eventId, event.occurredAt, "reopened", "materials", payload.openedBy,
         JSON.stringify([event.occurredAt, "reopened", "materials", payload.openedBy, payload.resolvedId, evKey]),
       );
       if (!applied.ok || applied.status !== "applied") continue;
       consumedReopenEvidences.add(evKey);
-      consumedReopenEvidences.add(ev.sourceKey);
+      for (const key of ev.sourceKeys) consumedReopenEvidences.add(key);
       meta.lastTransitionAt = event.occurredAt;
       meta.latestResolved = null;
     }
@@ -631,7 +658,7 @@ export function reopenExperienceMaterialDemand(
   if (ev.at < meta.latestResolved.at) return fail(409, "重开证据早于原办结时点");
   if (ev.id === meta.latestResolved.credentialId) return fail(409, "重开证据必须不同于原办结凭证");
   const evKey = `${ev.kind}:${ev.id}`;
-  if (consumedReopenEvidences.has(evKey) || consumedReopenEvidences.has(ev.sourceKey)) {
+  if (consumedReopenEvidences.has(evKey) || ev.sourceKeys.some(key => consumedReopenEvidences.has(key))) {
     return fail(409, "该补件证据已用于重开记录");
   }
 
@@ -670,23 +697,28 @@ export function adjusterExperienceMaterials(roomId: string) {
 
   const reopenEvidences: Array<{ kind: MaterialReopenEvidenceKind; id: string; at: number }> = [];
   const receiptSourceKeys = new Set<string>();
+  const seenEvidenceKeys = new Set<string>();
+  for (const row of rows) {
+    if (row.type !== "v3-experience.material_reopen_receipt") continue;
+    const verified = verifyReopenEvidence(scope, journey, rows, "supplement_receipt", row.eventId, now);
+    if (!verified || verified.sourceKeys.some(key => consumedReopenEvidences.has(key) || receiptSourceKeys.has(key))) continue;
+    if (seenEvidenceKeys.has(`${verified.kind}:${verified.id}`)) continue;
+    reopenEvidences.push({ kind: verified.kind, id: verified.id, at: verified.at });
+    seenEvidenceKeys.add(`${verified.kind}:${verified.id}`);
+    for (const key of verified.sourceKeys) receiptSourceKeys.add(key);
+  }
   for (const ev of journey.events) {
     if (!ev.requestId) continue;
     const map = { returned: "returned", rephoto: "rephoto", clientSupply: "client_supply" } as const;
     if (!Object.hasOwn(map, ev.key)) continue;
     const kind = map[ev.key as keyof typeof map];
     const verified = verifyReopenEvidence(scope, journey, rows, kind, ev.requestId, now);
-    if (verified && !consumedReopenEvidences.has(`${verified.kind}:${verified.id}`) && !consumedReopenEvidences.has(verified.sourceKey)) {
-      reopenEvidences.push({ kind: verified.kind, id: verified.id, at: verified.at });
-    }
-  }
-  for (const row of rows) {
-    if (row.type !== "v3-experience.material_reopen_receipt") continue;
-    const verified = verifyReopenEvidence(scope, journey, rows, "supplement_receipt", row.eventId, now);
-    if (verified && !consumedReopenEvidences.has(`${verified.kind}:${verified.id}`) && !consumedReopenEvidences.has(verified.sourceKey)) {
-      reopenEvidences.push({ kind: verified.kind, id: verified.id, at: verified.at });
-      receiptSourceKeys.add(verified.sourceKey);
-    }
+    if (!verified) continue;
+    if (seenEvidenceKeys.has(`${verified.kind}:${verified.id}`)) continue;
+    if (verified.sourceKeys.some(key => consumedReopenEvidences.has(key) || receiptSourceKeys.has(key))) continue;
+    reopenEvidences.push({ kind: verified.kind, id: verified.id, at: verified.at });
+    seenEvidenceKeys.add(`${verified.kind}:${verified.id}`);
+    for (const key of verified.sourceKeys) receiptSourceKeys.add(key);
   }
 
   const mediaRows = getDb().prepare(`
@@ -699,9 +731,9 @@ export function adjusterExperienceMaterials(roomId: string) {
     const key = `customer_media:${row.id}`;
     if (consumedReopenEvidences.has(key) || receiptSourceKeys.has(key)) continue;
     const verified = verifyReopenSource(scope, journey, "customer_media", row.id, now);
-    if (verified && verified.kind === "customer_media") {
-      reopenSources.push({ kind: "customer_media", id: verified.id, at: verified.at });
-    }
+    if (!verified || verified.kind !== "customer_media") continue;
+    if (verified.sourceKeys.some(k => consumedReopenEvidences.has(k) || receiptSourceKeys.has(k))) continue;
+    reopenSources.push({ kind: "customer_media", id: verified.id, at: verified.at });
   }
 
   return {

@@ -893,6 +893,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
             method: "POST",
             json: { ...payload.receipt, requestId: entry.requestId },
           });
+          if (current !== generation) return;
           if (!receiptRes?.ok) throw new Error(receiptRes?.error || "补件回执登记失败");
           entry.receipt = receiptRes;
           receiptCreated = true;
@@ -905,9 +906,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
             evidenceId: entry.receipt.evidenceId,
           },
         });
+        if (current !== generation) return;
         if (!reopenRes?.ok) throw new Error(reopenRes?.error || "材料诉求重开失败");
         materialRequests.delete(retryKey);
         const reloaded = await reload();
+        if (current !== generation) return;
         announce(reloaded ? "已凭新证据重开材料诉求。" : "诉求已重开，但界面刷新失败，请手动刷新确认最新状态。");
         return;
       }
@@ -915,9 +918,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         ? { ...payload, requestId: entry.requestId }
         : payload;
       const result = await api(endpoint + "/actions", { method: "POST", json: body });
+      if (current !== generation) return;
       if (!result?.ok) throw new Error(result?.error || "材料核验操作失败");
       materialRequests.delete(retryKey);
       const reloaded = await reload();
+      if (current !== generation) return;
       if (reloaded) {
         const messages = {
           verifyMaterials: "已登记材料核验凭证。",
@@ -938,11 +943,14 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         return;
       }
       if (receiptCreated) {
-        materialRequests.delete(retryKey);
         const reloaded = await reload();
-        announce(reloaded
-          ? "补件回执已登记，但重开失败：" + error.message
-          : "补件回执已登记，但重开及刷新失败：" + error.message);
+        if (current !== generation) return;
+        if (reloaded) {
+          materialRequests.delete(retryKey);
+          announce("补件回执已登记，但重开失败：" + error.message);
+        } else {
+          announce("补件回执已登记，但重开及刷新失败：" + error.message + "；可再次点击继续重开。");
+        }
         return;
       }
       if (error.status >= 400 && error.status < 500) {

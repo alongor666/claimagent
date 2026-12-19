@@ -822,6 +822,17 @@ describe("逐条需求办结与重开（首期 materials）", () => {
     expect(recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
       kind: "customer_media", id: standInMedia.id,
     })).toMatchObject({ ok: false, status: 404 });
+
+    const unknownMedia = saveVerifiedSyntheticMedia({
+      roomId: id, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    appendMessage({
+      roomId: id, senderRole: "customer", senderName: "示例客户", body: "合成未标来源照",
+      mediaIds: [unknownMedia.id], senderStandIn: "unknown", createdAt: t0 + 350,
+    });
+    expect(recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: unknownMedia.id,
+    })).toMatchObject({ ok: false, status: 404 });
     expect(adjusterExperienceMaterials(id)!.demands[0].eligibleReopenSources).toEqual([]);
 
     // P1-a: 办结前上传的 oldMedia 在办结后（t0+400）包装为 supplement_receipt，必须拒绝重开
@@ -846,11 +857,16 @@ describe("逐条需求办结与重开（首期 materials）", () => {
       mediaIds: [freshMedia.id], senderStandIn: "real", createdAt: t0 + 500,
     });
     expect(adjusterExperienceMaterials(id)!.demands[0].eligibleReopenSources.map(s => s.id)).toEqual([freshMedia.id]);
-    const freshReceipt1 = recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+    const freshReceipt1ReqId = crypto.randomUUID();
+    const freshReceipt1 = recordExperienceMaterialReopenReceipt(id, freshReceipt1ReqId, {
       kind: "customer_media", id: freshMedia.id,
     });
     expect(freshReceipt1.ok).toBe(true);
     if (!freshReceipt1.ok) throw new Error("unexpected");
+    // 未消费期间同一来源换新 requestId 再次登记回执必须拒绝（409），避免重复创建回执
+    expect(recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: freshMedia.id,
+    })).toMatchObject({ ok: false, status: 409 });
     // 已有合法 supplement_receipt 后不再在 eligibleReopenSources 重复暴露，改在 eligibleReopenEvidences 暴露
     const projectedAfterReceipt = adjusterExperienceMaterials(id)!.demands[0];
     expect(projectedAfterReceipt.eligibleReopenSources).toEqual([]);
@@ -859,6 +875,10 @@ describe("逐条需求办结与重开（首期 materials）", () => {
       openedBy, resolvedId: res1.resolvedId,
       evidenceKind: freshReceipt1.evidenceKind, evidenceId: freshReceipt1.evidenceId,
     })).toMatchObject({ ok: true, idempotent: false, reopens: 1 });
+    // 已消费后按相同 requestId 重放回执请求保持幂等 200（先查 existing 再查 consumed）
+    expect(recordExperienceMaterialReopenReceipt(id, freshReceipt1ReqId, {
+      kind: "customer_media", id: freshMedia.id,
+    })).toMatchObject({ ok: true, idempotent: true, evidenceId: freshReceipt1.evidenceId });
 
     // 若同时存在另一条未办结材料诉求，已办结项的重开候选必须为空
     vi.setSystemTime(t0 + 520);
@@ -882,11 +902,48 @@ describe("逐条需求办结与重开（首期 materials）", () => {
     });
     appendMessage({
       roomId: idMulti, senderRole: "customer", senderName: "示例客户", body: "合成补充照片",
-      mediaIds: [mMedia.id], senderStandIn: "unknown", createdAt: t0 + 550,
+      mediaIds: [mMedia.id], senderStandIn: "real", createdAt: t0 + 550,
     });
     const mFirst = adjusterExperienceMaterials(idMulti)!.demands.find(d => d.openedBy === mOpen1)!;
     expect(mFirst.eligibleReopenEvidences).toEqual([]);
     expect(mFirst.eligibleReopenSources).toEqual([]);
+
+    // 跨通道互锁：rephoto 关联的 mediaId 不得同时暴露于 eligibleReopenSources 或在重开后二次包装 customer_media
+    const idCross = launch("05", batch);
+    act(idCross, "customer", "contacted");
+    act(idCross, "adjuster", "groupCreated");
+    act(idCross, "customer", "joined");
+    act(idCross, "adjuster", "firstReply", "我负责核实本案材料。");
+    advance(15_000, batch);
+    const gif = "data:image/gif;base64," + Buffer.from("GIF89a000000").toString("base64");
+    const tCross = Date.now();
+    vi.setSystemTime(tCross + 10);
+    act(idCross, "customer", "photo", undefined, { photo: gif });
+    vi.setSystemTime(tCross + 20);
+    talkInJourney(idCross, "customer", { text: "还要补传什么材料？", requestId: crypto.randomUUID() });
+    const cOpen = adjusterExperienceMaterials(idCross)!.demands[0].openedBy;
+    vi.setSystemTime(tCross + 30);
+    const cCheck1 = recordExperienceMaterialCheck(idCross, crypto.randomUUID(), 1);
+    if (!cCheck1.ok) throw new Error("unexpected");
+    const cRes1 = resolveExperienceMaterialDemand(idCross, {
+      openedBy: cOpen, credentialKind: "adjuster_material_check", credentialId: cCheck1.credentialId,
+    });
+    if (!cRes1.ok) throw new Error("unexpected");
+    vi.setSystemTime(tCross + 40);
+    const rephotoReq = crypto.randomUUID();
+    act(idCross, "customer", "rephoto", undefined, { requestId: rephotoReq, photo: gif });
+    const cJourney = getJourney(idCross)!;
+    const rephotoMediaId = cJourney.events.find(e => e.key === "rephoto" && e.requestId === rephotoReq)?.mediaId;
+    expect(rephotoMediaId).toBeTruthy();
+    const cProjBefore = adjusterExperienceMaterials(idCross)!.demands[0];
+    expect(cProjBefore.eligibleReopenEvidences.map(e => `${e.kind}:${e.id}`)).toEqual([`rephoto:${rephotoReq}`]);
+    expect(cProjBefore.eligibleReopenSources).toEqual([]);
+    expect(reopenExperienceMaterialDemand(idCross, {
+      openedBy: cOpen, resolvedId: cRes1.resolvedId, evidenceKind: "rephoto", evidenceId: rephotoReq,
+    })).toMatchObject({ ok: true, idempotent: false, reopens: 1 });
+    expect(recordExperienceMaterialReopenReceipt(idCross, crypto.randomUUID(), {
+      kind: "customer_media", id: rephotoMediaId,
+    })).toMatchObject({ ok: false, status: 409 });
 
     // P2-b: 已重开回到 open 后，重放旧的 (openedBy, check1) 必须报 409 状态冲突，不得返回 ok: true
     expect(resolveExperienceMaterialDemand(id, {

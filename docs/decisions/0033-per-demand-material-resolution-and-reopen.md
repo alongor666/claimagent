@@ -44,7 +44,7 @@ status: accepted
 
 ## 后果
 
-- **影响范围**：`src/learning/customer-needs.ts`、`src/group/v3-experience-evidence.ts`、`src/group/journey.ts`、`src/group/router.ts`、`src/group/v3-manager.ts`、`web/chat/manager-live.js`，以及对应单测、集成测试与浏览器验收脚本。
+- **影响范围**：`src/learning/customer-needs.ts`、`src/group/v3-experience-evidence.ts`、`src/group/journey.ts`、`src/group/router.ts`、`src/group/v3-manager.ts`、`web/chat/manager-live.js`、`web/chat/mobile.js`、`web/chat/work-orders.js`、`scripts/v3-fixture.mjs`，以及对应单测、集成测试与浏览器验收脚本。
 - **扩展约束**：后续若扩展到查勘、定损、赔付或回访诉求办结，须新增或修订决策记录并单独明确各自的可核验凭证来源。
 
 ## 回滚

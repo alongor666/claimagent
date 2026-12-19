@@ -85,6 +85,7 @@ type Event = {
   simulatedAt: number;
   public: boolean;
   requestId?: string;
+  mediaId?: string;
   workOffset?: number;
   round?: number;
 };
@@ -537,8 +538,8 @@ function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: stri
   const run = getJourney(room.id);
   if (role === "customer") {
     const { message } = appendMessage({ roomId: room.id, senderRole: role, senderName: room.customerName,
-      body, clientTxnId: requestId, mediaIds, senderStandIn: run?.stopAfterIntakeConfirmation === undefined ? undefined
-        : source === "客户代演" ? "customer_stand_in" : "real" });
+      body, clientTxnId: requestId, mediaIds,
+      senderStandIn: source === "客户代演" || run?.standIn === "customer" ? "customer_stand_in" : "real" });
     return { ok: true, messageId: message.id };
   }
   if (role === "adjuster" && run?.stopAfterIntakeConfirmation !== undefined && isConcreteRepairRecommendation(body)) {
@@ -597,17 +598,29 @@ function makeBill(scenario: Scenario) {
   return { items, total: items.reduce((sum, item) => sum + item.amount - item.deduction, 0) };
 }
 
-function addPhoto(room: GroupRoomRecord, data: unknown, label: string, source?: Simulation) {
+function addPhoto(room: GroupRoomRecord, data: unknown, label: string, source?: Simulation): string | undefined {
   // 代演只记合成资料提交事件，不伪造用户媒体或外部上传回执。
   if (source === "客户代演") {
     post(room, "customer", label + "（合成资料示意）", undefined, undefined, source);
-    return;
+    return undefined;
   }
   if (typeof data !== "string" || data.length > 850_000 || !data.startsWith("data:image/")) {
     return reject(400, "请在演练页面生成并发送合成照片");
   }
   const image = saveMedia({ roomId: room.id, uploaderRole: "customer", buffer: Buffer.from(data.split(",")[1] ?? "", "base64") });
   post(room, "customer", label, undefined, [image.id], source);
+  return image.id;
+}
+
+function attachEventMedia(run: Journey, key: EventKey, requestId: string | undefined, mediaId: string | undefined) {
+  if (!mediaId) return;
+  for (let i = run.events.length - 1; i >= 0; i--) {
+    const entry = run.events[i];
+    if (entry.key === key && (!requestId || entry.requestId === requestId)) {
+      entry.mediaId = mediaId;
+      break;
+    }
+  }
 }
 
 function saveIntakePhoto(room: GroupRoomRecord, sampleId: "panorama" | "clear" | "glare", source?: Simulation): IntakePhoto {
@@ -954,7 +967,7 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         }
         break;
       case "clientSupply":
-        addPhoto(room, input.photo, mark + "已提交合成现场补充照片", source);
+        attachEventMedia(run, "clientSupply", requestId, addPhoto(room, input.photo, mark + "已提交合成现场补充照片", source));
         break;
       case "photoConfirmed":
         if (run.stopAfterIntakeConfirmation !== undefined) {
@@ -980,11 +993,13 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         break;
       case "rephoto":
         if (run.stopAfterIntakeConfirmation !== undefined && run.intakeMaterials) {
-          run.intakeMaterials.closeup = { ...saveIntakePhoto(room, "clear", source), clear: true };
+          const intakePhoto = saveIntakePhoto(room, "clear", source);
+          run.intakeMaterials.closeup = { ...intakePhoto, clear: true };
+          attachEventMedia(run, "rephoto", requestId, intakePhoto.mediaId);
           if (room.agentMode === "active") post(room, "agent", "已收到清晰近照，原现场全景会保留。");
           break;
         }
-        addPhoto(room, input.photo, mark + "已补一张合成清晰近照", source);
+        attachEventMedia(run, "rephoto", requestId, addPhoto(room, input.photo, mark + "已补一张合成清晰近照", source));
         if (room.agentMode === "active") post(room, "agent", "已收到这张补拍近照，交查勘员核对。");
         break;
       case "human":

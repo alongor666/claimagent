@@ -599,6 +599,7 @@ export function createGroupRouter(
     }
 
     // 客户发言：始终对群内可见，并交由理赔 Agent 判断 L1/L2/L3 响应
+    const journeyRun = getJourney(room.id);
     const { message, deduplicated } = appendMessage({
       roomId: room.id,
       clientTxnId,
@@ -609,6 +610,7 @@ export function createGroupRouter(
       body: text,
       replyToId,
       mediaIds,
+      ...(journeyRun ? { senderStandIn: journeyRun.standIn === "customer" ? "customer_stand_in" : "real" } : {}),
     });
     if (!deduplicated && text) {
       realtime.notifyRoom(room.id);
@@ -703,6 +705,7 @@ export function createGroupRouter(
         });
         if (!survey) return { id: saved.id, mimeType: saved.mimeType };
 
+        const journeyRun = getJourney(room.id);
         const { message } = appendMessage({
           roomId: room.id,
           clientTxnId: txn,
@@ -711,6 +714,7 @@ export function createGroupRouter(
           kind: "image",
           body: caption || "已上传合成查勘照片",
           mediaIds: [saved.id],
+          ...(journeyRun ? { senderStandIn: journeyRun.standIn === "customer" ? "customer_stand_in" : "real" } : {}),
         });
         handleCustomerPhotoSurvey(room.id, photoMeta, saved.id);
         return { id: saved.id, mimeType: saved.mimeType, message };

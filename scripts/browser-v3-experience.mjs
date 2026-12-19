@@ -115,7 +115,7 @@ try {
   });
   await adjPageA.getByLabel("核验材料项数").selectOption("2");
   await adjPageA.getByRole("button", { name: "登记材料核验凭证", exact: true }).click();
-  await adjPageA.getByText(/Failed to fetch|网络|失败/).first().waitFor({ timeout: 5000 }).catch(() => {});
+  await adjPageA.waitForFunction(() => Boolean(document.body.innerText.match(/Failed to fetch|网络|失败/) || document.getElementById("toast")?.textContent?.trim()), undefined, { timeout: 5000 });
   await adjPageA.waitForTimeout(150);
   await adjPageA.getByRole("button", { name: "登记材料核验凭证", exact: true }).click();
   await adjPageA.getByRole("button", { name: "办结此材料诉求", exact: true }).waitFor({ timeout: 6000 });

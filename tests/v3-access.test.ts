@@ -1965,7 +1965,7 @@ describe("V3 多席位成员模型与权限隔离", () => {
       });
       group.appendMessage({
         roomId: room04, senderRole: "customer", senderName: "示例客户", body: "合成补件照",
-        mediaIds: [m.id], senderStandIn: "unknown", createdAt: Date.now(),
+        mediaIds: [m.id], senderStandIn: "real", createdAt: Date.now(),
       });
       return m;
     };
@@ -2050,7 +2050,7 @@ describe("V3 多席位成员模型与权限隔离", () => {
         }
         // 模拟持有效平台 cookie 且未吊销的会话失去成员资格（直接移除 member 行但保留 token）：四动作全部 403 零写入
         const { token: a8BeforeDrop } = await call("a08", `v3/rooms/${room04}/session`, { body: {} });
-        const a8Hash = createHash("sha256").update(a8BeforeDrop ? "a08" : "").digest("hex");
+        const a8Hash = createHash("sha256").update("a08").digest("hex");
         appStore.getDb().prepare("DELETE FROM group_v3_room_members WHERE room_id=? AND role='adjuster' AND actor=?").run(room04, a8Hash);
         for (const payload of [
           { action: "verifyMaterials", materialsCount: 1 },
