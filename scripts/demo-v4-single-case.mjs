@@ -386,7 +386,7 @@ async function probeRemoteRole(context, chatBase, role, session, experienceCooki
     const res = await context.request.get(chatBase + "api/v4/live-stage/sessions", { maxRedirects: 0 });
     if (res.status() !== 200) return { ok: false, status: res.status() };
     const data = await res.json();
-    const matched = Array.isArray(data.sessions) && data.sessions.some(item => item.session === session);
+    const matched = Array.isArray(data.sessions) && data.sessions.some(item => (item.id ?? item.session) === session);
     return matched ? { ok: true, status: 200, data } : { ok: false, status: 403, reason: `未在超管会话列表中找到 ${session}` };
   }
   const res = await context.request.get(chatBase + "api/v3/rooms", { maxRedirects: 0 });
