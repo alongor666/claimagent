@@ -37,7 +37,8 @@
 | [0028](0028-managed-production-drift-gate.md) | 生产漂移门禁的自动触发与发布联验 | accepted |
 | [0029](0029-owner-only-agent-policy.md) | 所有者本人审批与手动合并代理规则，有限取代 0015 相应授权 | accepted |
 | [0030](0030-owner-manual-merge-handoff.md) | 所有者本人合并的可信交接与影子验证 | proposed |
-| [0031](0031-v3-multi-seat-membership.md) | 分组演练多席位成员模型与跨包权限边界 | accepted |
+| [0031](0031-decouple-production-drift-from-pr-gate.md) | 将生产漂移检查从 PR 合并必需门禁解耦至运维与发布侧（取代 0006、0028 主干 PR 门禁条款） | accepted |
+| [0032](0032-v3-multi-seat-membership.md) | 分组演练多席位成员模型与跨包权限边界 | accepted |
 
 ## 规则
 
