@@ -13,8 +13,11 @@ export function advisorScriptDesk(roomId: string, seat: string, batch: string | 
       const now = Date.now();
       const policy = enforceScriptPolicy(batch, readScriptPolicy(batch, now), now);
       if (!policy) return undefined;
-      const room = getDb().prepare("SELECT pack_id FROM group_v3_rooms WHERE batch=? AND room_id=? AND adjuster=? AND active=1")
-        .get(batch, roomId, seat);
+      const room = getDb().prepare(`SELECT v.pack_id FROM group_v3_rooms v
+        WHERE v.batch=? AND v.room_id=? AND v.active=1 AND (v.adjuster=?
+          OR EXISTS (SELECT 1 FROM group_v3_room_members m
+            WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
+        .get(batch, roomId, seat, seat);
       return policy.cases.find(row => row.id === room?.pack_id && row.seat === seat)?.id;
     });
   } catch {

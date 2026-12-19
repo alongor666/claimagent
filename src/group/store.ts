@@ -161,6 +161,13 @@ export function initGroupStore(dbInput?: DatabaseSync): void {
       UNIQUE (batch, pack_id)
     );
 
+    CREATE TABLE IF NOT EXISTS group_v3_room_members (
+      room_id TEXT NOT NULL REFERENCES group_v3_rooms(room_id),
+      role TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      PRIMARY KEY (room_id, role, actor)
+    );
+
     CREATE TABLE IF NOT EXISTS group_v3_ratings (
       room_id TEXT PRIMARY KEY REFERENCES group_rooms(id),
       scores TEXT NOT NULL,
