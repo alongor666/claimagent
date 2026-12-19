@@ -247,7 +247,8 @@ claimagent/
 │   ├── 06-roadmap.md              # 三阶段路线与组织编队
 │   ├── 07-demo.md                 # 可交互 Demo 剧本与双屏设计
 │   ├── 08-sanitization.md         # 开源脱敏策略与扫描门禁
-│   └── 09-collaboration-and-delivery.md  # 人 + Agent 的协作与交付模型
+│   ├── 09-collaboration-and-delivery.md  # 人 + Agent 的协作与交付模型
+│   └── dev-topology.md            # 抽象节点角色、发布流与研发/运维双轨边界
 ├── scripts/
 │   └── check-sanitization.py      # 提交前脱敏扫描门禁
 └── .github/workflows/
