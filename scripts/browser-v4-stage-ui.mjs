@@ -47,7 +47,7 @@ try {
   await manager.context().addCookies([{ name: "demoSeat", value: "manager", url: app.base }]);
   await manager.goto(app.base + "manager.html");
   await manager.getByText("授权案件 · 实时更新").waitFor();
-  assert.equal((await manager.locator("main").boundingBox()).width, 430);
+  assert.ok(Math.abs((await manager.locator("main").boundingBox()).width - (1440 - 120) / 3) <= 1);
   await manager.getByLabel("选择合成案件").selectOption("05");
   await manager.locator("#board-content").getByText("05 组合成演练", { exact: false }).waitFor();
   for (const label of ["案件总览", "客户留痕", "岗位留痕"]) {
@@ -123,9 +123,16 @@ try {
   await stage.waitForFunction(() => !document.querySelector(".claim-live-toolbar button").disabled);
   await confirm.click();
   await grid.waitFor();
+  const toggle = stage.locator(".claim-live-toggle");
+  const chrome = stage.locator(".claim-live-chrome");
+  assert.equal(await chrome.isVisible(), false);
+  assert.equal(await toggle.isVisible(), true);
   const panes = ["customer", "desk", "manager"].map(role => grid.locator("[data-pane='" + role + "']"));
   const boxes = await Promise.all(panes.map(pane => pane.boundingBox()));
-  for (const box of boxes) assert.ok(Math.abs(box.width / box.height - 78 / 163.4) < .004, JSON.stringify(box));
+  for (const box of boxes) {
+    assert.ok(Math.abs(box.width - (1600 - 120) / 3) <= 1, JSON.stringify(box));
+    assert.ok(Math.abs(box.height - (1000 - 60)) <= 1, JSON.stringify(box));
+  }
   assert.ok(boxes[1].x > boxes[0].x + boxes[0].width);
   assert.ok(boxes[2].x > boxes[1].x + boxes[1].width);
   for (const pane of panes.slice(0, 2)) await pane.getByText("合成说明 02 第 1 轮").waitFor();
@@ -157,11 +164,19 @@ try {
   await panes[0].getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(await panes[0].getByRole("button", { name: "查看已核验的合成影像" }).count(), 0);
 
+  await toggle.click();
+  assert.equal(await chrome.isVisible(), true);
+  await stage.keyboard.press("Escape");
+  assert.equal(await chrome.isVisible(), false);
+  await toggle.click();
   await choosePack.selectOption("03");
   await grid.waitFor({ state: "hidden" });
+  assert.equal(await chrome.isVisible(), true);
   assert.equal(await stage.getByText("合成说明 02 第 2 轮").count(), 0);
   await confirm.click();
   await panes[0].getByText("合成说明 03 第 2 轮").waitFor();
+  assert.equal(await chrome.isVisible(), false);
+  await toggle.click();
   await chooseSession.selectOption("past-rehearsal");
   await grid.waitFor({ state: "hidden" });
   await confirm.click();
