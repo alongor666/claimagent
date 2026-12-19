@@ -35,7 +35,7 @@
       color: var(--text);
       font-family: var(--font);
       font-size: 14px;
-      line-height: 1.55;
+      line-height: 1.5;
       -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
     }
@@ -46,7 +46,6 @@
       outline-offset: 2px;
     }
 
-    /* ===== 固定极简顶栏（56px） ===== */
     .topbar {
       position: sticky;
       top: 0;
@@ -58,14 +57,14 @@
       border-bottom: 1px solid var(--border);
     }
     .topbar-inner {
-      max-width: 1240px;
+      max-width: 1260px;
       height: var(--topbar-h);
       margin: 0 auto;
       padding: 0 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 12px;
     }
     .brand {
       display: flex;
@@ -100,7 +99,7 @@
       color: var(--muted);
       font-size: 12.5px;
       font-weight: 600;
-      padding: 6px 11px;
+      padding: 6px 10px;
       border-radius: 8px;
       white-space: nowrap;
     }
@@ -117,46 +116,29 @@
     .pill {
       display: inline-flex;
       align-items: center;
-      padding: 3px 9px;
+      padding: 2px 8px;
       border-radius: 999px;
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 600;
       border: 1px solid var(--border);
       background: var(--surface-subtle);
       color: var(--muted);
       white-space: nowrap;
     }
-    .pill.ink {
-      background: var(--ink);
-      border-color: var(--ink);
-      color: #FFFFFF;
-    }
-    .nav-link {
-      font-size: 12px;
-      color: var(--muted);
-      padding: 5px 8px;
-      border-radius: 6px;
-    }
+    .pill.ink { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
+    .nav-link { font-size: 12px; color: var(--muted); padding: 5px 8px; border-radius: 6px; }
     .nav-link:hover { background: var(--surface-subtle); color: var(--ink); }
 
-    /* ===== 主容器 ===== */
     .shell {
-      max-width: 1240px;
+      max-width: 1260px;
       margin: 0 auto;
-      padding: 24px 20px 32px;
+      padding: 18px 20px 24px;
       display: grid;
-      gap: 20px;
-    }
-    .hero {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
       gap: 16px;
-      flex-wrap: wrap;
     }
     .hero h1 {
       margin: 0;
-      font-size: clamp(24px, 2.8vw, 32px);
+      font-size: clamp(22px, 2.5vw, 29px);
       line-height: 1.24;
       font-weight: 800;
       color: var(--ink);
@@ -164,65 +146,44 @@
       text-wrap: balance;
     }
     .hero p {
-      margin: 6px 0 0;
-      font-size: 14px;
+      margin: 5px 0 0;
+      font-size: 13.5px;
       color: var(--muted);
       text-wrap: balance;
     }
 
-    .group { display: grid; gap: 10px; }
+    .group { display: grid; gap: 9px; }
     .group-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-wrap: wrap;
     }
-    .group-head h2 {
-      margin: 0;
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--muted);
-      letter-spacing: 0.01em;
-    }
-    .group-head span {
-      font-size: 12px;
-      color: var(--faint);
-    }
+    .group-head h2 { margin: 0; font-size: 13px; font-weight: 700; color: var(--ink); }
+    .group-head span { font-size: 12px; color: var(--muted); }
 
-    /* ===== 第 1/2 站：核心双大卡 ===== */
+    /* 第 1 站：看整体（双大卡） */
     .featured-grid {
       display: grid;
-      grid-template-columns: 1.15fr 1fr;
-      gap: 14px;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 12px;
     }
     .feat-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 22px 24px;
+      padding: 18px 20px;
       box-shadow: var(--shadow-sm);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
     }
-    .feat-card.primary-card {
-      border: 1.5px solid var(--ink);
-    }
+    .feat-card.primary-card { border: 1.5px solid var(--ink); }
     .feat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .feat-card h3 {
-      margin: 10px 0 6px;
-      font-size: 20px;
-      font-weight: 800;
-      color: var(--ink);
-      letter-spacing: -0.015em;
-    }
-    .feat-card p {
-      margin: 0;
-      font-size: 13.5px;
-      color: var(--text);
-      line-height: 1.6;
-    }
+    .feat-card h3 { margin: 8px 0 5px; font-size: 18px; font-weight: 800; color: var(--ink); }
+    .feat-card p { margin: 0; font-size: 13px; color: var(--text); line-height: 1.55; }
     .feat-actions {
       display: flex;
       align-items: center;
@@ -238,22 +199,40 @@
       border: 1px solid var(--border-strong);
       background: var(--surface);
       color: var(--ink);
-      border-radius: 9px;
-      padding: 9px 16px;
-      font-size: 13.5px;
+      border-radius: 8px;
+      padding: 8px 15px;
+      font-size: 13px;
       font-weight: 600;
       white-space: nowrap;
     }
     .btn:hover { background: var(--surface-subtle); border-color: var(--ink); }
-    .btn-primary {
-      background: var(--ink);
-      border-color: var(--ink);
-      color: #FFFFFF;
-    }
+    .btn-primary { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
     .btn-primary:hover { background: var(--ink-soft); border-color: var(--ink-soft); }
     .feat-hint { font-size: 12px; color: var(--muted); }
 
-    /* ===== 第 3 站：4 张亲手体验卡 ===== */
+    /* 第 2 站：拆局部（3 列） */
+    .parts-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .part-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .part-card:hover { border-color: var(--ink); background: var(--surface-hover); }
+    .part-card strong { display: block; font-size: 14px; color: var(--ink); }
+    .part-card span { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
+    .arrow { font-size: 14px; font-weight: 700; color: var(--ink); flex: none; }
+
+    /* 第 3 站：去体验（4 列） */
     .exp-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -263,103 +242,108 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 16px 17px;
+      padding: 14px 15px;
       box-shadow: var(--shadow-xs);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       min-width: 0;
     }
     .entry-card:hover { border-color: var(--ink); background: var(--surface-hover); }
-    .entry-card h3 {
-      margin: 8px 0 4px;
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--ink);
-    }
-    .entry-card p {
-      margin: 0;
-      font-size: 12.5px;
-      color: var(--muted);
-      line-height: 1.55;
-    }
+    .entry-card h3 { margin: 7px 0 3px; font-size: 14.5px; font-weight: 700; color: var(--ink); }
+    .entry-card p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
     .entry-links {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      padding-top: 10px;
+      gap: 5px;
+      padding-top: 9px;
       border-top: 1px solid var(--surface-subtle);
     }
     .entry-main {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       color: var(--ink);
     }
-    .entry-main:hover { text-decoration: underline; text-underline-offset: 3px; }
-    .entry-sub-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px 10px;
-    }
-    .entry-sub {
-      font-size: 12px;
-      color: var(--muted);
-    }
+    .entry-main:hover { text-decoration: underline; text-underline-offset: 2px; }
+    .entry-sub-row { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+    .entry-sub { font-size: 11.5px; color: var(--muted); }
     .entry-sub:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 
-    /* ===== 第 4 站：协作工具条 ===== */
+    /* 第 4 站：验收与协作（4 列紧凑条） */
     .tools-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
     }
     .tool-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
-      padding: 13px 15px;
+      padding: 12px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
     .tool-card:hover { border-color: var(--ink); background: var(--surface-hover); }
-    .tool-card strong { display: block; font-size: 13.5px; color: var(--ink); }
-    .tool-card span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
-    .tool-arrow { font-size: 14px; font-weight: 700; color: var(--ink); flex: none; }
+    .tool-card strong { display: block; font-size: 13px; color: var(--ink); }
+    .tool-card span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+
+    a[aria-disabled="true"] {
+      color: var(--faint);
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .offline-badge {
+      display: inline-block;
+      margin-left: 5px;
+      padding: 0 5px;
+      font-size: 10px;
+      font-weight: 600;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--muted);
+      vertical-align: middle;
+    }
+    .offline-banner {
+      padding: 8px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      font-size: 12px;
+      color: var(--text);
+    }
 
     footer {
-      max-width: 1240px;
+      max-width: 1260px;
       margin: 0 auto;
-      padding: 0 20px 28px;
+      padding: 12px 20px 24px;
       border-top: 1px solid var(--border);
-      padding-top: 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--muted);
     }
 
     @media (max-width: 1080px) {
       .brand span { display: none; }
-      .featured-grid { grid-template-columns: 1fr; }
-      .exp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .tools-grid { grid-template-columns: 1fr; }
+      .featured-grid, .parts-grid { grid-template-columns: 1fr; }
+      .exp-grid, .tools-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     @media (max-width: 720px) {
       .topbar-inner { height: auto; padding: 8px 14px; flex-wrap: wrap; gap: 6px; }
       .filter-nav { order: 3; width: 100%; }
-      .shell { padding: 16px 14px 24px; gap: 16px; }
-      .exp-grid { grid-template-columns: 1fr; }
-      .feat-card { padding: 18px; }
+      .shell { padding: 14px; gap: 14px; }
+      .exp-grid, .tools-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -377,84 +361,129 @@
         <span>项目总导航</span>
       </div>
 
-      <nav class="filter-nav" aria-label="按目的筛选入口">
-        <button type="button" class="filter-tab active" data-filter="all">全部入口</button>
-        <button type="button" class="filter-tab" data-filter="understand">1. 先看懂与看进度</button>
-        <button type="button" class="filter-tab" data-filter="experience">2. 亲手体验演练</button>
-        <button type="button" class="filter-tab" data-filter="collab">3. 协作工具</button>
+      <nav class="filter-nav" aria-label="按认知顺序筛选入口">
+        <button type="button" class="filter-tab active" data-filter="all" aria-pressed="true">全部入口</button>
+        <button type="button" class="filter-tab" data-filter="whole" aria-pressed="false">1. 看整体</button>
+        <button type="button" class="filter-tab" data-filter="parts" aria-pressed="false">2. 拆局部</button>
+        <button type="button" class="filter-tab" data-filter="experience" aria-pressed="false">3. 去体验</button>
+        <button type="button" class="filter-tab" data-filter="collab" aria-pressed="false">4. 验收与协作</button>
       </nav>
 
       <div class="topbar-right">
-        <span class="pill">示例与合成演练</span>
+        <span class="pill" id="env-pill">示例与合成演练</span>
         <a class="nav-link" href="../portal/" data-portal hidden>协作门户</a>
       </div>
     </div>
   </header>
 
   <main class="shell">
+    <div id="offline-banner" class="offline-banner" hidden>
+      当前为本地离线三件套预览：点击「整体全貌」「拆看局部」「互动模拟」「项目动态」「验收单」均可在本地直达；标有「需联网登录」的演练与协作页须通过线上平台访问。
+    </div>
+
     <section class="hero">
-      <div>
-        <h1>不确定从哪看起？按 1 → 2 → 3 → 4 顺着点就行</h1>
-        <p>车险理赔数字客服合成演练总入口。第一次了解先点第 1 张卡片，不需要懂任何项目背景。</p>
-      </div>
+      <h1>先看整体，再拆局部，最后亲手体验</h1>
+      <p>所有人通用的车险理赔数字客服总入口：不用懂任何背景，从第 1 站顺着往下看即可。</p>
     </section>
 
-    <!-- 第 1 站 & 第 2 站：30 秒看懂 + 项目动态 -->
-    <section class="group" data-group="understand" aria-label="先看懂与看进度">
+    <!-- 第 1 站：看整体 -->
+    <section class="group" data-group="whole" aria-label="先看整体">
       <div class="group-head">
-        <h2>第 1–2 站 · 先看懂项目，再看最新进度</h2>
-        <span>适合领导、评委与首次了解的同事</span>
+        <h2>第 1 站 · 先看整体（所有人的共同起点）</h2>
+        <span>先建立全局地图，再按需深入自己关心的部分</span>
       </div>
       <div class="featured-grid">
         <article class="feat-card primary-card">
           <div>
             <div class="feat-top">
-              <span class="pill ink">第 1 站 · 首次访问首选</span>
-              <span class="pill">5 屏傻瓜式导览</span>
+              <span class="pill ink">首选起点 · 30 秒看懂</span>
+              <span class="pill">5 屏引导导览</span>
             </div>
-            <h3>30 秒看懂三端全流程</h3>
-            <p>零技术名词开场。一步步亲手体验客户手机端、专属理赔顾问与管理员如何配合办结一笔车险理赔，含安全护栏与验收清单。</p>
+            <h3>业务全貌：三个角色如何协同办案</h3>
+            <p>一句话看懂项目目标与客户、专属顾问、管理员的整体分工，再按「整体 → 局部 → 体验」逐屏推进。</p>
           </div>
           <div class="feat-actions">
-            <a class="btn btn-primary" href="../status/lifecycle.html" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html">开始 30 秒导览 →</a>
-            <span class="feat-hint">不知道点什么时，直接点这个</span>
+            <a class="btn btn-primary" href="../status/lifecycle.html#screen=overview" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=overview">从整体全貌开始 →</a>
+            <span class="feat-hint">所有人第一次访问都建议先看这页</span>
           </div>
         </article>
 
         <article class="feat-card">
           <div>
             <div class="feat-top">
-              <span class="pill">第 2 站 · 阶段与公告</span>
-              <span class="pill">4 屏自动同步</span>
+              <span class="pill">项目进度总览</span>
+              <span class="pill">4 屏动态看板</span>
             </div>
-            <h3>一眼看懂项目动态</h3>
-            <p>直观查看项目当前做到哪一阶段、7 个里程碑产出清单、最新动态公告以及接下来的重点收口事项。</p>
+            <h3>项目动态：当前做到哪一阶段</h3>
+            <p>一眼看清项目整体进度、7 个项目阶段的完成状态、最新公告以及接下来的重点收口安排。</p>
           </div>
           <div class="feat-actions">
-            <a class="btn" href="../status/" data-offline-href="./ClaimAgent-项目动态.html">查看项目动态 →</a>
-            <span class="feat-hint">自动同步最新快照</span>
+            <a class="btn" href="../status/#screen=overview" data-offline-href="./ClaimAgent-项目动态.html#screen=overview">查看项目整体进度 →</a>
+            <span class="feat-hint">与 6 个理赔业务环节区分展示</span>
           </div>
         </article>
       </div>
     </section>
 
-    <!-- 第 3 站：亲手体验演练 -->
-    <section class="group" data-group="experience" aria-label="亲手体验演练">
+    <!-- 第 2 站：拆局部 -->
+    <section class="group" data-group="parts" aria-label="再拆局部">
       <div class="group-head">
-        <h2>第 3 站 · 亲手体验真实演练系统</h2>
-        <span>均使用合成案件，需先登录既有平台账号</span>
+        <h2>第 2 站 · 再拆局部（按模块看结构、边界与产出）</h2>
+        <span>直达拆解页：6 个理赔业务环节 vs 7 个项目交付阶段</span>
+      </div>
+      <div class="parts-grid">
+        <a class="part-card" href="../status/lifecycle.html#screen=parts" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=parts">
+          <div>
+            <strong>6 个理赔环节与 AI/人工边界</strong>
+            <span>三条安全护栏 + 六环节 × 三角色明细，看清谁能拍板</span>
+          </div>
+          <span class="arrow">→</span>
+        </a>
+        <a class="part-card" href="../status/#screen=phases" data-offline-href="./ClaimAgent-项目动态.html#screen=phases">
+          <div>
+            <strong>7 个项目阶段里程碑产出</strong>
+            <span>按第 1 到第 7 阶段逐一查看历史交付与当前封板内容</span>
+          </div>
+          <span class="arrow">→</span>
+        </a>
+        <a class="part-card" href="../status/#screen=updates" data-offline-href="./ClaimAgent-项目动态.html#screen=updates">
+          <div>
+            <strong>最新动态公告与下一步计划</strong>
+            <span>按标签筛选近期项目更新，并核对接下来三项收口动作</span>
+          </div>
+          <span class="arrow">→</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- 第 3 站：亲手体验 -->
+    <section class="group" data-group="experience" aria-label="亲手体验">
+      <div class="group-head">
+        <h2>第 3 站 · 亲手体验（先模拟演播，再进真实合成演练）</h2>
+        <span>互动模拟本页可点；真实演练系统需登录既有平台账号</span>
       </div>
       <div class="exp-grid">
         <article class="entry-card">
           <div>
-            <span class="pill">正式汇报</span>
-            <h3>V4 正式路演</h3>
-            <p>18:16 原速讲演衔接三端同案实操大屏，适合会议室完整展示。</p>
+            <span class="pill ink">免登录模拟</span>
+            <h3>三端联动互动演播</h3>
+            <p>按 01→06 亲手点建议卡、勾五项核验、看反光补拍与模拟清屏。</p>
           </div>
           <div class="entry-links">
-            <a class="entry-main" href="../chat/v4-show.html"><span>打开 V4 正式路演</span><span>→</span></a>
+            <a class="entry-main" href="../status/lifecycle.html#screen=experience" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=experience"><span>进入 6 步互动模拟</span><span>→</span></a>
+          </div>
+        </article>
+
+        <article class="entry-card">
+          <div>
+            <span class="pill">正式路演</span>
+            <h3>V4 正式路演与演练中心</h3>
+            <p>18:16 原速讲演衔接三端实操大屏，或进入演练中心选入口。</p>
+          </div>
+          <div class="entry-links">
+            <a class="entry-main" href="../chat/v4-show.html" data-online-only="true"><span>打开 V4 正式路演</span><span>→</span></a>
             <div class="entry-sub-row">
-              <a class="entry-sub" href="../chat/">理赔演练中心</a>
+              <a class="entry-sub" href="../chat/" data-online-only="true">理赔演练中心</a>
             </div>
           </div>
         </article>
@@ -462,74 +491,69 @@
         <article class="entry-card">
           <div>
             <span class="pill">客户 / 顾问</span>
-            <h3>我的服务群</h3>
-            <p>客户手机端与专属理赔顾问共用唯一办理入口，支持报案、补拍与核验。</p>
+            <h3>我的服务群（唯一办理端）</h3>
+            <p>客户手机端与专属顾问共用办理入口，支持报案、补拍与核验。</p>
           </div>
           <div class="entry-links">
-            <a class="entry-main" href="../chat/v3.html"><span>进入办理端</span><span>→</span></a>
+            <a class="entry-main" href="../chat/v3.html" data-online-only="true"><span>进入办理端</span><span>→</span></a>
             <div class="entry-sub-row">
-              <a class="entry-sub" href="../chat/v3-show.html">V3 十分钟快讲版</a>
+              <a class="entry-sub" href="../chat/v3-show.html" data-online-only="true">V3 十分钟快讲版</a>
             </div>
           </div>
         </article>
 
         <article class="entry-card">
           <div>
-            <span class="pill">只读观察</span>
-            <h3>三端同案镜像</h3>
-            <p>大屏同屏核对客户、顾问与管理端实时回执，可切换查看九项复盘。</p>
+            <span class="pill">观察 / 管理</span>
+            <h3>三端镜像与管理工作台</h3>
+            <p>同屏核对三方回执、看九项复盘、管十组案件指标与整改话术。</p>
           </div>
           <div class="entry-links">
-            <a class="entry-main" href="../chat/v4-live-stage.html"><span>打开三端镜像</span><span>→</span></a>
+            <a class="entry-main" href="../chat/v4-live-stage.html" data-online-only="true"><span>打开三端同案镜像</span><span>→</span></a>
             <div class="entry-sub-row">
-              <a class="entry-sub" href="../chat/v5-show.html">V5 同案观察与复盘</a>
-            </div>
-          </div>
-        </article>
-
-        <article class="entry-card">
-          <div>
-            <span class="pill">管理与复盘</span>
-            <h3>管理看板与工作台</h3>
-            <p>查看十组演练案件指标、逐条需求办结重开、发起整改指派与话术核验。</p>
-          </div>
-          <div class="entry-links">
-            <a class="entry-main" href="../chat/manager.html"><span>打开实时管理看板</span><span>→</span></a>
-            <div class="entry-sub-row">
-              <a class="entry-sub" href="../chat/manager-workspace.html">整改与话术工作台</a>
+              <a class="entry-sub" href="../chat/v5-show.html" data-online-only="true">V5 观察</a>
+              <a class="entry-sub" href="../chat/manager.html" data-online-only="true">管理看板</a>
+              <a class="entry-sub" href="../chat/manager-workspace.html" data-online-only="true">整改工作台</a>
             </div>
           </div>
         </article>
       </div>
     </section>
 
-    <!-- 第 4 站：协作工具 -->
-    <section class="group" data-group="collab" aria-label="协作工具">
+    <!-- 第 4 站：验收与协作 -->
+    <section class="group" data-group="collab" aria-label="验收与协作工具">
       <div class="group-head">
-        <h2>第 4 站 · 团队协作与兼容工具</h2>
-        <span>供项目组成员提交想法、查调研提纲或演示早期规则</span>
+        <h2>第 4 站 · 上线验收与团队协作</h2>
+        <span>体验之后核对交付验收单、提交方案或查阅调研提纲</span>
       </div>
       <div class="tools-grid">
-        <a class="tool-card" href="../plan/">
+        <a class="tool-card" href="../status/lifecycle.html#screen=readiness&tab=checks" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=readiness&tab=checks">
+          <div>
+            <strong>17 项现场评审打勾单</strong>
+            <span>直达验收清单与 7 项竣工门禁、5 项真机必检</span>
+          </div>
+          <span class="arrow">→</span>
+        </a>
+        <a class="tool-card" href="../plan/" data-online-only="true">
           <div>
             <strong>方案收集</strong>
-            <span>提交业务改进建议、话术补充或演练优化方案</span>
+            <span>提交业务建议、话术补充或演练优化方案</span>
           </div>
-          <span class="tool-arrow">→</span>
+          <span class="arrow">→</span>
         </a>
-        <a class="tool-card" href="../workbuddy/">
+        <a class="tool-card" href="../workbuddy/" data-online-only="true">
           <div>
             <strong>需求采访指引</strong>
-            <span>一线理赔岗位访谈提纲、流程核对与记录方法</span>
+            <span>一线理赔岗位访谈提纲与口径记录方法</span>
           </div>
-          <span class="tool-arrow">→</span>
+          <span class="arrow">→</span>
         </a>
-        <a class="tool-card" href="../">
+        <a class="tool-card" href="../" data-online-only="true">
           <div>
             <strong>早期双屏规则骨架（兼容）</strong>
-            <span>单页体验自动分流规则与护栏触发示例</span>
+            <span>单页查看自动分流规则与护栏触发示例</span>
           </div>
-          <span class="tool-arrow">→</span>
+          <span class="arrow">→</span>
         </a>
       </div>
     </section>
@@ -537,7 +561,7 @@
 
   <footer>
     <span>所有案例、照片、账单与回执均为示例/合成数据，未接入正式业务系统。</span>
-    <span>统一入口继承既有平台登录态 · 未登录将自动跳转登录页</span>
+    <span id="footer-auth">统一入口继承既有平台登录态 · 未登录将自动跳转登录页</span>
   </footer>
 
   <script type="module">
@@ -548,6 +572,7 @@
       tabs.forEach(btn => {
         const active = btn.dataset.filter === key;
         btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
         if (active) btn.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
       });
       groups.forEach(sec => {
@@ -557,9 +582,22 @@
 
     tabs.forEach(btn => btn.addEventListener("click", () => setFilter(btn.dataset.filter)));
 
-    if (location.protocol === "file:") {
+    if (location.protocol === "file:" || document.documentElement.dataset.offlineBundle === "true") {
+      document.getElementById("env-pill").textContent = "本地离线三件套";
+      document.getElementById("offline-banner").hidden = false;
+      document.getElementById("footer-auth").textContent = "当前为离线包预览 · 需联网登录的演练系统请访问线上地址";
       document.querySelectorAll("[data-offline-href]").forEach(a => {
         a.setAttribute("href", a.dataset.offlineHref);
+      });
+      document.querySelectorAll("[data-online-only]").forEach(a => {
+        a.setAttribute("aria-disabled", "true");
+        a.setAttribute("tabindex", "-1");
+        a.removeAttribute("href");
+        const badge = document.createElement("span");
+        badge.className = "offline-badge";
+        badge.textContent = "需联网登录";
+        const host = a.querySelector("strong") || a.querySelector("span") || a;
+        host.appendChild(badge);
       });
     }
   </script>

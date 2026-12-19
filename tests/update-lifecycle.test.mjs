@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildLifecycleData, renderStandaloneHtml } from "../scripts/update-lifecycle.mjs";
+import { buildLifecycleData, OFFLINE_FILES, renderOfflineSuite, renderStandaloneHtml } from "../scripts/update-lifecycle.mjs";
 
 const sha = "a".repeat(40);
 const ciRun = {
@@ -159,5 +159,25 @@ describe("离线单文件注入", () => {
   it("模板缺少注入槽位时直接抛错", () => {
     expect(() => renderStandaloneHtml({ templateHtml: "<html></html>", manifest: {}, data: {} }))
       .toThrow("模板缺少注入槽位");
+  });
+
+  it("离线三件套生成完整双向互链、保留 hash 片段并剥离门户探针", () => {
+    const suite = renderOfflineSuite({
+      navHtml: '<html lang="zh-CN"><body><a href="../status/lifecycle.html#screen=parts">局部</a><a href="../status/#screen=phases">阶段</a><script src="../portal-link.js" type="module"></script></body></html>',
+      lifecycleHtml: '<html lang="zh-CN"><body><a href="../nav/">总导航</a><a href="index.html">动态</a><!-- LIFECYCLE_BOOTSTRAP_SLOT --></body></html>',
+      statusHtml: '<html lang="zh-CN"><body><a href="../nav/">总导航</a><a href="lifecycle.html#screen=experience">体验</a><!-- STATUS_BOOTSTRAP_SLOT --><script src="../portal-link.js" type="module"></script></body></html>',
+      manifest: { title: "测试</script>" },
+      lifecycleData: { schemaVersion: 1 },
+      statusData: { progress: 95 },
+    });
+    expect(Object.keys(suite).sort()).toEqual(Object.values(OFFLINE_FILES).sort());
+    expect(suite[OFFLINE_FILES.nav]).toContain(`./${OFFLINE_FILES.lifecycle}#screen=parts`);
+    expect(suite[OFFLINE_FILES.nav]).toContain(`./${OFFLINE_FILES.status}#screen=phases`);
+    expect(suite[OFFLINE_FILES.nav]).not.toContain("portal-link.js");
+    expect(suite[OFFLINE_FILES.lifecycle]).toContain(`./${OFFLINE_FILES.nav}`);
+    expect(suite[OFFLINE_FILES.lifecycle]).toContain(`./${OFFLINE_FILES.status}`);
+    expect(suite[OFFLINE_FILES.lifecycle]).toContain("\\u003c/script>");
+    expect(suite[OFFLINE_FILES.status]).toContain(`./${OFFLINE_FILES.lifecycle}#screen=experience`);
+    expect(suite[OFFLINE_FILES.status]).not.toContain("portal-link.js");
   });
 });
