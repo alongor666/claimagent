@@ -154,7 +154,7 @@ export function createGroupRouter(
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
     const snapshot = journeyResponse(session, res);
-    if (snapshot.joined && req.query.peek !== "1") markV3Read(session);
+    if (snapshot.joined && req.query.peek !== "1") markV3Read(session, res.locals.v3?.actor);
     res.json(snapshot);
   });
 
@@ -218,8 +218,10 @@ export function createGroupRouter(
     const actor: unknown = res.locals.v3?.actor;
     const batch = activeV3Batch();
     // 会话核验之后、读取旧回执之前，再以活动批次和客户席位校验。
-    if (typeof actor !== "string" || !batch || !getDb().prepare(`SELECT 1 FROM group_v3_rooms
-      WHERE room_id=? AND batch=? AND active=1 AND customer=?`).get(roomId, batch, actor)) {
+    if (typeof actor !== "string" || !batch || !getDb().prepare(`SELECT 1 FROM group_v3_rooms v
+      WHERE v.room_id=? AND v.batch=? AND v.active=1 AND (v.customer=?
+        OR EXISTS (SELECT 1 FROM group_v3_room_members m
+          WHERE m.room_id=v.room_id AND m.role='customer' AND m.actor=?))`).get(roomId, batch, actor, actor)) {
       return void res.status(403).json({ error: "当前席位无权评价" });
     }
     const run = getJourney(roomId);

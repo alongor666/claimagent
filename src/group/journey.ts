@@ -1570,6 +1570,15 @@ export function currentV5Adjuster(roomId: string) {
   return typeof actor === "string" ? actor : undefined;
 }
 
+export function isV5AdjusterMember(roomId: string, actor: string | undefined): boolean {
+  if (!actor) return false;
+  return Boolean(getDb().prepare(`SELECT 1 FROM group_v3_rooms v
+    WHERE v.room_id=? AND v.active=1 AND (v.adjuster=?
+      OR EXISTS (SELECT 1 FROM group_v3_room_members m
+        WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
+    .get(roomId, actor, actor));
+}
+
 export async function finishV5Question(question: QuestionResolutionRecord, recovered = false): Promise<boolean> {
   if (question.resolutionType !== "pending" || activeQuestionTasks.has(question.customerMessageId)) return false;
   activeQuestionTasks.add(question.customerMessageId);
