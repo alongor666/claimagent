@@ -19,7 +19,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MANIFEST_FILE = path.join(ROOT, "web", "status", "lifecycle-manifest.json");
 const DATA_FILE = path.join(ROOT, "web", "status", "lifecycle-data.json");
 const TEMPLATE_FILE = path.join(ROOT, "web", "status", "lifecycle.html");
+const STATUS_DATA_FILE = path.join(ROOT, "web", "status", "status.json");
+const STATUS_TEMPLATE_FILE = path.join(ROOT, "web", "status", "index.html");
+const NAV_TEMPLATE_FILE = path.join(ROOT, "web", "nav", "index.html");
 const BOOTSTRAP_SLOT = "<!-- LIFECYCLE_BOOTSTRAP_SLOT -->";
+const STATUS_BOOTSTRAP_SLOT = "<!-- STATUS_BOOTSTRAP_SLOT -->";
+
+export const OFFLINE_FILES = {
+  nav: "ClaimAgent-总导航.html",
+  lifecycle: "ClaimAgent-三端全生命周期与体验导览.html",
+  status: "ClaimAgent-项目动态.html",
+};
 
 function inferRepo() {
   if (process.env.GITHUB_REPO) return process.env.GITHUB_REPO;
@@ -276,20 +286,62 @@ export function buildLifecycleData({
   };
 }
 
+function escapeJsonForHtml(obj) {
+  return JSON.stringify(obj)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function stripPortalLoader(html) {
+  return html.replace(/\s*<script src="\.\.\/portal-link\.js" type="module"><\/script>/g, "");
+}
+
+function markOfflineBundle(html) {
+  return html.replace("<html lang=\"zh-CN\">", "<html lang=\"zh-CN\" data-offline-bundle=\"true\">");
+}
+
+function rewriteInterPageLinks(html) {
+  return html
+    .replace(/href="\.\.\/nav\/(#[^"]*)?"/g, (_, hash = "") => `href="./${OFFLINE_FILES.nav}${hash}"`)
+    .replace(/href="\.\.\/status\/lifecycle\.html(#[^"]*)?"/g, (_, hash = "") => `href="./${OFFLINE_FILES.lifecycle}${hash}"`)
+    .replace(/href="lifecycle\.html(#[^"]*)?"/g, (_, hash = "") => `href="./${OFFLINE_FILES.lifecycle}${hash}"`)
+    .replace(/href="\.\.\/status\/(#[^"]*)?"/g, (_, hash = "") => `href="./${OFFLINE_FILES.status}${hash}"`)
+    .replace(/href="index\.html(#[^"]*)?"/g, (_, hash = "") => `href="./${OFFLINE_FILES.status}${hash}"`);
+}
+
 export function renderStandaloneHtml({ templateHtml, manifest, data }) {
   if (!templateHtml.includes(BOOTSTRAP_SLOT)) {
     throw new Error(`模板缺少注入槽位 ${BOOTSTRAP_SLOT}`);
   }
-  const safeJson = JSON.stringify({ manifest, data })
-    .replace(/</g, "\\u003c")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+  const safeJson = escapeJsonForHtml({ manifest, data });
   const payload = `<script id="lifecycle-bootstrap" type="application/json">${safeJson}</script>`;
-  return templateHtml.replace(BOOTSTRAP_SLOT, () => payload);
+  return markOfflineBundle(stripPortalLoader(templateHtml.replace(BOOTSTRAP_SLOT, () => payload)));
+}
+
+export function renderOfflineSuite({ navHtml, lifecycleHtml, statusHtml, manifest, lifecycleData, statusData }) {
+  if (!statusHtml.includes(STATUS_BOOTSTRAP_SLOT)) {
+    throw new Error(`项目动态模板缺少注入槽位 ${STATUS_BOOTSTRAP_SLOT}`);
+  }
+  const navOut = rewriteInterPageLinks(markOfflineBundle(stripPortalLoader(navHtml)));
+  const lifecycleOut = rewriteInterPageLinks(renderStandaloneHtml({
+    templateHtml: lifecycleHtml,
+    manifest,
+    data: lifecycleData,
+  }));
+  const statusPayload = `<script id="status-bootstrap" type="application/json">${escapeJsonForHtml(statusData)}</script>`;
+  const statusOut = rewriteInterPageLinks(markOfflineBundle(stripPortalLoader(
+    statusHtml.replace(STATUS_BOOTSTRAP_SLOT, () => statusPayload),
+  )));
+  return {
+    [OFFLINE_FILES.nav]: navOut,
+    [OFFLINE_FILES.lifecycle]: lifecycleOut,
+    [OFFLINE_FILES.status]: statusOut,
+  };
 }
 
 function parseArgs(argv) {
-  const opts = { dryRun: false, noFetch: false, evidencePath: null, bundlePath: null };
+  const opts = { dryRun: false, noFetch: false, evidencePath: null, bundlePath: null, bundleSuiteDir: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--dry-run") opts.dryRun = true;
@@ -300,6 +352,9 @@ function parseArgs(argv) {
     } else if (arg === "--bundle") {
       opts.bundlePath = argv[++i];
       if (!opts.bundlePath) throw new Error("--bundle 缺少输出文件路径");
+    } else if (arg === "--bundle-suite") {
+      opts.bundleSuiteDir = argv[++i];
+      if (!opts.bundleSuiteDir) throw new Error("--bundle-suite 缺少输出目录");
     } else {
       throw new Error(`未知参数：${arg}`);
     }
@@ -336,5 +391,23 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     fs.mkdirSync(path.dirname(path.resolve(opts.bundlePath)), { recursive: true });
     fs.writeFileSync(opts.bundlePath, html, "utf-8");
     console.log(`bundled ${opts.bundlePath} (${(Buffer.byteLength(html, "utf-8") / 1024).toFixed(1)} KB)`);
+  }
+
+  if (opts.bundleSuiteDir) {
+    const outDir = path.resolve(opts.bundleSuiteDir);
+    fs.mkdirSync(outDir, { recursive: true });
+    const files = renderOfflineSuite({
+      navHtml: fs.readFileSync(NAV_TEMPLATE_FILE, "utf-8"),
+      lifecycleHtml: fs.readFileSync(TEMPLATE_FILE, "utf-8"),
+      statusHtml: fs.readFileSync(STATUS_TEMPLATE_FILE, "utf-8"),
+      manifest,
+      lifecycleData: data,
+      statusData: JSON.parse(fs.readFileSync(STATUS_DATA_FILE, "utf-8")),
+    });
+    for (const [name, content] of Object.entries(files)) {
+      const target = path.join(outDir, name);
+      fs.writeFileSync(target, content, "utf-8");
+      console.log(`bundled-suite ${name} (${(Buffer.byteLength(content, "utf-8") / 1024).toFixed(1)} KB)`);
+    }
   }
 }
