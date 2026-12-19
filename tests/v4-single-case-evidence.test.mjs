@@ -89,6 +89,26 @@ describe("V4 单案彩排回执完整性", () => {
     expect(verifySingleCaseEvidence(embedded)).toBe("按步骤标识复验");
     embedded.mount = "/demos/chat/";
     expect(() => verifySingleCaseEvidence(embedded)).toThrow("入口和挂载不匹配");
+    const isolatedStandalone = {
+      ...syntheticRun(),
+      entry: "v4-live-stage.html",
+      mount: "/demos/chat-v4-single/",
+      limitMs: null,
+    };
+    isolatedStandalone.elapsedMs = isolatedStandalone.steps.at(-1).elapsedMs = 300_001;
+    expect(verifySingleCaseEvidence(isolatedStandalone)).toBe("按步骤标识复验");
+    const isolatedEmbedded = {
+      ...syntheticRun(),
+      entry: "v4-show.html",
+      mount: "/demos/claimagent-v4-single/chat/",
+      limitMs: 300_000,
+    };
+    isolatedEmbedded.elapsedMs = isolatedEmbedded.steps.at(-1).elapsedMs = 300_000;
+    expect(verifySingleCaseEvidence(isolatedEmbedded)).toBe("按步骤标识复验");
+    isolatedEmbedded.elapsedMs = isolatedEmbedded.steps.at(-1).elapsedMs = 300_001;
+    expect(() => verifySingleCaseEvidence(isolatedEmbedded)).toThrow("内嵌路线超过 300 秒");
+    isolatedStandalone.mount = "/demos/other/";
+    expect(() => verifySingleCaseEvidence(isolatedStandalone)).toThrow("入口和挂载不匹配");
   });
 
   it("节点通知和接管分别按后台模拟与办理席来源签收", () => {

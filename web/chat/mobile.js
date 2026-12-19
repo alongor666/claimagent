@@ -9,6 +9,7 @@ import { renderQualityLedger } from "./core/quality-ledger.js";
 import { materials } from "./support.js";
 import { workOrders } from "./work-orders.js";
 import { createClaimOverlay } from "./claim-overlay.js";
+import { deriveSingleCaseStepView } from "./v4-single-case-steps.js";
 
 const inbox = document.querySelector("#inbox");
 const inDesk = Boolean(inbox);
@@ -534,6 +535,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   let workNotePanel;
   const improvementRequests = new Map();
   let sending = false;
+  let inFlightSingleStep = null;
+  let stepDeckOpen = false;
+  const singleStepRequests = new Map();
   const back = button(inDesk ? "‹ 服务群" : "‹ 案件", leave, "text");
   const more = button("接待详情", () => showGroupInfo(), "text");
   const heading = top(back, "理赔联系");
@@ -1459,6 +1463,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     if (state.singleCase) {
       const details = state.singleCase;
+      const stepDeck = renderSingleCaseStepDeck();
+      if (stepDeck) tasks.append(stepDeck);
       if (details.stageLabel) tasks.append(el("p", "notice", "本案当前 · " + details.stageLabel));
       if (details.repairEvidenceId) tasks.append(el("p", "notice", "本案合成维修凭证 · " + details.repairEvidenceId));
       if (details.payment) tasks.append(el("p", "notice", "模拟付款流水 · " + details.payment.payoutId));
@@ -1642,6 +1648,205 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const retries = new Map();
   const inFlight = new Set();
 
+  async function executeSingleCaseStep(step, trigger) {
+    if (!state?.singleCase || inFlightSingleStep || sending || proposalBusy) return;
+    inFlightSingleStep = step.id;
+    trigger.disabled = true;
+    render(state, sequence);
+    const clearBusy = () => {
+      inFlightSingleStep = null;
+      if (current === generation && state) render(state, sequence);
+    };
+    try {
+      if (step.kind === "talk") {
+        if (input.value.trim()) {
+          announce("请先发送或清空输入框中的手写草稿");
+          return;
+        }
+        const key = "talk:" + step.id;
+        const requestId = singleStepRequests.get(key) ?? crypto.randomUUID();
+        singleStepRequests.set(key, requestId);
+        try {
+          await mutate("talk", { text: step.presetText, requestId });
+          singleStepRequests.delete(key);
+          showLatest();
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) {
+            singleStepRequests.delete(key);
+          }
+          announce(error.message);
+          if (error.status === 409) await reload();
+        }
+        return;
+      }
+      if (step.kind === "proposal_approve") {
+        const proposal = (state.proposals || []).find(p => p.category === "repair_referral" && p.status === "pending");
+        if (!proposal) {
+          announce("当前没有待审的推荐提案，请查看下方协同提案栏");
+          return;
+        }
+        const key = "proposal:" + proposal.id;
+        const requestId = singleStepRequests.get(key) ?? crypto.randomUUID();
+        singleStepRequests.set(key, requestId);
+        proposalBusy = true;
+        refreshSendControls();
+        const request = ++sequence;
+        try {
+          const result = await submitProposal(proposal.id, { action: "approve", requestId });
+          singleStepRequests.delete(key);
+          if (current !== generation) return;
+          if (result?.sentMessageId) {
+            recentSend = null;
+            sendStatus.hidden = false;
+            sendStatus.textContent = "✅ 已发送";
+            sendStatus.dataset.messageId = result.sentMessageId;
+          }
+          if (result?.snapshot) render(result.snapshot, request);
+          else await reload();
+          announce("提案已采纳并发送");
+          showLatest();
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) {
+            singleStepRequests.delete(key);
+          }
+          announce(error.message);
+          if (error.status === 409) await reload();
+        } finally {
+          proposalBusy = false;
+          if (current === generation && state) refreshSendControls();
+        }
+        return;
+      }
+      if (step.kind === "human") {
+        const key = "human";
+        const payload = retries.get(key) ?? { requestId: crypto.randomUUID(), action: key };
+        retries.set(key, payload);
+        try {
+          const snapshot = await mutate("actions", payload);
+          if (!snapshot.handover) throw new Error("求助结果待核对，请按原请求重试");
+          retries.delete(key);
+          announce("已请求人工协助，请等待理赔管家接手");
+          showLatest();
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) retries.delete(key);
+          announce(error.message);
+          if (error.status === 409) await reload();
+        }
+        return;
+      }
+      if (step.kind === "good_rating") {
+        const key = "good";
+        const payload = retries.get(key) ?? { requestId: crypto.randomUUID(), action: "good", ratings: [5, 5, 5, 5], note: "" };
+        retries.set(key, payload);
+        try {
+          await mutate("actions", payload);
+          retries.delete(key);
+          announce("谢谢您的反馈");
+          showLatest();
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) retries.delete(key);
+          announce(error.message);
+          if (error.status === 409) await reload();
+        }
+        return;
+      }
+      if (step.kind === "select_shop") {
+        const item = state.actions.find(action => action.id === "selectRepairShop");
+        if (!item) return announce("当前尚不可选店，请先等待推荐发送");
+        const shopId = state.singleCase?.repairShops?.[0]?.shopId ?? "SHOP-SYN-01";
+        await takeAction(item, trigger, undefined, { shopId });
+        return;
+      }
+      if (step.kind === "receipt") {
+        const item = state.actions.find(action => action.id === "receipt");
+        const receiptId = state.singleCase?.settlement?.receiptId;
+        if (!item || !receiptId) return announce("正在等待合成结算回执");
+        await takeAction(item, trigger, undefined, undefined, { presetReceiptId: receiptId });
+        return;
+      }
+      const item = state.actions.find(action => action.id === step.actionId);
+      if (!item) return announce("当前步骤尚未就绪，请等待前置动作完成");
+      await takeAction(item, trigger, step.documentKind, undefined,
+        step.presetText ? { presetNote: step.presetText } : undefined);
+    } finally {
+      clearBusy();
+    }
+  }
+
+  function renderSingleCaseStepDeck() {
+    const view = deriveSingleCaseStepView({
+      role,
+      awaitingReport: false,
+      state,
+      inFlightSubstep: inFlightSingleStep,
+    });
+    if (!view) return null;
+    const deck = el("section", view.guard ? "v4-step-deck v4-step-deck--guard" : "v4-step-deck");
+    deck.dataset.v4StepDeck = "";
+    deck.dataset.currentStep = view.currentStepNumber;
+    deck.dataset.currentSubstep = view.currentSubstepId;
+    if (view.guard) deck.dataset.stepGuard = view.guard;
+    deck.setAttribute("aria-label", "单案同步步骤引导");
+
+    const head = el("div", "v4-step-head");
+    head.append(
+      el("strong", "v4-step-title", `单案同步步骤 · #${view.currentSubstepId} / 26`),
+      el("span", "v4-step-count", `已完成 ${view.completedStepsCount} / 26`),
+    );
+    const bar = el("div", "v4-step-bar");
+    const fill = el("i", "v4-step-bar-fill");
+    fill.style.width = `${Math.round((view.completedStepsCount / view.totalStepsCount) * 100)}%`;
+    bar.append(fill);
+
+    const body = el("div", "v4-step-body");
+    if (view.previousItem) {
+      body.append(el("span", "v4-step-pill v4-step-item--done", `✓ #${view.previousItem.id} ${view.previousItem.label}`));
+    }
+    if (view.activeSubstep) {
+      const step = view.activeSubstep;
+      const actionBtn = button(`#${step.id} ${step.label}`, () => void executeSingleCaseStep(step, actionBtn), "primary");
+      actionBtn.classList.add("v4-step-btn", "v4-step-btn--active");
+      actionBtn.dataset.singleStep = step.id;
+      actionBtn.disabled = Boolean(inFlightSingleStep);
+      body.append(actionBtn);
+      if (step.presetText) {
+        body.append(el("p", "v4-step-preset", `预制${step.kind === "talk" ? "对话" : "备注"}：${step.presetText}`));
+      }
+      if (step.hint) {
+        body.append(el("p", "v4-step-hint", step.hint));
+      }
+    } else if (view.waitingReason) {
+      body.append(el("p", "v4-step-wait", view.waitingReason));
+      if (view.currentItem?.hint && view.currentItem.hint !== view.waitingReason) {
+        body.append(el("p", "v4-step-hint", view.currentItem.hint));
+      }
+    }
+    if (view.nextItem) {
+      body.append(el("span", "v4-step-pill v4-step-item--upcoming", `下一步 #${view.nextItem.id} ${view.nextItem.label}`));
+    }
+
+    const all = el("details", "v4-step-all");
+    all.open = stepDeckOpen;
+    all.addEventListener("toggle", () => { stepDeckOpen = all.open; });
+    all.append(el("summary", "", `展开全部 #01–#26 步骤清单（${view.completedStepsCount}/26）`));
+    const list = el("ol", "v4-step-list");
+    for (const item of view.items) {
+      const li = el("li");
+      const btn = el("button", `v4-step-item--${item.status}`,
+        `${item.status === "done" ? "✓ " : item.status === "active" ? "▶ " : ""}#${item.id} ${item.label}`);
+      btn.type = "button";
+      btn.disabled = true;
+      btn.dataset.stepItem = item.id;
+      btn.dataset.stepStatus = item.status;
+      li.append(btn);
+      list.append(li);
+    }
+    all.append(list);
+
+    deck.append(head, bar, body, all);
+    return deck;
+  }
+
   function confirmHandover(trigger) {
     const pane = el("div", "sheet-content");
     const confirm = button("确认请求理赔管家", async () => {
@@ -1675,7 +1880,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     openSheet("请求人工协助", pane);
   }
 
-  async function takeAction(item, trigger, documentKind, fields) {
+  async function takeAction(item, trigger, documentKind, fields, directOptions) {
     const actionKey = [item.id, documentKind ?? fields?.shopId].filter(Boolean).join(":");
     async function sendAction(note, submit, status, receiptId) {
       if (inFlight.has(actionKey)) return;
@@ -1730,6 +1935,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         inFlight.delete(actionKey);
         submit.disabled = false;
       }
+    }
+    if (directOptions?.presetReceiptId) {
+      return sendAction(undefined, trigger, undefined, directOptions.presetReceiptId);
+    }
+    if (directOptions?.presetNote !== undefined) {
+      return sendAction(directOptions.presetNote, trigger);
     }
     if (item.id === "receipt" && state.singleCase) {
       const receipt = state.singleCase.settlement;

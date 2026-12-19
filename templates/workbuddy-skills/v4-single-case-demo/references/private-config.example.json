@@ -1,0 +1,9 @@
+{
+  "_comment": "示例/合成配置模板。复制到 $HOME/workspace/claimagent/private/v4-single-case-remote.json（权限 0600）后填入真实环境地址。严禁写入任何账号密码或明文令牌。",
+  "chatBaseUrl": "https://platform.example.invalid/demos/chat-v4-single/",
+  "claimagentBaseUrl": "https://platform.example.invalid/demos/claimagent-v4-single/",
+  "session": "v4-single-rehearsal",
+  "pack": "02",
+  "experienceCookieName": "",
+  "resetRemoteCommand": "ssh <vps-host> '/opt/claimagent-v4-single/ops/reset.sh --clean'"
+}

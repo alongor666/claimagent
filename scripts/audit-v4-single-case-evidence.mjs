@@ -34,8 +34,8 @@ export const singleCaseSteps = Object.freeze({
 
 const expectedSteps = Object.entries(singleCaseSteps);
 const mountedRuns = new Map([
-  ["v4-live-stage.html", { mount: "/demos/chat/", limitMs: null }],
-  ["v4-show.html", { mount: "/demos/claimagent/chat/", limitMs: 300_000 }],
+  ["v4-live-stage.html", { mounts: new Set(["/demos/chat/", "/demos/chat-v4-single/"]), limitMs: null }],
+  ["v4-show.html", { mounts: new Set(["/demos/claimagent/chat/", "/demos/claimagent-v4-single/chat/"]), limitMs: 300_000 }],
 ]);
 const hasReference = value => typeof value === "string" && value.trim().length > 0;
 const eventKeys = records => records?.map(event => event?.key);
@@ -58,7 +58,7 @@ export function verifySingleCaseEvidence(run) {
   }
   assert.equal(run.elapsedMs, previousMs, "总用时须与最后一步一致");
   const route = mountedRuns.get(run.entry);
-  assert.ok(route && run.mount === route.mount, "入口和挂载不匹配");
+  assert.ok(route && route.mounts.has(run.mount), "入口和挂载不匹配");
   assert.ok(route.limitMs === null || previousMs <= route.limitMs, "内嵌路线超过 300 秒");
   assert.equal(run.limitMs, route.limitMs, "产物记载的限时与入口不匹配");
 
@@ -87,16 +87,26 @@ export function verifySingleCaseEvidence(run) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const path = process.argv[2];
-    assert.ok(path && process.argv.length === 3, "请指定一份合成浏览器产物");
-    const runs = JSON.parse(await readFile(path, "utf8"));
-    assert.ok(Array.isArray(runs), "须包含独立镜像和路演内嵌两轮回执");
-    assert.deepEqual(runs.map(run => run.entry), [...mountedRuns.keys()], "须包含独立镜像和路演内嵌两轮回执");
-    const summaries = runs.map(run => {
-      const basis = verifySingleCaseEvidence(run);
-      return `${run.entry} · ${run.steps.length} 步 · ${basis}`;
-    });
-    console.log(summaries.join("\n"));
+    const args = process.argv.slice(2);
+    const singleRun = args[0] === "--single-run";
+    const path = singleRun ? args[1] : args[0];
+    assert.ok(path && args.length === (singleRun ? 2 : 1),
+      singleRun ? "用法：node scripts/audit-v4-single-case-evidence.mjs --single-run <file.json>" : "请指定一份合成浏览器产物");
+    const parsed = JSON.parse(await readFile(path, "utf8"));
+    if (singleRun) {
+      const runs = Array.isArray(parsed) ? parsed : [parsed];
+      assert.equal(runs.length, 1, "单轮模式须恰好包含 1 条同案回执");
+      const basis = verifySingleCaseEvidence(runs[0]);
+      console.log(`${runs[0].entry} · ${runs[0].mount} · ${runs[0].steps.length} 步 · ${basis}`);
+    } else {
+      assert.ok(Array.isArray(parsed), "须包含独立镜像和路演内嵌两轮回执");
+      assert.deepEqual(parsed.map(run => run.entry), [...mountedRuns.keys()], "须包含独立镜像和路演内嵌两轮回执");
+      const summaries = parsed.map(run => {
+        const basis = verifySingleCaseEvidence(run);
+        return `${run.entry} · ${run.steps.length} 步 · ${basis}`;
+      });
+      console.log(summaries.join("\n"));
+    }
   } catch (error) {
     const detail = error?.code === "ERR_ASSERTION" ? error.message.split("\n")[0] : "无法读取合成回执";
     console.error("V4 单案回执复验失败。 " + detail);

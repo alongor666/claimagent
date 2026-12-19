@@ -3,6 +3,7 @@ import { stages } from "./case-info.js";
 import { renderNbaInboxItem, sortByNbaPriority } from "./core/nba-inbox.js";
 export { feedbackForm } from "./v3-quality.js";
 import { qualityView } from "./v3-quality.js";
+import { deriveSingleCaseStepView } from "./v4-single-case-steps.js";
 
 const api = createApiClient();
 const byId = id => document.getElementById(id);
@@ -11,11 +12,12 @@ const phase = r => r.joined ? stages[r.stage-1] : ({contact:"待添加", contact
 // 列表只从平台授权关系恢复。 URL 仅定位案件，不能指定角色。
 export function startDesk({ open, close, openSheet }) {
   const nav = byId("rooms");
+  const precheck = byId("single-case-precheck");
   const status = byId("connection");
   const query = byId("find");
   const filter = byId("filter");
-  let rows = [], active, signature, revision = 0, refreshing;
-  let singleCase, waitingReportRole, reportRequestId, reportSubmit;
+  let rows = [], active, signature, revision = 0, refreshing, pollTimer;
+  let singleCase, waitingReportRole, reportRequestId, reportSubmit, reportCheckbox, reportFormEl;
   let reporting = false;
   const url = new URL(location.href);
   const initialRoom = url.searchParams.get("case");
@@ -46,16 +48,75 @@ export function startDesk({ open, close, openSheet }) {
       status.textContent = error.message;
     }
   }
+  function renderPrecheck() {
+    if (!precheck) return;
+    if (!singleCase?.awaitingReport) {
+      precheck.hidden = true;
+      precheck.replaceChildren();
+      return;
+    }
+    const view = deriveSingleCaseStepView({
+      role: singleCase.role,
+      awaitingReport: true,
+      safetyChecked: Boolean(reportCheckbox?.checked),
+      inFlightSubstep: reporting ? "02" : null,
+    });
+    if (!view) {
+      precheck.hidden = true;
+      precheck.replaceChildren();
+      return;
+    }
+    precheck.hidden = false;
+    const head = el("div", "v4-step-head");
+    head.append(
+      el("strong", "v4-step-title", `单案同步步骤 · #${view.currentSubstepId} / 26`),
+      el("span", "v4-step-count", `已完成 ${view.completedStepsCount} / 26`),
+    );
+    const bar = el("div", "v4-step-bar");
+    const fill = el("i", "v4-step-bar-fill");
+    fill.style.width = `${Math.round((view.completedStepsCount / 26) * 100)}%`;
+    bar.append(fill);
+    const box = el("div", "v4-step-body");
+    if (view.activeSubstep) {
+      const step = view.activeSubstep;
+      const actionBtn = el("button", "btn v4-step-btn v4-step-btn--active", `#${step.id} ${step.label}`);
+      actionBtn.type = "button";
+      actionBtn.dataset.singleStep = step.id;
+      actionBtn.onclick = () => {
+        if (step.id === "01" && reportCheckbox) {
+          reportCheckbox.checked = true;
+          reportCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+          renderPrecheck();
+        } else if (step.id === "02" && reportFormEl) {
+          reportFormEl.requestSubmit();
+        }
+      };
+      box.append(actionBtn);
+    } else if (view.waitingReason) {
+      box.append(el("p", "v4-step-wait", view.waitingReason));
+    }
+    const preview = el("div", "v4-step-preview");
+    for (const stepId of ["01", "02"]) {
+      const item = view.items.find(entry => entry.id === stepId);
+      if (!item) continue;
+      const row = el("span", `v4-step-pill v4-step-item--${item.status}`, `${item.status === "done" ? "✓ " : ""}#${item.id} ${item.label}`);
+      preview.append(row);
+    }
+    precheck.replaceChildren(head, bar, box, preview);
+  }
   function reportForm() {
     const form = el("form", "kit");
     const confirm = el("input");
     confirm.type = "checkbox";
     confirm.required = true;
+    confirm.addEventListener("change", renderPrecheck);
     const facts = el("label");
     facts.append(confirm, " 确认现场安全、无人伤、车辆可行驶且无需救援");
     const submit = el("button", "btn btn--primary", "提交合成报案");
     submit.type = "submit";
     submit.disabled = reporting;
+    reportCheckbox = confirm;
+    reportFormEl = form;
     reportSubmit = submit;
     form.append(el("strong", "", "单案实操 · 现场报案"),
       el("p", "", "合成案情：地库倒车碰柱，前保险杠受损，柱体无损。"), facts, submit);
@@ -66,6 +127,7 @@ export function startDesk({ open, close, openSheet }) {
       const stillWaiting = () => openedAt === revision && singleCase?.role === "customer" && singleCase.awaitingReport;
       reporting = true;
       submit.disabled = true;
+      renderPrecheck();
       reportRequestId ??= crypto.randomUUID();
       status.textContent = "正在提交合成报案…";
       try {
@@ -96,6 +158,7 @@ export function startDesk({ open, close, openSheet }) {
       } finally {
         reporting = false;
         if (reportSubmit) reportSubmit.disabled = false;
+        renderPrecheck();
       }
     };
     return form;
@@ -112,13 +175,26 @@ export function startDesk({ open, close, openSheet }) {
       onSelect: choose,
     }));
     nav.replaceChildren(...items);
-    if (singleCase?.awaitingReport) nav.append(singleCase.role === "customer" ? reportForm()
-      : el("p", "", "本场客户尚未提交合成报案，受理后会自动显示案件。"));
+    if (singleCase?.awaitingReport) {
+      if (singleCase.role === "customer") nav.append(reportForm());
+      else {
+        reportCheckbox = reportFormEl = reportSubmit = undefined;
+        nav.append(el("p", "", "本场客户尚未提交合成报案，受理后会自动显示案件。"));
+      }
+    } else {
+      reportCheckbox = reportFormEl = reportSubmit = undefined;
+    }
     if (!items.length && rows.length) nav.append(el("p","","没有匹配的案件"));
+    renderPrecheck();
   }
   function clear() {
     rows = [];
     singleCase = undefined;
+    reportCheckbox = reportFormEl = reportSubmit = undefined;
+    if (precheck) {
+      precheck.hidden = true;
+      precheck.replaceChildren();
+    }
     byId("filters").hidden = byId("quality").hidden = true;
     byId("identity").textContent = "仅显示本账号已分配的案件";
     leave();
@@ -193,9 +269,16 @@ export function startDesk({ open, close, openSheet }) {
   query.oninput = render;
   filter.onchange = render;
   byId("sync").onclick = refresh;
+  function scheduleRefresh() {
+    clearTimeout(pollTimer);
+    const delay = singleCase?.awaitingReport ? 1500 : 4500;
+    pollTimer = setTimeout(async () => {
+      if (!document.hidden) await refresh();
+      scheduleRefresh();
+    }, delay);
+  }
   window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
-  setInterval(() => { if (!document.hidden) void refresh(); }, 4500);
-  void refresh();
+  void refresh().finally(scheduleRefresh);
 }
 
 // 仅提供合成客户可知的报案事实，办理凭证由服务端事件逐步解锁。

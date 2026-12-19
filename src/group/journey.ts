@@ -1752,8 +1752,16 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
   const repairPreparation = v5Adjuster && has(run, "photoConfirmed") && !has(run, "closed")
     ? createDemoCoreClaimPort().listPartnerRepairShops(roomId) : undefined;
   const { referral, ...publicSingleCase } = run.singleCaseDetails ?? {};
-  const settlement = !summary && role === "adjuster" && run.singleCaseRehearsal && !has(run, "receipt")
+  const roomProposals = !summary && (role === "adjuster" || (run.singleCaseRehearsal && !referral))
+    ? listRoomProposals(getDb(), roomId, 20) : undefined;
+  const settlement = !summary && run.singleCaseRehearsal && !has(run, "receipt")
     ? readSyntheticSettlement(roomId) : undefined;
+  const staffReferralPending = Boolean(roomProposals?.some(
+    p => p.category === "repair_referral" && p.status === "pending" && p.singleCaseReferral?.source === "staff",
+  ));
+  const nonStaffReferralPending = Boolean(!staffReferralPending && roomProposals?.some(
+    p => p.category === "repair_referral" && p.status === "pending" && p.singleCaseReferral?.source !== "staff",
+  ));
   const experienceTargets = !summary && role === "customer" && run.packId && run.standIn !== "customer"
     ? customerExperienceTargets(roomId) : undefined;
   const experienceMaterials = !summary && role === "adjuster" && run.packId && run.standIn !== "adjuster"
@@ -1767,7 +1775,14 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
     title: room.title || (run.packId ? v3Packs[run.packId].title : journeyScenarios[run.scenario].title),
     ...(run.stopAfterIntakeConfirmation !== undefined && { v5Enabled: true, intakeStopEnabled: run.stopAfterIntakeConfirmation }),
     ...(run.singleCaseRehearsal && { singleCase: {
-      ...publicSingleCase, ...(role === "adjuster" && referral && { referral }), ...(settlement && { settlement }),
+      ...publicSingleCase, ...(role === "adjuster" && referral && { referral }),
+      ...(role === "adjuster" && settlement && { settlement }),
+      ...(!summary && {
+        referralDrafted: Boolean(referral) || staffReferralPending,
+        referralSent: Boolean(referral),
+        referralNonStaffPending: !referral && nonStaffReferralPending,
+        settlementReady: has(run, "receipt") || Boolean(settlement),
+      }),
       vehicleModel: singleCaseVehicleModel, stageLabel: singleCaseCurrentStage(run),
       repairShops: referral && has(run, "approved") && !has(run, "selectRepairShop")
         ? createDemoCoreClaimPort().listPartnerRepairShops(roomId).filter(shop => referral.shopIds.includes(shop.shopId))
@@ -1796,7 +1811,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
     ...(role === "adjuster" ? {
       ...(run.packId ? { escalations: run.escalations ?? [], ...(!summary && { answerStats: answerStats(roomId) }) } : {}),
       ...(!summary ? {
-        proposals: listRoomProposals(getDb(), roomId, 20),
+        proposals: roomProposals ?? [],
         proposalStats: getProposalStats(getDb(), roomId),
         qualityReview: "messages" in room
           ? reviewJourneyConversation(roomId, room.messages, run)
