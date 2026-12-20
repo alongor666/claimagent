@@ -60,6 +60,23 @@ node scripts/browser-v5-show.mjs
 | L2（秒开实录视频） | 预录静音成品片 `desktop-3win.mp4`（1920×1080）/ `stage-only.mp4`（1440×900） | 浏览器或投屏环境异常；播放静音成品片配合现场口播 |
 | L3（静态分镜兜底） | `v4-show.html` 静态路演章节分镜 | 极端单页离线展示兜底 |
 
+### Owner 跨系统逐 Profile 实操配置清单（形态 A 单屏三窗 + 形态 B 双屏/手机 + 第 4 视角管理总控）
+
+所有角色共用同一受保护域名，为防止登录态互相覆盖，任意操作系统（Windows / macOS / Linux）均采用 **Chrome / Edge 独立个人资料（Profile）** 做物理 Cookie 隔离，零安装、零脚本：
+
+| 独立个人资料 | 承载角色与登录身份 | 推荐书签地址（占位符） | 说明 |
+| --- | --- | --- | --- |
+| Profile 1（客户席） | 合成客户账号（可写入） | `https://<production-host>/demos/chat-v4-single/v3.html` | 独立提交报案、上传照片、自由提问、确认账单与四维评价 |
+| Profile 2（专属理赔管家席） | 合成理赔管家账号（可写入） | `https://<production-host>/demos/chat-v4-single/v3.html` | 独立接单、人工接管、`@` 协同助手、采纳/改写提案、核验到账 |
+| Profile 3（项目超管 / 第 4 视角） | 项目所有者本人账号（只读观察） | 主窗：`https://<production-host>/demos/chat-v4-single/v4-live-stage.html?pack=02&pane=manager`（单栏管理透视）<br>全景：`https://<production-host>/demos/chat-v4-single/v4-live-stage.html?pack=02`（三栏全景）<br>第 4 视角：`https://<production-host>/demos/claimagent/chat/manager-workspace.html`（管理总控） | 单案专服不启用管理工作台（ADR 0035），点击顶部悬浮轨「管理总控」自动跨服直达常驻服管理总控；单栏带 `?pane=manager` 直接落到「管理端」透视栏 |
+
+- **形态 A（单屏三窗并排，1:1 复刻三端同屏原型）**：将 Profile 1（左）、Profile 2（中）、Profile 3 打开 `?pack=02&pane=manager`（右，窗口宽 ≤900px 自动显示单栏管理透视）等宽三列贴边排布。Windows 可用 `Win + ← / →` 贴靠，macOS / Linux 按 1/3 屏宽平铺；需要看第 4 视角时，点击 Profile 3 顶部悬浮轨「管理总控」同窗切换或新开标签页。
+- **形态 B（双屏投影 / 手机协作，推荐现场防泄密）**：投影大屏只登 Profile 3（打开 `v4-live-stage.html?pack=02` 全屏展示三端同案镜像），操作电脑/两部手机分别登录 Profile 1（客户）与 Profile 2（专属理赔管家），陌生投屏电脑不输入合成办理席密码。
+- **陌生电脑免建 Profile 极速降级矩阵**：若不便新建 3 个 Profile，30 秒凑齐 4 个隔离会话：① Chrome 普通窗（客户席）② Chrome 无痕窗（专属理赔管家席）③ 系统第二浏览器 Edge / Safari / Firefox（超管镜像 + 管理总控）④ 手机浏览器（备选任意办理席）。
+- **异步自由输入与 `#01–#26` 提词器混用要点**：三个窗口可随时异步并发输入，服务端按真实回执落库并在镜像端约 1.8 秒刷新（目标 ≤6 秒）。顶部 `#01–#26` 提词器适合按序点即提交；中途自由发问若命中未知问题触发人工接管，先由管家席认领回应或使用复位脚本重开，避免后续步骤锁死。
+- **赛前与彩排后复位**：由获授权维护者通过 Tailscale SSH 登录服务端，确认仅操作单案隔离库后执行 `/opt/claimagent-v4-single/ops/reset.sh`（硬护栏仅允许复位 `v4-single.db` 并重启 `claimagent-v4-single.service`），刷新镜像端应再次出现「等待客户提交合成报案」。
+- **演后撤权清屏与陌生电脑清理**：结束时在超管窗口切后台或退出登录触发 3 秒清屏保护；在借用/陌生电脑上关闭全部无痕窗并退出各 Profile 登录态（或直接删除临时新建的 Profile），不在现场设备残留演练会话。
+
 ### 双模式真实 Chrome 自动演示与合屏录屏命令
 
 ```bash

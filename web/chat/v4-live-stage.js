@@ -184,6 +184,11 @@ export function formatAnanClock(timer, now, ananStatus) {
   return "安安待命";
 }
 
+export function resolveInitialPane(raw) {
+  const normalized = String(raw ?? "").trim().toLowerCase();
+  return ["customer", "desk", "manager"].includes(normalized) ? normalized : "customer";
+}
+
 const findMediaButton = (stream, id) => [...stream.querySelectorAll("[data-media-id]")].find(button => button.dataset.mediaId === id);
 const stageApi = "api/v4/live-stage/";
 
@@ -205,7 +210,7 @@ export function mountLiveMirror(container, options = {}) {
   rolePicker.setAttribute("role", "group");
   rolePicker.setAttribute("aria-label", "切换展示端");
   const grid = el("div", "claim-live-grid");
-  grid.dataset.selected = "customer";
+  grid.dataset.selected = resolveInitialPane(options.pane);
 
   sessionLabel.append(session);
   packLabel.append(pack);
@@ -567,5 +572,9 @@ function createOptions(select, rows, preferred, key, label) {
 const standalone = typeof document !== "undefined" ? document.querySelector("#v4-live-stage-standalone") : null;
 if (standalone) {
   const query = new URLSearchParams(location.search);
-  mountLiveMirror(standalone, { session: query.get("session"), pack: query.get("pack") }).enter();
+  mountLiveMirror(standalone, {
+    session: query.get("session"),
+    pack: query.get("pack"),
+    pane: query.get("pane"),
+  }).enter();
 }
