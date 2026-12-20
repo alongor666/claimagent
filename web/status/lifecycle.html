@@ -6,6 +6,8 @@
   <meta name="referrer" content="no-referrer">
   <title>ClaimAgent · 理赔数字客服导览</title>
   <link rel="stylesheet" href="./status-shell.css">
+  <link rel="stylesheet" href="../core/ultimate-rail.css">
+  <script type="module" src="../core/ultimate-rail.js"></script>
   <style>
     .screen-nav {
       display: flex;
@@ -1170,9 +1172,343 @@
       .foot-tip { white-space: normal; font-size: 11.5px; }
       .foot-actions { justify-content: space-between; }
     }
+
+    /* ===== 终极版三大互动模块（支持 Apple 浅色极简与 .theme-dark 投影暗场） ===== */
+    .ug-stack {
+      max-width: 1060px;
+      margin: 26px auto 0;
+      display: grid;
+      gap: 18px;
+    }
+    .ug-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+      display: grid;
+      gap: 14px;
+    }
+    .ug-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .ug-eyebrow {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    .ug-head h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+    }
+    .ug-head p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .ug-matrix-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .ug-matrix {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 680px;
+    }
+    .ug-matrix th {
+      background: var(--surface-subtle);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .ug-matrix td {
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--text);
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    .ug-matrix tr:last-child td { border-bottom: 0; }
+    .ug-matrix tbody tr {
+      cursor: pointer;
+      transition: background-color 0.14s ease;
+    }
+    .ug-matrix tbody tr:hover { background: var(--surface-hover); }
+    .ug-matrix tbody tr.is-selected { background: var(--surface-subtle); }
+    .ug-matrix tbody tr.is-selected td:first-child { border-left: 3px solid var(--accent); }
+    .ug-stage-btn {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 12.5px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .ug-matrix-detail {
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-hover);
+      font-size: 12.5px;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .ug-matrix-detail strong { color: var(--ink); }
+    .ug-sandbox-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ug-sandbox-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      gap: 14px;
+      align-items: stretch;
+    }
+    .ug-svg-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface-hover);
+      padding: 12px;
+      display: grid;
+      gap: 8px;
+    }
+    .ug-svg-card svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .ug-svg-frame {
+      fill: var(--surface);
+      stroke: var(--border-strong);
+      stroke-width: 1.5;
+    }
+    .ug-svg-frame-ok {
+      stroke: var(--ok-dot);
+    }
+    .ug-svg-frame-warn {
+      stroke: var(--warn-dot);
+    }
+    .ug-svg-frame-danger {
+      stroke: var(--bad-dot);
+    }
+    .ug-svg-car {
+      fill: var(--surface-subtle);
+      stroke: var(--ink);
+      stroke-width: 1.8;
+    }
+    .ug-svg-seam {
+      fill: none;
+      stroke: var(--muted);
+      stroke-width: 1.6;
+    }
+    .ug-svg-wheel {
+      fill: var(--surface);
+      stroke: var(--ink);
+      stroke-width: 1.8;
+    }
+    .ug-svg-label {
+      fill: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .ug-svg-sub {
+      fill: var(--muted);
+      font-size: 10.5px;
+    }
+    .ug-svg-glare {
+      fill: #FFF4E5;
+      fill-opacity: 0.94;
+      stroke: #B25000;
+      stroke-width: 1.5;
+      stroke-dasharray: 4 3;
+    }
+    .ug-svg-glare.is-strict {
+      fill: #FEE2E2;
+      fill-opacity: 0.94;
+      stroke: #D70015;
+    }
+    .ug-svg-glare-text {
+      fill: #8A3D00;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .ug-svg-glare-text.is-strict {
+      fill: #991B1B;
+    }
+    .ug-svg-clear-badge {
+      fill: var(--ok-bg);
+      stroke: var(--ok-dot);
+      stroke-width: 1.5;
+    }
+    .ug-svg-clear-text {
+      fill: var(--ok-text);
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .ug-svg-cap {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .ug-outcome {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface-hover);
+      padding: 14px;
+      display: grid;
+      align-content: start;
+      gap: 10px;
+    }
+    .ug-outcome-row {
+      display: grid;
+      gap: 3px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .ug-outcome-row:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+    .ug-outcome-row small {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .ug-outcome-row span,
+    .ug-outcome-row strong {
+      font-size: 13px;
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .ug-check-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ug-progress-wrap {
+      display: grid;
+      gap: 6px;
+    }
+    .ug-progress {
+      width: 100%;
+      height: 8px;
+      border: 0;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--surface-subtle);
+      accent-color: var(--ok-dot);
+    }
+    .ug-progress::-webkit-progress-bar {
+      background: var(--surface-subtle);
+      border-radius: 999px;
+    }
+    .ug-progress::-webkit-progress-value {
+      background: var(--ok-dot);
+      border-radius: 999px;
+    }
+    .ug-checklist {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .ug-check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-hover);
+      cursor: pointer;
+      transition: border-color 0.14s ease, background-color 0.14s ease;
+    }
+    .ug-check-item:hover { border-color: var(--border-strong); }
+    .ug-check-item input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      margin-top: 2px;
+      flex: 0 0 auto;
+      accent-color: var(--accent);
+    }
+    .ug-check-item strong {
+      display: block;
+      font-size: 13px;
+      color: var(--ink);
+      line-height: 1.4;
+    }
+    .ug-check-item small {
+      display: block;
+      margin-top: 2px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .ug-check-item.is-done {
+      border-color: var(--ok-border);
+      background: var(--ok-bg);
+    }
+    .ug-check-item.is-done strong {
+      text-decoration: line-through;
+      color: var(--muted);
+    }
+    .theme-dark .btn-primary,
+    .theme-dark .screen-tab.active,
+    .theme-dark .tag.ink,
+    .theme-dark .rail-step.active,
+    .theme-dark .msg.me,
+    .theme-dark .proposal-head,
+    .theme-dark .sop-num,
+    .theme-dark .filter-pill.active,
+    .theme-dark .mobile-role-tabs button.active {
+      background: #F5F5F7;
+      border-color: #F5F5F7;
+      color: #111318;
+    }
+    .theme-dark .ug-svg-glare {
+      fill: rgba(255, 179, 64, 0.24);
+      stroke: #FFB340;
+    }
+    .theme-dark .ug-svg-glare.is-strict {
+      fill: rgba(255, 105, 97, 0.24);
+      stroke: #FF6961;
+    }
+    .theme-dark .ug-svg-glare-text { fill: #FFD180; }
+    .theme-dark .ug-svg-glare-text.is-strict { fill: #FFABA6; }
+    .theme-dark .revoke-overlay {
+      background: rgba(14, 16, 20, 0.94);
+    }
+    @media (max-width: 820px) {
+      .ug-sandbox-grid,
+      .ug-checklist {
+        grid-template-columns: 1fr;
+      }
+    }
   </style>
 </head>
-<body>
+<body data-ultimate-view="guide">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -1209,6 +1545,188 @@
     <!-- 第 1 屏：30 秒看懂整体 -->
     <section class="screen" data-screen="1" data-screen-id="overview" aria-label="30 秒看懂整体">
       <div class="s1-wrap" id="screen-1-body"></div>
+
+      <div class="ug-stack" id="ultimate-modules" aria-label="终极版互动导览模块">
+        <!-- 模块 1：六环节 × 三角色权责矩阵 -->
+        <article class="ug-card" data-ultimate-matrix>
+          <div class="ug-head">
+            <div>
+              <span class="ug-eyebrow">一核三端 · 权责全景</span>
+              <h2>六环节 × 三角色权责矩阵</h2>
+              <p>点击任意一行查看 AI 建议边界与人工拍板责任；全程使用合成数据演练。</p>
+            </div>
+            <span class="tag muted">6 环节 × 3 角色</span>
+          </div>
+          <div class="ug-matrix-wrap">
+            <table class="ug-matrix">
+              <thead>
+                <tr>
+                  <th>流程环节</th>
+                  <th>客户体验</th>
+                  <th>专属理赔管家</th>
+                  <th>管理+AI 决策透视</th>
+                </tr>
+              </thead>
+              <tbody id="ug-matrix-body">
+                <tr class="is-selected" data-ug-row="0">
+                  <td><button type="button" class="ug-stage-btn" aria-pressed="true">01 接报案分流</button></td>
+                  <td>群内一句话说明事故，免重复填表，即时收到清晰引导。</td>
+                  <td>核对金额与人伤风险，确认 D9 自助或现场查勘路径。</td>
+                  <td>AI 标注分流依据（D9/R5），管理端只读核验时间轴。</td>
+                </tr>
+                <tr data-ug-row="1">
+                  <td><button type="button" class="ug-stage-btn" aria-pressed="false">02 查勘取证</button></td>
+                  <td>保留清晰全景照，仅补拍反光受损近照与双证。</td>
+                  <td>复核反光与遮挡检测结果，必要时一键转人工复验。</td>
+                  <td>透视 R8 视觉预检结果、耗时与来源，零自动越权放行。</td>
+                </tr>
+                <tr data-ug-row="2">
+                  <td><button type="button" class="ug-stage-btn" aria-pressed="false">03 问答与转人工</button></td>
+                  <td>获得有据直答与安抚；涉及争议或承诺自动升级人工。</td>
+                  <td>查看安安秒表与提案依据，支持三风格改写后人工发出。</td>
+                  <td>监控出站承诺拦截（OB_NO_PROMISE_PAYOUT）与知识缺口。</td>
+                </tr>
+                <tr data-ug-row="3">
+                  <td><button type="button" class="ug-stage-btn" aria-pressed="false">04 定损与推修</button></td>
+                  <td>透明查看定损说明、维修方案与绿色低碳修复选项。</td>
+                  <td>严格执行 R4 核损锁定，核损未通过禁止出单。</td>
+                  <td>只读追踪定损/推修工单时效与 L1–L3 超时熔断风险。</td>
+                </tr>
+                <tr data-ug-row="4">
+                  <td><button type="button" class="ug-stage-btn" aria-pressed="false">05 账单与赔付</button></td>
+                  <td>对照赔付明细与双证核验进度，清晰掌握到账预期。</td>
+                  <td>执行 R3 定损与验收回避校验，同人自验强制拦截。</td>
+                  <td>留痕赔付前五项回执核对结果与不可逆动作审计。</td>
+                </tr>
+                <tr data-ug-row="5">
+                  <td><button type="button" class="ug-stage-btn" aria-pressed="false">06 回访与改进</button></td>
+                  <td>对服务打分（关怀/掌控感/速度/便捷）并提交建议。</td>
+                  <td>接收整改任务并回填复验结果，沉淀可复用话术。</td>
+                  <td>按十群看板闭环管理九类需求办结、重开与教学回放。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="ug-matrix-detail" id="ug-matrix-detail" aria-live="polite">
+            <span><strong>当前聚焦：01 接报案分流</strong> · AI 负责提取事实与提示规则阈值（4999 / 5000 / 5001 / 10000），路径确认由专属理赔管家把关。</span>
+            <span class="tag ok">只读透视 · 可审计</span>
+          </div>
+        </article>
+
+        <!-- 模块 2：免建单反光补拍互动沙盒 -->
+        <article class="ug-card" data-ultimate-glare-sandbox>
+          <div class="ug-head">
+            <div>
+              <span class="ug-eyebrow">视觉预检 · 边界互动</span>
+              <h2>免建单反光补拍互动沙盒</h2>
+              <p>切换标准风控与严格风控，观察同一组合成车辆影像下的拦截边界与补拍引导。</p>
+            </div>
+            <div class="ug-sandbox-controls">
+              <div class="segmented" role="group" aria-label="风控策略切换">
+                <button type="button" class="active" data-sandbox-mode="standard" aria-pressed="true">标准风控</button>
+                <button type="button" data-sandbox-mode="strict" aria-pressed="false">严格风控</button>
+              </div>
+              <button type="button" class="btn btn-sm" id="ug-sandbox-photo-btn" aria-pressed="false">模拟上传清晰补拍</button>
+            </div>
+          </div>
+          <div class="ug-sandbox-grid">
+            <div class="ug-svg-card">
+              <svg viewBox="0 0 640 210" role="img" aria-label="免建单反光补拍互动示意图">
+                <!-- 左侧：全景照 -->
+                <rect class="ug-svg-frame ug-svg-frame-ok" x="12" y="14" width="296" height="182" rx="14"/>
+                <text class="ug-svg-label" x="28" y="40">现场全景照 · 已保留免重拍</text>
+                <text class="ug-svg-sub" x="28" y="57">画面完整无反光 · 免建单直通</text>
+                <rect class="ug-svg-clear-badge" x="28" y="69" width="84" height="22" rx="11"/>
+                <text class="ug-svg-clear-text" x="42" y="84">✓ 已核验</text>
+                <path class="ug-svg-car" d="M56 146 L78 108 L198 108 L232 136 L256 148 L256 168 L52 168 Z"/>
+                <circle class="ug-svg-wheel" cx="98" cy="170" r="15"/>
+                <circle class="ug-svg-wheel" cx="212" cy="170" r="15"/>
+
+                <!-- 右侧：受损近照 -->
+                <rect id="ug-closeup-frame" class="ug-svg-frame ug-svg-frame-warn" x="332" y="14" width="296" height="182" rx="14"/>
+                <text id="ug-closeup-title" class="ug-svg-label" x="348" y="40">受损近照 · 局部强反光</text>
+                <text id="ug-closeup-sub" class="ug-svg-sub" x="348" y="57">规则：R8_IMAGE_SOURCE · 合成示例图</text>
+                <rect class="ug-svg-car" x="366" y="76" width="228" height="98" rx="10"/>
+                <path class="ug-svg-seam" d="M390 162 Q480 128 570 162"/>
+                <g id="ug-glare-zone">
+                  <polygon class="ug-svg-glare" id="ug-glare-poly" points="434,84 504,84 534,166 406,166"/>
+                  <text class="ug-svg-glare-text" id="ug-glare-text" x="470" y="118" text-anchor="middle">反光遮挡区</text>
+                </g>
+                <g id="ug-clear-zone" hidden>
+                  <rect class="ug-svg-clear-badge" x="418" y="106" width="124" height="30" rx="15"/>
+                  <text class="ug-svg-clear-text" x="480" y="125" text-anchor="middle">✓ 清晰无反光</text>
+                </g>
+              </svg>
+              <div class="ug-svg-cap">
+                <span>示例/合成影像示意 · 零真实车辆信息</span>
+                <span id="ug-sandbox-meta">当前状态：标准风控 · 建议免建单补拍</span>
+              </div>
+            </div>
+            <div class="ug-outcome" aria-live="polite">
+              <div class="ug-outcome-row">
+                <small>策略判定</small>
+                <strong id="ug-outcome-title">建议补拍受损近照（免重拍全景）</strong>
+              </div>
+              <div class="ug-outcome-row">
+                <small>规则边界</small>
+                <span id="ug-outcome-rule">标准风控：保留已通过的全景照与双证，温和引导客户斜侧 45° 避光补拍一张近照，不触发重复建单。</span>
+              </div>
+              <div class="ug-outcome-row">
+                <small>安安建议话术预览</small>
+                <span id="ug-outcome-copy">「您的现场全景照已经清楚保存啦，不用重拍；受损近照有一处灯光反光，麻烦侧移一步再拍一张即可继续定损。」</span>
+              </div>
+              <div class="ug-outcome-row">
+                <small>管理端透视</small>
+                <span id="ug-outcome-tag"><span class="tag warn">R8_IMAGE_SOURCE · glare · 建议补拍</span></span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 模块 3：交互式项目验收清单 -->
+        <article class="ug-card" data-ultimate-checklist>
+          <div class="ug-head">
+            <div>
+              <span class="ug-eyebrow">交付核验 · 本地保存</span>
+              <h2>交互式项目验收清单</h2>
+              <p>现场演示与复核打勾单，进度实时统计并自动写入本机 localStorage（异常时静默回退会话态）。</p>
+            </div>
+            <div class="ug-check-toolbar">
+              <span class="tag ok num" id="ug-check-count">已完成 0 / 6 项</span>
+              <button type="button" class="btn btn-sm" id="ug-check-reset">重置清单</button>
+            </div>
+          </div>
+          <div class="ug-progress-wrap">
+            <progress id="ug-check-progress" class="ug-progress" max="6" value="0" aria-label="验收清单完成进度"></progress>
+          </div>
+          <div class="ug-checklist" id="ug-checklist-grid">
+            <label class="ug-check-item">
+              <input type="checkbox" data-ug-check="mirror-readonly">
+              <span><strong>三端同案镜像与只读隔离</strong><small>客户、专属理赔管家、管理端同屏联动，管理栏零写入按钮</small></span>
+            </label>
+            <label class="ug-check-item">
+              <input type="checkbox" data-ug-check="glare-rephoto">
+              <span><strong>免建单反光补拍闭环</strong><small>保留全景照，识别近照反光并触发 R8 重拍引导</small></span>
+            </label>
+            <label class="ug-check-item">
+              <input type="checkbox" data-ug-check="proposal-rewrite">
+              <span><strong>AI 提案采纳与三风格改写</strong><small>支持审阅、改写、拒发确认与责任留痕</small></span>
+            </label>
+            <label class="ug-check-item">
+              <input type="checkbox" data-ug-check="director-dryrun">
+              <span><strong>⌘K 导演控制台规则干跑</strong><small>覆盖 4999 / 5000 / 5001 / 10000 阈值与 0–30h 水印</small></span>
+            </label>
+            <label class="ug-check-item">
+              <input type="checkbox" data-ug-check="offline-suite">
+              <span><strong>单文件与离线三件套零死链</strong><small>断网兜底禁用缺失配套页，离线套件互跳正常</small></span>
+            </label>
+            <label class="ug-check-item">
+              <input type="checkbox" data-ug-check="dark-theme-visual">
+              <span><strong>投影暗场切换与无遮挡验收</strong><small>1440×900 浅/暗双主题持久化，顶部 24px 总控轨不遮挡主栏</small></span>
+            </label>
+          </div>
+        </article>
+      </div>
     </section>
 
     <!-- 第 2 屏：拆解环节与边界（先局部） -->
@@ -2586,7 +3104,192 @@
       window.addEventListener("popstate", handleHashChange);
     }
 
+    const UG_STORAGE_KEY = "claimagent_ultimate_acceptance_v1";
+    const UG_MATRIX_NOTES = [
+      "当前聚焦：01 接报案分流 · AI 负责提取事实与提示规则阈值（4999 / 5000 / 5001 / 10000），路径确认由专属理赔管家把关。",
+      "当前聚焦：02 查勘取证 · AI 自动标注反光与遮挡，保留全景免重拍；严格风控下须人工复核后放行。",
+      "当前聚焦：03 问答与转人工 · 制度正本核准前禁止承诺赔付，出站守卫与人工接管秒表实时可见。",
+      "当前聚焦：04 定损与推修 · 核损未通过由 R4 强锁出单，工单超时分级预警并同步管理端。",
+      "当前聚焦：05 账单与赔付 · 执行 R3 定损与验收分离校验，五项回执逐项核对留痕。",
+      "当前聚焦：06 回访与改进 · 统一四维体验评分（关怀 / 掌控感 / 速度 / 便捷），问题直通整改复验闭环。",
+    ];
+
+    function initUltimateModules() {
+      // 1. 六环节 × 三角色权责矩阵行选择
+      const matrixBody = $("ug-matrix-body");
+      const matrixDetail = $("ug-matrix-detail");
+      if (matrixBody && matrixDetail) {
+        const selectRow = idx => {
+          matrixBody.querySelectorAll("tr[data-ug-row]").forEach(tr => {
+            const active = Number(tr.dataset.ugRow) === idx;
+            tr.classList.toggle("is-selected", active);
+            const btn = tr.querySelector(".ug-stage-btn");
+            if (btn) btn.setAttribute("aria-pressed", String(active));
+          });
+          const note = UG_MATRIX_NOTES[idx] ?? UG_MATRIX_NOTES[0];
+          const strongPart = note.split(" · ")[0];
+          const restPart = note.slice(strongPart.length);
+          matrixDetail.replaceChildren();
+          const span = document.createElement("span");
+          const strong = document.createElement("strong");
+          strong.textContent = strongPart;
+          span.append(strong, document.createTextNode(restPart));
+          const badge = document.createElement("span");
+          badge.className = "tag ok";
+          badge.textContent = "只读透视 · 可审计";
+          matrixDetail.append(span, badge);
+        };
+        matrixBody.querySelectorAll("tr[data-ug-row]").forEach(tr => {
+          const idx = Number(tr.dataset.ugRow);
+          tr.addEventListener("click", () => selectRow(idx));
+          const btn = tr.querySelector(".ug-stage-btn");
+          if (btn) {
+            btn.addEventListener("click", ev => {
+              ev.stopPropagation();
+              selectRow(idx);
+            });
+          }
+        });
+      }
+
+      // 2. 免建单反光补拍互动沙盒
+      let sandboxMode = "standard";
+      let photoFixed = false;
+      const modeBtns = [...document.querySelectorAll("[data-sandbox-mode]")];
+      const photoBtn = $("ug-sandbox-photo-btn");
+      const renderSandbox = () => {
+        modeBtns.forEach(btn => {
+          const active = btn.dataset.sandboxMode === sandboxMode;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-pressed", String(active));
+        });
+        if (photoBtn) {
+          photoBtn.textContent = photoFixed ? "还原反光问题图" : "模拟上传清晰补拍";
+          photoBtn.setAttribute("aria-pressed", String(photoFixed));
+        }
+        const frame = $("ug-closeup-frame");
+        const glareZone = $("ug-glare-zone");
+        const clearZone = $("ug-clear-zone");
+        const glarePoly = $("ug-glare-poly");
+        const glareText = $("ug-glare-text");
+        const title = $("ug-closeup-title");
+        const sub = $("ug-closeup-sub");
+        const meta = $("ug-sandbox-meta");
+        const outTitle = $("ug-outcome-title");
+        const outRule = $("ug-outcome-rule");
+        const outCopy = $("ug-outcome-copy");
+        const outTag = $("ug-outcome-tag");
+        if (!frame || !outTitle || !outRule || !outCopy || !outTag) return;
+
+        const strict = sandboxMode === "strict";
+        frame.classList.toggle("ug-svg-frame-ok", photoFixed);
+        frame.classList.toggle("ug-svg-frame-warn", !photoFixed && !strict);
+        frame.classList.toggle("ug-svg-frame-danger", !photoFixed && strict);
+        if (glareZone) glareZone.hidden = photoFixed;
+        if (clearZone) clearZone.hidden = !photoFixed;
+        if (glarePoly) glarePoly.classList.toggle("is-strict", strict);
+        if (glareText) glareText.classList.toggle("is-strict", strict);
+
+        outTag.replaceChildren();
+        const badge = document.createElement("span");
+        if (photoFixed) {
+          if (title) title.textContent = "受损近照 · 已通过核验";
+          if (sub) sub.textContent = "规则：R8_IMAGE_SOURCE · 影像清晰真实";
+          if (meta) meta.textContent = `当前状态：${strict ? "严格风控" : "标准风控"} · 补拍核验通过`;
+          outTitle.textContent = "补拍已核验，可进入定损核准环节";
+          outRule.textContent = strict
+            ? "严格风控：清晰补拍与全景一致，但仍需专属理赔管家确认后解锁下一步，零自动承诺。"
+            : "标准风控：全景与补拍近照均通过 R8 校验，免重复建单，自动汇总至案件资料板。";
+          outCopy.textContent = "「补拍照片已经清晰收到了，正在为您交由专属理赔管家核对，有进展会第一时间通知您。」";
+          badge.className = "tag ok";
+          badge.textContent = "R8_IMAGE_SOURCE · verified · 已通过";
+        } else if (strict) {
+          if (title) title.textContent = "受损近照 · 红线拦截待人工";
+          if (sub) sub.textContent = "规则：R8_IMAGE_SOURCE · 严格风控模式";
+          if (meta) meta.textContent = "当前状态：严格风控 · 红线停步";
+          outTitle.textContent = "红线拦截停步，须人工复核并重拍";
+          outRule.textContent = "严格风控：正式制度正本核准前零自动放行，检测到反光即拦截出单并提醒专属理赔管家人工接管。";
+          outCopy.textContent = "「当前照片反光较明显，为保证审核准确，已交由专属理赔管家跟进并协助您重新拍摄。」";
+          badge.className = "tag bad";
+          badge.textContent = "R8_IMAGE_SOURCE · deny · 红线拦截";
+        } else {
+          if (title) title.textContent = "受损近照 · 局部强反光";
+          if (sub) sub.textContent = "规则：R8_IMAGE_SOURCE · 合成示例图";
+          if (meta) meta.textContent = "当前状态：标准风控 · 建议免建单补拍";
+          outTitle.textContent = "建议补拍受损近照（免重拍全景）";
+          outRule.textContent = "标准风控：保留已通过的全景照与双证，温和引导客户斜侧 45° 避光补拍一张近照，不触发重复建单。";
+          outCopy.textContent = "「您的现场全景照已经清楚保存啦，不用重拍；受损近照有一处灯光反光，麻烦侧移一步再拍一张即可继续定损。」";
+          badge.className = "tag warn";
+          badge.textContent = "R8_IMAGE_SOURCE · glare · 建议补拍";
+        }
+        outTag.append(badge);
+      };
+      modeBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+          sandboxMode = btn.dataset.sandboxMode === "strict" ? "strict" : "standard";
+          renderSandbox();
+        });
+      });
+      if (photoBtn) {
+        photoBtn.addEventListener("click", () => {
+          photoFixed = !photoFixed;
+          renderSandbox();
+        });
+      }
+      renderSandbox();
+
+      // 3. 交互式项目验收清单（6 项 · try/catch localStorage）
+      const checkInputs = [...document.querySelectorAll("[data-ug-check]")];
+      const countEl = $("ug-check-count");
+      const progressEl = $("ug-check-progress");
+      const resetBtn = $("ug-check-reset");
+      let ugChecks = {};
+      try {
+        const parsed = JSON.parse(localStorage.getItem(UG_STORAGE_KEY) || "{}");
+        if (parsed && typeof parsed === "object") ugChecks = parsed;
+      } catch {
+        ugChecks = {};
+      }
+      const saveUgChecks = () => {
+        try {
+          localStorage.setItem(UG_STORAGE_KEY, JSON.stringify(ugChecks));
+        } catch {
+          // 浏览器禁用本地存储时静默回退为当前会话状态
+        }
+      };
+      const syncUgChecklist = () => {
+        let done = 0;
+        for (const input of checkInputs) {
+          const checked = Boolean(ugChecks[input.dataset.ugCheck]);
+          input.checked = checked;
+          input.closest(".ug-check-item")?.classList.toggle("is-done", checked);
+          if (checked) done++;
+        }
+        if (countEl) countEl.textContent = `已完成 ${done} / ${checkInputs.length} 项`;
+        if (progressEl) {
+          progressEl.max = checkInputs.length;
+          progressEl.value = done;
+        }
+      };
+      checkInputs.forEach(input => {
+        input.addEventListener("change", () => {
+          ugChecks[input.dataset.ugCheck] = input.checked;
+          saveUgChecks();
+          syncUgChecklist();
+        });
+      });
+      if (resetBtn) {
+        resetBtn.addEventListener("click", () => {
+          ugChecks = {};
+          saveUgChecks();
+          syncUgChecklist();
+        });
+      }
+      syncUgChecklist();
+    }
+
     async function boot() {
+      initUltimateModules();
       bindEvents();
       applyOfflineLinks();
       state.pendingRoute = parseRoute(location.hash);

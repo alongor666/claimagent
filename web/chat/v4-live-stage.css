@@ -16,7 +16,12 @@
   padding: 8px var(--claim-stage-gap) 0;
 }
 
-.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]) #v4-live-stage-standalone {
+body.has-ultimate-rail.claim-stage-page #v4-live-stage-standalone {
+  padding-top: max(var(--claim-stage-gap, 30px), 30px);
+}
+
+.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]) #v4-live-stage-standalone,
+body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]) #v4-live-stage-standalone {
   padding: 0 var(--claim-stage-gap);
 }
 
@@ -602,11 +607,79 @@
 .theme-dark .claim-live-mirror {
   background: var(--ca-bg-canvas, #0E1014);
   color: var(--ca-ink-primary, #F5F5F7);
+  color-scheme: dark;
+}
+.theme-dark .claim-live-chrome,
+.theme-dark .claim-live-toolbar,
+.theme-dark .claim-live-status,
+.theme-dark .claim-live-case {
+  color: var(--ca-ink-secondary, #A1A1A6);
+}
+.theme-dark .claim-live-case {
+  color: var(--ca-ink-primary, #F5F5F7);
+}
+.theme-dark .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+  background: rgba(23, 26, 33, 0.94);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
+}
+.theme-dark .claim-live-toolbar select,
+.theme-dark .claim-live-toolbar button,
+.theme-dark .claim-frame select {
+  background: #222630;
+  color: #F5F5F7;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.theme-dark .claim-live-toggle {
+  background: rgba(28, 31, 39, 0.9);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #E5E5EA;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+}
+.theme-dark .claim-live-toggle:not(:disabled):hover {
+  background: #2C313D;
+  color: #FFFFFF;
+}
+.theme-dark .claim-live-toggle[aria-expanded="true"],
+.theme-dark .claim-live-toggle[aria-expanded="true"]:not(:disabled):hover {
+  background: #3B9EFF;
+  border-color: #3B9EFF;
+  color: #0B121D;
+}
+.theme-dark .claim-live-role-picker {
+  background: #171A21;
+}
+.theme-dark .claim-live-role-picker button {
+  background: #222630;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #E5E5EA;
+}
+.theme-dark .claim-live-role-picker button[aria-pressed="true"] {
+  background: #3B9EFF;
+  border-color: #3B9EFF;
+  color: #0B121D;
 }
 .theme-dark .claim-frame {
   background: var(--ca-bg-surface, #171A21);
   color: var(--ca-ink-primary, #F5F5F7);
   border-color: var(--ca-line, rgba(255, 255, 255, 0.12));
+  color-scheme: dark;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+.theme-dark .claim-frame--customer {
+  --frame-dark: #8BE0B5;
+  --frame-line: rgba(48, 185, 127, 0.3);
+  --claim-overlay-accent: #30B97F;
+}
+.theme-dark .claim-frame--desk {
+  --frame-dark: #8AC4FF;
+  --frame-line: rgba(59, 158, 255, 0.3);
+  --claim-overlay-accent: #3B9EFF;
+}
+.theme-dark .claim-frame--manager {
+  --frame-dark: #D2DCF0;
+  --frame-line: rgba(255, 255, 255, 0.16);
+  --claim-overlay-accent: #8EA8D8;
 }
 .theme-dark .claim-frame-head,
 .theme-dark .claim-frame-stage,
@@ -617,6 +690,21 @@
   background: rgba(255, 255, 255, 0.05);
   color: var(--ca-ink-primary, #F5F5F7);
   border-color: var(--ca-line, rgba(255, 255, 255, 0.12));
+}
+.theme-dark .claim-frame-actions button {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #F5F5F7;
+}
+.theme-dark .claim-frame-actions button[aria-pressed="true"] {
+  border-color: #3B9EFF;
+  background: rgba(59, 158, 255, 0.22);
+  color: #9BD0FF;
+  box-shadow: inset 0 0 0 1px #3B9EFF;
+}
+.theme-dark .claim-evidence-card h3 {
+  background: rgba(255, 255, 255, 0.08);
+  color: #F5F5F7;
 }
 .theme-dark .claim-bubble {
   background: #222630;
@@ -630,6 +718,15 @@
 .theme-dark .claim-frame--desk .claim-message--sent .claim-bubble {
   background: rgba(59, 158, 255, 0.22);
   border-color: rgba(59, 158, 255, 0.42);
+}
+.theme-dark .claim-message--system .claim-bubble {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ca-ink-secondary, #A1A1A6);
+}
+.theme-dark dialog.claim-overlay {
+  background: #171A21;
+  color: #F5F5F7;
+  border-color: rgba(255, 255, 255, 0.18);
 }
 .theme-dark .claim-evidence-row,
 .theme-dark .claim-message header,
