@@ -824,11 +824,12 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
     await seen(customer, "核定");
     const bill = (await readState(customer, "customer")).data.bill;
     assert.equal(bill.total, bill.items.reduce((sum, item) => sum + item.amount - item.deduction, 0));
-    await dialog.getByText("查看结构化明细", { exact: true }).click();
+    await dialog.getByRole("tab", { name: "AI 验真 JSON", exact: true }).click();
     const structured = JSON.parse(await dialog.locator(".bill-structured").innerText());
     assert.equal(structured.payable, bill.total);
     assert.equal(structured.assessed - structured.deductions, bill.total);
     assert.deepEqual(structured.items.map(item => item.payable), bill.items.map(item => item.amount - item.deduction));
+    await dialog.getByRole("tab", { name: "白话明细", exact: true }).click();
     await dialog.getByText("付款状态 · 待发起付款", { exact: true }).waitFor();
     if (id === "quick" && process.env.CLAIM_JOURNEY_CAPTURE_DIR) {
       await customer.screenshot({ path: process.env.CLAIM_JOURNEY_CAPTURE_DIR + "/bill.png" });
