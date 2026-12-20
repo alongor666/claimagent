@@ -64,25 +64,26 @@ try {
     assert.equal(await archive.evaluate(el => el.open), false);
     await archive.locator("summary").click();
     assert.equal(await archive.evaluate(el => el.open), true);
-    // 核对主要站内链接 HTTP 200
+    // 核对主要站内链接 HTTP 200（真实解析，不再由测试替 /demos/chat/ 补 claimagent/ 前缀）
     const hrefs = await page.evaluate(() =>
       [...document.querySelectorAll("a[href]")]
+        .filter(a => !a.hidden)
         .map(a => a.getAttribute("href"))
         .filter(h => h && !h.startsWith("http") && !h.startsWith("#")),
     );
-    const claimagentRoot = app.base.replace(/\/demos\/chat\/$/, "/demos/claimagent/");
     for (const href of new Set(hrefs)) {
-      const targetUrl = href.startsWith("../")
-        ? (href === "../" ? claimagentRoot : new URL(href, claimagentRoot + "chat/index.html").href)
-        : new URL(href, app.base + "index.html").href;
+      const targetUrl = new URL(href, app.base + "index.html").href;
       const check = await page.request.get(targetUrl);
-      if (href === "../plan/" && check.status() === 503) continue;
+      if (href.endsWith("plan/") && check.status() === 503) continue;
       if (forbiddenHrefs.has(href)) {
         assert.equal(check.status(), 403, `预期受控页返回 403: ${href} -> ${check.status()}`);
       } else {
         assert.equal(check.status(), 200, `首页链接不可达: ${href} (${targetUrl}) -> ${check.status()}`);
       }
     }
+    const chatHealth = await page.request.get(app.base + "api/health");
+    assert.equal(chatHealth.status(), 200, `/demos/chat/api/health 应返回 200，实得 ${chatHealth.status()}`);
+    assert.equal(await page.locator("#hub-status").innerText().then(t => t.includes("当前场次在线")), true, "首页状态胶囊应显示当前场次在线");
     assert.deepEqual(errors, [], `首页存在异常: ${errors.join("; ")}`);
     await page.close();
   };

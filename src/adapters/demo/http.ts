@@ -83,6 +83,16 @@ export function mountDemoHttp(
       next();
     });
     app.use(`${mount}/core`, coreStatic);
+    app.get(`${mount}/api/health`, (_req, res) => {
+      const ok = runtime.modelGateway.isReady();
+      res.status(ok ? 200 : 503).json({
+        ok,
+        service: "claimagent",
+        env: runtime.env,
+        base: mount,
+        now: new Date(runtime.clock.wallNow()).toISOString(),
+      });
+    });
     app.use(mount, groupRouter);
     app.use(mount, chatStatic);
   }

@@ -44,7 +44,11 @@ function platformIdentity(config: PlatformSession, cookies?: string): Promise<Se
       if (response.statusCode !== 200) {
         response.resume();
         if (response.statusCode === 401 || response.statusCode === 403) resolve(null);
-        else reject(new Error("平台会话服务不可用"));
+        else if (response.statusCode === 404 && config.path === "/api/auth/claim-demo/identity") {
+          const err = new Error("当前账号未分配本批次演练席位") as Error & { code?: string };
+          err.code = "SEAT_ENDPOINT_NOT_FOUND";
+          reject(err);
+        } else reject(new Error("平台会话服务不可用"));
         return;
       }
       let body = "";

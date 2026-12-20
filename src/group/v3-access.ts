@@ -303,7 +303,10 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
         .all(config.batch, actor) as Membership[];
       if (!rooms.length && !singleRole) return void res.status(403).json({ error: "尚未分配演练席位" });
       res.locals.v3 = { rooms, actor, singleRole };
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && (error as { code?: string }).code === "SEAT_ENDPOINT_NOT_FOUND") {
+        return void res.status(403).json({ error: "当前账号未分配本批次演练席位，请使用演练专席账号或前往管理看板" });
+      }
       return void res.status(503).json({ error: "平台会话服务不可用" });
     }
     next();
