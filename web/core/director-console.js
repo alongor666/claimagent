@@ -48,6 +48,7 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   trigger.type = "button";
   trigger.dataset.directorTrigger = "";
   trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.setAttribute("aria-expanded", "false");
 
   const dialog = make("dialog", "director-console");
   dialog.setAttribute("aria-label", "导演控制台");
@@ -83,16 +84,16 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   r4Check.checked = true;
   r4Check.dataset.ruleToggle = "r4";
   r4Check.onchange = () => { state.approved = r4Check.checked; refreshDryRun(); };
-  const r4Label = make("label", "director-row");
-  r4Label.append(r4Check, " R4 核损已通过");
+  const r4Label = make("label", "director-check");
+  r4Label.append(r4Check, "R4 核损已通过");
 
   const r8Check = make("input");
   r8Check.type = "checkbox";
   r8Check.checked = true;
   r8Check.dataset.ruleToggle = "r8";
   r8Check.onchange = () => { state.photoAuthentic = r8Check.checked; refreshDryRun(); };
-  const r8Label = make("label", "director-row");
-  r8Label.append(r8Check, " R8 影像真实有效");
+  const r8Label = make("label", "director-check");
+  r8Label.append(r8Check, "R8 影像真实有效");
   toggleRow.append(r4Label, r8Label);
 
   const resultBox = make("div", "director-result");
@@ -206,8 +207,17 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   dialog.append(head, body);
   document.body.append(watermark, trigger, dialog);
 
-  const openConsole = () => { if (!dialog.open) dialog.showModal(); };
-  trigger.onclick = openConsole;
+  const openConsole = () => {
+    if (!dialog.open) {
+      dialog.showModal();
+      trigger.setAttribute("aria-expanded", "true");
+    }
+  };
+  dialog.addEventListener("close", () => trigger.setAttribute("aria-expanded", "false"));
+  trigger.addEventListener("click", event => {
+    event.stopPropagation();
+    openConsole();
+  });
   const onKeyDown = event => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();

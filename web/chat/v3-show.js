@@ -29,6 +29,9 @@ const trackLength = duration * speed;
 let playbackRate = speed;
 const keySound = createKeySound();
 let castMissing = false;
+let castTimedOut = false;
+let castSlow = false;
+let castPercent = null;
 let castReady = false;
 let usingCast = false;
 let voice = true;
@@ -73,8 +76,10 @@ function soundStatus() {
   $("voice").textContent = voice ? "配音开" : "配音关";
   $("voice").setAttribute("aria-pressed", String(voice));
   $("status").textContent = !voice ? "仅字幕"
-    : castMissing ? "录制配音不可用 · 字幕演示"
-    : !castReady ? "正在加载配音…"
+    : castMissing ? (castTimedOut ? "录制配音加载超时 · 已切换字幕演示" : "录制配音不可用 · 字幕演示")
+    : !castReady ? (castSlow
+      ? `正在缓冲录制配音${castPercent !== null ? ` ${castPercent}%` : ""}，可直接点开始以字幕演示…`
+      : "正在加载配音…")
     : "录制配音 · " + stamp(displayedTime(duration));
 }
 
@@ -230,19 +235,63 @@ function toggle() {
 
 // 一次装入整条音轨后再跳段，避免不支持 Range 的静态服务把音频重播到开头。
 async function preload() {
+  const controller = new AbortController();
+  const slowTimer = setTimeout(() => {
+    if (!castReady && !castMissing) {
+      castSlow = true;
+      soundStatus();
+    }
+  }, 2500);
+  const timeoutTimer = setTimeout(() => {
+    if (!castReady && !castMissing) {
+      castTimedOut = true;
+      controller.abort();
+      fallback(epoch);
+    }
+  }, 15000);
   try {
-    const response = await fetch(original ? "v3-show-original.local.mp3" : "v3-show-10.local.mp3", { redirect: "error" });
+    const response = await fetch(original ? "v3-show-original.local.mp3" : "v3-show-10.local.mp3", {
+      redirect: "error",
+      signal: controller.signal,
+    });
     if (!response.ok) return fallback(epoch);
-    const data = await response.blob();
+    const totalBytes = Number(response.headers.get("content-length")) || 0;
+    let data;
+    if (totalBytes > 0 && response.body?.getReader) {
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        const pct = Math.min(99, Math.floor((received / totalBytes) * 100));
+        if (pct !== castPercent) {
+          castPercent = pct;
+          if (castSlow && !castReady && !castMissing) soundStatus();
+        }
+      }
+      data = new Blob(chunks, { type: response.headers.get("content-type") || "audio/mpeg" });
+    } else {
+      data = await response.blob();
+    }
     if (castMissing) return;
     cast.onerror = () => fallback(epoch);
     cast.onloadedmetadata = () => {
       if (!Number.isFinite(cast.duration) || Math.abs(cast.duration / speed - duration) > .1) return fallback(epoch);
       castReady = true;
+      castSlow = false;
       soundStatus();
     };
     cast.src = URL.createObjectURL(data);
-  } catch { fallback(epoch); }
+  } catch {
+    if (controller.signal.aborted) castTimedOut = true;
+    fallback(epoch);
+  } finally {
+    clearTimeout(slowTimer);
+    clearTimeout(timeoutTimer);
+  }
 }
 void preload();
 $("play").onclick = toggle;

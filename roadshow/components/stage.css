@@ -6,6 +6,8 @@ main{margin:auto;max-width:110rem;height:100dvh;min-height:35rem;display:flex;fl
 header,.brand,.bar,.compose,.trail,.transport,#live,.film{display:flex;align-items:center;gap:.8rem}
 header{padding:1.1rem 0;flex-wrap:wrap}
 .brand{font-weight:750;font-size:1.32rem;letter-spacing:-.04em;gap:.5rem}
+.back-link{color:#7ce7ca;border:1px solid #425870;border-radius:.45rem;padding:.3rem .7rem;font-size:.85rem;text-decoration:none;white-space:nowrap}
+.back-link:hover{border-color:#7ce7ca;background:#16324b}
 svg{width:1.95rem}
 .episode{color:#7ce7ca;border-left:1px solid #53627a;padding-left:1.4rem;margin-left:.6rem;font-weight:600}
 #source{margin-left:auto;padding:.3rem .7rem;border:1px solid #425870;border-radius:.45rem;font-size:.85rem;color:#d2e4ef}
