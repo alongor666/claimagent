@@ -1,4 +1,5 @@
 // SIM-02 使用固定合成回执，所有动作只更新当前页面内存。
+const transcript = "刚才点错了，我希望工作人员到现场查勘。";
 const stages = [
   {
     id: "inspect",
@@ -8,49 +9,97 @@ const stages = [
     facts: [["材料诉求", "1 条，追问 1 次"], ["邀评触达", "0 / 1，只有邀评资格"], ["邀请后评分", "0 / 0，暂无分母"]],
     label: "核对并登记整改",
     record: "材料追问归到原诉求。缺独立触达回执，未把邀评资格计入评分分母。",
-    failure: {
+    failures: [{
       id: "missing-receipt",
       label: "模拟收到缺回执的评分",
       reason: "评分引用了邀评，但缺少本案的客户触达回执，不能纳入邀请后评分。",
       recoverLabel: "登记待取证并重新核对",
       recovered: "缺回执的评分已标为待取证。评分分母仍为零。",
-    },
+    }],
   },
   {
-    id: "correct",
-    title: "复核报案转写与画像",
-    detail: "本页模拟录音接口返回预置转写。顾问可依据合成客户的明确选择修正查勘偏好。",
-    next: "比对原投影与本案客户办理记录，留下更正依据。",
-    facts: [["转写摘录", "刚才点错了，我希望工作人员到现场查勘。"], ["当前画像", "线上自助，待复核"], ["更正依据", "SIM-02 客户现场查勘确认回执"]],
-    label: "采信客户确认并记录更正",
-    record: "顾问按本案客户确认将查勘偏好更正为现场查勘，保留原记录及更正依据。",
-    failure: {
+    id: "audio-consent",
+    title: "确认报案录音使用范围",
+    detail: "模拟征求客户同意，仅供顾问核对本案查勘偏好。使用预置合成文字，不采集声音，不外发。",
+    next: "可拒绝使用录音，改由顾问直接核对客户确认回执。",
+    facts: [["使用字段", "本案查勘意向摘录"], ["留存", "仅在核对时展示，退出后不保留摘录"], ["授权", "尚未同意"]],
+    label: "客户同意本次模拟核对",
+    record: "客户同意仅为本案查勘偏好核对使用合成转写。",
+  },
+  {
+    id: "check",
+    title: "核对预置合成转写",
+    detail: "转写只能提示可能的偏好差异，不能直接修改画像。可随时撤回授权。",
+    next: "结束转写核对后，由顾问独立核对客户确认回执。",
+    facts: [["授权", "仅限本次合成核对"], ["转写摘录", transcript], ["当前画像", "线上自助，待复核"]],
+    label: "结束转写核对，转人工复核",
+    record: "已结束本次转写核对，不保留摘录。画像仍待顾问复核。",
+    failures: [{
       id: "audio-timeout",
       label: "模拟录音接口超时",
       reason: "合成录音接口超时，转写未返回。查勘偏好更正暂停。",
       facts: [["转写", "未返回"], ["当前画像", "线上自助，待复核"]],
       recoverLabel: "重试合成录音接口",
       recovered: "合成录音接口重试返回预置转写，现在可以核对客户确认。",
-    },
+    }],
+  },
+  {
+    id: "correct",
+    title: "人工抽检并纠正画像",
+    detail: "画像审计助手只比对本案画像与客户选择。两者不一致时抽检，助手无权改写偏好。",
+    next: "顾问核对客户确认回执，保留原值、更正结果和依据。",
+    facts: [["原画像", "线上自助，待复核"], ["更正依据", "SIM-02 客户现场查勘确认回执"], ["复核人", "当案顾问"]],
+    label: "采信客户确认并记录更正",
+    record: "当案顾问完成画像抽检，依据 SIM-02 客户确认回执将线上自助更正为现场查勘。",
+    failures: [{
+      id: "profile-missing",
+      label: "模拟缺少客户确认",
+      reason: "画像审计助手未找到本案确认回执，保留原画像，不能凭转写更正。",
+      facts: [["原画像", "线上自助，待复核"], ["更正依据", "缺少客户确认"]],
+      recoverLabel: "顾问重新向客户核实",
+      recovered: "顾问取得本案客户确认回执，恢复画像抽检。",
+    }],
   },
   {
     id: "risk-review",
-    title: "人工复核风险提示",
-    detail: "复核助手发现车牌末位与材料参考值不一致，顾问需要核对来源。提示状态为待核实。",
-    next: "用本案的合成补件回执复核疑点。",
-    facts: [["证据", "初次提交与补件回执"], ["对客可见", "材料核验进度"], ["岗位待办", "核实车牌录入差异"]],
-    label: "确认录入差异并结束核查",
-    record: "顾问核对合成凭证，确认仅为录入差异并记录核查依据。",
+    title: "人工复核反欺诈提示",
+    detail: "风险助手只比对本案车牌末位，差异仅作待核实提示，不构成欺诈认定。客户仅见材料核验进度。",
+    next: "模拟风控复核岗核对本案原件与补件回执，不自动拒赔或改变赔付。",
+    facts: [["初次录入", "末位 3"], ["原件与补件", "末位均为 8"], ["岗位待办", "核实车牌录入差异"]],
+    label: "风控复核岗确认录入差异",
+    record: "风控复核岗比对原件与补件，确认仅为录入差异，未作欺诈认定。",
+    failures: [{
+      id: "risk-missing",
+      label: "模拟补件回执跨案",
+      reason: "风险助手拒绝引用他案补件，疑点待人工核实。",
+      facts: [["初次录入", "末位 3"], ["补件", "跨案，已排除"], ["核查状态", "待核实"]],
+      recoverLabel: "复核岗调取同案合成补件",
+      recovered: "风控复核岗已取得同案补件，仍须人工核查。",
+    }],
   },
   {
     id: "handoff",
     title: "处理后台建议冲突",
     detail: "查勘助手建议安排现场，流程助手仍引用旧的线上自助记录。两条建议发生冲突，系统暂停自动发送。",
     next: "由当案顾问按已确认的现场查勘偏好选择一条办理路径。",
-    facts: [["建议范围", "同案内部可见"], ["自动发送", "暂停"], ["处理人", "当案顾问"]],
+    facts: [["助手权限", "同案只读，仅提建议"], ["自动发送", "暂停"], ["处理人", "当案顾问"]],
     label: "人工接手并保留现场查勘建议",
     record: "当案顾问接手，旧建议失效。只保留符合当前客户确认的现场查勘建议。",
     blocked: "两条后台建议冲突，等待当案顾问裁决。",
+    failures: [
+      {
+        id: "survey-timeout", label: "模拟查勘助手超时",
+        reason: "查勘助手未能复查现场安排，暂停发送，不能自动采用旧流程。",
+        recoverLabel: "顾问人工核对查勘安排",
+        recovered: "顾问已核实现场安排，仍须裁决两条建议。",
+      },
+      {
+        id: "flow-timeout", label: "模拟流程助手超时",
+        reason: "流程助手未能刷新办理记录，暂停发送，不能沿用旧偏好。",
+        recoverLabel: "顾问调取本案更正记录",
+        recovered: "顾问已找回本案更正记录，仍须裁决两条建议。",
+      },
+    ],
   },
   {
     id: "draft",
@@ -69,13 +118,13 @@ const stages = [
     facts: [["版本", "SIM-02 话术第 1 版"], ["合规审核", "待审"], ["建议采纳", "不可用"]],
     label: "通过业务审核",
     record: "业务岗审核通过。合规审核仍待完成。",
-    failure: {
+    failures: [{
       id: "early-publish",
       label: "尝试未双审发布",
       reason: "缺业务和合规审核。发布请求被拒绝，未生成可采纳版本。",
       recoverLabel: "返回业务审核",
       recovered: "已回到待审核候选。",
-    },
+    }],
   },
   {
     id: "compliance",
@@ -123,24 +172,27 @@ const stages = [
 
 export function createManagement() {
   let index = 0;
-  let interrupted = false;
+  let interrupted;
   const history = [];
 
   function view() {
     const stage = stages[index];
     const actions = [];
     if (interrupted) {
-      actions.push({ id: "recover", label: stage.failure.recoverLabel, kind: "primary" });
+      actions.push({ id: "recover", label: interrupted.recoverLabel, kind: "primary" });
     } else {
       if (stage.id) actions.push({ id: stage.id, label: stage.label, kind: "primary" });
-      if (stage.failure) actions.push({ id: stage.failure.id, label: stage.failure.label, kind: "risk" });
+      for (const { id, label } of stage.failures ?? []) actions.push({ id, label, kind: "risk" });
+      if (stage.id === "audio-consent") actions.push({ id: "audio-deny", label: "拒绝录音，改人工核对", kind: "secondary" });
     }
+    if (stage.id === "check") actions.push({ id: "audio-revoke", label: "撤回授权，改人工核对", kind: "secondary" });
     return {
+      ...(stage.id === "check" && !interrupted ? { audio: transcript } : {}),
       title: stage.title,
-      detail: stage.detail,
-      blocked: interrupted ? stage.failure.reason : stage.blocked ?? "",
-      next: interrupted ? stage.failure.recoverLabel : stage.next,
-      facts: [["案件", "SIM-02 · 合成演练"], ...(interrupted && stage.failure.facts ? stage.failure.facts : stage.facts)]
+      detail: interrupted ? "办理记录已保留，当前步骤暂停。" : stage.detail,
+      blocked: interrupted?.reason ?? stage.blocked ?? "",
+      next: interrupted?.recoverLabel ?? stage.next,
+      facts: [["案件", "SIM-02 · 合成演练"], ...(interrupted?.facts ?? stage.facts)]
         .map(([label, value]) => [label, value]),
       actions,
       history: [...history],
@@ -150,12 +202,17 @@ export function createManagement() {
   function act(id) {
     const stage = stages[index];
     if (!view().actions.some(action => action.id === id)) return;
-    if (interrupted) {
-      interrupted = false;
-      history.push(stage.failure.recovered);
-    } else if (id === stage.failure?.id) {
-      interrupted = true;
-      history.push(stage.failure.reason);
+    const failure = stage.failures?.find(item => item.id === id);
+    if (id === "audio-deny" || id === "audio-revoke") {
+      interrupted = undefined;
+      history.push(id === "audio-deny" ? "客户拒绝录音，改由顾问人工核对。" : "客户撤回授权，已停止展示转写，改由顾问人工核对。");
+      index = stages.findIndex(item => item.id === "correct");
+    } else if (interrupted) {
+      history.push(interrupted.recovered);
+      interrupted = undefined;
+    } else if (failure) {
+      interrupted = failure;
+      history.push(failure.reason);
     } else {
       history.push(stage.record);
       index += 1;
