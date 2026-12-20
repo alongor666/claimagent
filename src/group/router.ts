@@ -164,16 +164,59 @@ export function createGroupRouter(
     res.json(snapshot);
   });
 
-  router.post("/api/journeys/:roomId/actions", (req, res, next) => {
+  router.post("/api/journeys/:roomId/actions", async (req, res, next) => {
     const confirmDisplay = req.body?.action === "confirmExperienceDisplay";
     const reportImprovement = req.body?.action === "reportImprovement";
     const resolveProposal = req.body?.action === "resolveProposal";
     const requestReferral = req.body?.action === "requestRepairReferral";
+    const rewriteDraft = req.body?.action === "rewriteDraft";
+    const mentionAgent = req.body?.action === "mentionAgent";
     const materialAction = ["verifyMaterials", "recordMaterialReopenReceipt", "resolveMaterialDemand", "reopenMaterialDemand"]
       .includes(req.body?.action) ? String(req.body.action) : null;
     const session = requireSession(req, res, { roomId: req.params.roomId,
-      role: confirmDisplay ? "customer" : reportImprovement || resolveProposal || requestReferral || materialAction ? "adjuster" : undefined });
+      role: confirmDisplay ? "customer" : reportImprovement || resolveProposal || requestReferral || rewriteDraft || mentionAgent || materialAction ? "adjuster" : undefined });
     if (!session) return;
+    if (rewriteDraft) {
+      if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
+      const room = getRoom(session.roomId);
+      if (!room) return void res.status(404).json({ error: "专项群不存在" });
+      const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+      if (!text || text.length > 2000) return void res.status(400).json({ error: "待改写文本须为 1–2000 字" });
+      const style = req.body?.style === "warmer" || req.body?.style === "shorter" || req.body?.style === "polish"
+        ? req.body.style : "polish";
+      try {
+        const result = await rewriteDraftText(room, text, style);
+        return void res.json({ ok: true, rewritten: result.text, summary: result.summary, engine: result.engine, style });
+      } catch (err) {
+        return next(err);
+      }
+    }
+    if (mentionAgent) {
+      if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
+      const agent = typeof req.body?.agent === "string" ? req.body.agent.trim() : "";
+      const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+      const guides: Record<string, { kind: "care" | "orchestrator" | "survey" | "repair"; reply: string }> = {
+        "关心助手": { kind: "care", reply: "内部建议：先共情回应并同步下一反馈节点，避免公式化措辞。" },
+        "统筹助手": { kind: "orchestrator", reply: "内部建议：请优先核对首次回应 SLA、约定反馈时间与升级队列。" },
+        "查勘助手": { kind: "survey", reply: "内部建议：保留已通过原照，仅针对模糊或反光部位发定向补拍指引。" },
+        "维修助手": { kind: "repair", reply: "内部建议：推荐合作直赔网点时务必附带「可自主选择维修机构，权益不变」声明。" },
+      };
+      const target = guides[agent];
+      if (!target || !text || text.length > 500) {
+        return void res.status(400).json({ error: "请指定有效的内部协同助手与 1–500 字问题" });
+      }
+      const { message } = appendMessage({
+        roomId: session.roomId,
+        senderRole: "agent",
+        senderName: agent,
+        agentKind: target.kind,
+        visibility: "internal",
+        kind: "text",
+        body: `${target.reply}（针对提问：${text.slice(0, 120)}）`,
+      });
+      realtime.notifyRoom(session.roomId);
+      return void res.json({ ok: true, agent, message });
+    }
     if (materialAction) {
       if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
       const actor = res.locals.v3?.actor as string | undefined;

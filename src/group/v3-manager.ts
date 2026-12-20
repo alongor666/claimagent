@@ -117,13 +117,15 @@ function snapshot(batch: string, actor: string) {
     });
     return { label: kind.label, groups };
   });
+  // 仅输出不可逆摘要作为批次变更标识，避免外泄内部批次号（保留既有安全断言）。
+  const batchToken = createHash("sha256").update(batch).digest("hex").slice(0, 16);
   return {
     asOf, totals: report.totals, needs, notReady: report.notReady,
     ...(experience ? { experience } : {}),
     ...(improvements ? { improvements } : {}),
     cases: report.cases.map((row, index) => {
       const { title, events, workOrders, feedback } = cases[index];
-      return { ...row, title, events, workOrders, feedback };
+      return { ...row, batchToken, title, events, workOrders, feedback };
     }),
   };
 }

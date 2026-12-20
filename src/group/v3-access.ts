@@ -323,11 +323,11 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   });
   const qualityManager: express.RequestHandler = (req, res, next) => {
     const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
-    if (query.getAll("view").some(view => view === "mirror" || view === "recap")) {
+    if (query.getAll("view").some(view => view === "mirror" || view === "recap" || view === "scope")) {
       return observationQuality(req, res, query, activeV3Batch);
     }
     if (query.size === 0 && req.method === "GET") return next();
-    if (query.size === 1 && query.get("view") === "script") return scriptQuality(req, res, config?.batch);
+    if (query.size === 1 && query.get("view") === "script") return scriptQuality(req, res, activeV3Batch());
     if (query.size !== 1 || query.get("view") !== "manager") {
       return void res.status(400).json({ error: "无效的质量视图参数" });
     }

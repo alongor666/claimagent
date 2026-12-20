@@ -13,8 +13,15 @@ export function buildV5Profile(room: GroupRoomRecord, packId: string, collision:
   const submitted = events.find(event => event.key === "reported" && event.role === "customer" && !event.simulatedBy);
   const item = (layer: number, label: string, value: string | undefined, source: string, observedAt: number, status: Status) =>
     ({ layer, label, value: value ?? "未提供", source, observedAt, status });
+  const formatCnTime = (ms: number) => {
+    const parts = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+    }).formatToParts(new Date(ms));
+    const get = (type: string) => parts.find(p => p.type === type)?.value ?? "";
+    return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
+  };
   return [
-    item(1, "报案时间", submitted ? new Date(submitted.at).toISOString() : room.facts.reportedAt, "本案报案记录",
+    item(1, "报案时间", submitted ? formatCnTime(submitted.at) : room.facts.reportedAt, "本案报案记录",
       submitted?.at ?? room.createdAt, "verified"),
     item(1, "出险时段", facts?.incidentTimeLabel, "合成案情模板", room.createdAt, facts ? "verified" : "unprovided"),
     item(1, "报案人与驾驶人关系", facts?.reporterDriverRelation, "合成案情模板", room.createdAt, facts ? "verified" : "unprovided"),

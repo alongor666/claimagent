@@ -35,7 +35,16 @@ export function mountDemoHttp(
   );
   const runtime = createDemoAssembly({ onNotifyRoom: (roomId) => realtime.notifyRoom(roomId) });
   const groupRouter = createGroupRouter(realtime, runtime.flags);
-  const chatStatic = express.static(path.join(process.cwd(), "web", "chat"));
+  const hardenedStaticPages = new Set(["manager.html", "manager-workspace.html", "manager-replay.html", "v4-show.html"]);
+  const chatStatic = express.static(path.join(process.cwd(), "web", "chat"), {
+    setHeaders(res, filePath) {
+      if (hardenedStaticPages.has(path.posix.basename(filePath.replace(/\\/g, "/")))) {
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("X-Frame-Options", "SAMEORIGIN");
+      }
+    },
+  });
   // 共享内核前端组件（待办优先级收件箱、提案栏等）挂在 <mount>/core，缺失会让 v3 页面模块加载 404
   const coreStatic = express.static(path.join(process.cwd(), "web", "core"));
 

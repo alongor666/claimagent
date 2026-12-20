@@ -63,7 +63,7 @@ function recordFor({ roomId, packId }: ObservationRoom, asOf: number) {
   const eligible = new Set(messages.filter(message => eligibleRoles.has(message.senderRole)).map(message => message.id));
   const feedback = listRoomMessageFeedback(roomId).filter(item => eligible.has(item.messageId) && item.updatedAt <= asOf);
   const questions = listRoomQuestionResolutions(roomId).filter(question => question.createdAt <= asOf);
-  const proposals = readRoomProposals(getDb(), roomId, -1).filter(proposal => proposal.createdAt <= asOf);
+  const proposals = readRoomProposals(getDb(), roomId).filter(proposal => proposal.createdAt <= asOf);
   const events = journey.events.filter(event => event.at <= asOf);
   const first = (key: string) => events.find(event => event.key === key)?.at ?? null;
   const repairCandidates = first("photoConfirmed") !== null && first("closed") === null
@@ -227,13 +227,17 @@ export function buildRecap(rooms: ObservationRoom[], batch: string, actor: strin
   const feedbackTargets = breakdown();
   const questionSources = breakdown();
   for (const row of rows) {
-    const handoff = row.first("human");
-    if (handoff !== null) {
-      const claimed = row.first("humanClaim");
-      const replied = row.first("humanReply");
-      if (claimed !== null) claimTimes.push(claimed - handoff);
-      if (replied !== null) replyTimes.push(replied - handoff);
-      else waitingTimes.push(asOf - handoff);
+    // 与 manager-evidence 口径一致：剔除代演样本，避免混入真人 SLA 耗时分母（ADR 0036）。
+    const roomEvents = row.journey.events.filter(event => event.at <= asOf);
+    const handoffEvent = roomEvents.find(event => event.key === "human");
+    const claimedEvent = roomEvents.find(event => event.key === "humanClaim");
+    const repliedEvent = roomEvents.find(event => event.key === "humanReply");
+    const isSimulated = row.journey.standIn === "adjuster"
+      || Boolean(handoffEvent?.simulatedBy || claimedEvent?.simulatedBy || repliedEvent?.simulatedBy);
+    if (handoffEvent && !isSimulated) {
+      if (claimedEvent) claimTimes.push(claimedEvent.at - handoffEvent.at);
+      if (repliedEvent) replyTimes.push(repliedEvent.at - handoffEvent.at);
+      else waitingTimes.push(asOf - handoffEvent.at);
     }
     for (const message of row.messages) if (row.eligible.has(message.id)) messageSources[sourceOf(message.source)]++;
     for (const proposal of row.proposals) { proposals[proposal.status]++; proposals.total++; }
