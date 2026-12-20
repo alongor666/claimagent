@@ -23,7 +23,7 @@ export function knowledgeSearchRoute(req: Request, res: Response, query: URLSear
       return;
     }
     const hits = searchKnowledge(loaded.index, request.q, loaded.aliases, request.top, request.kind);
-    res.json({ query: request.q, hits });
+    res.json({ version: loaded.version, query: request.q, hits });
   } catch {
     res.status(503).json({ error: "知识索引暂不可用" });
   }
