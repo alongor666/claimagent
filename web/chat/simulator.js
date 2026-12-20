@@ -124,6 +124,7 @@ document.querySelector("#open-simulator").onclick = () => {
   select(selected);
 };
 panel.addEventListener("close", () => {
+  if (panel.open) return;
   stopPlayback();
   find(".sim-actions").replaceChildren();
   find("dl").replaceChildren();
