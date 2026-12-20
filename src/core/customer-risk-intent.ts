@@ -97,7 +97,7 @@ const quoteAttribution = /(?:说|写着?|提到|显示|提示|写的是|写了|�
 const revocation =
   /^(?:(?:请|麻烦|帮我)?(?:我(?:们)?)?(?:这会儿|现在|这次|如今|刚才)?(?:又|还是|先)?)?(?:不用了|不必了|算了|(?:取消|撤回|收回|撤销|作废)(?:吧|了)?|取消(?:这个|刚才的?)?(?:请求|安排|投诉|转人工)(?:了|吧)?|我?收回(?:这个|刚才的?)?(?:要求|请求|话|投诉|举报|申诉|转人工)(?:了|吧)?|仅是(?:个)?(?:例子|选项|假设))$/;
 const withdraw =
-  /^(?:(?:请|麻烦|帮我)?(?:我(?:们)?)?(?:现在|这会儿|这次|刚才)?(?:想|要|先|还是|决定|已经|刚)?说?(?:先)?)?(?:(?:撤回|取消|收回|撤销|作废)(?:了)?(?:这[个两]|刚才的?|前面说的)?(?:投诉|举报|申诉|转接|转人工|人工接手|申请|请求|安排|两项)(?:的?(?:请求|申请|要求|安排|事项))?(?:了|吧)?|(?:这[个两]|刚才的?|前面说的)?(?:投诉|举报|申诉|转接|转人工|人工接手|申请|请求|安排|两项)(?:的?(?:请求|申请|要求|安排|事项))?(?:先|都)?(?:取消|撤回|收回|撤销|作废)(?:了|吧)?|刚才说错了先(?:撤回|取消)(?:吧)?)$/;
+  /^(?:(?:请|麻烦|帮我)?(?:我(?:们)?)?(?:现在|这会儿|这次|刚才)?(?:想|要|先|还是|决定|已经|刚)?说?(?:先)?)?(?:(?:撤回|取消|收回|撤销|作废)(?:了)?(?:这[个两]|刚才的?|前面说的)?(?:投诉|举报|申诉|转接|转人工|人工接手|申请|请求|安排|两项)(?:的?(?:请求|申请|要求|安排|事项))?(?:了|吧)?|(?:这[个两]|刚才的?|前面说的)?(?:投诉|举报|申诉|转接|转人工|人工接手|申请|请求|安排|两项)(?:的?(?:请求|申请|要求|安排|事项))?(?:先|都)?(?:取消|撤回|收回|撤销|作废)(?:了|吧)?|刚才说(?:错了|的)(?:先|都)?(?:撤回|取消|收回|撤销|作废)(?:吧|了)?)$/;
 
 const mentionOnly = /(?:只是|仅是|不过是|举例).{0,14}(?:选项|示例|例子|说法|假设)|(?:怎么|如何)(?:说|写|表达).{0,10}这(?:个词|句话)/;
 const completed = /^(?:过|好了|办完了|完了|成功了|结束了|了|(?:这单|本案|这件事|这起理赔|你们|一次)(?:了|过)|了吗)/;
@@ -316,11 +316,17 @@ function interpret(
   const commitment = definiteCommitment.test(before) && !isCounterfactual;
 
   const old = cues(before, past).at(-1)?.start ?? -1;
-  const now = Math.max(cues(before, current).at(-1)?.start ?? -1, speakerNow?.start ?? -1);
+  const explicitCurrent = cues(before, current).at(-1)?.start ?? -1;
+  const now = Math.max(explicitCurrent, speakerNow?.start ?? -1);
+  const completedPast =
+    old >= 0 &&
+    explicitCurrent < 0 &&
+    (/^(?:过|好了|办完了|完了|成功了|结束了|(?:这单|本案|这件事|这起理赔|你们|一次)过)/.test(after) ||
+      /(?:投诉|举报|申诉|反映|反馈|说明|递交|提交|报送|上报|转交)(?:过|办完了|结束了)/.test(after));
   const deferredNonCurrent =
     indefiniteDeferred.test(before) ||
     (triggerDeferred.test(before) && !(channel === "complaint" && commitment));
-  const time: Time = old > now || (deferredNonCurrent && now < 0) ? "non_current" : "current";
+  const time: Time = completedPast || old > now || (deferredNonCurrent && now < 0) ? "non_current" : "current";
 
   const requests = cues(before, request);
   const denialCue = cues(before + action.text, denial).at(-1);
@@ -393,6 +399,11 @@ function interpret(
     channel === "complaint" &&
     (/^(?:投诉|举报|申诉|打?12378|打?12315|找消协)$/.test(clause) ||
       (Boolean(bareRequest) && (/(?:打|拨打?|找|向|给|联系)$/.test(before) || before.trim() === "")));
+  const directPresentComplaint =
+    channel === "complaint" &&
+    /(?:我(?:们)?(?:(?:现在|这会儿|此刻|眼下|这次|这回|当场|马上|立刻|立即)?(?:就|正在|正式|实名|书面)|(?:现在|这会儿|此刻|眼下)(?:就|向|给|找|联系|直接))|(?:现在|这会儿|此刻|眼下)(?:就)?(?:正式|实名|书面)(?:向|给|找|联系)?)/.test(
+      before,
+    );
   const topicAfterDemand =
     channel !== "escalation" &&
     (afterTopicRequest.test(after) ||
@@ -409,11 +420,17 @@ function interpret(
     reAffirmed ||
     bareHumanDemand ||
     bareComplaintDemand ||
+    directPresentComplaint ||
     topicAfterDemand ||
     commitment ||
     coordinatedRequest;
 
-  const ended = completed.test(after) && !speakerNow && !/(?:请|麻烦|劳烦|要求|这就)/.test(before) && !topicAfterDemand;
+  const ended =
+    completed.test(after) &&
+    !speakerNow &&
+    !/(?:请|麻烦|劳烦|要求|这就)/.test(before) &&
+    !topicAfterDemand &&
+    !(directPresentComplaint && !/^(?:过|好了|办完了|完了|成功了|结束了|(?:这单|本案|这件事|这起理赔|你们|一次)过)/.test(after));
   const attitude: Attitude =
     subject === "other"
       ? "statement"
