@@ -94,7 +94,7 @@ try {
   await checkHub("manager", { width: 1440, height: 900 }, /管理 \/ 只读观察席/, new Set(["v4-live-stage.html"]));
   await checkHub(app.liveStageLogin, { width: 1440, height: 900 }, null, new Set(["v5-show.html"]));
 
-  // 2. 外围页面：nav / status / lifecycle / workbuddy / plan
+  // 2. 外围页面：nav / status / lifecycle / workbuddy / plan（含 900×720 与 1440×900 顶栏可见与无障碍可达断言）
   const webRootUrl = app.base.replace(/\/demos\/chat\/$/, "/demos/claimagent/");
   for (const rel of ["nav/", "status/", "status/lifecycle.html", "workbuddy/"]) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -111,6 +111,50 @@ try {
     assert.deepEqual(errors, [], `${rel} pageerror: ${errors.join("; ")}`);
     await page.close();
   }
+  // 2b. 900×720 中屏复核：status 与 lifecycle 顶栏始终位于 y=0 且所有可见导航链接不隐藏、不裁切
+  for (const rel of ["status/", "status/lifecycle.html"]) {
+    const p = await browser.newPage({ viewport: { width: 900, height: 720 } });
+    await p.goto(webRootUrl + rel, { waitUntil: "domcontentloaded" });
+    const topbarCheck = await p.evaluate(() => {
+      const tb = document.querySelector(".topbar").getBoundingClientRect();
+      const links = [...document.querySelectorAll(".topbar .nav-link")]
+        .filter(a => !a.hasAttribute("hidden"))
+        .map(a => {
+          const r = a.getBoundingClientRect();
+          const style = getComputedStyle(a);
+          return { text: a.textContent.trim(), display: style.display, right: r.right, width: r.width };
+        });
+      return { top: tb.top, vw: window.innerWidth, sw: document.documentElement.scrollWidth, links };
+    });
+    assert.equal(Math.round(topbarCheck.top), 0, `${rel} 900px 顶栏应贴顶`);
+    assert.ok(topbarCheck.sw <= topbarCheck.vw + 1, `${rel} 900px 不得横向溢出: ${JSON.stringify(topbarCheck)}`);
+    assert.ok(topbarCheck.links.every(l => l.display !== "none" && l.width > 0 && l.right <= topbarCheck.vw + 1),
+      `${rel} 900px 顶栏导航被隐藏或裁切: ${JSON.stringify(topbarCheck.links)}`);
+    await p.close();
+  }
+  // 2c. workbuddy 900×720：语义列表链接独立可达、复制失败兜底胶囊可见
+  const wbPage = await browser.newPage({ viewport: { width: 900, height: 720 } });
+  await wbPage.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("blocked")) },
+      configurable: true,
+    });
+  });
+  await wbPage.goto(webRootUrl + "workbuddy/", { waitUntil: "domcontentloaded" });
+  assert.equal(await wbPage.getByRole("link", { name: "返回项目总导航" }).isVisible(), true);
+  assert.equal(await wbPage.getByRole("link", { name: "演练中心" }).isVisible(), true);
+  await wbPage.locator("#copy-prompt").click();
+  await wbPage.locator("#copy-status.is-fallback").waitFor({ state: "visible" });
+  assert.equal(await wbPage.locator("#copy-status").textContent(), "已选中指令，请手动复制");
+  await wbPage.close();
+  // 2d. /demos/claimagent/ 双屏骨架 900×720：站内导航独立可达且不溢出
+  const skeletonPage = await browser.newPage({ viewport: { width: 900, height: 720 } });
+  await skeletonPage.goto(webRootUrl, { waitUntil: "domcontentloaded" });
+  const navLinks = skeletonPage.locator('nav[aria-label="站内导航"] a');
+  assert.ok((await navLinks.count()) >= 3, "双屏骨架站内导航应含至少 3 个链接");
+  assert.equal(await skeletonPage.getByRole("link", { name: "专项群体验" }).isVisible(), true);
+  assert.ok(await skeletonPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "双屏骨架 900px 不得横向溢出");
+  await skeletonPage.close();
   // plan/ 在无外部表配置夹具下可能返回 503，直接通过静态文件验证其样式与表单契约无报错。
   const planPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const planErrs = [];
