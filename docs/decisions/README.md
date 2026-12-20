@@ -43,6 +43,9 @@
 | [0034](0034-worktree-branch-session-isolation.md) | 工作树、分支与会话隔离：不介入其他工作单元的工作实施 | accepted |
 | [0035](0035-v4-single-case-isolated-service-and-demo-engine.md) | V4 单案隔离演练服务与双端同号步骤引导引擎 | accepted |
 | [0036](0036-ultimate-unified-surface-and-caliber-consolidation.md) | 终极整合版统一界面契约、口径大一统与只读透视扩展 | accepted |
+| [0037](0037-demo-direct-script-workflow.md) | Demo 环境话术免审批直发简化流程（非生产开关下有限取代 0022 审批与公告条款；并说明 0003 已被 0004 取代、0009 已被 0016/0017 取代、0012 已被 0016 承接） | accepted |
+| [0038](0038-knowledge-topic-table-maintenance.md) | 知识主题表的维护与自动答复边界 | proposed |
+| [0039](0039-knowledge-search-route.md) | 受控知识检索接口的授权边界与返回字段 | proposed |
 
 ## 规则
 

@@ -28,15 +28,28 @@ function mountBoard() {
   let timer;
   let expiry;
   let pageActive = true;
+  let authStopped = false;
   const choose = () => cases.find(item => item.id === selected);
+
+  function setActiveAction(activeView) {
+    for (const btn of actions.querySelectorAll("button[data-evidence-view]")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.evidenceView === activeView));
+    }
+  }
 
   evidenceButtons(actions, (view, opener) => {
     const current = choose();
-    if (current) overlay.open({ title: evidenceViews[view], content: evidenceDetails(current, view), opener, view });
+    if (current) {
+      setActiveAction(view);
+      overlay.open({ title: evidenceViews[view], content: evidenceDetails(current, view), opener, view });
+    }
   });
+  setActiveAction(null);
+  dialog.addEventListener("close", () => setActiveAction(null));
 
   function clear(label) {
     overlay.close();
+    setActiveAction(null);
     cases = [];
     selected = undefined;
     asOf = undefined;
@@ -75,14 +88,19 @@ function mountBoard() {
       });
       if (!usable()) return;
       if (response.status === 401 || response.type === "opaqueredirect") {
+        authStopped = true;
+        clearTimeout(timer);
         clear("登录已失效。请重新登录平台后查看。");
       } else if (response.status === 403) {
+        authStopped = true;
+        clearTimeout(timer);
         clear("当前会话无权查看管理案件。");
-        // Script and remediation workspace permissions are checked separately.
+        // 话术审批与整改工作台权限独立校验（browser-v3-scripts 依此跳转）。
         workspace.hidden = false;
       } else if (!response.ok) {
         clear("管理数据暂不可用。");
       } else {
+        authStopped = false;
         const result = await response.json();
         if (!usable()) return;
         if (!Number.isSafeInteger(result?.asOf) || (asOf && result.asOf < asOf) ||
@@ -90,9 +108,9 @@ function mountBoard() {
             Array.isArray(item.events) && Array.isArray(item.promises) && Array.isArray(item.workOrders))) {
           throw new Error("管理数据无法核对");
         }
-        const sameCase = result.cases.some(item => item.id === selected && item.batch === choose()?.batch);
+        const sameCase = result.cases.some(item => item.id === selected && item.batchToken === choose()?.batchToken);
         if (!sameCase) overlay.close();
-        cases = result.cases.map(item => ({ id: item.id, batch: item.batch, pack: item.id, title: item.title,
+        cases = result.cases.map(item => ({ id: item.id, batchToken: item.batchToken, pack: item.id, title: item.title,
           caseId: item.caseId, asOf: result.asOf, evidence: item }));
         asOf = result.asOf;
         if (!sameCase) {
@@ -123,7 +141,7 @@ function mountBoard() {
       clearTimeout(timeout);
       if (request === controller) {
         request = undefined;
-        if (pageActive && !document.hidden) timer = setTimeout(refresh, Math.max(0, 5000 - (performance.now() - at)));
+        if (pageActive && !document.hidden && !authStopped) timer = setTimeout(refresh, Math.max(0, 5000 - (performance.now() - at)));
       }
     }
   }
@@ -137,10 +155,14 @@ function mountBoard() {
     clear("已暂停读取，回到页面后重新核验。");
   }
 
-  document.addEventListener("visibilitychange", () => document.hidden ? stop() : void refresh());
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stop();
+    else { authStopped = false; void refresh(); }
+  });
   window.addEventListener("pagehide", () => { pageActive = false; stop(); });
   window.addEventListener("pageshow", event => {
     pageActive = true;
+    authStopped = false;
     if (event.persisted) void refresh();
   });
   void refresh();

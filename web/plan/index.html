@@ -3,68 +3,74 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F5F5F7">
 <title>理赔服务管家 · 方案填写</title>
 <style>
   :root{
-    --red:#b30506; --red-soft:#fdf3f3; --ink:#1f2329; --ink2:#4e5969; --ink3:#86909c;
-    --line:#e5e6eb; --bg:#f4f5f7; --ok:#1f7a3d; --warn:#a15c00; --err:#c42b2b;
-    --radius:12px;
+    --accent:#0071E3; --accent-soft:rgba(0,113,227,.08); --ink:#1D1D1F; --ink2:#3A3A3C; --ink3:#6E6E73;
+    --line:rgba(0,0,0,.08); --bg:#F5F5F7; --ok:#0A8754; --warn:#B25000; --err:#D70015;
+    --radius:16px;
   }
   *{box-sizing:border-box}
   html{-webkit-text-size-adjust:100%}
   body{
     margin:0;background:var(--bg);color:var(--ink);
-    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
     font-size:16px;line-height:1.7;-webkit-font-smoothing:antialiased;
     padding-bottom:calc(148px + env(safe-area-inset-bottom,0px));
   }
-  .hero{background:#fff;border-bottom:3px solid var(--red);padding:18px 16px 14px}
-  .hero .kicker{color:var(--red);font-size:12px;letter-spacing:2px;font-weight:600}
-  .hero h1{margin:6px 0 6px;font-size:21px;line-height:1.35}
+  .hero{background:rgba(255,255,255,.92);border-bottom:1px solid var(--line);padding:16px 16px 14px;backdrop-filter:saturate(180%) blur(16px);-webkit-backdrop-filter:saturate(180%) blur(16px)}
+  .hero-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+  .hero-nav-links{display:flex;gap:10px;flex-wrap:wrap}
+  .hero-nav a{color:var(--accent);font-size:13px;font-weight:500;text-decoration:none}
+  .hero-nav a:hover{text-decoration:underline}
+  .hero .kicker{color:var(--accent);font-size:12px;letter-spacing:1.5px;font-weight:600}
+  .hero h1{margin:4px 0 6px;font-size:21px;line-height:1.35;color:var(--ink);letter-spacing:-0.02em}
   .hero p{margin:0;color:var(--ink3);font-size:13px}
   .wrap{max-width:720px;margin:0 auto;padding:0 12px}
-  .card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:14px 14px 6px;margin:12px 0}
-  .card > h2{font-size:17px;margin:2px 0 8px;padding-left:10px;border-left:3px solid var(--red);line-height:1.4}
+  .card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:16px 16px 8px;margin:12px 0;box-shadow:0 1px 4px rgba(0,0,0,.03)}
+  .card > h2{font-size:17px;margin:2px 0 8px;padding-left:10px;border-left:3px solid var(--accent);line-height:1.4;color:var(--ink)}
   .card > .lead{margin:6px 0 10px;color:var(--ink2);font-size:14px}
-  details.ref{border:1px solid var(--line);border-radius:10px;background:#fcfcfd;margin:10px 0;overflow:hidden}
+  details.ref{border:1px solid var(--line);border-radius:12px;background:#FAFAFC;margin:10px 0;overflow:hidden}
   details.ref > summary{cursor:pointer;padding:9px 12px;font-size:13.5px;color:var(--ink2);font-weight:600;list-style:none;display:flex;align-items:center;gap:6px}
   details.ref > summary::-webkit-details-marker{display:none}
-  details.ref > summary::before{content:"▸";color:var(--red);font-size:12px}
+  details.ref > summary::before{content:"▸";color:var(--accent);font-size:12px}
   details.ref[open] > summary::before{content:"▾"}
   .ref-body{padding:0 12px 12px}
   table{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0}
-  th{background:#fafafa;text-align:left;font-weight:600;border:1px solid var(--line);padding:6px 8px;color:var(--ink)}
+  th{background:#F5F5F7;text-align:left;font-weight:600;border:1px solid var(--line);padding:6px 8px;color:var(--ink)}
   td{border:1px solid var(--line);padding:6px 8px;color:var(--ink2);vertical-align:top}
   .scroll-x{overflow-x:auto;-webkit-overflow-scrolling:touch}
   .scroll-x table{min-width:520px}
-  .tag{display:inline-block;padding:0 7px;border-radius:9px;font-size:11.5px;background:#f2f3f5;color:var(--ink2);margin-right:4px}
-  .tag.a{background:var(--red-soft);color:var(--red)}
-  .note{border-left:3px solid var(--red);background:var(--red-soft);border-radius:6px;padding:9px 11px;margin:10px 0;font-size:13px;color:var(--ink2)}
-  .note b{color:var(--red)}
-  .chat{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fcfcfd}
+  .tag{display:inline-block;padding:0 7px;border-radius:9px;font-size:11.5px;background:#F2F2F7;color:var(--ink2);margin-right:4px}
+  .tag.a{background:var(--accent-soft);color:var(--accent)}
+  .note{border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:8px;padding:9px 11px;margin:10px 0;font-size:13px;color:var(--ink2)}
+  .note b{color:var(--accent)}
+  .chat{border:1px solid var(--line);border-radius:12px;padding:10px;background:#FAFAFC}
   .chat .row{display:flex;margin:6px 0}
   .chat .who{flex:0 0 44px;font-size:12px;color:var(--ink3);padding-top:2px}
   .chat .bubble{background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13.5px;color:var(--ink2);max-width:100%}
   .chat .row.me .bubble{background:#f3f7ff;border-color:#dbe6ff}
   .field{margin:12px 0 14px}
   .field label{display:block;font-size:14.5px;font-weight:600;color:var(--ink);margin-bottom:3px}
-  .field .req{color:var(--red);margin-left:3px}
+  .field .req{color:var(--err);margin-left:3px}
   .field .hint{font-size:12.5px;color:var(--ink3);margin:0 0 6px}
   .field textarea,.field select{
-    width:100%;border:1px solid #d0d3d9;border-radius:10px;padding:10px 11px;font-size:16px;line-height:1.6;
+    width:100%;border:1px solid rgba(0,0,0,.14);border-radius:10px;padding:10px 11px;font-size:16px;line-height:1.6;
     font-family:inherit;color:var(--ink);background:#fff;resize:vertical;min-height:76px
   }
   .field select{min-height:44px;padding:9px 11px}
-  .field textarea:focus,.field select:focus{outline:none;border-color:var(--red);box-shadow:0 0 0 3px rgba(179,5,6,.12)}
+  .field textarea:focus,.field select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,113,227,.14)}
   .field.invalid textarea,.field.invalid select{border-color:var(--err);background:#fffafa}
   .field .err{display:none;color:var(--err);font-size:12.5px;margin-top:5px}
   .field.invalid .err{display:block}
   .field .count{font-size:11.5px;color:var(--ink3);text-align:right;margin-top:3px}
   .field .count.over{color:var(--err)}
   .bar{
-    position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);
+    position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.94);border-top:1px solid var(--line);
     padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));z-index:20;
-    box-shadow:0 -2px 12px rgba(0,0,0,.06)
+    backdrop-filter:saturate(180%) blur(16px);-webkit-backdrop-filter:saturate(180%) blur(16px);
+    box-shadow:0 -2px 12px rgba(0,0,0,.04)
   }
   .bar-inner{max-width:720px;margin:0 auto}
   .status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);margin-bottom:8px;min-height:22px}
@@ -74,8 +80,8 @@
   .status.failed .dot,.status.uncertain .dot,.status.invalid .dot,.status.unauthorized .dot,.status.rate_limited .dot{background:var(--err)}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
   .btns{display:flex;gap:8px;flex-wrap:wrap}
-  button{font-family:inherit;font-size:15px;border-radius:10px;padding:11px 14px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;flex:1 1 auto;min-height:44px}
-  button.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:600;flex:2 1 160px}
+  button{font-family:inherit;font-size:15px;border-radius:999px;padding:10px 16px;border:1px solid rgba(0,0,0,.12);background:#fff;color:var(--ink);cursor:pointer;flex:1 1 auto;min-height:44px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;flex:2 1 160px}
   button:disabled{opacity:.55;cursor:not-allowed}
   button.ghost{color:var(--ink2);font-size:13.5px;padding:9px 12px;min-height:40px}
   .banner{display:none;border-radius:10px;padding:10px 12px;margin:12px 0;font-size:13.5px}
@@ -104,6 +110,13 @@
 
 <header class="hero">
   <div class="wrap">
+    <div class="hero-nav" aria-label="返回导航">
+      <span class="kicker">ClaimAgent · 方案收集</span>
+      <div class="hero-nav-links">
+        <a href="../nav/">项目总导航</a>
+        <a href="../chat/">演练中心</a>
+      </div>
+    </div>
     <h1>理赔服务管家 · 方案填写</h1>
     <p>填完点击「提交方案」，汇总表确认收到后，页面会显示提交回执。</p>
     <div class="sess" id="sess">正在确认登录状态…</div>
@@ -135,7 +148,7 @@
         <tr><td>填到什么程度算好</td><td>别人看了能回答三个问题：它叫什么、它能干什么、客户怎么用它</td></tr>
       </table>
     </div>
-    <div class="note"><b>提交说明：</b>带 <span class="req" style="color:var(--red)">*</span> 的是必填项。多行内容不用自己处理，提交时会自动把换行换成中文分号，不会错列。</div>
+    <div class="note"><b>提交说明：</b>带 <span class="req" style="color:var(--err)">*</span> 的是必填项。多行内容不用自己处理，提交时会自动把换行换成中文分号，不会错列。</div>
   </section>
 
   <!-- 二 -->

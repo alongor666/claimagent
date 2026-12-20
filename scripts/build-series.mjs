@@ -15,7 +15,7 @@ const silence = [0.99625, 1.224125, 0.716, 0.71575, 0.369688, 0.658708,
 const fps = 30;
 const secondsAt = frames => frames / fps;
 function clock(frames) {
-  const t = Math.round(secondsAt(frames));
+  const t = Math.floor(secondsAt(frames));
   return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
 }
 

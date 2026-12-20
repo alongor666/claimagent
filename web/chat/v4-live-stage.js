@@ -1,6 +1,7 @@
 import { apiUrl, el } from "./client.js";
 import { createClaimOverlay } from "./claim-overlay.js";
 import { createMirror } from "./v5-mirror.js";
+import { mountDirectorConsole } from "./core/director-console.js";
 import {
   evidenceButtons, evidenceDetails, evidenceSummary, evidenceViews, formatEvidenceTime,
 } from "./manager-evidence.js";
@@ -101,15 +102,86 @@ function messageRow(message, side, media, openImage) {
   return row;
 }
 
+function messageSignature(message, media) {
+  const mediaUrls = (message.mediaIds ?? []).map(id => media.get(id) ?? "").join(",");
+  return JSON.stringify([message.body, message.redactedReason, mediaUrls, message.feedback]);
+}
+
 function updateTimeline(stream, stage, data, pane, side, media, onImage) {
   const follow = !stream.hasChildNodes() || stream.scrollHeight - stream.scrollTop - stream.clientHeight < 48;
   const top = stream.scrollTop;
   const previousMedia = stream.contains(document.activeElement) ? document.activeElement.dataset.mediaId : undefined;
   stage.textContent = data.stageLabel ?? stages[data.stage - 1] ?? "办理中";
-  stream.replaceChildren(...(pane.messages.length ? pane.messages.map(message => messageRow(message, side, media, onImage))
-    : [el("p", "claim-empty", "暂无可显示的公开消息")]));
+
+  const nextMessages = pane.messages ?? [];
+  if (!nextMessages.length) {
+    stream.replaceChildren(el("p", "claim-empty", "暂无可显示的公开消息"));
+    return;
+  }
+  const emptyNode = stream.querySelector(".claim-empty");
+  if (emptyNode) emptyNode.remove();
+
+  const existing = new Map();
+  for (const child of [...stream.children]) {
+    const id = child.dataset?.messageId;
+    if (id) existing.set(id, child);
+  }
+  const nextIds = new Set(nextMessages.map(m => m.id));
+  for (const [id, node] of existing) {
+    if (!nextIds.has(id)) node.remove();
+  }
+
+  let cursor = stream.firstElementChild;
+  let hadExisting = existing.size > 0;
+  for (const message of nextMessages) {
+    const sig = messageSignature(message, media);
+    let row = existing.get(message.id);
+    if (!row) {
+      row = messageRow(message, side, media, onImage);
+      row.dataset.msgSig = sig;
+      if (hadExisting) {
+        row.classList.add("claim-pulse");
+        setTimeout(() => row.classList.remove("claim-pulse"), 900);
+      }
+      stream.insertBefore(row, cursor);
+      continue;
+    }
+    if (row.dataset.msgSig !== sig) {
+      const fresh = messageRow(message, side, media, onImage);
+      fresh.dataset.msgSig = sig;
+      fresh.classList.add("claim-pulse");
+      setTimeout(() => fresh.classList.remove("claim-pulse"), 900);
+      const wasCursor = row === cursor;
+      row.replaceWith(fresh);
+      row = fresh;
+      if (wasCursor) cursor = fresh;
+    }
+    if (row !== cursor) stream.insertBefore(row, cursor);
+    cursor = row.nextElementSibling;
+  }
   stream.scrollTop = follow ? stream.scrollHeight : top;
   if (previousMedia) findMediaButton(stream, previousMedia)?.focus({ preventScroll: true });
+}
+
+export function formatAnanClock(timer, now, ananStatus) {
+  const hasClock = Boolean(timer && Number.isFinite(timer.sinceAt));
+  const sec = hasClock ? Math.max(0, (now - timer.sinceAt) / 1000).toFixed(1) : null;
+  if (ananStatus === "takeover") {
+    return sec !== null && timer.mode === "waiting"
+      ? `人工接管 · ${sec}s`
+      : "人工接管 · 安安静默";
+  }
+  const effectiveMode = timer?.mode && timer.mode !== "idle"
+    ? timer.mode
+    : ananStatus;
+  if (effectiveMode === "thinking") {
+    return sec !== null ? `安安思考 · ${sec}s` : "安安思考中";
+  }
+  if (effectiveMode === "waiting") {
+    if (sec !== null) return timer.claimed ? `已认领处理 · ${sec}s` : `等待人工 · ${sec}s`;
+    return timer?.claimed ? "已认领处理" : "等待人工";
+  }
+  return "安安待命";
 }
 
 const findMediaButton = (stream, id) => [...stream.querySelectorAll("[data-media-id]")].find(button => button.dataset.mediaId === id);
@@ -155,7 +227,7 @@ export function mountLiveMirror(container, options = {}) {
   const headerNodes = (options.headerNodes ?? []).filter(Boolean);
   chrome.append(...headerNodes, heading, toolbar);
   const customer = frame(instance, "customer", "客户端", "客户对话");
-  const staff = frame(instance, "desk", "员工端", "理赔顾问");
+  const staff = frame(instance, "desk", "员工端", "专属理赔管家");
   const management = frame(instance, "manager", "管理端", "案件监看 · 只读");
   const columns = [customer, staff, management];
   for (const pane of columns) {
@@ -208,24 +280,31 @@ export function mountLiveMirror(container, options = {}) {
   root.append(toggle, chrome, panels);
   container.append(root);
 
-  document.addEventListener("pointerdown", event => {
+  const onDocPointerDown = event => {
     if (!liveActive || !controlsOpen) return;
     if (chrome.contains(event.target) || toggle.contains(event.target)) return;
     applyChromeState(true, false);
-  });
-  document.addEventListener("keydown", event => {
+  };
+  const onDocKeyDown = event => {
     if (event.key !== "Escape" || !liveActive || !controlsOpen) return;
-    if (root.querySelector("dialog[open]")) return;
+    if (root.querySelector("dialog[open]") || document.querySelector("dialog.director-console[open]")) return;
     event.preventDefault();
     applyChromeState(true, false);
     toggle.focus({ preventScroll: true });
-  });
+  };
+  document.addEventListener("pointerdown", onDocPointerDown);
+  document.addEventListener("keydown", onDocKeyDown);
+
+  const director = document.querySelector("[data-director-trigger]")
+    ? null
+    : mountDirectorConsole({ readOnlyStage: true });
 
   let catalog = [];
   let catalogRequest;
   let entered = false;
   let connected;
   let current;
+  let lastInsightsSig = "";
   let mediaCurrent = new Map();
   const mediaOverlays = new Map();
   let userSession = options.session;
@@ -338,7 +417,30 @@ export function mountLiveMirror(container, options = {}) {
         updateTimeline(pane.stream, pane.stage, data, projection, side, media,
           (id, opener) => showImage(pane, id, opener));
       }
+      const prevTop = management.stream.scrollTop;
       management.stream.replaceChildren(evidenceSummary(current));
+      management.stream.scrollTop = prevTop;
+      const insightsSig = JSON.stringify(current.insights ?? null);
+      const pulseInsights = lastInsightsSig && insightsSig !== lastInsightsSig;
+      lastInsightsSig = insightsSig;
+      const ananStatus = current?.mirror?.staffPane?.ananStatus ?? data.staffPane?.ananStatus;
+      const updateClock = now => {
+        const activeTimer = data.staffPane?.timer?.mode === "waiting" || data.staffPane?.timer?.mode === "thinking"
+          ? data.staffPane.timer
+          : data.customerPane?.timer;
+        const label = formatAnanClock(activeTimer, now, ananStatus);
+        for (const clockEl of root.querySelectorAll("[data-anan-clock]")) {
+          clockEl.textContent = label;
+        }
+      };
+      updateClock(data.asOf);
+      if (pulseInsights) {
+        const card = management.stream.querySelector("[data-ai-insights]");
+        if (card) {
+          card.classList.add("claim-pulse");
+          setTimeout(() => card.classList.remove("claim-pulse"), 900);
+        }
+      }
       if (customer.dialog.dataset.view === "materials") {
         customer.overlay.replaceContent(materialContent(data.customerPane));
       }
@@ -347,6 +449,7 @@ export function mountLiveMirror(container, options = {}) {
       }
       const view = management.dialog.dataset.view;
       if (view) management.overlay.replaceContent(evidenceDetails(current, view));
+      return updateClock;
     },
   });
 
@@ -408,13 +511,15 @@ export function mountLiveMirror(container, options = {}) {
   }
   clearCatalog();
   clearContent();
-  document.addEventListener("visibilitychange", () => {
+  const onStageVisibility = () => {
     if (!entered) return;
     if (document.hidden) suspend();
     else void loadCatalog();
-  });
+  };
+  const onStagePageShow = event => { if (entered && event.persisted) void loadCatalog(); };
+  document.addEventListener("visibilitychange", onStageVisibility);
   window.addEventListener("pagehide", suspend);
-  window.addEventListener("pageshow", event => { if (entered && event.persisted) void loadCatalog(); });
+  window.addEventListener("pageshow", onStagePageShow);
   return {
     enter() {
       if (entered) return;
@@ -424,6 +529,17 @@ export function mountLiveMirror(container, options = {}) {
     leave() {
       entered = false;
       suspend();
+    },
+    destroy() {
+      entered = false;
+      suspend();
+      mirror.destroy();
+      director?.destroy();
+      document.removeEventListener("pointerdown", onDocPointerDown);
+      document.removeEventListener("keydown", onDocKeyDown);
+      document.removeEventListener("visibilitychange", onStageVisibility);
+      window.removeEventListener("pagehide", suspend);
+      window.removeEventListener("pageshow", onStagePageShow);
     },
   };
 }
@@ -448,7 +564,7 @@ function createOptions(select, rows, preferred, key, label) {
   select.disabled = rows.length === 0;
 }
 
-const standalone = document.querySelector("#v4-live-stage-standalone");
+const standalone = typeof document !== "undefined" ? document.querySelector("#v4-live-stage-standalone") : null;
 if (standalone) {
   const query = new URLSearchParams(location.search);
   mountLiveMirror(standalone, { session: query.get("session"), pack: query.get("pack") }).enter();

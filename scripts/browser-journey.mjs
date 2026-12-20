@@ -513,6 +513,7 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
   worker.on("websocket", socket => socket.on("framereceived", frame => wsFrames.push(String(frame.payload))));
   try {
     await customer.goto(origin + "/demos/chat/");
+    await customer.locator("details.legacy-archive summary").click();
     await customer.getByRole("link", { name: /实时交互体验/ }).click();
     await customer.locator("[data-scenario=quick]").waitFor();
     assert.equal(new URL(customer.url()).pathname, "/demos/chat/live.html");
@@ -824,11 +825,12 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
     await seen(customer, "核定");
     const bill = (await readState(customer, "customer")).data.bill;
     assert.equal(bill.total, bill.items.reduce((sum, item) => sum + item.amount - item.deduction, 0));
-    await dialog.getByText("查看结构化明细", { exact: true }).click();
+    await dialog.getByRole("tab", { name: "AI 验真 JSON", exact: true }).click();
     const structured = JSON.parse(await dialog.locator(".bill-structured").innerText());
     assert.equal(structured.payable, bill.total);
     assert.equal(structured.assessed - structured.deductions, bill.total);
     assert.deepEqual(structured.items.map(item => item.payable), bill.items.map(item => item.amount - item.deduction));
+    await dialog.getByRole("tab", { name: "白话明细", exact: true }).click();
     await dialog.getByText("付款状态 · 待发起付款", { exact: true }).waitFor();
     if (id === "quick" && process.env.CLAIM_JOURNEY_CAPTURE_DIR) {
       await customer.screenshot({ path: process.env.CLAIM_JOURNEY_CAPTURE_DIR + "/bill.png" });
@@ -1102,6 +1104,9 @@ async function verifySeries(browser, origin) {
     page.on("pageerror", error => errors.push(error.message));
     try {
       await page.goto(base);
+      const archive = page.locator("details.legacy-archive");
+      assert.equal(await archive.evaluate(el => el.open), false);
+      await archive.locator("summary").click();
       await seen(page, "理赔仿真演示");
       if (!available.some(edition => edition.count === 10)) {
         await page.getByText(/未安装短片|短片暂不可用/).waitFor();
@@ -1122,6 +1127,7 @@ async function verifySeries(browser, origin) {
           await page.locator('a[href="full.local.html"]').click();
         } else {
           await page.goto(base);
+          await page.locator("details.legacy-archive summary").click();
           await page.getByRole("link", { name: /理赔仿真演示/ }).click();
         }
         await verifyPlayer(page, base, edition);

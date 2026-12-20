@@ -5,85 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <title>ClaimAgent · 项目总导航</title>
+  <link rel="stylesheet" href="../status/status-shell.css">
   <style>
-    :root {
-      --bg: #F7F8FA;
-      --surface: #FFFFFF;
-      --surface-subtle: #F3F4F6;
-      --surface-hover: #F9FAFB;
-      --border: #E5E7EB;
-      --border-strong: #D1D5DB;
-      --ink: #111827;
-      --ink-soft: #1F2937;
-      --text: #374151;
-      --muted: #6B7280;
-      --faint: #9CA3AF;
-      --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
-      --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.05), 0 4px 12px rgba(17, 24, 39, 0.04);
-      --radius-md: 10px;
-      --radius-lg: 14px;
-      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-      --topbar-h: 56px;
-    }
-
-    * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font);
-      font-size: 14px;
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
-    }
-    a { color: inherit; text-decoration: none; }
-    button { font-family: inherit; cursor: pointer; }
-    button:focus-visible, a:focus-visible {
-      outline: 2px solid var(--ink);
-      outline-offset: 2px;
-    }
-
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 40;
-      min-height: var(--topbar-h);
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      border-bottom: 1px solid var(--border);
-    }
-    .topbar-inner {
-      max-width: 1260px;
-      height: var(--topbar-h);
-      margin: 0 auto;
-      padding: 0 20px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      flex: none;
-      white-space: nowrap;
-    }
-    .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: 7px;
-      background: var(--ink);
-      color: #FFFFFF;
-      display: grid;
-      place-items: center;
-    }
-    .brand strong { font-size: 14px; font-weight: 700; color: var(--ink); }
-    .brand span { font-size: 12.5px; color: var(--muted); }
+    :root { --shell-max: 1260px; }
+    .topbar { position: sticky; }
 
     .filter-nav {
       display: flex;
@@ -106,13 +31,6 @@
     .filter-tab:hover { background: var(--surface-subtle); color: var(--ink); }
     .filter-tab.active { background: var(--ink); color: #FFFFFF; }
 
-    .topbar-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex: none;
-      white-space: nowrap;
-    }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -126,8 +44,6 @@
       white-space: nowrap;
     }
     .pill.ink { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
-    .nav-link { font-size: 12px; color: var(--muted); padding: 5px 8px; border-radius: 6px; }
-    .nav-link:hover { background: var(--surface-subtle); color: var(--ink); }
 
     .shell {
       max-width: 1260px;
@@ -273,10 +189,10 @@
     .entry-sub { font-size: 11.5px; color: var(--muted); }
     .entry-sub:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 
-    /* 第 4 站：验收与协作（4 列紧凑条） */
+    /* 第 4 站：验收与协作（3 列自适应紧凑条） */
     .tools-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
       gap: 10px;
     }
     .tool-card {
@@ -400,7 +316,7 @@
               <span class="pill">5 屏引导导览</span>
             </div>
             <h3>业务全貌：三个角色如何协同办案</h3>
-            <p>一句话看懂项目目标与客户、专属顾问、管理员的整体分工，再按「整体 → 局部 → 体验」逐屏推进。</p>
+            <p>一句话看懂项目目标与客户、专属理赔管家、管理员的整体分工，再按「整体 → 局部 → 体验」逐屏推进。</p>
           </div>
           <div class="feat-actions">
             <a class="btn btn-primary" href="../status/lifecycle.html#screen=overview" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=overview">从整体全貌开始 →</a>
@@ -465,9 +381,9 @@
       <div class="exp-grid">
         <article class="entry-card">
           <div>
-            <span class="pill ink">免登录模拟</span>
+            <span class="pill ink">正本 ① · 免登录模拟</span>
             <h3>三端联动互动演播</h3>
-            <p>按 01→06 亲手点建议卡、勾五项核验、看反光补拍与模拟清屏。</p>
+            <p>按 01→06 单人免切号点完建议卡、五项核验、反光补拍与模拟清屏，零写库。</p>
           </div>
           <div class="entry-links">
             <a class="entry-main" href="../status/lifecycle.html#screen=experience" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=experience"><span>进入 6 步互动模拟</span><span>→</span></a>
@@ -476,44 +392,45 @@
 
         <article class="entry-card">
           <div>
-            <span class="pill">正式路演</span>
+            <span class="pill" data-nav-single-status>8791 按需启停</span>
+            <h3>V4 单案 26 步实操</h3>
+            <p>现场演示推荐 · 独立专服 #01–#26 双端同号步进与超管三端投屏，支持一键复位重跑。</p>
+          </div>
+          <div class="entry-links">
+            <a class="entry-main" data-online-only="true" data-single-path="v3.html" aria-disabled="true" tabindex="-1"><span>进入单案 26 步办理端</span><span>→</span></a>
+            <div class="entry-sub-row">
+              <a class="entry-sub" data-online-only="true" data-single-path="v4-live-stage.html?pack=02" aria-disabled="true" tabindex="-1">单案超管三端投屏（02 组）</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="entry-card">
+          <div>
+            <span class="pill">正本 ③ · 十组常驻</span>
+            <h3>常驻多案办理与管理闭环</h3>
+            <p>十组常驻多案群实操，衔接管理总控四合一（指标 / 整改 / 话术直发 / 三端镜像）。</p>
+          </div>
+          <div class="entry-links">
+            <a class="entry-main" href="../chat/v3.html" data-online-only="true"><span>进入十组常驻多案办理端</span><span>→</span></a>
+            <div class="entry-sub-row">
+              <a class="entry-sub" href="../chat/manager-workspace.html" data-online-only="true">管理总控工作台</a>
+              <a class="entry-sub" href="../chat/manager.html" data-online-only="true">管理看板</a>
+              <a class="entry-sub" href="../chat/v4-live-stage.html" data-online-only="true">十组三端镜像</a>
+              <a class="entry-sub" data-online-only="true" data-v5-nav-link aria-disabled="true" tabindex="-1">V5 观察（仅受控场次开启时可用）</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="entry-card">
+          <div>
+            <span class="pill">正本 ④ · 唯一讲标路演</span>
             <h3>V4 正式路演与演练中心</h3>
-            <p>18:16 原速讲演衔接三端实操大屏，或进入演练中心选入口。</p>
+            <p>18:16 原速讲标衔接 ⌘K 规则分流沙盒与三级熔断模拟时钟水印。</p>
           </div>
           <div class="entry-links">
             <a class="entry-main" href="../chat/v4-show.html" data-online-only="true"><span>打开 V4 正式路演</span><span>→</span></a>
             <div class="entry-sub-row">
               <a class="entry-sub" href="../chat/" data-online-only="true">理赔演练中心</a>
-            </div>
-          </div>
-        </article>
-
-        <article class="entry-card">
-          <div>
-            <span class="pill">客户 / 顾问</span>
-            <h3>我的服务群（唯一办理端）</h3>
-            <p>客户手机端与专属顾问共用办理入口，支持报案、补拍与核验。</p>
-          </div>
-          <div class="entry-links">
-            <a class="entry-main" href="../chat/v3.html" data-online-only="true"><span>进入办理端</span><span>→</span></a>
-            <div class="entry-sub-row">
-              <a class="entry-sub" href="../chat/v3-show.html" data-online-only="true">V3 十分钟快讲版</a>
-            </div>
-          </div>
-        </article>
-
-        <article class="entry-card">
-          <div>
-            <span class="pill">观察 / 管理</span>
-            <h3>三端镜像与管理工作台</h3>
-            <p>同屏核对三方回执、看九项复盘、管十组案件指标与整改话术。</p>
-          </div>
-          <div class="entry-links">
-            <a class="entry-main" href="../chat/v4-live-stage.html" data-online-only="true"><span>打开三端同案镜像</span><span>→</span></a>
-            <div class="entry-sub-row">
-              <a class="entry-sub" href="../chat/v5-show.html" data-online-only="true">V5 观察</a>
-              <a class="entry-sub" href="../chat/manager.html" data-online-only="true">管理看板</a>
-              <a class="entry-sub" href="../chat/manager-workspace.html" data-online-only="true">整改工作台</a>
             </div>
           </div>
         </article>
@@ -534,7 +451,7 @@
           </div>
           <span class="arrow">→</span>
         </a>
-        <a class="tool-card" href="../plan/" data-online-only="true">
+        <a class="tool-card" href="../plan/" data-online-only="true" data-plan-link>
           <div>
             <strong>方案收集</strong>
             <span>提交业务建议、话术补充或演练优化方案</span>
@@ -545,13 +462,6 @@
           <div>
             <strong>需求采访指引</strong>
             <span>一线理赔岗位访谈提纲与口径记录方法</span>
-          </div>
-          <span class="arrow">→</span>
-        </a>
-        <a class="tool-card" href="../" data-online-only="true">
-          <div>
-            <strong>早期双屏规则骨架（兼容）</strong>
-            <span>单页查看自动分流规则与护栏触发示例</span>
           </div>
           <span class="arrow">→</span>
         </a>
@@ -589,6 +499,12 @@
       document.querySelectorAll("[data-offline-href]").forEach(a => {
         a.setAttribute("href", a.dataset.offlineHref);
       });
+      document.querySelectorAll("[data-portal]").forEach(a => {
+        a.hidden = true;
+        a.setAttribute("aria-disabled", "true");
+        a.setAttribute("tabindex", "-1");
+        a.removeAttribute("href");
+      });
       document.querySelectorAll("[data-online-only]").forEach(a => {
         a.setAttribute("aria-disabled", "true");
         a.setAttribute("tabindex", "-1");
@@ -598,6 +514,46 @@
         badge.textContent = "需联网登录";
         const host = a.querySelector("strong") || a.querySelector("span") || a;
         host.appendChild(badge);
+      });
+    } else {
+      async function probeJson(url) {
+        try {
+          const res = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error" });
+          if (!res.ok) return { ok: false, data: null };
+          const ct = (res.headers.get("content-type") || "").toLowerCase();
+          if (!ct.includes("application/json")) return { ok: false, data: null };
+          return { ok: true, data: await res.json() };
+        } catch {
+          return { ok: false, data: null };
+        }
+      }
+
+      const isClaimagentNav = /^\/demos\/claimagent(?:-v4-single)?\/nav(?:\/|$)/.test(location.pathname);
+      const singleHealthUrl = isClaimagentNav ? "../../claimagent-v4-single/api/health" : "../claimagent-v4-single/api/health";
+      const singleBase = isClaimagentNav ? "../../chat-v4-single/" : "../chat-v4-single/";
+
+      void probeJson(singleHealthUrl).then(result => {
+        if (!result.ok || result.data?.ok !== true || result.data?.service !== "claimagent") return;
+        for (const link of document.querySelectorAll("[data-single-path]")) {
+          link.setAttribute("href", singleBase + (link.dataset.singlePath || ""));
+          link.removeAttribute("aria-disabled");
+          link.removeAttribute("tabindex");
+        }
+        const badge = document.querySelector("[data-nav-single-status]");
+        if (badge) {
+          badge.textContent = "8791 在线 · 推荐";
+          badge.classList.add("ink");
+        }
+      });
+
+      void probeJson("../chat/api/v3/quality?view=scope").then(result => {
+        if (!result.ok || !Array.isArray(result.data?.packs)) return;
+        for (const link of document.querySelectorAll("[data-v5-nav-link]")) {
+          link.setAttribute("href", "../chat/v5-show.html");
+          link.removeAttribute("aria-disabled");
+          link.removeAttribute("tabindex");
+          link.textContent = "V5 观察";
+        }
       });
     }
   </script>

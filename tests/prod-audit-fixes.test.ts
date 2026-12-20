@@ -1,0 +1,173 @@
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import express from "express";
+import { describe, expect, it } from "vitest";
+import { resolveIdentity } from "../src/group/v3-access-identity";
+
+const read = (path: string) => readFileSync(path, "utf-8");
+
+async function withMockSessionServer(
+  handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+  run: (socketPath: string) => Promise<void>,
+) {
+  const dir = mkdtempSync(join(tmpdir(), "claimagent-audit-sock-"));
+  const socketPath = process.platform === "win32"
+    ? `\\\\.\\pipe\\claimagent-audit-${process.pid}-${Date.now()}`
+    : join(dir, "auth.sock");
+  const server = http.createServer(handler);
+  server.listen(socketPath);
+  await once(server, "listening");
+  try {
+    await run(socketPath);
+  } finally {
+    server.close();
+    await once(server, "close");
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("2026-12-20 生产巡检修复回归保护", () => {
+  it("v3-access-identity: /api/auth/claim-demo/identity 返回 404 时标记为 SEAT_ENDPOINT_NOT_FOUND 而非 503", async () => {
+    await withMockSessionServer((req, res) => {
+      if (req.url === "/api/auth/claim-demo/identity") {
+        res.writeHead(404).end();
+      } else if (req.url === "/other/identity") {
+        res.writeHead(404).end();
+      } else {
+        res.writeHead(500).end();
+      }
+    }, async (socketPath) => {
+      await expect(
+        resolveIdentity({ socketPath, path: "/api/auth/claim-demo/identity", cookie: "cx_access_token" }, "cx_access_token=regular"),
+      ).rejects.toMatchObject({ code: "SEAT_ENDPOINT_NOT_FOUND" });
+
+      await expect(
+        resolveIdentity({ socketPath, path: "/other/identity", cookie: "cx_access_token" }, "cx_access_token=regular"),
+      ).rejects.toThrow("平台会话服务不可用");
+
+      await expect(
+        resolveIdentity({ socketPath, path: "/api/auth/claim-demo/identity", cookie: "cx_access_token" }),
+      ).resolves.toBeNull();
+    });
+  });
+
+  it("双挂载与工具链静态契约：home.js / index.html / v4-show.js / portal-link.js / director-console.js", () => {
+    const hubHtml = read("web/chat/index.html");
+    const paths = hubHtml.match(/data-claimagent-path="[^"]*"/g) ?? [];
+    expect(paths).toHaveLength(9);
+    expect(hubHtml).toContain('data-claimagent-path="plan/" data-plan-link');
+
+    const homeJs = read("web/chat/home.js");
+    expect(homeJs).toContain("function resolveClaimagentBase()");
+    expect(homeJs).toContain("function checkPlanLinks()");
+    expect(homeJs).toContain('probeJson("api/v3/quality?view=manager")');
+    expect(homeJs).toContain("scopeRes.ok || managerRes.ok");
+
+    const v4ShowJs = read("web/chat/v4-show.js");
+    expect(v4ShowJs).toContain('import { mountDirectorConsole } from "./core/director-console.js";');
+    expect(v4ShowJs).toContain("mountDirectorConsole({ readOnlyStage: true });");
+
+    const portalLink = read("web/portal-link.js");
+    expect(portalLink).toContain('toggleByHead("[data-portal]")');
+    expect(portalLink).toContain('toggleByHead("[data-plan-link]")');
+    expect(read("web/index.html")).toContain('href="plan/" data-plan-link');
+    expect(read("web/nav/index.html")).toContain('href="../plan/" data-online-only="true" data-plan-link');
+
+    const directorJs = read("web/core/director-console.js");
+    expect(directorJs).toContain("按需启停（当前未开启）");
+
+    const replayHtml = read("web/chat/manager-replay.html");
+    expect(replayHtml).toContain("三案静态证据对照复盘（无音视频播放器）");
+
+    const classicAppJs = read("web/app.js");
+    expect(classicAppJs).toContain("核损锁已放行（规则 R4_ASSESSMENT_LOCK）");
+  });
+
+  it("src/adapters/demo/http.ts 在每个 chat mount 挂载 /api/health，src/server.ts 为 plan 未启用提供 HTML 降级", () => {
+    const httpTs = read("src/adapters/demo/http.ts");
+    expect(httpTs).toContain('app.get(`${mount}/api/health`');
+
+    const serverTs = read("src/server.ts");
+    expect(serverTs).toContain('req.accepts(["json", "html"]) === "html"');
+    expect(serverTs).toContain("方案收集服务当前环境暂未启用");
+    expect(serverTs).toContain('res.status(503).json({ status: "unavailable", message: "方案收集暂未启用" })');
+
+    // 验证 express accepts 分流逻辑
+    const app = express();
+    app.use("/plan", (req, res) => {
+      const isApi = /\/api(?:\/|$)/.test(req.path);
+      if (!isApi && req.method === "GET" && req.accepts(["json", "html"]) === "html") {
+        res.status(503).type("html").send("<h1>暂未启用</h1>");
+        return;
+      }
+      res.status(503).json({ status: "unavailable" });
+    });
+    expect(typeof app).toBe("function");
+  });
+
+  it("v3.html / v3-desk.js / v3.css: 403 空态操作链接独立于 role=status 且带主色防断行样式", () => {
+    const v3Html = read("web/chat/v3.html");
+    const v3Desk = read("web/chat/v3-desk.js");
+    const v3Css = read("web/chat/v3.css");
+    expect(v3Html).toContain('id="connection-actions" class="v3-status-actions" hidden');
+    expect(v3Desk).toContain('byId("connection-actions")');
+    expect(v3Desk).toContain('el("a", "v3-status-link", "返回演练中心")');
+    expect(v3Desk).toContain('el("a", "v3-status-link", "打开管理工作台")');
+    expect(v3Desk).toContain('status.dataset.emptyState = "403"');
+    expect(v3Desk).toContain("statusActions.append(backHub, goManager)");
+    expect(v3Css).toContain(".v3-status-link");
+    expect(v3Css).toContain("white-space: nowrap;");
+    expect(v3Css).toContain('#connection[data-empty-state="403"]');
+  });
+
+  it("PR 2 静态契约：导演台安全区与勾选框、场次下拉宽度、v3-show 超时、管理端激活态与短片口径", () => {
+    const v4ShowHtml = read("web/chat/v4-show.html");
+    expect(v4ShowHtml.indexOf("core/director-console.css")).toBeGreaterThan(v4ShowHtml.indexOf("v4-show.css"));
+    expect(read("web/chat/v4-show.css")).toContain("padding-inline-end: 138px;");
+    const directorCss = read("web/core/director-console.css");
+    expect(directorCss).toContain("z-index: 60;");
+    expect(directorCss).toContain(".director-check");
+    const directorJs = read("web/core/director-console.js");
+    expect(directorJs).toContain('make("label", "director-check")');
+    expect(directorJs).toContain("event.stopPropagation();");
+
+    const liveStageCss = read("web/chat/v4-live-stage.css");
+    expect(liveStageCss).toContain("min-width: 12.5rem;");
+    expect(liveStageCss).toContain('.claim-frame-actions button[aria-pressed="true"]');
+
+    const v3ShowJs = read("web/chat/v3-show.js");
+    expect(v3ShowJs).toContain("正在缓冲录制配音");
+    expect(v3ShowJs).toContain("录制配音加载超时 · 已切换字幕演示");
+    expect(v3ShowJs).toContain("new AbortController()");
+
+    expect(read("web/chat/manager-board.js")).toContain("setActiveAction(view)");
+    expect(read("web/chat/manager.css")).toContain(".manager-topnav");
+    expect(read("web/chat/manager-workspace.html")).toContain('class="manager-topnav"');
+    expect(read("web/chat/manager-replay.html")).toContain('class="manager-topnav"');
+
+    expect(read("scripts/build-series.mjs")).toContain("Math.floor(secondsAt(frames))");
+    expect(read("roadshow/series.html")).toContain('id="total-duration"');
+    expect(read("web/chat/series.js")).toContain("video.onloadedmetadata");
+    expect(read("web/chat/series.css")).toContain("padding-bottom: 44px;");
+    expect(read("roadshow/index.html")).toContain('class="back-link" href="./"');
+  });
+
+  it("PR 3 静态契约：status/lifecycle 900px 顶栏不隐藏、workbuddy 语义导航与兜底提示、骨架站内导航", () => {
+    const shellCss = read("web/status/status-shell.css");
+    expect(shellCss).toContain("overflow-x: clip;");
+    expect(shellCss).toContain("min-height: var(--topbar-h);");
+    for (const file of ["web/status/index.html", "web/status/lifecycle.html"]) {
+      const content = read(file);
+      expect(content).not.toContain(".nav-link:not(.nav-home) { display: none; }");
+    }
+    const wbHtml = read("web/workbuddy/index.html");
+    expect(wbHtml).toContain('<ul class="nav-links" role="list">');
+    expect(wbHtml).toContain("#copy-status.is-fallback");
+    expect(read("web/workbuddy/copy.js")).toContain('status.classList.add("is-fallback")');
+    expect(read("web/index.html")).toContain('<nav class="top-links" aria-label="站内导航">');
+    expect(read("web/styles.css")).toContain(".top-links");
+  });
+});

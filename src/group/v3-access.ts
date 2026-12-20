@@ -4,9 +4,12 @@ import { isAbsolute } from "node:path";
 import express from "express";
 import { rankNbaQueue } from "../core/proactive-worker";
 import { openCoreStores } from "../core/ports";
+import { readProposalStatsForRoom, type ProposalStatsSummary } from "../core/proposal-engine";
+import type { QualityFinding, QualityFindingStatus } from "../core/quality-judge";
 import { getDb } from "../store";
+import { buildJourneyQualityReview } from "./core-bridge";
 import { getJourney, journeyQualitySnapshot, journeySnapshot, releaseV5Claim, setStandIn, startJourney } from "./journey";
-import { authenticateToken, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens, settleQuestionResolution } from "./store";
+import { authenticateToken, containsV5PrivateText, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens, settleQuestionResolution } from "./store";
 import type { AuthSession, GroupRole } from "./types";
 import { messageDraftKey, resolveIdentity, resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { v3Packs } from "./v3-packs";
@@ -14,6 +17,7 @@ import { initV3Experience } from "./v3-experience-evidence";
 import { managerQuality } from "./v3-manager";
 import { scriptQuality } from "./v3-script-route";
 import { mirrorMediaRoute, observationQuality } from "./v5-observation-route";
+import { knowledgeSearchRoute } from "./knowledge-search-route";
 import { mountLiveStage } from "./v4-live-stage";
 
 interface Seat {
@@ -273,6 +277,84 @@ export function getBatchPolicy(batch: string) {
 }
 export function activeV3Batch() { return activeBatch; }
 
+const FINDING_SEVERITY: Record<QualityFindingStatus, number> = { pass: 0, warn: 1, high_risk: 2 };
+
+function summarizeAdjusterQuality(db: ReturnType<typeof getDb>, roomIds: readonly string[], asOf: number) {
+  const proposalStats: ProposalStatsSummary = {
+    total: 0,
+    pending: 0,
+    awaitingCallback: 0,
+    approved: 0,
+    editedAndSent: 0,
+    rejected: 0,
+    expired: 0,
+    adoptionRate: null,
+  };
+  const hasProposalTable = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_proposals'").get(),
+  );
+  if (hasProposalTable) {
+    for (const roomId of roomIds) {
+      const roomStats = readProposalStatsForRoom(db, roomId);
+      proposalStats.total += roomStats.total;
+      proposalStats.pending += roomStats.pending;
+      proposalStats.awaitingCallback += roomStats.awaitingCallback;
+      proposalStats.approved += roomStats.approved;
+      proposalStats.editedAndSent += roomStats.editedAndSent;
+      proposalStats.rejected += roomStats.rejected;
+      proposalStats.expired += roomStats.expired;
+    }
+    const decided = proposalStats.approved + proposalStats.editedAndSent + proposalStats.rejected;
+    proposalStats.adoptionRate = decided > 0
+      ? Number(((proposalStats.approved + proposalStats.editedAndSent) / decided).toFixed(4))
+      : null;
+  }
+
+  let checkedMessages = 0;
+  let highRiskCount = 0;
+  let warnCount = 0;
+  let reviewedRooms = 0;
+  const mergedFindings = new Map<QualityFinding["checkId"], QualityFinding>();
+  for (const roomId of roomIds) {
+    const review = buildJourneyQualityReview(roomId);
+    if (!review) continue;
+    reviewedRooms += 1;
+    checkedMessages += review.checkedMessages;
+    highRiskCount += review.highRiskCount;
+    warnCount += review.warnCount;
+    for (const finding of review.findings) {
+      const safeFinding: QualityFinding = {
+        checkId: finding.checkId,
+        label: finding.label,
+        status: finding.status,
+        messageId: finding.messageId,
+        excerpt: containsV5PrivateText(roomId, finding.excerpt) ? "（含受限原文，请回群内核对）" : finding.excerpt,
+        suggestion: finding.suggestion,
+      };
+      const current = mergedFindings.get(finding.checkId);
+      if (
+        !current ||
+        FINDING_SEVERITY[safeFinding.status] > FINDING_SEVERITY[current.status] ||
+        (FINDING_SEVERITY[safeFinding.status] === FINDING_SEVERITY[current.status] && !current.messageId && safeFinding.messageId)
+      ) {
+        mergedFindings.set(finding.checkId, safeFinding);
+      }
+    }
+  }
+
+  const qualityReview = reviewedRooms > 0
+    ? {
+        checkedMessages,
+        highRiskCount,
+        warnCount,
+        reviewedAt: asOf,
+        findings: [...mergedFindings.values()],
+      }
+    : null;
+
+  return { qualityReview, proposalStats };
+}
+
 export function mountV3Access(router: express.Router, bearer: (req: express.Request) => string) {
   const db = getDb();
   const path = process.env.CLAIM_V3_CONFIG;
@@ -303,7 +385,10 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
         .all(config.batch, actor) as Membership[];
       if (!rooms.length && !singleRole) return void res.status(403).json({ error: "尚未分配演练席位" });
       res.locals.v3 = { rooms, actor, singleRole };
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && (error as { code?: string }).code === "SEAT_ENDPOINT_NOT_FOUND") {
+        return void res.status(403).json({ error: "当前账号未分配本批次演练席位，请使用演练专席账号或前往管理看板" });
+      }
       return void res.status(503).json({ error: "平台会话服务不可用" });
     }
     next();
@@ -327,7 +412,7 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
       return observationQuality(req, res, query, activeV3Batch);
     }
     if (query.size === 0 && req.method === "GET") return next();
-    if (query.size === 1 && query.get("view") === "script") return scriptQuality(req, res, activeV3Batch());
+    if (query.size === 1 && query.get("view") === "script") return scriptQuality(req, res, activeV3Batch(), config?.session);
     if (query.size !== 1 || query.get("view") !== "manager") {
       return void res.status(400).json({ error: "无效的质量视图参数" });
     }
@@ -338,9 +423,22 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
   router.get("/api/v3/quality", qualityManager, identify, (_req, res) => {
     const mine = memberships(res).filter(m => m.role === "adjuster");
     if (!mine.length) return void res.status(403).json({ error: "仅限理赔顾问" });
-    res.json({ asOf: Date.now(), cases: mine.map(m => journeyQualitySnapshot(m.room_id)) });
+    const asOf = Date.now();
+    const { qualityReview, proposalStats } = summarizeAdjusterQuality(db, mine.map(m => m.room_id), asOf);
+    res.json({
+      asOf,
+      cases: mine.map(m => journeyQualitySnapshot(m.room_id)),
+      qualityReview,
+      proposalStats,
+    });
   });
   router.all("/api/v3/quality", (_req, res) => res.status(405).set("Allow", "GET, POST").json({ error: "请求方法无效" }));
+  // 受控知识检索（ADR 0039）：平台登录态由 identify 校验，岗位限理赔岗。
+  router.all("/api/knowledge/search", identify, (req, res) => {
+    const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
+    const adjuster = res.locals.v3.singleRole === "adjuster" || memberships(res).some(m => m.role === "adjuster");
+    knowledgeSearchRoute(req, res, query, adjuster);
+  });
   router.post("/api/v3/rooms/:roomId/session", identify, (req, res) => {
     if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
     const member = memberships(res).find(m => m.room_id === req.params.roomId);

@@ -301,6 +301,51 @@ function markOfflineBundle(html) {
   return html.replace("<html lang=\"zh-CN\">", "<html lang=\"zh-CN\" data-offline-bundle=\"true\">");
 }
 
+function markOfflineSuite(html) {
+  return html.replace("data-offline-bundle=\"true\"", "data-offline-bundle=\"true\" data-offline-suite=\"true\"");
+}
+
+export function inlineLocalStylesheets(html, baseDir) {
+  if (!baseDir) return html;
+  const resolvedBase = path.resolve(baseDir);
+  return html.replace(
+    /<link\s+rel="stylesheet"\s+href="([^"]+)"\s*\/?>/gi,
+    (match, href) => {
+      if (/^(https?:)?\/\//i.test(href) || href.startsWith("data:")) return match;
+      const target = path.resolve(resolvedBase, href);
+      if (!target.startsWith(path.resolve(ROOT) + path.sep) || !fs.existsSync(target)) return match;
+      const css = fs.readFileSync(target, "utf-8").replace(/<\/style/gi, "<\\/style");
+      return `<style data-inlined-href="${href}">\n${css}\n</style>`;
+    },
+  );
+}
+
+export function syncStatusFromLifecycle(status, lifecycleData) {
+  if (!status || typeof status !== "object") throw new Error("status 快照无效");
+  if (!lifecycleData || typeof lifecycleData !== "object") throw new Error("lifecycle 快照无效");
+  const prevMetrics = status.metrics && typeof status.metrics === "object" ? status.metrics : {};
+  const counts = lifecycleData.counts && typeof lifecycleData.counts === "object" ? lifecycleData.counts : {};
+  const main = lifecycleData.main && typeof lifecycleData.main === "object" ? lifecycleData.main : {};
+  const metrics = {
+    ...prevMetrics,
+    openIssues: Number.isSafeInteger(counts.openIssues) || counts.openIssues === null
+      ? counts.openIssues
+      : prevMetrics.openIssues ?? null,
+    openPRs: Number.isSafeInteger(counts.openPRs) || counts.openPRs === null
+      ? counts.openPRs
+      : prevMetrics.openPRs ?? null,
+    lastCi: typeof main.ci === "string" ? main.ci : "unknown",
+    lastCiSha: typeof main.sha === "string" && /^[0-9a-f]{40}$/.test(main.sha) ? main.sha : null,
+  };
+  return {
+    ...status,
+    metrics,
+    updatedAt: typeof lifecycleData.updatedAt === "string" && lifecycleData.updatedAt
+      ? lifecycleData.updatedAt
+      : new Date().toISOString(),
+  };
+}
+
 function rewriteInterPageLinks(html) {
   return html
     .replace(/href="\.\.\/nav\/(#[^"]*)?"/g, (_, hash = "") => `href="./${OFFLINE_FILES.nav}${hash}"`)
@@ -310,29 +355,49 @@ function rewriteInterPageLinks(html) {
     .replace(/href="index\.html(#[^"]*)?"/g, (_, hash = "") => `href="./${OFFLINE_FILES.status}${hash}"`);
 }
 
-export function renderStandaloneHtml({ templateHtml, manifest, data }) {
+export function renderStandaloneHtml({ templateHtml, manifest, data, baseDir = path.dirname(TEMPLATE_FILE) }) {
   if (!templateHtml.includes(BOOTSTRAP_SLOT)) {
     throw new Error(`模板缺少注入槽位 ${BOOTSTRAP_SLOT}`);
   }
   const safeJson = escapeJsonForHtml({ manifest, data });
   const payload = `<script id="lifecycle-bootstrap" type="application/json">${safeJson}</script>`;
-  return markOfflineBundle(stripPortalLoader(templateHtml.replace(BOOTSTRAP_SLOT, () => payload)));
+  return inlineLocalStylesheets(
+    markOfflineBundle(stripPortalLoader(templateHtml.replace(BOOTSTRAP_SLOT, () => payload))),
+    baseDir,
+  );
 }
 
-export function renderOfflineSuite({ navHtml, lifecycleHtml, statusHtml, manifest, lifecycleData, statusData }) {
+export function renderOfflineSuite({
+  navHtml,
+  lifecycleHtml,
+  statusHtml,
+  manifest,
+  lifecycleData,
+  statusData,
+  navBaseDir = path.dirname(NAV_TEMPLATE_FILE),
+  lifecycleBaseDir = path.dirname(TEMPLATE_FILE),
+  statusBaseDir = path.dirname(STATUS_TEMPLATE_FILE),
+}) {
   if (!statusHtml.includes(STATUS_BOOTSTRAP_SLOT)) {
     throw new Error(`项目动态模板缺少注入槽位 ${STATUS_BOOTSTRAP_SLOT}`);
   }
-  const navOut = rewriteInterPageLinks(markOfflineBundle(stripPortalLoader(navHtml)));
-  const lifecycleOut = rewriteInterPageLinks(renderStandaloneHtml({
+  const navOut = inlineLocalStylesheets(
+    rewriteInterPageLinks(markOfflineSuite(markOfflineBundle(stripPortalLoader(navHtml)))),
+    navBaseDir,
+  );
+  const lifecycleOut = rewriteInterPageLinks(markOfflineSuite(renderStandaloneHtml({
     templateHtml: lifecycleHtml,
     manifest,
     data: lifecycleData,
-  }));
+    baseDir: lifecycleBaseDir,
+  })));
   const statusPayload = `<script id="status-bootstrap" type="application/json">${escapeJsonForHtml(statusData)}</script>`;
-  const statusOut = rewriteInterPageLinks(markOfflineBundle(stripPortalLoader(
-    statusHtml.replace(STATUS_BOOTSTRAP_SLOT, () => statusPayload),
-  )));
+  const statusOut = inlineLocalStylesheets(
+    rewriteInterPageLinks(markOfflineSuite(markOfflineBundle(stripPortalLoader(
+      statusHtml.replace(STATUS_BOOTSTRAP_SLOT, () => statusPayload),
+    )))),
+    statusBaseDir,
+  );
   return {
     [OFFLINE_FILES.nav]: navOut,
     [OFFLINE_FILES.lifecycle]: lifecycleOut,
@@ -341,11 +406,12 @@ export function renderOfflineSuite({ navHtml, lifecycleHtml, statusHtml, manifes
 }
 
 function parseArgs(argv) {
-  const opts = { dryRun: false, noFetch: false, evidencePath: null, bundlePath: null, bundleSuiteDir: null };
+  const opts = { dryRun: false, noFetch: false, syncStatus: false, evidencePath: null, bundlePath: null, bundleSuiteDir: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--no-fetch") opts.noFetch = true;
+    else if (arg === "--sync-status") opts.syncStatus = true;
     else if (arg === "--evidence") {
       opts.evidencePath = argv[++i];
       if (!opts.evidencePath) throw new Error("--evidence 缺少文件路径");
@@ -383,6 +449,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(
       `main=${data.main.shortSha ?? "unknown"} ci=${data.main.ci} gates=${data.counts.gatesClosed ?? "?"}/${data.counts.gatesTotal} issues=${data.counts.openIssues ?? "?"} prs=${data.counts.openPRs ?? "?"}`,
     );
+  }
+
+  if (opts.syncStatus && !opts.dryRun) {
+    const prevStatus = JSON.parse(fs.readFileSync(STATUS_DATA_FILE, "utf-8"));
+    const nextStatus = syncStatusFromLifecycle(prevStatus, data);
+    fs.writeFileSync(STATUS_DATA_FILE, JSON.stringify(nextStatus, null, 2) + "\n", "utf-8");
+    console.log(`synced ${path.relative(ROOT, STATUS_DATA_FILE)}`);
   }
 
   if (opts.bundlePath) {

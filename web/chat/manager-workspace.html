@@ -6,18 +6,53 @@
   <meta name="referrer" content="no-referrer">
   <title>理赔服务管理工作台 · ClaimAgent</title>
   <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="core/design-tokens.css">
+  <link rel="stylesheet" href="core/director-console.css">
   <link rel="stylesheet" href="manager.css">
   <script type="module" src="manager-live.js"></script>
 </head>
 <body class="manager-workspace">
 <main>
   <header>
-    <a href="manager.html">← 案件看板</a>　<a href="manager-replay.html">三案教学回放</a>
+    <nav class="manager-topnav" aria-label="管理页面导航">
+      <a href="manager.html">← 案件看板</a>
+      <span class="manager-topnav-sep" aria-hidden="true">·</span>
+      <a href="manager-replay.html">三案教学回放</a>
+    </nav>
     <p class="tag">当前合成批次 · 管理视角</p>
     <h1>理赔服务管理工作台</h1>
     <p id="live-status" role="status">正在核验平台会话与本批权限…</p>
     <p><time id="observed"></time></p>
+    <nav class="manager-tabs" role="tablist" aria-label="管理总控视图">
+      <button type="button" role="tab" data-manager-tab="live" aria-selected="true">实时总控</button>
+      <button type="button" role="tab" data-manager-tab="recap" aria-selected="false">V5 批次复盘</button>
+      <button type="button" role="tab" data-manager-tab="replay" aria-selected="false">教学回放</button>
+    </nav>
   </header>
+
+  <section id="recap-tab-panel" class="panel" aria-label="V5 批次复盘" hidden>
+    <h2>V5 批次复盘</h2>
+    <p id="recap-tab-status" role="status">切换到本标签时按需读取只读复盘快照。</p>
+    <div id="recap-tab-body"></div>
+  </section>
+
+  <section id="replay-tab-panel" class="panel" aria-label="教学回放口径对照" hidden>
+    <h2>教学回放 · 分母口径对照</h2>
+    <p>未满 60 秒的待回复不计入达标率分母；超时仍未回复计为未达标；代演样本独立单列。</p>
+    <div class="table-scroll">
+      <table class="manager-caliber-table">
+        <thead>
+          <tr><th>指标</th><th>分母范围</th><th>排除规则</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>60 秒有效回应率</td><td>发起转人工且已满 60 秒的案件</td><td>未满 60 秒计时中、代演样本（standIn / simulatedBy）</td></tr>
+          <tr><td>知识自动直答率</td><td>命中核准示范主题的客户提问</td><td>超范围问题强制转人工，不计为直答失败</td></tr>
+          <tr><td>提案采纳率</td><td>已处置的 L1/L2 协同提案</td><td>客户发新消息作废的过期提案单列</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><a href="manager-replay.html">打开完整三案教学回放 ↗</a></p>
+  </section>
 
   <section id="script-panel" class="panel" aria-labelledby="script-title" hidden>
     <h2 id="script-title">合成话术工作台</h2>
@@ -56,10 +91,13 @@
       </section>
       <section class="panel" aria-labelledby="needs-title">
         <h2 id="needs-title">需求与改进</h2>
-        <p>已留痕的服务请求按群去重，待解决项可打开对应的办理记录。</p>
-        <ul id="needs"></ul>
         <p id="customer-needs-basis">客户自由提问的派生统计未启用。</p>
         <ul id="customer-needs-rates"></ul>
+        <details class="legacy-needs-fold">
+          <summary>查看旧 5 类留痕汇总（兼容视图）</summary>
+          <p>已留痕的服务请求按群去重，待解决项可打开对应的办理记录。</p>
+          <ul id="needs"></ul>
+        </details>
       </section>
     </div>
 

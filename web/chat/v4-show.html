@@ -8,9 +8,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'">
   <title>ClaimAgent V4 · 理赔服务管家路演</title>
   <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="core/design-tokens.css">
   <link rel="stylesheet" href="v3-show.css">
   <link rel="stylesheet" href="v4-show.css">
   <link rel="stylesheet" href="v4-live-stage.css">
+  <link rel="stylesheet" href="core/director-console.css">
   <script type="module" src="v4-show.js"></script>
 </head>
 <body>
@@ -28,9 +30,15 @@
   <section id="stage" aria-label="合成演练画面"></section>
   <section id="live-stage" class="live-stage" aria-labelledby="live-title" hidden>
     <div class="live-heading">
-      <h1 id="live-title" tabindex="-1">三端同案实操</h1>
+      <div class="live-title-group">
+        <h1 id="live-title" tabindex="-1">三端同案实操</h1>
+        <span class="live-role-badge">项目超管只读投屏镜像</span>
+      </div>
       <div class="live-navigation">
         <a id="open-direct-mirror" href="v4-live-stage.html">直接打开三端镜像</a>
+        <a id="open-live-workbench" href="v3.html">打开办理端</a>
+        <a id="open-live-sandbox" href="../status/lifecycle.html#screen=experience">单人 6 步沙盘</a>
+        <button type="button" id="switch-single-stage">切往 8791 单案投屏</button>
         <button type="button" id="leave-live">返回路演</button>
       </div>
     </div>
@@ -44,6 +52,8 @@
           <li>顾问约定反馈时间并发送实际进展。客户核对收到的消息，项目超管展开证据核对按约发送。</li>
         </ol>
       </details>
+      <p class="v4-live-readonly-note">本视图为项目超管只读投屏镜像（不提供发消息或办案控件）；动手办案请用客户席与专属理赔管家席打开办理端，单人免切号体验请前往「单人 6 步沙盘」。</p>
+      <p id="single-stage-notice" class="v4-single-notice" role="status" hidden></p>
     </div>
     <p id="live-load-status" role="status" hidden></p>
     <div id="live-mirror"></div>
@@ -69,7 +79,7 @@
     <button type="button" id="summaryBoard" aria-haspopup="dialog" title="合成演示看板">看板</button>
     <button type="button" id="reset">本段重播</button>
     <button type="button" id="fullscreen" aria-label="全屏" title="全屏（F）">全屏</button>
-    <button type="button" id="open-live">进入现场互动</button>
+    <button type="button" id="open-live" title="打开项目超管只读三端投屏镜像（办理请使用客户席与管家席）">进入现场互动</button>
     <span id="status" role="status">正在加载配音…</span>
   </div>
 <aside id="presenterTip" class="presenter-tip" hidden aria-label="讲解要点与业务价值">

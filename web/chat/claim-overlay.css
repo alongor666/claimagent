@@ -1,5 +1,5 @@
 .claim-overlay-underlay {
-  filter: blur(7px) saturate(.78);
+  filter: blur(8px) saturate(.88);
   pointer-events: none;
 }
 dialog.claim-overlay {
@@ -10,27 +10,27 @@ dialog.claim-overlay {
   max-width: var(--claim-overlay-max-width, 100%);
   max-height: var(--claim-overlay-max-height, calc(100% - 36px));
   margin: 0 auto;
-  padding: 0 13px 13px;
+  padding: 0 14px 14px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid rgb(255 255 255 / 94%);
-  border-radius: 19px;
-  background: var(--claim-overlay-solid, #f0f7f9);
-  color: inherit;
-  box-shadow: 0 14px 32px #233e532c, inset 0 0 0 1px #6a8b9a2b;
+  border: 1px solid var(--ca-line, rgba(0, 0, 0, 0.08));
+  border-radius: var(--ca-radius-sheet, 22px);
+  background: var(--claim-overlay-solid, #FFFFFF);
+  color: var(--ca-ink-primary, #1D1D1F);
+  box-shadow: var(--ca-shadow-sheet, 0 18px 48px rgba(0, 0, 0, 0.14));
   font-size: var(--ca-compact, .875rem);
   text-align: start;
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   dialog.claim-overlay {
-    background: var(--claim-overlay-glass, rgb(239 247 249 / 76%));
-    backdrop-filter: blur(18px) saturate(112%);
-    -webkit-backdrop-filter: blur(18px) saturate(112%);
+    background: var(--claim-overlay-glass, rgba(255, 255, 255, 0.9));
+    backdrop-filter: var(--ca-glass-blur, blur(22px) saturate(140%));
+    -webkit-backdrop-filter: var(--ca-glass-blur, blur(22px) saturate(140%));
   }
 }
 @media (prefers-reduced-transparency: reduce) {
   dialog.claim-overlay {
-    background: var(--claim-overlay-solid, #f0f7f9);
+    background: var(--claim-overlay-solid, #FFFFFF);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -39,29 +39,40 @@ dialog.claim-overlay {
   position: sticky;
   top: 0;
   z-index: 1;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 13px;
-  margin: 0 -13px 8px;
-  background: var(--claim-overlay-solid, #f0f7f9);
-  border-bottom: 1px solid #c3d8df;
+  gap: 4px 8px;
+  padding: 6px 14px 8px;
+  margin: 0 -14px 10px;
+  background: var(--claim-overlay-solid, #FFFFFF);
+  border-bottom: 1px solid var(--ca-line, rgba(0, 0, 0, 0.08));
+}
+.claim-overlay-grabber {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: 36px;
+  height: 4px;
+  margin: 1px 0 3px;
+  border-radius: 999px;
+  background: var(--ca-line-strong, rgba(0, 0, 0, 0.18));
 }
 .claim-overlay-head h2 {
   margin: 0;
-  color: var(--claim-overlay-accent, #204b63);
-  font-size: var(--ca-body, .9375rem);
-  font-weight: 650;
+  color: var(--claim-overlay-accent, var(--ca-ink-primary, #1D1D1F));
+  font-size: var(--ca-body, 1rem);
+  font-weight: var(--ca-semibold, 600);
 }
 .claim-overlay-controls { display: flex; gap: 4px; }
 .claim-overlay-button {
   min-height: 44px;
   min-width: 44px;
-  padding: 4px;
+  padding: 4px 8px;
   border: 0;
+  border-radius: 10px;
   background: transparent;
-  color: var(--claim-overlay-accent, #204b63);
+  color: var(--claim-overlay-accent, var(--ca-accent-adjuster, #0071E3));
   font: inherit;
-  font-weight: 650;
+  font-weight: var(--ca-semibold, 600);
 }
+.claim-overlay-button:hover { background: var(--ca-bg-chip, #F2F2F7); }

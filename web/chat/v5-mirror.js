@@ -143,23 +143,36 @@ export function createMirror({ render, clear, status, snapshotPath, mediaPath,
     }
   }
 
+  function silentRevalidate() {
+    if (!selection || !available()) return;
+    if (lease && !inLease(lease.at)) {
+      clearAll("展示租期已结束，正在重新核验授权");
+    }
+    void refresh();
+  }
+
   function revalidate() {
     clearAll(selection ? "正在重新核验观察授权" : "请选择观察范围");
     if (selection && available()) void refresh();
   }
 
-  document.addEventListener("visibilitychange", revalidate);
-  window.addEventListener("pagehide", () => {
+  const onVisibilityChange = () => revalidate();
+  const onPageHide = () => {
     pageActive = false;
     clearAll("页面已离开");
-  });
-  window.addEventListener("pageshow", event => {
+  };
+  const onPageShow = event => {
     pageActive = true;
     if (event.persisted) revalidate();
-  });
-  window.addEventListener("focus", () => {
-    if (selection && available()) revalidate();
-  });
+  };
+  const onWindowFocus = () => {
+    if (selection && available()) silentRevalidate();
+  };
+
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("pageshow", onPageShow);
+  window.addEventListener("focus", onWindowFocus);
 
   return {
     open(view, pack) {
@@ -167,5 +180,12 @@ export function createMirror({ render, clear, status, snapshotPath, mediaPath,
       revalidate();
     },
     stop,
+    destroy() {
+      stop("已销毁观察镜像");
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("focus", onWindowFocus);
+    },
   };
 }

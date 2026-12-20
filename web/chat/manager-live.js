@@ -1,5 +1,7 @@
 import { el } from "./client.js";
 import { improvementPanel } from "./manager-improvements.js";
+import { mountDirectorConsole } from "./core/director-console.js";
+import { renderRuleLab } from "./rule-lab.js";
 
 const byId = id => document.getElementById(id);
 const setText = (id, value) => { byId(id).textContent = value; };
@@ -11,15 +13,21 @@ const seconds = millis => Math.max(0, Math.floor(millis / 1000));
 const metric = ({ passed, eligible }) => eligible ? passed + " / " + eligible : "暂无样本";
 const experienceRate = ({ numerator, denominator }) => denominator ? `${numerator} / ${denominator}` : "暂无分母";
 const evidenceLabel = ({ id, at }) => `${id.slice(0, 16)} · ${time(at)}.${String(at % 1000).padStart(3, "0")}`;
-const roleLabel = { customer: "客户", adjuster: "顾问", agent: "理赔数字客服", system: "系统" };
+const roleLabel = { customer: "客户", adjuster: "专属理赔管家", agent: "安安（AI 理赔管家）", system: "系统" };
 const workLabel = { completed: "已有完成证据", pending: "待启动", active: "办理中", waiting: "等待确认" };
 const followupLabel = { closed: "已解决", supervisor: "已由主管回应，待确认", escalated: "已移交主管", open: "待跟进" };
 const intervalMs = 5000;
-const dimensions = ["被关心", "有掌控感", "快速", "便捷"];
+const dimensions = ["关怀", "掌控感", "速度", "便捷"];
 let snapshot;
+let lastAsOf = 0;
+let lastBatchToken;
 let selected;
 let timer;
+let expiry;
 let pending;
+let authStopped = false;
+let activeManagerTab = "live";
+let scriptPanelVisible = false;
 const renderImprovement = improvementPanel(byId("improvement-panel"), () => { clearTimeout(timer); refresh(); });
 
 function state(label) {
@@ -27,7 +35,10 @@ function state(label) {
 }
 
 function clearSnapshot(label) {
+  clearTimeout(expiry);
   snapshot = undefined;
+  lastAsOf = 0;
+  lastBatchToken = undefined;
   selected = undefined;
   state(label);
   byId("live").hidden = true;
@@ -40,6 +51,10 @@ function clearSnapshot(label) {
   setText("customer-needs-basis", "");
   renderImprovement();
   for (const id of ["groups", "detail", "queue", "measures", "ratings", "needs", "customer-needs-rates"]) byId(id).replaceChildren();
+  const recapBody = byId("recap-tab-body");
+  if (recapBody) recapBody.replaceChildren();
+  const recapStatus = byId("recap-tab-status");
+  if (recapStatus) recapStatus.textContent = "已暂停读取，回到本页后重新核验。";
 }
 
 function selectGroup(id, reveal = false) {
@@ -124,6 +139,18 @@ function renderSelected() {
 }
 
 function render(response) {
+  if (!Number.isSafeInteger(response?.asOf) || (lastAsOf && response.asOf < lastAsOf)) {
+    throw new Error("管理快照时间倒退，已拒绝展示");
+  }
+  const nextBatchToken = response.cases?.[0]?.batchToken;
+  if (lastBatchToken && nextBatchToken && lastBatchToken !== nextBatchToken) {
+    selected = undefined;
+  }
+  lastAsOf = response.asOf;
+  lastBatchToken = nextBatchToken;
+  clearTimeout(expiry);
+  expiry = setTimeout(() => clearSnapshot("管理记录已过期，正在重新核验。"), 6000);
+
   const lastFocused = document.activeElement?.dataset.focusKey;
   snapshot = response;
   const { asOf, cases, totals } = response;
@@ -136,12 +163,15 @@ function render(response) {
   ];
   if (response.experience) {
     const evidence = response.experience.totals;
-    for (const [label, rate] of [
-      ["客户观察覆盖", evidence.observationCoverage],
-      ["客户逐条已读", evidence.feedbackRead],
-      ["邀评触达", evidence.invitationDelivery],
-      ["邀评后评分", evidence.invitedRating],
-    ]) measures.push([label, experienceRate(rate), rate.denominator]);
+    measures.push(
+      ["客户观察覆盖", experienceRate(evidence.observationCoverage), evidence.observationCoverage.denominator],
+      ["客户逐条已读", experienceRate(evidence.feedbackRead), evidence.feedbackRead.denominator],
+      [
+        "邀评触达 / 邀评评分",
+        `${experienceRate(evidence.invitationDelivery)} · ${experienceRate(evidence.invitedRating)}`,
+        evidence.invitationDelivery.denominator || evidence.invitedRating.denominator,
+      ],
+    );
   }
   byId("measures").replaceChildren(...measures.map(([name, value, eligible]) => {
     const card = el("article");
@@ -187,7 +217,7 @@ function render(response) {
     return row;
   }));
   setText("customer-needs-basis", response.experience
-    ? "自由提问按有观察证据的案件去重；「补传材料」凭同案核验回执逐条办结，凭原办结与新证据重开，其余标签保持待取证。"
+    ? "统一 9 类需求按有观察证据的案件去重；「补传材料」凭同案核验回执逐条办结与重开，其余类别标注「待取证」需人工补充观察回执。"
     : "客户自由提问的派生统计未启用。");
   const demandCountByLabel = new Map((response.experience?.totals.demandCounts ?? []).map(item => [item.label, item]));
   byId("customer-needs-rates").replaceChildren(...(response.experience?.totals.needs ?? []).map(item => {
@@ -209,7 +239,7 @@ function render(response) {
     }));
   }
   renderSelected();
-  byId("live").hidden = false;
+  byId("live").hidden = activeManagerTab !== "live";
   const shortcuts = byId("manager-shortcuts");
   if (!shortcuts.childElementCount) {
     const targets = byId("live").querySelectorAll("section[aria-labelledby] > h2[id]");
@@ -247,12 +277,17 @@ async function refresh() {
     });
     if (pending !== request || document.hidden) return;
     if (response.status === 401 || response.type === "opaqueredirect") {
+      authStopped = true;
+      clearTimeout(timer);
       clearSnapshot("登录已失效。请重新登录平台后查看。");
     } else if (response.status === 403) {
+      authStopped = true;
+      clearTimeout(timer);
       clearSnapshot("当前会话无法查看实时管理数据。");
     } else if (!response.ok) {
       clearSnapshot("数据暂不可用，实时记录已清除。");
     } else {
+      authStopped = false;
       const result = await response.json();
       if (pending === request && !document.hidden) render(result);
     }
@@ -262,14 +297,88 @@ async function refresh() {
     clearTimeout(timeout);
     if (pending === request) {
       pending = undefined;
-      if (!document.hidden) timer = setTimeout(refresh, Math.max(0, intervalMs - (performance.now() - started)));
+      if (!document.hidden && !authStopped) timer = setTimeout(refresh, Math.max(0, intervalMs - (performance.now() - started)));
     }
   }
 }
 
-document.addEventListener("visibilitychange", () => document.hidden ? stop() : refresh());
+function mountTabsAndDirector() {
+  const tabs = [...document.querySelectorAll("[data-manager-tab]")];
+  const recapPanel = byId("recap-tab-panel");
+  const replayPanel = byId("replay-tab-panel");
+  const livePanel = byId("live");
+  const recapStatus = byId("recap-tab-status");
+  const recapBody = byId("recap-tab-body");
+
+  async function loadRecapSummary() {
+    if (!recapStatus || !recapBody) return;
+    recapStatus.textContent = "正在读取 V5 只读复盘…";
+    try {
+      const res = await fetch("api/v3/quality?view=recap", { cache: "no-store", credentials: "same-origin", redirect: "manual" });
+      if (!res.ok) throw new Error("复盘暂不可用");
+      const data = await res.json();
+      recapStatus.textContent = `已加载 ${(data.packs ?? []).length} 组 · 截至 ${time(data.asOf)}（北京时间）`;
+      const ul = el("ul");
+      ul.append(
+        el("li", "", `逐条评价覆盖：${data.feedbackCoverage?.numerator ?? 0} / ${data.feedbackCoverage?.denominator ?? 0}`),
+        el("li", "", `知识自动直答：${data.knowledgeDirect?.numerator ?? 0} / ${data.knowledgeDirect?.denominator ?? 0}`),
+        el("li", "", `知识缺口：${data.knowledgeGaps?.count ?? 0} 项`),
+        el("li", "", `提案处置总计：${data.proposals?.total ?? 0} 条`),
+      );
+      const split = el("div", "recap-split");
+      const feedbackItems = (data.feedbackCounts?.latestComments ?? []).map(item => item.commentText ?? "评论原话已屏蔽");
+      const gapItems = (data.knowledgeGaps?.samples ?? []).map(item => item.questionExcerpt ?? "问题原话已屏蔽");
+      for (const [label, items, emptyText] of [
+        ["近期客户评论", feedbackItems, "暂无样本"],
+        ["知识缺口样本", gapItems, "暂无样本"],
+      ]) {
+        const group = el("div", "recap-group");
+        group.append(el("strong", "", label));
+        if (items.length) {
+          const list = el("ul");
+          for (const item of items) list.append(el("li", "", item));
+          group.append(list);
+        } else {
+          group.append(el("p", "recap-empty", emptyText));
+        }
+        split.append(group);
+      }
+      recapBody.replaceChildren(ul, split);
+    } catch {
+      recapStatus.textContent = "当前会话暂无 V5 只读复盘权限或数据暂不可用。";
+      recapBody.replaceChildren();
+    }
+  }
+
+  for (const btn of tabs) {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.managerTab;
+      activeManagerTab = target;
+      for (const tab of tabs) tab.setAttribute("aria-selected", String(tab === btn));
+      if (recapPanel) recapPanel.hidden = target !== "recap";
+      if (replayPanel) replayPanel.hidden = target !== "replay";
+      if (livePanel) livePanel.hidden = target !== "live" || !snapshot;
+      const scriptBox = byId("script-panel");
+      if (scriptBox) scriptBox.hidden = target !== "live" || !scriptPanelVisible;
+      if (target === "recap") void loadRecapSummary();
+    });
+  }
+
+  if (!document.querySelector("[data-director-trigger]")) {
+    mountDirectorConsole({ readOnlyStage: false, ruleLabContainer: renderRuleLab() });
+  }
+}
+mountTabsAndDirector();
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stop();
+  else { authStopped = false; refresh(); }
+});
 window.addEventListener("pagehide", stop);
-window.addEventListener("pageshow", event => { if (event.persisted) refresh(); });
+window.addEventListener("pageshow", event => {
+  authStopped = false;
+  if (event.persisted) refresh();
+});
 refresh();
 
 // 话术权限和数据独立核验。经理看板快照不会为话术操作续期。
@@ -304,6 +413,7 @@ function scriptPanel() {
     cases = [];
     adopted = undefined;
     viewKey = undefined;
+    scriptPanelVisible = false;
     panel.hidden = true;
     casePicker.replaceChildren();
     detail.replaceChildren();
@@ -361,10 +471,10 @@ function scriptPanel() {
     form.append(el("h3", "", "提报话术"),
       field("适用节点", "stage", "proposal:stage", select(Object.entries(stages))),
       field("合成证据", "evidenceId", "proposal:evidence",
-        select(item.evidence.map(row => [row.id, row.label]), "选择本案证据")),
+        select(item.evidence.map(row => [row.id, row.label]), item.demoDirect ? undefined : "选择本案证据")),
       field("适用条件", "condition", "proposal:condition", input(120)),
       field("候选话术", "wording", "proposal:wording", input(240)),
-      actionButton("propose", "提交候选", "proposal:submit"));
+      actionButton("propose", item.demoDirect ? "直发并立即生效" : "提交候选", "proposal:submit"));
     form.onsubmit = event => {
       event.preventDefault();
       const data = new FormData(form);
@@ -381,7 +491,7 @@ function scriptPanel() {
   function suggestion(item) {
     const section = el("section");
     section.id = "script-suggestion";
-    section.append(el("h3", "", "精灵建议"));
+    section.append(el("h3", "", "安安建议"));
     const current = item.suggestion;
     if (!current) {
       section.append(el("p", "", "此案暂无可用的话术建议。"));
@@ -412,8 +522,9 @@ function scriptPanel() {
     card.append(title,
       el("p", "script-details", (stages[version.stage] ?? version.stage) + " · " + version.condition + " · " + version.action),
       el("p", "script-details", evidence?.label ?? "证据 " + String(version.evidenceId ?? "").slice(0, 8)),
-      el("p", "script-details", "业务审核：" + (version.business ? "通过" : "待通过") +
-        " · 合规审核：" + (version.compliance ? "通过" : "待通过")),
+      el("p", "script-details", version.demoDirect ? "演练直发模式（免双审 · 免公告）"
+        : "业务审核：" + (version.business ? "通过" : "待通过") +
+          " · 合规审核：" + (version.compliance ? "通过" : "待通过")),
       el("blockquote", "", version.wording));
     const available = version.available.filter(action => Object.hasOwn(actions, action));
     if (!available.length) return card;
@@ -423,13 +534,18 @@ function scriptPanel() {
       const button = actionButton(action, actions[action], version.id + ":" + action);
       button.type = "button";
       button.onclick = () => {
-        const reason = String(new FormData(form).get("reason")).trim();
+        const rawReason = String(new FormData(form).get("reason") ?? "").trim();
+        const reason = rawReason || (item.demoDirect ? "Demo 演练操作" : "");
         if (reason) submit(item, { action, version: version.id, reason }, form);
         else status.textContent = "请填写操作理由。";
       };
       controls.append(button);
     }
-    form.append(field("操作理由", "reason", version.id + ":reason", input(120)), controls);
+    const reasonInput = input(120);
+    if (item.demoDirect) reasonInput.placeholder = "可选，留空默认记录「Demo 演练操作」";
+    const reasonField = field("操作理由", "reason", version.id + ":reason", reasonInput);
+    if (item.demoDirect) reasonInput.required = false;
+    form.append(reasonField, controls);
     form.onsubmit = event => event.preventDefault();
     card.append(form);
     return card;
@@ -481,7 +597,8 @@ function scriptPanel() {
     }
     if (adopted && !nextCases.some(item => item.id === adopted.caseId &&
       item.suggestion?.version === adopted.version)) adopted = undefined;
-    panel.hidden = false;
+    scriptPanelVisible = true;
+    panel.hidden = activeManagerTab !== "live";
     if (key !== viewKey) showDetail(previous === casePicker.value);
     viewKey = key;
     syncButtons();

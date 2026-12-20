@@ -72,10 +72,26 @@ test("单案从现场报案、双证和核准走到维修、支付及只读回�
     const mirror = () => read("v4/live-stage/snapshot?session=fixture&pack=02", owner);
     expect((await mirror()).evidence.events[0]).toMatchObject({ key: "reported", role: "customer", eventId: reportId });
 
+    expect((await snapshot(customer)).messages).toEqual([]);
     await perform(staff, "contactOffered");
     await perform(customer, "contacted");
     await perform(staff, "groupCreated");
     await perform(customer, "joined");
+    async function checkProgress(bodies) {
+      const ids = [];
+      for (const seat of [customer, staff]) {
+        const messages = (await snapshot(seat)).messages.filter(message => bodies.includes(message.body));
+        expect(messages.map(message => message.body)).toEqual(bodies);
+        expect(messages.every(message => message.visibility === "all" && message.senderRole === "system")).toBe(true);
+        ids.push(messages.map(message => message.id));
+      }
+      expect(ids[0]).toEqual(ids[1]);
+    }
+    await checkProgress([
+      "已记录您确认的现场安全情况和单方事故信息。",
+      `已收到您的合成报案，案号 ${ready.caseId}，正在为您接入理赔管家。`,
+      "报案回执已生成，请留意理赔管家的联系。",
+    ]);
     await perform(staff, "firstReply", { note: "我来核对查勘准备，再向您说明下一步安排。" });
     await perform(customer, "self");
     await talk("照片怎么拍？");
@@ -113,6 +129,7 @@ test("单案从现场报案、双证和核准走到维修、支付及只读回�
     expect(proposal?.singleCaseReferral?.source).toBe("staff");
     const requestAgain = await perform(staff, "requestRepairReferral");
     expect(requestAgain.proposals.filter(item => item.category === "repair_referral").map(item => item.id)).toEqual([proposal.id]);
+    await checkProgress(["理赔管家正在准备就近合作网点推荐，请稍候。"]);
     await resolve(proposal.id, { action: "prefill", editedBody: "请到另一家车行，本人可自行选择修理厂且不影响赔付。" }, 422);
     const repairRecap = async () => (await read("v3/quality?view=recap&pack=02", "manager")).repair;
     expect(await repairRecap()).toMatchObject({ confirmed: 0, executedCount: 0 });

@@ -229,6 +229,20 @@ function evaluateSubstep(step, ctx) {
   }
 }
 
+export function compactStepWaitLabel(view, role, inFlight = false) {
+  if (!view) return role === "customer" ? "待管家" : "待客户";
+  if (view.allCompleted) return "已完成";
+  if (inFlight) return "提交中…";
+  if (view.guard === "unexpected_handover") return "待管家";
+  const actor = view.currentItem?.actorRole;
+  if (actor === role) return "处理中…";
+  if (actor === "adjuster") return "待管家";
+  if (actor === "customer") return "待客户";
+  if (actor === "system") return "系统处理中";
+  if (actor === "observer") return "待超管核对";
+  return role === "customer" ? "待管家" : "待客户";
+}
+
 export function deriveSingleCaseStepView({ role, awaitingReport = false, safetyChecked = false, state = null, inFlightSubstep = null }) {
   if (!awaitingReport && !state?.singleCase) return null;
 
@@ -241,8 +255,8 @@ export function deriveSingleCaseStepView({ role, awaitingReport = false, safetyC
   const ctx = { role, awaitingReport, safetyChecked, events, messages, state: state ?? {}, docs, singleCase };
   const evaluations = SINGLE_CASE_SUBSTEPS.map(step => ({ step, ...evaluateSubstep(step, ctx) }));
 
-  // B4 保护态：理算账单出具（#22）之前若提前进入人工接管，查勘/定损门禁已被服务端锁定，
-  // 严禁继续高亮下一步，避免 409 死锁。
+  // B4 保护态：理算账单出具（#22）之前若提前进入人工接管，在理赔管家认领并回复（humanReply）前
+  // 服务端暂不开放后续查勘/定损动作（见 src/group/journey.ts canSurvey）；此处暂停高亮下一步，避免误触 409。
   const unexpectedHandover = !awaitingReport && !has("bill") && (state?.handover === true || (has("human") && !has("humanReply")));
 
   let firstPendingIndex = evaluations.findIndex(entry => !entry.done);
@@ -272,8 +286,8 @@ export function deriveSingleCaseStepView({ role, awaitingReport = false, safetyC
     if (index === firstPendingIndex) {
       if (unexpectedHandover) {
         waitingReason = role === "adjuster"
-          ? "已提前触发人工接管，查勘/定损门禁已暂停：请先在下方执行「认领接手 → 发送首次有效回应」解锁流程（若需标准 26 步签收证据，请复位单案重跑）。"
-          : "已转入人工接管，等待理赔管家接手并回复后继续（若需标准 26 步签收证据，请联系主持人复位单案重跑）。";
+          ? "已提前触发人工接管：请先由理赔管家认领并回复客户；如需恢复标准 26 步单案签收流程，请复位单案重新开始。"
+          : "已提前触发人工接管，等待专属理赔管家认领并回复后继续；如需恢复标准 26 步单案签收流程，请联系主持人复位单案重新开始。";
         return {
           ...step,
           status: "waiting",

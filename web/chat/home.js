@@ -5,8 +5,10 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   location.replace("live.html" + search + hash);
 } else {
   const card = document.querySelector("#simulation");
-  const label = card.querySelector("b");
+  const label = card?.querySelector("b");
+
   async function checkMovie() {
+    if (!card || !label) return;
     const path = "series.local.html";
     try {
       const [page, movie] = await Promise.all([path, "story.local.mp4"].map(file =>
@@ -22,5 +24,145 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       label.textContent = "短片暂不可用，请刷新重试";
     }
   }
+
+  async function probeJson(url) {
+    try {
+      const res = await fetch(url, { cache: "no-store", credentials: "same-origin", redirect: "error" });
+      if (!res.ok) return { ok: false, status: res.status, data: null };
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (!ct.includes("application/json")) return { ok: false, status: res.status, data: null };
+      return { ok: true, status: res.status, data: await res.json() };
+    } catch {
+      return { ok: false, status: 0, data: null };
+    }
+  }
+
+  function resolveClaimagentBase() {
+    // 生产主挂载在 /demos/chat/ 或 /demos/chat-v4-single/ 时，兄弟目录位于 ../claimagent/ 下，而非 ../。
+    const isStandaloneChat = /^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(location.pathname);
+    if (!isStandaloneChat) return;
+    for (const anchor of document.querySelectorAll("a[data-claimagent-path]")) {
+      anchor.setAttribute("href", "../claimagent/" + (anchor.dataset.claimagentPath || ""));
+    }
+  }
+
+  function checkPlanLinks() {
+    for (const anchor of document.querySelectorAll("a[data-plan-link]")) {
+      fetch(anchor.href, { method: "HEAD", redirect: "error", cache: "no-store" })
+        .then(response => { anchor.hidden = response.status !== 200; })
+        .catch(() => { anchor.hidden = true; });
+    }
+  }
+
+  function resolveSingleHealthUrl(pathname = location.pathname) {
+    if (/^\/demos\/claimagent(?:-v4-single)?\/chat(?:\/|$)/.test(pathname)) {
+      return "../../claimagent-v4-single/api/health";
+    }
+    if (/^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(pathname)) {
+      return "../claimagent-v4-single/api/health";
+    }
+    return "../claimagent-v4-single/api/health";
+  }
+
+  function resolveSingleChatBase(pathname = location.pathname) {
+    if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
+      return "../../chat-v4-single/";
+    }
+    if (/^\/demos\/(?:chat-v4-single|claimagent-v4-single\/chat)(?:\/|$)/.test(pathname)) {
+      return "";
+    }
+    return "../chat-v4-single/";
+  }
+
+  async function probeRoleAndServices() {
+    const statusPill = document.querySelector("#hub-status");
+    const banner = document.querySelector("#role-banner");
+    const bannerTitle = document.querySelector("#role-banner-title");
+    const bannerDesc = document.querySelector("#role-banner-desc");
+    const bannerCta = document.querySelector("#role-banner-cta");
+    if (!statusPill) return;
+
+    const [currentHealth, singleHealth, roomsRes, scopeRes, managerRes] = await Promise.all([
+      probeJson("api/health"),
+      probeJson(resolveSingleHealthUrl()),
+      probeJson("api/v3/rooms"),
+      probeJson("api/v3/quality?view=scope"),
+      probeJson("api/v3/quality?view=manager"),
+    ]);
+
+    const singleOnline = singleHealth.ok && singleHealth.data?.ok === true;
+    const singleBase = resolveSingleChatBase();
+    for (const anchor of document.querySelectorAll("[data-single-path]")) {
+      if (singleOnline) {
+        anchor.setAttribute("href", singleBase + (anchor.dataset.singlePath || ""));
+        anchor.hidden = false;
+      } else {
+        anchor.removeAttribute("href");
+        anchor.hidden = true;
+      }
+    }
+    for (const node of document.querySelectorAll("[data-single-offline]")) {
+      node.hidden = singleOnline;
+    }
+    for (const badge of document.querySelectorAll("[data-single-online-badge]")) {
+      badge.textContent = singleOnline ? "8791 单案专服在线 · 推荐演示" : "8791 单案专服按需启停";
+    }
+
+    const v5Accessible = scopeRes.ok && Array.isArray(scopeRes.data?.packs);
+    for (const anchor of document.querySelectorAll("[data-v5-link]")) {
+      anchor.hidden = !v5Accessible;
+    }
+    for (const node of document.querySelectorAll("[data-v5-unavailable]")) {
+      node.hidden = v5Accessible;
+    }
+
+    const parts = [];
+    if (currentHealth.ok) parts.push("当前场次在线");
+    else parts.push("当前场次待核实");
+    if (singleOnline) parts.push("单案服在线");
+    else parts.push("单案服按需启停");
+
+    if (scopeRes.ok || managerRes.ok) {
+      parts.push(scopeRes.ok ? "管理/观察席" : "管理席");
+      statusPill.classList.add("is-ready");
+      if (managerRes.ok) {
+        document.querySelector('[data-role-card="manager"]')?.classList.add("is-recommended");
+      }
+      if (scopeRes.ok) {
+        document.querySelector('[data-role-card="mirror"]')?.classList.add("is-recommended");
+      }
+      if (banner && bannerTitle && bannerDesc && bannerCta) {
+        bannerTitle.textContent = scopeRes.ok
+          ? "已识别为管理 / 只读观察席"
+          : "已识别为管理席";
+        bannerDesc.textContent = scopeRes.ok && managerRes.ok
+          ? "可直接打开三端同案镜像或管理总控工作台，办理席与观察席物理隔离。"
+          : scopeRes.ok
+            ? "可直接打开 V5 同案观察或三端同案镜像，办理席与观察席物理隔离。"
+            : "可直接进入实时管理看板或管理总控工作台，办理席与管理席物理隔离。";
+        bannerCta.textContent = managerRes.ok ? "打开管理总控工作台 →" : "打开 V5 同案观察 →";
+        bannerCta.href = managerRes.ok ? "manager-workspace.html" : "v5-show.html";
+        banner.hidden = false;
+      }
+    } else if (roomsRes.ok) {
+      parts.push("办理席");
+      statusPill.classList.add("is-ready");
+      document.querySelector('[data-role-card="seat"]')?.classList.add("is-recommended");
+      if (banner && bannerTitle && bannerDesc && bannerCta) {
+        bannerTitle.textContent = "已识别为客户 / 专属理赔管家办理席";
+        bannerDesc.textContent = "可直达我的服务群继续办案、核对安安（AI 理赔管家）建议与双证回执。";
+        bannerCta.textContent = "进入我的服务群 →";
+        bannerCta.href = "v3.html";
+        banner.hidden = false;
+      }
+    } else {
+      statusPill.classList.remove("is-ready");
+    }
+    statusPill.textContent = parts.join(" · ");
+  }
+
+  resolveClaimagentBase();
+  checkPlanLinks();
   void checkMovie();
+  void probeRoleAndServices();
 }

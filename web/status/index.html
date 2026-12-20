@@ -5,105 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <title>ClaimAgent · 项目动态</title>
+  <link rel="stylesheet" href="./status-shell.css">
   <style>
-    :root {
-      --bg: #F7F8FA;
-      --surface: #FFFFFF;
-      --surface-subtle: #F3F4F6;
-      --surface-hover: #F9FAFB;
-      --border: #E5E7EB;
-      --border-strong: #D1D5DB;
-      --ink: #111827;
-      --ink-soft: #1F2937;
-      --text: #374151;
-      --muted: #6B7280;
-      --faint: #9CA3AF;
-      --ok-dot: #16A34A;
-      --ok-text: #166534;
-      --ok-bg: #F0FDF4;
-      --ok-border: #DCFCE7;
-      --warn-dot: #D97706;
-      --warn-text: #92400E;
-      --warn-bg: #FFFBEB;
-      --warn-border: #FEF3C7;
-      --bad-dot: #DC2626;
-      --bad-text: #991B1B;
-      --bad-bg: #FEF2F2;
-      --bad-border: #FEE2E2;
-      --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
-      --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.05), 0 4px 12px rgba(17, 24, 39, 0.04);
-      --radius-md: 10px;
-      --radius-lg: 14px;
-      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --topbar-h: 56px;
-      --footbar-h: 56px;
-    }
-
-    * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font);
-      font-size: 14px;
-      line-height: 1.55;
-      -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
-    }
-    a { color: inherit; text-decoration: none; }
-    button { font-family: inherit; cursor: pointer; }
-    button:focus-visible, a:focus-visible {
-      outline: 2px solid var(--ink);
-      outline-offset: 2px;
-    }
-    .num { font-variant-numeric: tabular-nums; }
-    .mono { font-family: var(--mono); }
-
-    /* ===== 固定顶栏（56px） ===== */
-    .topbar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 40;
-      min-height: var(--topbar-h);
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      border-bottom: 1px solid var(--border);
-    }
-    .topbar-inner {
-      max-width: 1280px;
-      height: var(--topbar-h);
-      margin: 0 auto;
-      padding: 0 20px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      flex: none;
-      white-space: nowrap;
-    }
-    .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: 7px;
-      background: var(--ink);
-      color: #FFFFFF;
-      display: grid;
-      place-items: center;
-      flex: none;
-    }
-    .brand strong { font-size: 14px; font-weight: 700; color: var(--ink); }
-    .brand span { font-size: 12.5px; color: var(--muted); }
+    :root { --shell-max: 1280px; }
 
     .screen-nav {
       display: flex;
@@ -127,13 +31,6 @@
     .screen-tab:hover { background: var(--surface-subtle); color: var(--ink); }
     .screen-tab.active { background: var(--ink); color: #FFFFFF; }
 
-    .topbar-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex: none;
-      white-space: nowrap;
-    }
     .step-badge {
       font-size: 12px;
       font-weight: 600;
@@ -144,38 +41,6 @@
       border-radius: 999px;
       font-variant-numeric: tabular-nums;
     }
-    .nav-link {
-      font-size: 12px;
-      color: var(--muted);
-      padding: 5px 8px;
-      border-radius: 6px;
-    }
-    .nav-link:hover { background: var(--surface-subtle); color: var(--ink); }
-    .nav-home {
-      color: var(--ink);
-      font-weight: 600;
-      border: 1px solid var(--border);
-      background: var(--surface);
-    }
-    .nav-home:hover { border-color: var(--ink); background: var(--surface-subtle); }
-
-    a[aria-disabled="true"] {
-      color: var(--faint);
-      cursor: not-allowed;
-      pointer-events: none;
-    }
-    .offline-badge {
-      display: inline-block;
-      margin-left: 5px;
-      padding: 0 5px;
-      font-size: 10px;
-      font-weight: 600;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-      background: var(--surface-subtle);
-      color: var(--muted);
-      vertical-align: middle;
-    }
 
     /* ===== 主舞台 ===== */
     .stage-shell {
@@ -185,40 +50,6 @@
       min-height: 100vh;
     }
     .screen { display: block; }
-
-    /* ===== 固定底部引导条（56px） ===== */
-    .footbar {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      z-index: 40;
-      min-height: var(--footbar-h);
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      border-top: 1px solid var(--border);
-    }
-    .footbar-inner {
-      max-width: 1280px;
-      min-height: var(--footbar-h);
-      margin: 0 auto;
-      padding: 8px 20px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-    }
-    .foot-tip {
-      font-size: 12.5px;
-      color: var(--text);
-      min-width: 0;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .foot-tip strong { color: var(--ink); font-weight: 700; }
-    .foot-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 
     /* ===== 通用组件 ===== */
     .btn {
@@ -603,7 +434,11 @@
     }
 
     @media (max-width: 1120px) {
-      .brand span, .nav-link:not(.nav-home) { display: none; }
+      :root { --topbar-h: 96px; }
+      .brand span { display: none; }
+      .topbar-inner { padding: 8px 14px; flex-wrap: wrap; gap: 6px 12px; }
+      .screen-nav { order: 3; width: 100%; }
+      .stage-shell { padding: calc(var(--topbar-h) + 14px) 16px calc(var(--footbar-h) + 20px); }
       .phase-rail { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       .deliv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .s3-grid { grid-template-columns: 1fr; }
@@ -767,7 +602,7 @@
     const LINK_HINTS = {
       "理赔演练中心": "统一入口，按「一核三端」选择客户、顾问或管理页面。",
       "V4 正式路演": "打开 18:16 原速讲演与三端同案实操大屏。",
-      "办理端（客户端/员工端）": "客户与专属理赔顾问共用的唯一办理界面。",
+      "办理端（客户端/员工端）": "客户与专属理赔管家共用的唯一办理界面。",
       "案件看板（管理端）": "实时查看十组演练案件指标与需求办结进度。",
       "三端生命周期导览": "零门槛 5 屏互动导览，从整体到局部再到亲手体验。",
       "项目总导航": "返回一站式总导航，按整体 → 局部 → 体验 → 验收切换页面。",
@@ -1294,6 +1129,36 @@
       window.addEventListener("popstate", handleHashChange);
     }
 
+    function applyOfflineLinks() {
+      if (!state.offline) return;
+      const inSuite = document.documentElement.dataset.offlineSuite === "true";
+      document.querySelectorAll("[data-portal]").forEach(el => {
+        el.hidden = true;
+        el.setAttribute("aria-disabled", "true");
+        el.setAttribute("tabindex", "-1");
+        el.removeAttribute("href");
+      });
+      document.querySelectorAll("a[href]").forEach(el => {
+        const raw = el.getAttribute("href") || "";
+        if (!raw || raw.startsWith("#") || raw.startsWith("http://") || raw.startsWith("https://")) return;
+        const resolved = resolveSuiteLink(raw);
+        const isSuiteTarget = resolved.href && resolved.href.startsWith("./ClaimAgent-");
+        if (inSuite && isSuiteTarget) {
+          el.setAttribute("href", resolved.href);
+          return;
+        }
+        el.setAttribute("aria-disabled", "true");
+        el.setAttribute("tabindex", "-1");
+        el.removeAttribute("href");
+        if (!el.querySelector(".offline-badge")) {
+          const badge = document.createElement("span");
+          badge.className = "offline-badge";
+          badge.textContent = inSuite ? "需联网登录" : "需离线套件或联网";
+          el.appendChild(badge);
+        }
+      });
+    }
+
     function boot() {
       bindEvents();
       state.pendingRoute = parseRoute(location.hash);
@@ -1303,6 +1168,7 @@
         try {
           state.data = JSON.parse(bootstrapEl.textContent || "{}");
           state.offline = true;
+          applyOfflineLinks();
           setInitialPhase(state.data);
           const r = state.pendingRoute;
           state.pendingRoute = null;
@@ -1323,6 +1189,8 @@
         loadOnline();
         setInterval(loadOnline, REFRESH_MS);
       } else {
+        state.offline = true;
+        applyOfflineLinks();
         showNotice("当前以本地文件打开且缺少离线数据注入，请通过本地服务访问或使用导出的离线套件。");
       }
     }

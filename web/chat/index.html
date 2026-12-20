@@ -4,50 +4,94 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#091627">
+  <meta name="theme-color" content="#F5F5F7">
   <title>理赔演练中心 · ClaimAgent</title>
   <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="core/design-tokens.css">
   <link rel="stylesheet" href="home.css">
   <script src="home.js" defer></script>
 </head>
 <body>
-<main>
-  <header>
-    <strong><svg viewBox="0 0 42 42" aria-hidden="true"><path fill="#79ebcd" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/><path fill="none" stroke="#0b2b37" stroke-width="4" d="m12 19 6 6 12-13"/></svg>ClaimAgent</strong>
-    <span>车险理赔 · 合成演练</span>
-  </header>
-  <h1>理赔演练中心</h1>
+<header class="hub-topbar">
+  <div class="hub-topbar-inner">
+    <a class="hub-brand" href="./">
+      <svg viewBox="0 0 42 42" aria-hidden="true">
+        <path fill="#1D1D1F" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/>
+        <path fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="m12 19 6 6 12-13"/>
+      </svg>
+      <span><strong>ClaimAgent</strong><small>合成演练</small></span>
+    </a>
+    <nav class="hub-segmented" aria-label="快捷视图切换">
+      <a href="v4-live-stage.html">三端同屏</a>
+      <a href="manager-workspace.html">管理总控</a>
+      <a href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">30 秒导览</a>
+      <a href="../nav/" data-claimagent-path="nav/">项目与协作</a>
+    </nav>
+    <div class="hub-status-pill" id="hub-status" aria-live="polite">正在探测场次与权限…</div>
+  </div>
+</header>
+
+<main class="hub-shell">
+  <section class="role-banner" id="role-banner" hidden aria-live="polite">
+    <div class="role-banner-copy">
+      <strong id="role-banner-title">已识别当前席位</strong>
+      <span id="role-banner-desc">可直达对应工作台继续演练。</span>
+    </div>
+    <a class="role-banner-cta" id="role-banner-cta" href="v3.html">直达工作台 →</a>
+  </section>
+
+  <section class="hub-intro" aria-label="理赔演练中心标题">
+    <small>V4 主路演 · 一核三端 · 全部基于合成数据与既有平台登录态</small>
+    <h1>理赔演练中心</h1>
+  </section>
 
   <section class="portal-hero" aria-label="正式交付主入口">
     <div class="hero-copy">
-      <small>V4 主路演 · 一核三端 · 全部基于合成数据与既有平台登录态</small>
+      <small>推荐起点 · 苹果极简浅灰白统一画布</small>
       <h2>让客户感受到被关怀</h2>
-      <p>18:16 原速讲演衔接三端同案实操大屏，客户端、员工端与管理端共享同一套合成案件与实时回执。</p>
+      <p>18:16 原速讲演衔接三端同案实操大屏，客户端、专属理赔管家端与管理端共享同一套合成案件、安安（AI 理赔管家）推理回执与实时质检数据。</p>
     </div>
     <div class="hero-actions">
       <a class="hero-primary" href="v4-show.html">▶ 开始 V4 正式路演与三端实操</a>
-      <a class="hero-secondary" href="../status/lifecycle.html">新手 30 秒导览</a>
+      <a class="hero-secondary" href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">30 秒导览</a>
       <a class="hero-secondary" href="v4-live-stage.html">三端同案镜像</a>
-      <a class="hero-secondary" href="v5-show.html">V5 同案观察与复盘</a>
+      <a class="hero-secondary" href="v5-show.html" data-v5-link hidden>V5 观察与复盘</a>
+    </div>
+  </section>
+
+  <section class="single-case-strip" aria-label="V4 单案 26 步实操入口">
+    <div class="single-case-copy">
+      <div class="single-case-head">
+        <span class="single-stage-tag">正本 ② · 现场演示推荐</span>
+        <span class="single-status-badge" data-single-online-badge>8791 单案专服按需启停</span>
+      </div>
+      <h2>V4 单案 26 步实操（独立专服）</h2>
+      <p>物理隔离于十组常驻服务，内置 #01–#26 双端同号唯一高亮步进、AI 三风格改写与 @ 四助手，支持随时一键复位重跑。</p>
+    </div>
+    <div class="single-case-actions">
+      <a class="single-action-primary" data-single-path="v3.html" hidden>进入 V4 单案 26 步办理端（客户 / 管家） →</a>
+      <a class="single-action-secondary" data-single-path="v4-live-stage.html?pack=02" hidden>打开单案超管三端投屏（02 组）</a>
+      <span class="single-offline-note" data-single-offline>单案 26 步专服（8791）按需启停 · 当前未开启，演示前启动服务即可一键直达。</span>
     </div>
   </section>
 
   <section class="primary-grid" aria-label="核心三角色端入口">
-    <article class="primary-card tone-sea">
+    <article class="primary-card tone-customer" data-role-card="seat">
       <svg viewBox="0 0 260 112" aria-hidden="true">
         <path d="M52 74H38L20 90V28Q20 16 32 16H118Q130 16 130 28V40"/>
         <path class="accent" d="M92 38H220Q234 38 234 52V94Q234 106 222 106H122L98 110V106H92Q80 106 80 94V52Q80 38 92 38Z"/>
         <path class="dots" d="M130 72h.1m27 0h.1m27 0h.1"/>
       </svg>
-      <small>客户端 / 员工端 · 唯一办理入口</small>
-      <h2>我的服务群</h2>
-      <p>客户与专属理赔管家共用办理端，支持十群演练、安安有据直答、补拍双证与整改回填。</p>
+      <small>客户端 / 专属理赔管家端 · 十组常驻多案（8790）</small>
+      <h2>我的服务群（十组常驻多案）</h2>
+      <p>承载十组常驻多案演练、安安（AI 理赔管家）有据直答、补拍双证与整改回填；单案 26 步现场演示请优先使用上方 8791 专服入口。</p>
       <div class="card-links">
-        <a class="card-main-link" href="v3.html">进入我的服务群</a>
+        <a class="card-main-link" href="v3.html">进入十组常驻多案办理端</a>
+        <a class="card-sub-link" data-single-path="v3.html" hidden>前往 8791 单案 26 步办理端（现场演示推荐） →</a>
       </div>
     </article>
 
-    <article class="primary-card tone-sky">
+    <article class="primary-card tone-adjuster" data-role-card="manager">
       <svg viewBox="0 0 260 112" aria-hidden="true">
         <rect x="28" y="14" width="204" height="84" rx="10"/>
         <path d="M28 38H232"/>
@@ -55,14 +99,14 @@
       </svg>
       <small>管理端 · 看板与改进闭环</small>
       <h2>案件看板与管理工作台</h2>
-      <p>实时查看十群指标与逐条需求办结重开，从工作台发起整改指派、复验及话术流程核验。</p>
+      <p>实时查看十群指标、九类客户需求办结与重开，从工作台统一发起整改指派、复验、话术双审及教学回放。</p>
       <div class="card-links">
         <a class="card-main-link" href="manager.html">打开实时管理看板</a>
-        <a class="card-sub-link" href="manager-workspace.html">进入管理工作台（整改/话术） →</a>
+        <a class="card-sub-link" href="manager-workspace.html">进入管理总控工作台（整改 / 话术 / 复盘） →</a>
       </div>
     </article>
 
-    <article class="primary-card tone-amber">
+    <article class="primary-card tone-mirror" data-role-card="mirror">
       <svg viewBox="0 0 260 112" aria-hidden="true">
         <rect x="20" y="18" width="66" height="76" rx="8"/>
         <rect x="97" y="18" width="66" height="76" rx="8" class="accent"/>
@@ -71,25 +115,26 @@
       </svg>
       <small>只读观察 · 投屏与实时复盘</small>
       <h2>三端镜像与 V5 观察</h2>
-      <p>受控只读席同屏核对客户、顾问与管理端消息回执，切换查看 V5 双端镜像与复盘汇总。</p>
+      <p>受控只读席同屏核对客户、专属理赔管家与管理端消息回执，内嵌安安决策透视、秒表与切后台隐私清屏保护。</p>
       <div class="card-links">
         <a class="card-main-link" href="v4-live-stage.html">打开三端同案镜像</a>
-        <a class="card-sub-link" href="v5-show.html">打开 V5 同案观察 →</a>
+        <a class="card-sub-link" href="v5-show.html" data-v5-link hidden>打开 V5 同案观察（受控场次） →</a>
+        <span class="card-sub-note" data-v5-unavailable>V5 同案观察：仅受控场次开启且授权观察席可用</span>
       </div>
     </article>
   </section>
 
   <nav class="utility-strip" aria-label="配套工具">
     <span class="strip-label">配套工具</span>
-    <a href="../nav/">项目总导航</a>
-    <a href="../status/">项目动态</a>
-    <a href="../status/lifecycle.html">三端生命周期看板</a>
-    <a href="../plan/">方案收集</a>
-    <a href="../workbuddy/">需求采访指引</a>
+    <a href="../nav/" data-claimagent-path="nav/">项目总导航</a>
+    <a href="../status/" data-claimagent-path="status/">项目动态</a>
+    <a href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">三端生命周期看板</a>
+    <a href="../plan/" data-claimagent-path="plan/" data-plan-link>方案收集</a>
+    <a href="../workbuddy/" data-claimagent-path="workbuddy/">需求采访指引</a>
   </nav>
 
-  <section class="legacy-strip" aria-label="历史版本与兼容入口">
-    <span class="strip-label">历史版本与兼容入口</span>
+  <details class="legacy-archive">
+    <summary>历史版本与兼容入口（7 项）</summary>
     <div class="legacy-links">
       <a href="v3-show.html">V3 十分钟快讲版</a>
       <a href="manager-replay.html">三案教学回放</a>
@@ -97,11 +142,11 @@
       <a id="simulation" aria-disabled="true">理赔仿真演示 <b>正在检查短片…</b></a>
       <a href="live.html">实时交互体验</a>
       <a href="classic.html">早期三方群</a>
-      <a href="../">双屏演示骨架</a>
+      <a href="../" data-claimagent-path="">双屏演示骨架</a>
     </div>
-  </section>
+  </details>
 
-  <footer>仅用于演练，请勿输入真实客户资料。</footer>
+  <footer class="hub-footer">仅用于示例与合成演练，请勿输入真实客户资料。</footer>
 </main>
 </body>
 </html>

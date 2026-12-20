@@ -95,7 +95,7 @@ async function verifyAuthorizedPicker(base) {
   const observer = await session(base, "manager");
   const picker = observer.locator("#pack");
   const methods = [];
-  const batchRecap = "**/api/v3/quality?view=recap";
+  const batchRecap = "**/api/v3/quality?view=scope";
   const scopeHeld = Promise.withResolvers();
   const releaseScope = Promise.withResolvers();
   const departedScopeHeld = Promise.withResolvers();

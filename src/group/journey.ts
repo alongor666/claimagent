@@ -503,9 +503,9 @@ export function startJourney(input: Record<string, unknown>, stopAfterIntakeConf
       // 在建案时一并落三条 system 消息（visibility=all，双端共用同一 timeline）。
       // txnId 由 reportId 派生，重放/复用报案时由 appendMessage 幂等去重。
       [
-        "已确认现场安全与单方案情，正在为您提交合成报案。",
+        "已记录您确认的现场安全情况和单方事故信息。",
         `已收到您的合成报案，案号 ${room.caseId}，正在为您接入理赔管家。`,
-        "报案回执已由项目超管核对上屏，正在为您安排理赔管家。",
+        "报案回执已生成，请留意理赔管家的联系。",
       ].forEach((body, index) => post(room, "system", body, `single-case-report-progress:${reportId}:${index + 1}`));
     }
     return { roomId: room.id, customer: issueRoleToken(room.id, "customer", room.customerName),

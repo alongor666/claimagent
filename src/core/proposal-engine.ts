@@ -450,6 +450,82 @@ export function getProposalStats(db: DatabaseSync, roomId?: string): ProposalSta
   return summarizeProposalRows(rows, readLatestPrefillsBatch(db, roomId));
 }
 
+export interface ProposalResolutionReceipt {
+  proposalId: string;
+  action: "approve" | "edit_send" | "reject" | "prefill" | "confirm_callback";
+  requestId: string;
+  editedBody?: string;
+  rejectReason?: string;
+  externalMessageId?: string;
+  sentMessageId?: string;
+  executedBundledActions?: string[];
+  skippedBundledActions?: string[];
+}
+
+export function proposalResolutionIdempotencyKey(
+  roomId: string,
+  proposalId: string,
+  action: ProposalResolutionReceipt["action"],
+  requestId: string,
+): string {
+  return `prop-res:${roomId}:${proposalId}:${action}:${requestId}`;
+}
+
+export function findProposalResolutionReceipt(
+  db: DatabaseSync,
+  roomId: string,
+  proposalId: string,
+  action: ProposalResolutionReceipt["action"],
+  requestId: string,
+): ProposalResolutionReceipt | null {
+  const key = proposalResolutionIdempotencyKey(roomId, proposalId, action, requestId);
+  const row = db
+    .prepare(
+      `SELECT payload_json FROM domain_events
+       WHERE idempotency_key = ? AND room_id = ? AND type = 'proposal.resolved'`,
+    )
+    .get(key, roomId) as { payload_json?: string } | undefined;
+  if (!row?.payload_json) return null;
+  const parsed = safeParseJson<Partial<ProposalResolutionReceipt>>(row.payload_json, {});
+  if (
+    parsed.proposalId !== proposalId ||
+    parsed.action !== action ||
+    parsed.requestId !== requestId
+  ) {
+    return null;
+  }
+  return parsed as ProposalResolutionReceipt;
+}
+
+export function recordProposalResolutionReceipt(
+  stores: CoreStores,
+  input: {
+    caseId: string;
+    roomId: string;
+    occurredAt: number;
+    traceId: string;
+    receipt: ProposalResolutionReceipt;
+  },
+): void {
+  const key = proposalResolutionIdempotencyKey(
+    input.roomId,
+    input.receipt.proposalId,
+    input.receipt.action,
+    input.receipt.requestId,
+  );
+  stores.domainEvents.append({
+    eventId: `ev_${crypto.randomUUID()}`,
+    caseId: input.caseId,
+    roomId: input.roomId,
+    type: "proposal.resolved",
+    source: "adjuster",
+    payloadJson: JSON.stringify(input.receipt),
+    idempotencyKey: key,
+    occurredAt: input.occurredAt,
+    traceId: input.traceId,
+  });
+}
+
 /** 通过主干标准 agentProposals.review 将同群旧待批提案过期作废（零直接写绕过）。 */
 export function expirePendingProposalsForRoom(
   db: DatabaseSync,

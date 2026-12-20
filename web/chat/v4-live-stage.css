@@ -140,7 +140,8 @@
 }
 
 .claim-live-toolbar select {
-  max-width: min(10rem, 34vw);
+  min-width: 12.5rem;
+  max-width: min(20rem, 48vw);
 }
 
 .claim-live-case {
@@ -398,6 +399,12 @@
   font-weight: 600;
   white-space: normal;
 }
+.claim-frame-actions button[aria-pressed="true"] {
+  border-color: var(--ca-accent-adjuster, #0071E3);
+  background: var(--ca-accent-adjuster-soft, #EBF4FF);
+  color: var(--ca-accent-adjuster, #0071E3);
+  box-shadow: inset 0 0 0 1px var(--ca-accent-adjuster, #0071E3);
+}
 
 .claim-frame--desk .claim-frame-actions button,
 .claim-frame--customer .claim-frame-actions button {
@@ -552,3 +559,84 @@
     background: #f8fbfc;
   }
 }
+
+/* AI 决策透视胶囊、因果微脉冲与投影暗场皮肤（ADR 0036） */
+.claim-insight-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 8px;
+}
+.claim-insight-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: var(--ca-meta, .75rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--ca-bg-chip, #F2F2F7);
+  color: var(--ca-ink-primary, #1D1D1F);
+}
+.claim-insight-pill.is-warn {
+  background: var(--ca-warn-soft, #FFF4E5);
+  color: var(--ca-warn, #B25000);
+}
+.claim-insight-pill.is-danger {
+  background: var(--ca-danger-soft, #FFEBEB);
+  color: var(--ca-danger, #D70015);
+}
+
+@keyframes claim-causal-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(0, 113, 227, 0.36); }
+  55% { box-shadow: 0 0 0 6px rgba(0, 113, 227, 0.14); }
+  100% { box-shadow: 0 0 0 0 rgba(0, 113, 227, 0); }
+}
+.claim-pulse {
+  animation: claim-causal-pulse 0.85s ease-out;
+  border-radius: 10px;
+}
+
+.theme-dark .claim-stage-page,
+.theme-dark.claim-stage-page,
+.theme-dark .claim-live-mirror {
+  background: var(--ca-bg-canvas, #0E1014);
+  color: var(--ca-ink-primary, #F5F5F7);
+}
+.theme-dark .claim-frame {
+  background: var(--ca-bg-surface, #171A21);
+  color: var(--ca-ink-primary, #F5F5F7);
+  border-color: var(--ca-line, rgba(255, 255, 255, 0.12));
+}
+.theme-dark .claim-frame-head,
+.theme-dark .claim-frame-stage,
+.theme-dark .claim-frame-actions,
+.theme-dark .claim-case-head,
+.theme-dark .claim-evidence-card,
+.theme-dark .claim-material-status {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ca-ink-primary, #F5F5F7);
+  border-color: var(--ca-line, rgba(255, 255, 255, 0.12));
+}
+.theme-dark .claim-bubble {
+  background: #222630;
+  color: #F5F5F7;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.theme-dark .claim-message--sent .claim-bubble {
+  background: rgba(48, 185, 127, 0.22);
+  border-color: rgba(48, 185, 127, 0.42);
+}
+.theme-dark .claim-frame--desk .claim-message--sent .claim-bubble {
+  background: rgba(59, 158, 255, 0.22);
+  border-color: rgba(59, 158, 255, 0.42);
+}
+.theme-dark .claim-evidence-row,
+.theme-dark .claim-message header,
+.theme-dark .claim-case-head small,
+.theme-dark .claim-case-head p,
+.theme-dark .claim-evidence-reference,
+.theme-dark .claim-empty {
+  color: var(--ca-ink-secondary, #A1A1A6);
+}
+
