@@ -272,7 +272,15 @@ export function createGroupRouter(
             ? ["approve", "edit_send", "reject"] : ["approve", "edit_send", "reject", "prefill", "confirm_callback"]).includes(resolution.action)) {
         return void res.status(400).json({ error: "无效的提案处置动作" });
       }
-      return finishProposalResolution(session, proposalId, resolution, res);
+      const resolutionPayload = resolution && typeof resolution === "object"
+        ? {
+            ...(resolution as Record<string, unknown>),
+            ...((resolution as Record<string, unknown>).requestId === undefined && req.body.requestId !== undefined
+              ? { requestId: req.body.requestId }
+              : {}),
+          }
+        : {};
+      return finishProposalResolution(session, proposalId, resolutionPayload, res);
     }
     if (confirmDisplay) {
       if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
@@ -1038,6 +1046,10 @@ export function createGroupRouter(
       res.status(409).json({ error: "协同提案已暂停，请在群内手动回应", code: "PROPOSAL_ENGINE_PAUSED" });
       return;
     }
+    if (body.requestId !== undefined && typeof body.requestId !== "string") {
+      res.status(400).json({ error: "请求编号无效", code: "INVALID_REQUEST_ID" });
+      return;
+    }
     const outcome = resolveJourneyProposal({
       roomId: session.roomId,
       proposalId,
@@ -1047,6 +1059,7 @@ export function createGroupRouter(
       editedBody: typeof body.editedBody === "string" ? body.editedBody : undefined,
       rejectReason: typeof body.rejectReason === "string" ? body.rejectReason : undefined,
       externalMessageId: typeof body.externalMessageId === "string" ? body.externalMessageId : undefined,
+      requestId: typeof body.requestId === "string" ? body.requestId : undefined,
     });
     if (!outcome.ok) {
       res.status(outcome.status).json({
@@ -1056,7 +1069,7 @@ export function createGroupRouter(
       });
       return;
     }
-    realtime.notifyRoom(session.roomId);
+    if (!outcome.idempotent) realtime.notifyRoom(session.roomId);
     const hasJourney = Boolean(getJourney(session.roomId));
     res.json({
       ...outcome,
