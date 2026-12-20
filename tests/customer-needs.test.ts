@@ -1,7 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { classifyCustomerInjury } from "../src/core/customer-injury";
-import { identifyCustomerNeeds, projectCustomerNeeds, type NeedObservation } from "../src/learning/customer-needs";
+import {
+  customerNeedsRuleVersion,
+  identifyCustomerNeeds,
+  projectCustomerNeeds,
+  type NeedObservation,
+} from "../src/learning/customer-needs";
 
 const first: NeedObservation = {
   caseId: "示例案件一", eventId: "示例消息一", at: 10, kind: "message", text: "进度怎么样，还缺哪些资料？",
@@ -269,5 +274,62 @@ describe("合成客户需求", () => {
     });
     expect(report).not.toHaveProperty("sampleProjection");
     expect(output).not.toContain("给我接个活人");
+  });
+
+  it("规则版本已升至 7", () => {
+    expect(customerNeedsRuleVersion).toBe(7);
+  });
+
+  it.each([
+    // 1. 代交监管材料 + 跨句代词 + 传递管道防误标（合成示例）
+    ["请帮我把书面材料代交当地保险监管机构。", ["complaint"]],
+    ["省金融监管局。请坐席代我把这份材料转递给他们。", ["complaint"]],
+    ["我决定把这件事向消保部门正式说明，书面信已经备好，请客服帮我转送过去。", ["complaint"]],
+    ["请帮我把材料转送属地银保监局，谢谢。", ["complaint"]],
+    // 2. 投诉不换理赔岗（合成示例）
+    ["这封投诉信请递送到投诉窗口，理赔进度还是按原经办同事照常推进。", ["complaint"]],
+    ["这份申诉材料请代为交给贵司消保窗口，不用换人，原理赔岗继续办。", ["complaint"]],
+    ["不要改派其他理赔员，维持原经办安排。", []],
+    ["这单先换由值班主管，算了还是维持原经办安排。", []],
+    ["别让原经办人继续办，改由当班理赔专员负责。", ["handoff"]],
+    // 3. 投诉登记回执（合成示例）
+    ["现在请发我上次投诉登记的回执。", []],
+    ["我要投诉登记回执和受理编号。", []],
+    ["请补发投诉受理单。", []],
+    ["投诉登记的那件事已经办完，我只是顺便确认一声。", []],
+    ["麻烦把这次正式投诉记进去，同时请负责人给这次投诉回执。", ["complaint"]],
+    // 4. 承诺届时必投诉（合成示例）
+    ["如果明天还不答复，我届时一定向监管投诉。", ["complaint"]],
+    ["到期仍未处理，届时必定投诉。", ["complaint"]],
+    ["到时候我肯定向消保部门反映。", ["complaint"]],
+    ["哪天有需要我再考虑投诉。", []],
+    ["真要投诉的话去哪个网站？", []],
+    // 5. 负责人接走与双动作双顺序（合成示例）
+    ["请理赔负责人把这起拖延已久的理赔案子马上接走。", ["handoff"]],
+    ["把下一步交给实际有权限处理的同事。请马上接走这件案。", ["handoff"]],
+    ["请帮我把书面投诉转交主管机关，另外再改由当班理赔专员处理本案。", ["complaint", "handoff"]],
+    ["这案现在换由当班理赔专员负责，另外把这笔正式投诉一并登记下来。", ["complaint", "handoff"]],
+    ["这份正式投诉请另作登记。", ["complaint"]],
+    // 6. 模糊犹豫投诉与模糊犹豫接办（合成示例）
+    ["我可能会考虑向监管投诉。", []],
+    ["可能会考虑改请人工，但我还没决定。", []],
+    ["有点想投诉，但还在犹豫。", []],
+    ["我想找人工，但我还没决定。", []],
+    ["之前犹豫过，现在决定正式投诉。", ["complaint"]],
+    ["现在决定正式投诉，不再犹豫了。", ["complaint"]],
+    ["现在决定正式投诉，之前确实犹豫过。", ["complaint"]],
+    // 7. 明确现时监管投诉直述回归（P1-277-01，合成示例）
+    ["我现在正式向监管部门投诉你们拖延处理这起事故。", ["complaint"]],
+    ["我现在就向监管部门投诉。", ["complaint"]],
+    ["我正在向监管部门投诉你们。", ["complaint"]],
+    ["我现在正式向监管部门投诉你们了。", ["complaint"]],
+    ["现在不用向监管部门投诉。", []],
+    ["请问如何向监管部门投诉？", []],
+    ["请问我现在正式向监管部门投诉可以吗？", []],
+    ["去年我正式向监管部门投诉过。", []],
+    ["朋友说他现在正式向监管部门投诉。", []],
+    ["我现在正式向监管部门投诉，刚才说的撤回。", []],
+  ])("规则 v7 六类边界修复验证（合成）：%s", (message, risks) => {
+    expect(identifyCustomerNeeds(message).risks).toEqual(risks);
   });
 });
