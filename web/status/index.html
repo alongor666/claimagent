@@ -646,21 +646,27 @@
       }
     }
 
-    function resolveSuiteLink(rawHref) {
+    function resolveSuiteLink(rawHref, inSuite = document.documentElement.dataset.offlineSuite === "true") {
       const href = safeHref(rawHref);
-      if (!state.offline) return { href, onlineOnly: false };
+      if (!state.offline) return { href, onlineOnly: false, suiteMissing: false };
       const [base, hash = ""] = href.split("#");
       const hashPart = hash ? `#${hash}` : "";
       if (base === "lifecycle.html" || base === "./lifecycle.html" || base === "../status/lifecycle.html") {
-        return { href: `${OFFLINE_LIFECYCLE_FILE}${hashPart}`, onlineOnly: false };
+        return inSuite
+          ? { href: `${OFFLINE_LIFECYCLE_FILE}${hashPart}`, onlineOnly: false, suiteMissing: false }
+          : { href: null, onlineOnly: false, suiteMissing: true };
       }
       if (base === "../nav/" || base === "../nav/index.html") {
-        return { href: `${OFFLINE_NAV_FILE}${hashPart}`, onlineOnly: false };
+        return inSuite
+          ? { href: `${OFFLINE_NAV_FILE}${hashPart}`, onlineOnly: false, suiteMissing: false }
+          : { href: null, onlineOnly: false, suiteMissing: true };
       }
       if (base.startsWith("./ClaimAgent-")) {
-        return { href, onlineOnly: false };
+        return inSuite
+          ? { href, onlineOnly: false, suiteMissing: false }
+          : { href: null, onlineOnly: false, suiteMissing: true };
       }
-      return { href: null, onlineOnly: true };
+      return { href: null, onlineOnly: true, suiteMissing: false };
     }
 
     function formatTime(iso) {
@@ -831,8 +837,13 @@
         </div>
         <div class="s1-actions">
           <button type="button" class="btn btn-primary btn-lg" id="s1-to-phases">查看 7 个阶段完整进展 →</button>
-          <a class="btn btn-lg" href="${esc(guideLink.href || "lifecycle.html#screen=overview")}">去看三端全流程导览 →</a>
-        </div>`;
+          ${guideLink.href
+            ? `<a class="btn btn-lg" href="${esc(guideLink.href)}">去看三端全流程导览 →</a>`
+            : `<a class="btn btn-lg" aria-disabled="true" tabindex="-1">三端全流程导览<span class="offline-badge">${guideLink.suiteMissing ? "需离线套件或联网" : "需联网登录"}</span></a>`}
+        </div>
+        ${guideLink.suiteMissing
+          ? `<div class="notice-bar" role="status">当前为单文件离线快照，未附带配套导览文件；请导出离线三件套或联网打开以使用跨页链接。</div>`
+          : ""}`;
 
       $("s1-to-phases").addEventListener("click", () => navigate({ screenId: "phases", phaseNum: state.phaseIdx + 1 }));
     }
@@ -974,14 +985,19 @@
       };
       $("links-grid").innerHTML = Object.entries(linksObj).map(([label, rawHref]) => {
         const resolved = resolveSuiteLink(rawHref);
-        if (resolved.onlineOnly) {
+        if (resolved.onlineOnly || resolved.suiteMissing) {
+          const badge = resolved.suiteMissing ? "需离线套件或联网" : "需联网登录";
+          const hint = resolved.suiteMissing
+            ? "当前为单文件离线快照，未附带配套页面；请导出离线三件套或联网访问。"
+            : (LINK_HINTS[label] || "需在已部署的线上平台登录后打开。");
+          const actionText = resolved.suiteMissing ? "配套离线文件缺失" : "在线登录后可用";
           return `
             <a class="link-card" aria-disabled="true" tabindex="-1">
               <div>
-                <strong>${esc(label)}<span class="offline-badge">需联网登录</span></strong>
-                <p>${esc(LINK_HINTS[label] || "需在已部署的线上平台登录后打开。")}</p>
+                <strong>${esc(label)}<span class="offline-badge">${esc(badge)}</span></strong>
+                <p>${esc(hint)}</p>
               </div>
-              <span class="link-go">在线登录后可用</span>
+              <span class="link-go">${esc(actionText)}</span>
             </a>`;
         }
         return `

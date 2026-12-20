@@ -10,7 +10,7 @@ html, body {
   font-size: var(--ca-body, 14px);
   line-height: var(--ca-body-leading, 1.55);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 a { color: inherit; text-decoration: none; }
@@ -526,4 +526,48 @@ a[href]:focus-visible, summary:focus-visible {
   .hub-status-pill { order: 2; width: 100%; justify-content: center; text-align: center; }
   .hub-segmented { order: 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 12px; }
   .hub-segmented a { text-align: center; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* 投影暗场皮肤 */
+.theme-dark,
+body.theme-dark {
+  --ca-canvas: var(--ca-bg-canvas, #0E1014);
+  --ca-surface: var(--ca-bg-surface, #171A21);
+  --ca-surface-subtle: var(--ca-bg-subtle, #222630);
+  --ca-ink: var(--ca-ink-primary, #F5F5F7);
+  --ca-ink-secondary: #D1D1D6;
+  --ca-ink-muted: var(--ca-ink-secondary, #A1A1A6);
+  --ca-accent-warn: #FFB340;
+}
+.theme-dark .hub-topbar {
+  background: rgba(23, 26, 33, 0.88);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+.theme-dark .hub-brand svg path:first-child { fill: #F5F5F7; }
+.theme-dark .hub-brand svg path:last-child { stroke: #0E1014; }
+.theme-dark .hub-segmented {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.theme-dark .hub-segmented a:hover {
+  background: #2C313D;
+  color: #FFFFFF;
+}
+.theme-dark .hero-primary {
+  background: #F5F5F7;
+  color: #111318;
+}
+.theme-dark .role-banner {
+  background: rgba(59, 158, 255, 0.14);
+  border-color: rgba(59, 158, 255, 0.34);
+}
+.theme-dark .single-case-strip {
+  border-color: rgba(59, 158, 255, 0.42);
+}
+.theme-dark .primary-card svg { stroke: rgba(255, 255, 255, 0.24); }
+.theme-dark .card-links { border-top-color: rgba(255, 255, 255, 0.1); }
+.theme-dark .strip-label { border-right-color: rgba(255, 255, 255, 0.12); }
+.theme-dark .legacy-archive {
+  background: rgba(23, 26, 33, 0.72);
+  border-color: rgba(255, 255, 255, 0.18);
 }
