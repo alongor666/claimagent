@@ -74,14 +74,14 @@ node scripts/demo-v4-single-case.mjs --target remote --login-setup
 node scripts/demo-v4-single-case.mjs --target remote --mode both --pace demo
 ```
 
-## 每步客户可见进展与双端可见硬约束
+## 单案进展消息与双端验收
 
-单案 `#01–#03` 的建案进展在客户入群后一起显示。观察席核对没有独立写入点，回执生成不代表人工已核对。入群后各步进展以客户可见消息为准。消息的产生与可见性遵守以下硬约束，后续改动不得放宽：
+客户入群后，客户和理赔管家都能看到以下合成进展。入群前客户看不到群消息。
 
-- **可见性恒为 `all`**：任务新增的每一条进展消息（`src/group/journey.ts` 的 `postSingleCaseProgress` 写入）必须为 `visibility: "all"`，不得使用 `internal`。`post()` 经 `sendCustomerSafeMessage` 落库，天然满足该约束。
-- **双端共用同一 timeline**：#01–#03 在建案时（`startJourney`）一并落三条 system 消息——安全勾选与观察席核对没有独立服务端写入点，故用 `reportId` 派生的 txnId 保证重放幂等；#14 在 `requestSingleCaseReferral` 受理后落一条 system 消息，按提案编号派生 txnId，重复点击复用同一提案时只播报一次。镜像投影 `src/group/v5-observation.ts` 的 `customerPane` 与 `staffPane` 共用同一 `timeline`，不得拆成两份。
-- **客户端只按可见性过滤**：客户席渲染（`web/chat/mobile.js`）在入群后展示获准的消息。双端新增进展消息 id 集合应一致，保留既有内部卡片和角色过滤。
-- **双端可见验收**：重放 26 步时比较客户席与员工席各自的消息 id 集合，新增消息不得出现在「仅一端可见」里；本演示案情下最终消息不得含 `internal`。
+- 建案时，`startJourney` 一并写入第 01 至 03 步的三条进展，记录现场情况、报案受理和回执生成。按报案编号和步骤去重。观察席核对没有独立写入点，回执生成不代表人工已核对。
+- 第 14 步受理推修提案后，`requestSingleCaseReferral` 调用 `postSingleCaseProgress` 告知客户正在准备网点推荐。按提案编号去重，重复点击复用同一提案时只播报一次。
+- 四条进展均通过 `post()` 和 `sendCustomerSafeMessage` 写入，必须为 `visibility: "all"`。重放 26 步时逐条核对两端的消息编号相同，且各出现一次。
+- 客户消息流和只读镜像的公共时间线不得包含 `internal` 消息。理赔管家的办理页保留仅岗位可见的内部提醒，例如人工接管提示。双端对账时单独核对这类差异，不能只比较消息总数。
 
 配套的置底行为：客户席/员工席在消息签名、阶段标签或步骤条当前步变化时自动滚到消息流底部（`web/chat/mobile.js` 的 `showLatest` 触发条件）；演示脚本在点击步骤按钮后主动再置底一次，抵消 `scrollIntoViewIfNeeded` 把视图滚到步骤区的影响。
 
