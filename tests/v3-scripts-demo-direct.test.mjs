@@ -196,3 +196,93 @@ it("CLAIM_ENV=prod 时即使开启 Demo 直发开关也硬拒绝", async () => {
     vi.unstubAllEnvs();
   }
 });
+
+it("兼容生产双身份接口：普通平台账号走 /api/auth/me，演练席位回退 /api/auth/claim-demo/identity（404 不误报 503）", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "v3-dd-dual-"));
+  const socketPath = process.platform === "win32" ? "\\\\.\\pipe\\v3-dd-dual-" + crypto.randomUUID() : join(dir, "id.sock");
+  const platform = createServer((req, res) => {
+    const id = /^demoSeat=([ca](?:0[1-9]|10)|manager|outsider)$/.exec(req.headers.cookie || "")?.[1];
+    if (req.url === "/api/auth/me") {
+      if (!id) { res.writeHead(401).end(); return; }
+      if (/^[ca](?:0[1-9]|10)$/.test(id)) { res.writeHead(403).end(); return; }
+      res.end(JSON.stringify({ success: true, data: { username: id, tokenType: "session", mustChangePassword: false } }));
+      return;
+    }
+    if (req.url === "/api/auth/claim-demo/identity" && id && /^[ca](?:0[1-9]|10)$/.test(id)) {
+      res.end(JSON.stringify({ success: true, data: { username: id, tokenType: "session" } }));
+      return;
+    }
+    res.writeHead(404).end(JSON.stringify({ success: false, error: { message: "not found", statusCode: 404 } }));
+  });
+  let worker;
+  try {
+    mkdirSync(join(dir, "data"));
+    copyFileSync("data/seed.json", join(dir, "data/seed.json"));
+    symlinkSync(resolve("web"), join(dir, "web"), "junction");
+    const seatsFile = join(dir, "seats.json");
+    const managerFile = join(dir, "manager.json");
+    writeFileSync(seatsFile, JSON.stringify({
+      batch: "dd-dual", session: { socketPath, path: "/api/auth/claim-demo/identity", cookie: "demoSeat" },
+      seats: seats.map(packId => ({ packId, customer: "c" + packId, adjuster: "a" + packId })),
+    }), { mode: 0o600 });
+    writeFileSync(managerFile, JSON.stringify({
+      batch: "dd-dual", session: { socketPath, path: "/api/auth/me", cookie: "demoSeat" },
+      managerHashes: [hash("manager")],
+    }), { mode: 0o600 });
+    platform.listen(socketPath);
+    await once(platform, "listening");
+    const probe = createServer().listen(0, "127.0.0.1");
+    await once(probe, "listening");
+    const port = probe.address().port;
+    await new Promise(done => probe.close(done));
+    const base = "http://127.0.0.1:" + port + "/demos/chat/";
+    const workerPath = fileURLToPath(new URL("../scripts/v3-fixture.mjs", import.meta.url));
+    worker = fork(workerPath, ["--fixture", dir], {
+      execArgv: ["--import", "tsx"],
+      env: {
+        PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOST: "127.0.0.1", PORT: String(port),
+        DB_PATH: join(dir, "data", "dd-dual.db"), BASE_PATH: "/demos/claimagent",
+        CLAIM_V3_CONFIG: seatsFile, CLAIM_V3_EXPERIENCE_BATCH: "dd-dual",
+        CLAIM_V3_MANAGER_CONFIG: managerFile, CLAIM_V3_SCRIPT_DEMO_DIRECT: "1", CLAIM_ENV: "demo",
+      },
+    });
+    for (let i = 0; i < 150 && worker.exitCode === null; i++) {
+      await wait(100);
+      const r = await fetch(base + "api/v3/quality?view=manager", {
+        headers: { "x-claim-platform-mode": "regular" },
+      }).catch(() => null);
+      if (r?.status === 401) break;
+    }
+
+    expect((await callScript(base, "")).status).toBe(401);
+    expect((await callScript(base, "c02")).status).toBe(403);
+    expect((await callScript(base, "outsider")).status).toBe(403);
+
+    const mgr = await callScript(base, "manager");
+    expect(mgr.status).toBe(200);
+    expect(mgr.data.cases).toHaveLength(10);
+    const rev10 = mgr.data.cases.find(item => item.id === "10").revision;
+    const mgrPost = await callScript(base, "manager", {
+      action: "propose", caseId: "10", requestId: crypto.randomUUID(), revision: rev10,
+      stage: "progress", evidenceId: "demo-direct", condition: "双身份测试", wording: "我会核对本案进展并说明下一步。",
+    });
+    expect(mgrPost.status).toBe(200);
+
+    const adv = await callScript(base, "a02");
+    expect(adv.status).toBe(200);
+    expect(adv.data.cases.map(item => item.id)).toEqual(["02"]);
+    const rev02 = adv.data.cases[0].revision;
+    const advPost = await callScript(base, "a02", {
+      action: "propose", caseId: "02", requestId: crypto.randomUUID(), revision: rev02,
+      stage: "progress", evidenceId: "demo-direct", condition: "顾问席位直发", wording: "我会跟进您本案的材料核对。",
+    });
+    expect(advPost.status).toBe(200);
+  } finally {
+    if (worker && worker.exitCode === null && worker.signalCode === null) {
+      worker.kill();
+      await once(worker, "exit");
+    }
+    platform.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 20000);
