@@ -137,13 +137,9 @@ body.has-ultimate-rail .hub-topbar {
   top: 34px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 960px), (max-height: 540px) {
   body.has-ultimate-rail.claim-stage-page .ultimate-rail {
-    left: 4px;
-    right: 104px;
-    transform: none;
-    max-width: calc(100vw - 108px);
-    justify-content: flex-start;
+    display: none;
   }
 }
 
