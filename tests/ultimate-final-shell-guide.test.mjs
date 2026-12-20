@@ -379,6 +379,8 @@ describe("web/status/lifecycle.html · 6×3 矩阵、反光补拍沙盒、6 项�
     const statusData = JSON.parse(read("web/status/status.json"));
     const standalone = renderStandaloneHtml({ templateHtml: html, manifest, data: lifecycleData });
     expect(standalone).toContain('data-inlined-href="../core/ultimate-rail.css"');
+    expect(standalone).toContain('data-inlined-src="../core/ultimate-rail.js"');
+    expect(standalone).not.toMatch(/(?<!data-inlined-)src="\.\.\/core\/ultimate-rail\.js"/);
     expect(standalone).toContain('data-offline-bundle="true"');
     expect(standalone).not.toContain('data-offline-suite="true"');
 
@@ -391,6 +393,8 @@ describe("web/status/lifecycle.html · 6×3 矩阵、反光补拍沙盒、6 项�
       statusData,
     });
     expect(suite[OFFLINE_FILES.lifecycle]).toContain('data-inlined-href="../core/ultimate-rail.css"');
+    expect(suite[OFFLINE_FILES.lifecycle]).toContain('data-inlined-src="../core/ultimate-rail.js"');
+    expect(suite[OFFLINE_FILES.lifecycle]).not.toMatch(/(?<!data-inlined-)src="\.\.\/core\/ultimate-rail\.js"/);
     expect(suite[OFFLINE_FILES.lifecycle]).toContain('data-offline-suite="true"');
     expect(suite[OFFLINE_FILES.status]).toContain('data-offline-suite="true"');
   });
