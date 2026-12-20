@@ -20,6 +20,14 @@ async function seen(page, text) {
   await page.getByText(text, { exact: false }).first().waitFor({ state: "visible" });
 }
 
+async function openMoreAction(page, name) {
+  const more = page.getByRole("button", { name: "更多", exact: true }).first();
+  await more.click();
+  const dialog = page.getByRole("dialog", { name: "更多功能", exact: true });
+  await dialog.getByRole("button", { name }).click();
+  return more;
+}
+
 async function readState(page, role, access) {
   return page.evaluate(async ({ role, access }) => {
     const room = new URL(location.href).searchParams.get("case");
@@ -107,7 +115,7 @@ async function confirmPracticeMessage(sender, recipient, role, text, { keyboard 
 
 async function verifyPracticeMessageRetry(worker, customer) {
   const text = "我会先核对材料，再在群里反馈进度。";
-  await worker.getByRole("button", { name: "发消息", exact: true }).click();
+  await openMoreAction(worker, "发消息");
   const dialog = worker.getByRole("dialog", { name: "发消息" });
   await dialog.getByRole("button", { name: /我会先核对材料/ }).click();
   await worker.route("**/talk", route => route.abort("internetdisconnected"), { times: 1 });
@@ -126,12 +134,14 @@ async function verifyPracticeMessageRetry(worker, customer) {
 async function verifyShortcuts(customer, worker) {
   await verifyRemovedWorkOrderFocus(worker);
   const bar = customer.getByRole("navigation", { name: "客户快捷服务" });
-  for (const name of ["发消息", "查看我的案件", "补传资料", "转人工", "群详情", "进度与时间 ›"]) {
+  for (const name of ["发消息", "账单明细", "转人工"]) {
     assert.equal(await bar.getByRole("button", { name, exact: true }).count(), 1);
   }
+  assert.equal(await bar.getByRole("button").count(), 3);
   const employeeBar = worker.getByRole("navigation", { name: "员工快捷操作" });
-  assert.equal(await employeeBar.getByRole("button", { name: "发消息", exact: true }).count(), 1);
+  assert.equal(await employeeBar.getByRole("button").count(), 4);
   assert.equal(await employeeBar.getByRole("button", { name: /^案件工单/ }).count(), 1);
+  assert.equal(await employeeBar.getByRole("button", { name: "更多", exact: true }).count(), 1);
   assert.equal(await employeeBar.getByRole("button", { name: "转人工", exact: true }).count(), 0);
   assert.equal(await customer.locator(".stream").evaluate(node => node.scrollTop), 0);
   await capture(customer, "welcome");
@@ -152,30 +162,35 @@ async function verifyShortcuts(customer, worker) {
   const dialog = customer.getByRole("dialog");
   const input = customer.getByRole("textbox", { name: "群消息", exact: true });
   await input.fill("合成草稿");
-  const materials = bar.getByRole("button", { name: "补传资料", exact: true });
-  await materials.click();
+  const moreBtn = await openMoreAction(customer, "补传资料");
   await dialog.getByText("暂时无需上传").waitFor();
   assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), true);
   assert.match(await customer.locator("#mobile").evaluate(node => getComputedStyle(node).filter), /blur/);
   assert.equal(await worker.locator("#mobile").evaluate(node => node.inert), false);
   assert.equal(await dialog.locator("[data-material]").count(), 0);
   await customer.keyboard.press("Escape");
+  await dialog.getByRole("heading", { name: "更多功能", exact: true }).waitFor();
+  await customer.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), false);
-  assert.equal(await materials.evaluate(node => node === document.activeElement), true);
-  await materials.click();
+  assert.equal(await moreBtn.evaluate(node => node === document.activeElement), true);
+  await openMoreAction(customer, "补传资料");
   await dialog.getByText("照片要怎么拍？").click();
   await seen(customer, "请先处理正在编辑的草稿");
   assert.equal(await dialog.getByRole("heading", { name: "补传资料", exact: true }).count(), 1);
   assert.ok(!(await readState(customer, "customer")).data.messages.some(message => message.body === "照片要怎么拍？"));
   await customer.keyboard.press("Escape");
+  await customer.keyboard.press("Escape");
   assert.equal(await input.inputValue(), "合成草稿");
   await input.fill("");
-  await materials.click();
+  await openMoreAction(customer, "补传资料");
   await dialog.getByText("照片要怎么拍？").click();
   await confirmPracticeMessage(customer, worker, "customer", "照片要怎么拍？", { keyboard: true });
-  assert.equal(await materials.evaluate(node => node === document.activeElement), true);
-  await bar.getByText("查看我的案件").click();
+  await customer.getByRole("dialog", { name: "更多功能", exact: true }).waitFor();
+  await customer.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await moreBtn.evaluate(node => node === document.activeElement), true);
+  await openMoreAction(customer, "查看我的案件");
   const { caseId } = (await readState(customer, "customer")).data;
   await dialog.getByText(caseId, { exact: true }).waitFor();
   assert.equal(await dialog.locator(".case-info__step").count(), 7);
@@ -183,9 +198,12 @@ async function verifyShortcuts(customer, worker) {
   await capture(customer, "case");
   await dialog.getByText(/准备发送 · 我的案件到哪一步了/).click();
   await confirmPracticeMessage(customer, worker, "customer", "我的案件到哪一步了？");
+  await customer.getByRole("dialog", { name: "更多功能", exact: true }).waitFor();
+  await customer.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
   assert.equal(await input.inputValue(), "");
   await seen(customer, "当前等待理赔顾问");
-  await worker.getByRole("button", { name: /^知识参考/ }).click();
+  await openMoreAction(worker, /^知识参考/);
   await seen(worker, "本案进度查询");
   assert.equal(await worker.locator("#mobile").evaluate(node => node.inert), true);
   assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), false);
@@ -205,7 +223,7 @@ async function verifyShortcuts(customer, worker) {
     assert.ok(Math.abs(phone.x * 2 + phone.width - 1920) <= 1);
   }
   await capture(customer, "desktop");
-  await materials.click();
+  await openMoreAction(customer, "补传资料");
   await dialog.waitFor({ state: "visible" });
   const panel = await dialog.boundingBox();
   const frame = await customer.locator("#mobile").boundingBox();
@@ -216,7 +234,7 @@ async function verifyShortcuts(customer, worker) {
   await dialog.waitFor({ state: "hidden" });
   await customer.setViewportSize(original);
   await worker.setViewportSize(employeeViewport);
-  await worker.getByRole("button", { name: /^知识参考/ }).click();
+  await openMoreAction(worker, /^知识参考/);
   const evidence = worker.getByRole("dialog");
   await evidence.getByText("岗位知识参考", { exact: true }).first().waitFor();
   if (process.env.CLAIM_SYNTHETIC_LIBRARY === "1") {
@@ -233,7 +251,7 @@ async function verifyShortcuts(customer, worker) {
 
 async function submitMaterial(customer, action, round) {
   await customer.locator('[data-action="' + action + '"]').waitFor();
-  await customer.getByRole("button", { name: "补传资料", exact: true }).click();
+  await openMoreAction(customer, "补传资料");
   const dialog = customer.getByRole("dialog");
   if (round) await dialog.getByText("核损补件 · 第 " + round + " 轮").waitFor();
   if (action === "rephoto") await capture(customer, "materials");
@@ -258,8 +276,7 @@ async function submitMaterial(customer, action, round) {
       assert.equal(state.events.filter(event => event.key === "rephoto").length, 1);
       const close = dialog.getByRole("button", { name: "关闭", exact: true });
       await close.click();
-      const materials = customer.getByRole("button", { name: "补传资料", exact: true });
-      await materials.click();
+      const moreBtn = await openMoreAction(customer, "补传资料");
       await close.focus();
       release.resolve();
       await seen(customer, "合成照片已提交，请查看群内进展");
@@ -267,7 +284,7 @@ async function submitMaterial(customer, action, round) {
       assert.equal(await close.evaluate(node => document.activeElement === node), true);
       assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), true);
       await close.click();
-      assert.equal(await materials.evaluate(node => document.activeElement === node), true);
+      assert.equal(await moreBtn.evaluate(node => document.activeElement === node), true);
     } finally {
       release.resolve();
       await customer.unroute(path, holdRephoto);
@@ -289,11 +306,11 @@ async function verifyComplaint(customer, worker) {
   caseUrl.search = "";
   caseUrl.hash = new URLSearchParams({ join: customerInvite });
   await customerOnly.goto(caseUrl.toString());
-  await customerOnly.getByRole("button", { name: "群详情", exact: true }).click();
+  await openMoreAction(customerOnly, "群详情");
   assert.equal(await customerOnly.getByRole("button", { name: "查看岗位预警", exact: true }).count(), 0);
   await customerOnly.close();
   async function openWorkbench(page) {
-    await page.getByRole("button", { name: "群详情", exact: true }).click();
+    await openMoreAction(page, "群详情");
     const details = page.getByRole("dialog", { name: "群详情", exact: true });
     await details.getByRole("button", { name: "查看岗位预警", exact: true }).click();
     return page.getByRole("dialog", { name: "岗位预警", exact: true });
@@ -320,7 +337,7 @@ async function verifyComplaint(customer, worker) {
   assert.ok(await details.getByRole("button", { name: "查看岗位预警", exact: true })
     .evaluate(node => node === document.activeElement));
   await close(details);
-  assert.ok(await customer.getByRole("button", { name: "群详情", exact: true })
+  assert.ok(await customer.getByRole("button", { name: "更多", exact: true }).first()
     .evaluate(node => node === document.activeElement));
   assert.equal(await customer.locator("#mobile").evaluate(node => node.inert), false);
   await customer.getByRole("textbox", { name: "群消息", exact: true }).fill("您好，我想确认下一步要做什么。");
@@ -349,13 +366,13 @@ async function verifyComplaint(customer, worker) {
     }
   }
   await seen(customer, "正在等待专属顾问接手");
-  assert.ok(await customer.locator(".shortcuts").getByText("等待接手").isDisabled());
+  assert.ok(await customer.locator(".shortcuts").getByRole("button", { name: "等待接手" }).isDisabled());
   const pending = await snapshot();
   assert.equal(pending.assigned, null);
   assert.doesNotMatch(await customer.locator("body").innerText(), /已为您接入|已接手/);
   assert.ok(pending.messages.every(item => item.visibility === "all"));
   assert.doesNotMatch(JSON.stringify(pending), /岗位知识参考/);
-  await worker.getByRole("button", { name: /^知识参考/ }).click();
+  await openMoreAction(worker, /^知识参考/);
   await seen(worker, "仅理赔岗可见");
   await worker.getByRole("button", { name: "关闭", exact: true }).click();
   assert.equal((await readState(worker, "adjuster", {
@@ -369,7 +386,7 @@ async function verifyComplaint(customer, worker) {
   await seen(customer, "专属理赔顾问已接手，待说明处理安排");
   await (await openWorkbench(customer)).getByText("已认领，待有效回复", { exact: true }).waitFor();
   await close(board);
-  assert.ok(await customer.locator(".shortcuts").getByText("已接手").isDisabled());
+  assert.ok(await customer.locator(".shortcuts").getByRole("button", { name: "已接手" }).isDisabled());
   const composer = worker.getByRole("textbox", { name: "群消息", exact: true });
   await composer.fill("嗯，您好。");
   await composer.press("Enter");
@@ -412,7 +429,7 @@ async function verifyComplaint(customer, worker) {
   await board.getByText("已有效回复", { exact: true }).waitFor();
   await close(board);
   await customer.reload();
-  await customer.getByRole("button", { name: "群详情", exact: true }).waitFor();
+  await customer.getByRole("button", { name: "更多", exact: true }).first().waitFor();
   assert.equal(await board.count(), 0);
   console.log("投诉交接：一次请求、静默、接手和首次回复通过");
 }
@@ -429,7 +446,7 @@ async function verifyWorkbenchReauthorization(customer, worker) {
   const switchRole = button(board, "切到理赔岗办理");
   const waiting = board.getByText("等待认领", { exact: true });
   async function openWorkbench() {
-    await button(customer, "群详情").click();
+    await openMoreAction(customer, "群详情");
     await button(customer.getByRole("dialog", { name: "群详情", exact: true }), "查看岗位预警").click();
   }
   async function rotateAdvisor() {
@@ -540,7 +557,7 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
       await customer.getByRole("button", { name: "提交报案", exact: true }).click();
     }
     await seen(customer, "添加专属理赔顾问");
-    await customer.getByRole("button", { name: "接待详情", exact: true }).click();
+    await openMoreAction(customer, "接待详情");
     const share = await customer.getByRole("link", { name: "在另一窗口打开企业微信 · 理赔岗", exact: true }).getAttribute("href");
     assert.match(share, /#join=[A-Z0-9]{6}$/);
     // 小额案从旧版入口加入，其他案件直接打开新版邀请。
@@ -735,7 +752,7 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
     })).status, 409);
 
     if (id === "quick") {
-      await customer.getByRole("button", { name: "补传资料", exact: true }).click();
+      await openMoreAction(customer, "补传资料");
       const materials = customer.getByRole("dialog");
       const question = materials.getByRole("button", { name: "照片要怎么拍？", exact: true });
       await question.focus();
@@ -753,6 +770,9 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
       assert.deepEqual(await questionIds(), beforeQuestion,
         "键盘选择问题时不能直接提交群消息");
       await confirmPracticeMessage(customer, worker, "customer", "照片要怎么拍？", { keyboard: true });
+      await customer.getByRole("dialog", { name: "更多功能", exact: true }).waitFor();
+      await customer.keyboard.press("Escape");
+      await customer.getByRole("dialog").waitFor({ state: "hidden" });
       assert.ok(!(await readState(customer, "customer")).data.events.some(event => event.key === "photo"),
         "键盘发送问题时不得误提交照片");
     }
@@ -763,7 +783,7 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
     if (id === "quick") await submitMaterial(customer, "rephoto");
     else await act(customer, "rephoto");
     if (id === "quick") {
-      await customer.getByRole("button", { name: "补传资料", exact: true }).click();
+      await openMoreAction(customer, "补传资料");
       await customer.getByRole("dialog").getByText("已提交，待核对", { exact: true }).waitFor();
       await customer.getByRole("dialog").getByText("反光，原照保留", { exact: true }).waitFor();
       await customer.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
@@ -771,7 +791,7 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
     await worker.getByRole("button", { name: "查看合成照片" }).first().waitFor();
     await act(worker, "photoConfirmed");
     if (id === "quick") {
-      await customer.getByRole("button", { name: "补传资料", exact: true }).click();
+      await openMoreAction(customer, "补传资料");
       await customer.getByRole("dialog").getByText("已确认齐全", { exact: true }).waitFor();
       await customer.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
     }
@@ -807,7 +827,7 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
         assert.ok(staff.elapsed.some(item => item.label === `第 ${round} 轮 · 内部补件` && item.actualMs >= 0));
         assert.ok(staff.events.some(event => event.key === "supplied" && event.round === round));
         if (round === 2) {
-          await customer.getByRole("button", { name: "补传资料", exact: true }).click();
+          await openMoreAction(customer, "补传资料");
           const materials = customer.getByRole("dialog");
           await materials.getByText("第 1 轮 · 现场照片", { exact: true }).waitFor();
           await materials.getByText("第 2 轮 · 现场照片", { exact: true }).waitFor();
@@ -901,7 +921,7 @@ async function testScenario(browser, origin, id, otherCase, storageState, onJoin
     else await customer.reload();
     await seen(customer, "回访已完成");
     assert.equal(new URL(customer.url()).searchParams.get("case"), roomId);
-    await customer.getByRole("button", { name: "进度与时间 ›", exact: true }).click();
+    await openMoreAction(customer, "进度与时间 ›");
     await seen(customer, "工作人员首次有效响应");
     const dimensions = await customer.evaluate(() => [
       document.documentElement.scrollWidth, document.documentElement.clientWidth,

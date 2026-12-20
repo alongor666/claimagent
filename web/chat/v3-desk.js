@@ -20,6 +20,22 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
   const query = byId("find");
   const filter = byId("filter");
   let rows = [], active, signature, revision = 0, refreshing, pollTimer;
+  const roomListeners = new Set();
+  const inboxApi = {
+    getRooms: () => rows,
+    phaseLabel: r => phase(r),
+    selectRoom: roomId => {
+      const target = rows.find(r => r.roomId === roomId);
+      if (target) return choose(target);
+    },
+    onRoomsChange: listener => {
+      roomListeners.add(listener);
+      return () => roomListeners.delete(listener);
+    },
+  };
+  const notifyRoomListeners = () => {
+    for (const listener of roomListeners) listener(rows, active?.roomId);
+  };
   let singleCase, waitingReportRole, reportRequestId, reportSubmit, reportCheckbox, reportFormEl;
   let safetyConfirmedDraft = false;
   let reporting = false;
@@ -46,7 +62,8 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       document.body.dataset.active = "";
       status.textContent = "";
       render();
-      await open(r, session, leave);
+      notifyRoomListeners();
+      await open(r, session, leave, inboxApi);
     } catch (error) {
       if (mine !== revision) return;
       leave();
@@ -235,6 +252,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     }
     byId("filters").hidden = byId("quality").hidden = true;
     byId("identity").textContent = "仅显示本账号已分配的案件";
+    notifyRoomListeners();
     leave();
   }
   function refresh() {
@@ -270,6 +288,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         statusActions.hidden = true;
       }
       render();
+      notifyRoomListeners();
       if (first || reportArrived) {
         first = false;
         if (reportArrived && rows.length === 1) await choose(rows[0]);

@@ -225,7 +225,9 @@ async function receiveAfterChangingSheet(page, actionId, submitLabel, confirmati
     assert.equal(response.status(), 200, await response.text());
     const state = await response.json();
     await button(page, "关闭").click();
-    const details = button(page, "群详情");
+    const more = button(page, "更多");
+    await more.click();
+    const details = button(page.getByRole("dialog", { name: "更多功能" }), "群详情");
     await details.click();
     const sheet = page.getByRole("dialog", { name: "群详情" });
     const close = button(sheet, "关闭");
@@ -237,7 +239,7 @@ async function receiveAfterChangingSheet(page, actionId, submitLabel, confirmati
     assert.equal(await close.evaluate(node => node === document.activeElement), true);
     assert.equal(await page.locator("#mobile").evaluate(node => node.inert), true);
     await close.click();
-    assert.equal(await details.evaluate(node => node === document.activeElement), true);
+    assert.equal(await more.evaluate(node => node === document.activeElement), true);
     return state;
   } finally {
     release.resolve();
@@ -271,15 +273,16 @@ async function verifyFeedbackReloadFocus(page, reply) {
     const response = await fetched.promise;
     assert.equal(response.status(), 200, await response.text());
 
-    const details = button(page, "群详情");
-    await details.click();
+    const more = button(page, "更多");
+    await more.click();
+    await button(page.getByRole("dialog", { name: "更多功能" }), "群详情").click();
     await button(page.getByRole("dialog", { name: "群详情" }), "关闭").click();
-    assert.equal(await details.evaluate(node => node === document.activeElement), true);
+    assert.equal(await more.evaluate(node => node === document.activeElement), true);
 
     release.resolve();
     await page.waitForFunction(() => document.querySelector("#announcement.visible")?.textContent === "逐条评价已保存");
     await button(reply, "已赞 · 修改评价").waitFor();
-    assert.equal(await details.evaluate(node => node === document.activeElement), true,
+    assert.equal(await more.evaluate(node => node === document.activeElement), true,
       "已保存评价的晚回读取不得把焦点抢回评价入口");
   } finally {
     release.resolve();
@@ -408,11 +411,11 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     mark("repair-approve");
     await action(staff, "requestRepairReferral");
     const proposals = staff.locator(".proposal-panel");
-    if (await proposals.getAttribute("open") === null) await proposals.locator(":scope > summary").click();
+    await proposals.locator(".proposal-panel__summary").click();
     mark("referral-request");
     const referralResponse = staff.waitForResponse(response => response.url().endsWith("/actions") &&
       response.request().method() === "POST" && response.request().postDataJSON().action === "resolveProposal");
-    await button(staff, "一键发送并执行").click();
+    await button(staff, "采纳并发送给客户").click();
     const sent = await referralResponse;
     assert.ok(sent.ok(), await sent.text());
     const sending = await sent.json();
