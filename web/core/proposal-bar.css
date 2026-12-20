@@ -3,7 +3,7 @@
 }
 
 .proposal-bar {
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--ca-bg-elevated, rgba(255, 255, 255, 0.94));
   color: var(--ca-ink-primary, #1D1D1F);
   border: 1px solid rgba(0, 113, 227, 0.24);
   border-radius: var(--ca-radius-card, 16px);
@@ -18,7 +18,7 @@
 
 .proposal-bar--l3_takeover {
   border-color: rgba(178, 80, 0, 0.42);
-  background: #FFFBF4;
+  background: var(--ca-warn-soft, #FFFBF4);
 }
 
 .proposal-bar__head {
@@ -174,7 +174,7 @@
   color: #FFFFFF;
 }
 
-.proposal-btn--primary:hover:not(:disabled) { background: #0062C4; }
+.proposal-btn--primary:hover:not(:disabled) { filter: brightness(0.92); }
 
 .proposal-btn--secondary {
   background: var(--ca-bg-chip, #F2F2F7);

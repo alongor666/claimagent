@@ -19,9 +19,9 @@ const CATEGORY_LABEL = {
 
 const STYLE_OPTIONS = [
   ["original", "原稿"],
-  ["warmer", "更温和"],
-  ["polish", "更专业"],
-  ["shorter", "精简"],
+  ["polish", "专业稳重"],
+  ["warmer", "温暖安抚"],
+  ["shorter", "简明直接"],
 ];
 
 // 按钮级幂等 requestId 缓存（重试复用，成功或确定性 4xx 清除）。
@@ -82,12 +82,19 @@ export function renderProposalBar(container, options) {
   card.setAttribute("aria-label", "协同建议提案");
 
   const head = node("div", "proposal-bar__head");
+  const ruleBadgeText = proposal.guardrailVerdict?.ruleIds?.length
+    ? `规则 ${proposal.guardrailVerdict.ruleIds.join("、")}`
+    : proposal.guardrailVerdict?.allowed === false
+      ? "规则拦截提示"
+      : Array.isArray(proposal.evidence) && proposal.evidence.length
+        ? `依据 ${proposal.evidence.length} 条 · 出站放行`
+        : "规则门禁已校验";
   head.append(
     node("span", "proposal-bar__badge", LEVEL_LABEL[proposal.hitlLevel] ?? "协同提案"),
     node("span", "proposal-bar__category", proposalCategoryLabel(proposal.category)),
     proposal.status === "awaiting_callback"
       ? node("span", "proposal-bar__pending", "已回填 · 等待企微入群回调确认")
-      : node("span", "proposal-bar__trace", "依据可溯源"),
+      : node("span", "proposal-bar__trace", ruleBadgeText),
   );
 
   const summary = node("p", "proposal-bar__summary", proposal.intentSummary);
@@ -230,7 +237,7 @@ export function renderProposalBar(container, options) {
       controls.append(node("small", "proposal-bar__pending", "已回填至企微输入框，等待企业微信入群回调确认后自动落库"));
     }
   } else {
-    const approveBtn = node("button", "proposal-btn proposal-btn--primary", "一键发送并执行");
+    const approveBtn = node("button", "proposal-btn proposal-btn--primary", "采纳并发送给客户");
     approveBtn.type = "button";
     approveBtn.dataset.proposalAction = "approve";
     approveBtn.onclick = () => {

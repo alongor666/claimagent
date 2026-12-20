@@ -662,4 +662,54 @@ describe("W1 · v4-live-stage.js ananStatus 接管显示与第三栏滚动防抖
     expect(js).toContain("removeEventListener");
     expect(js).not.toMatch(/method\s*:\s*["']POST["']/i);
   });
+
+  it("resolveInitialPane 白名单归一化与 mountLiveMirror 支持 pane 参数直达管理端", async () => {
+    const restore = installDomShim();
+    const prevBody = globalThis.document.body;
+    const prevDocEl = globalThis.document.documentElement;
+    const prevLoc = globalThis.location;
+    const body = createFakeNode("body");
+    const docEl = createFakeNode("html");
+    globalThis.document.body = body;
+    globalThis.document.documentElement = docEl;
+    globalThis.location = { pathname: "/demos/chat-v4-single/v4-live-stage.html", search: "?pack=02&pane=manager" };
+    try {
+      const mod = await loadV4LiveStageModule();
+      expect(typeof mod.resolveInitialPane).toBe("function");
+      expect(mod.resolveInitialPane("manager")).toBe("manager");
+      expect(mod.resolveInitialPane(" DESK ")).toBe("desk");
+      expect(mod.resolveInitialPane("CUSTOMER")).toBe("customer");
+      expect(mod.resolveInitialPane("admin")).toBe("customer");
+      expect(mod.resolveInitialPane("")).toBe("customer");
+      expect(mod.resolveInitialPane(null)).toBe("customer");
+
+      const container = createFakeNode("main", { id: "v4-live-stage-standalone" });
+      const handle = mod.mountLiveMirror(container, { pack: "02", pane: "manager" });
+      try {
+        const grid = container.querySelector(".claim-live-grid");
+        expect(grid.dataset.selected).toBe("manager");
+        const picker = container.querySelector(".claim-live-role-picker");
+        const pressed = picker.children.map(btn => ({
+          label: btn.textContent,
+          pressed: btn.getAttribute("aria-pressed"),
+        }));
+        expect(pressed).toEqual([
+          { label: "客户端", pressed: "false" },
+          { label: "员工端", pressed: "false" },
+          { label: "管理端", pressed: "true" },
+        ]);
+      } finally {
+        handle.destroy();
+      }
+
+      const js = readFileSync("web/chat/v4-live-stage.js", "utf-8");
+      expect(js).toContain("resolveInitialPane(options.pane)");
+      expect(js).toContain('pane: query.get("pane")');
+    } finally {
+      globalThis.document.body = prevBody;
+      globalThis.document.documentElement = prevDocEl;
+      globalThis.location = prevLoc;
+      restore();
+    }
+  });
 });

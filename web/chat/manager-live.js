@@ -1,4 +1,5 @@
 import { el } from "./client.js";
+import { cases as replayCases, demandSummary as replayDemandSummary, measure as replayMeasure, measures as replayMeasures } from "./manager-data.js";
 import { improvementPanel } from "./manager-improvements.js";
 import { mountDirectorConsole } from "./core/director-console.js";
 import { renderRuleLab } from "./rule-lab.js";
@@ -249,7 +250,7 @@ function render(response) {
       return link;
     }));
   }
-  shortcuts.hidden = false;
+  shortcuts.hidden = activeManagerTab !== "live";
   if (lastFocused && document.activeElement === document.body) {
     const nextFocus = [...byId("live").querySelectorAll("button")].find(button => button.dataset.focusKey === lastFocused)
       ?? [...byId("groups").children].find(button => button.dataset.group === selected);
@@ -302,13 +303,212 @@ async function refresh() {
   }
 }
 
+function mountTeachingReplay(container) {
+  if (!container || container.dataset.mounted === "true") return;
+  container.dataset.mounted = "true";
+
+  const formatRatio = ({ eligible, passed }) => eligible.length ? `${passed.length} / ${eligible.length}` : "暂无样本";
+  const allMeasures = {
+    ...replayMeasures,
+    needsClosed: {
+      label: "需求全闭环案件",
+      numerator: item => item.needs.length > 0 && item.needs.every(need => need.closed),
+      denominator: () => true,
+      scope: "分母为合成样本全部案件。案内部件与进度诉求均标记闭环方计为达成，未闭环复问见下方需求分布表。",
+    },
+  };
+  const evalMeasure = key => {
+    if (key in replayMeasures) return replayMeasure(replayCases, key);
+    const def = allMeasures[key];
+    const eligible = replayCases.filter(def.denominator);
+    return { eligible, passed: eligible.filter(def.numerator) };
+  };
+
+  const queueWrap = el("section", "replay-subpanel");
+  queueWrap.setAttribute("aria-label", "教学回放待办与时限");
+  const queueControls = el("div", "controls");
+  queueWrap.append(
+    el("h3", "", "待办与时限"),
+    el("p", "replay-note", "各案按本案合成时钟观察，初始等待与超时分别显示。"),
+    queueControls,
+  );
+
+  const kpiWrap = el("section", "replay-subpanel");
+  kpiWrap.setAttribute("aria-label", "三案服务结果指标");
+  const measureGrid = el("div", "measures replay-measures");
+  const measureDetail = el("div", "replay-scope-box");
+  const measureTitle = el("h4", "");
+  const measureScope = el("p", "replay-note");
+  const caseList = el("div", "controls");
+  measureDetail.append(measureTitle, measureScope, caseList);
+  kpiWrap.append(el("h3", "", "服务结果（三案教学夹具）"), measureGrid, measureDetail);
+
+  const detailWrap = el("section", "replay-subpanel");
+  detailWrap.setAttribute("aria-label", "三案分栏证据对照");
+  const detailTitle = el("h3", "");
+  const split = el("div", "split");
+  const leftCol = el("div", "replay-col");
+  const questionQuote = el("blockquote");
+  const caseNeeds = el("p", "replay-note");
+  const responsibility = el("p", "replay-note");
+  const timeline = el("ol");
+  leftCol.append(
+    el("h4", "", "客户诉求"),
+    questionQuote,
+    caseNeeds,
+    el("h4", "", "办理证据"),
+    responsibility,
+    timeline,
+  );
+  const rightCol = el("div", "replay-col");
+  const replyQuote = el("blockquote");
+  const evidenceNote = el("p", "replay-note");
+  const findingNote = el("p");
+  const changeNote = el("p", "replay-note");
+  rightCol.append(
+    el("h4", "", "顾问回应"),
+    replyQuote,
+    evidenceNote,
+    el("h4", "", "复盘与改进"),
+    findingNote,
+    changeNote,
+  );
+  split.append(leftCol, rightCol);
+  detailWrap.append(detailTitle, split);
+
+  const demandWrap = el("section", "replay-subpanel");
+  demandWrap.setAttribute("aria-label", "三案需求分布");
+  const demandTableScroll = el("div", "table-scroll");
+  const demandTable = el("table", "replay-demand-table");
+  const demandHead = el("thead");
+  const demandHeadRow = el("tr");
+  for (const label of ["需求", "覆盖案件", "需求数", "追问", "待解决"]) {
+    const th = el("th", "", label);
+    th.scope = "col";
+    demandHeadRow.append(th);
+  }
+  demandHead.append(demandHeadRow);
+  const demandBody = el("tbody");
+  for (const group of replayDemandSummary(replayCases)) {
+    const row = el("tr");
+    const values = [group.label, `${group.cases.size} / ${replayCases.length}`, group.count, group.repeats, group.open];
+    values.forEach((value, idx) => {
+      const cell = el(idx === 0 ? "th" : "td", "", String(value));
+      if (idx === 0) cell.scope = "row";
+      row.append(cell);
+    });
+    demandBody.append(row);
+  }
+  demandTable.append(demandHead, demandBody);
+  demandTableScroll.append(demandTable);
+  demandWrap.append(
+    el("h3", "", "需求分布"),
+    el("p", "replay-note", "未闭环的同类复问计入追问次数。同一案可涉及多个需求。"),
+    demandTableScroll,
+  );
+
+  const candidate = replayCases[0];
+  const playbookWrap = el("section", "replay-subpanel replay-playbook");
+  playbookWrap.setAttribute("aria-label", "优秀回复候选");
+  const candidateMeta = el("dl");
+  candidateMeta.append(
+    el("dt", "", "适用条件"),
+    el("dd", "", "已有全景合格，且已核实缺项仅为受损近照。"),
+    el("dt", "", "配套动作"),
+    el("dd", "", candidate.action),
+    el("dt", "", "审批前证据"),
+    el("dd", "", "材料核验记录、任务范围、承诺发送记录和客户确认。"),
+  );
+  playbookWrap.append(
+    el("h3", "", "优秀回复候选"),
+    el("p", "replay-note", `样本 ${candidate.id} · 质检待审`),
+    el("blockquote", "", candidate.replyText),
+    candidateMeta,
+  );
+
+  const pickCase = item => {
+    detailTitle.textContent = `${item.id} 群 · ${item.title}`;
+    questionQuote.textContent = item.customer;
+    caseNeeds.textContent = item.needs.map(need => `${need.label}${need.repeats ? `（追问 ${need.repeats} 次）` : ""}`).join(" · ");
+    responsibility.textContent = `负责岗位 · ${item.owner}　进展 · ${item.blocker}`;
+    replyQuote.textContent = item.replyText;
+    evidenceNote.textContent = item.evidence;
+    findingNote.textContent = item.finding;
+    changeNote.textContent = item.change;
+    const events = [
+      `${item.request} 秒 · 请求转人工`,
+      item.claim === null ? "顾问待认领" : `${item.claim} 秒 · 顾问已认领`,
+      item.reply === null ? "尚无有效回应" : `${item.reply} 秒 · 顾问明确处理安排`,
+      ...(item.promise ? [
+        item.promise.sent === null ? "未发送反馈" : `${item.promise.sent} 秒 · 已发送反馈`,
+        `${item.promise.due} 秒 · 反馈承诺到期`,
+      ] : ["暂无反馈承诺"]),
+      item.action,
+      item.followup,
+      `${item.age} 秒 · 样本观察截止（从入群时计算）`,
+    ];
+    timeline.replaceChildren(...events.map(text => el("li", "", text)));
+    for (const button of container.querySelectorAll("[data-replay-case]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.replayCase === item.id));
+    }
+  };
+
+  const pickMeasure = key => {
+    const def = allMeasures[key];
+    const { eligible, passed } = evalMeasure(key);
+    for (const button of measureGrid.querySelectorAll("[data-replay-measure]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.replayMeasure === key));
+    }
+    measureTitle.textContent = `${def.label} · ${formatRatio({ eligible, passed })}`;
+    measureScope.textContent = def.scope;
+    const ordered = [...eligible, ...replayCases.filter(item => !eligible.includes(item))];
+    caseList.replaceChildren(...ordered.map(item => {
+      const statusText = passed.includes(item) ? "已达成" : eligible.includes(item) ? "待复盘" : "未纳入分母";
+      const button = el("button", "", `${item.id} 群 · ${statusText}`);
+      button.type = "button";
+      button.dataset.replayCase = item.id;
+      button.addEventListener("click", () => pickCase(item));
+      return button;
+    }));
+    const first = eligible.find(item => !passed.includes(item)) ?? ordered[0];
+    if (first) pickCase(first);
+  };
+
+  for (const [key, def] of Object.entries(allMeasures)) {
+    const { eligible, passed } = evalMeasure(key);
+    const button = el("button", "replay-measure-card");
+    button.type = "button";
+    button.dataset.replayMeasure = key;
+    button.append(
+      el("span", "", def.label),
+      el("strong", eligible.length ? "" : "measure-empty", formatRatio({ eligible, passed })),
+    );
+    button.addEventListener("click", () => pickMeasure(key));
+    measureGrid.append(button);
+  }
+
+  for (const item of replayCases.filter(row => row.reply === null)) {
+    const button = el("button", "", `${item.id} 群 · ${item.blocker} · 已等待 ${item.age - item.request} 秒`);
+    button.type = "button";
+    button.dataset.replayCase = item.id;
+    button.addEventListener("click", () => pickCase(item));
+    queueControls.append(button);
+  }
+
+  const footerNote = el("p", "replay-note", "本区复用三件合成样本夹具（manager-data.js），用于讲解指标分母与审核流程，与实时快照完全隔离。");
+  container.replaceChildren(queueWrap, kpiWrap, detailWrap, demandWrap, playbookWrap, footerNote);
+  pickMeasure("response");
+}
+
 function mountTabsAndDirector() {
   const tabs = [...document.querySelectorAll("[data-manager-tab]")];
   const recapPanel = byId("recap-tab-panel");
   const replayPanel = byId("replay-tab-panel");
+  const replayEmbed = byId("replay-embed");
   const livePanel = byId("live");
   const recapStatus = byId("recap-tab-status");
   const recapBody = byId("recap-tab-body");
+  mountTeachingReplay(replayEmbed);
 
   async function loadRecapSummary() {
     if (!recapStatus || !recapBody) return;
@@ -360,6 +560,8 @@ function mountTabsAndDirector() {
       if (livePanel) livePanel.hidden = target !== "live" || !snapshot;
       const scriptBox = byId("script-panel");
       if (scriptBox) scriptBox.hidden = target !== "live" || !scriptPanelVisible;
+      const shortcuts = byId("manager-shortcuts");
+      if (shortcuts) shortcuts.hidden = target !== "live" || !snapshot;
       if (target === "recap") void loadRecapSummary();
     });
   }

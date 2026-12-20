@@ -142,6 +142,10 @@ describe("Stage 0+1 契约、口径与缺陷修复（ADR 0036）", () => {
         expect(res.headers.get("cache-control")).toBe("private, no-store");
         expect(res.headers.get("x-content-type-options")).toBe("nosniff");
         expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+        expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(res.headers.get("content-security-policy")).toBe(
+          "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'self'; form-action 'none'",
+        );
       }
 
       // 2. view=scope 轻量接口

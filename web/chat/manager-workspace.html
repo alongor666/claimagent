@@ -8,10 +8,12 @@
   <link rel="stylesheet" href="typography.css">
   <link rel="stylesheet" href="core/design-tokens.css">
   <link rel="stylesheet" href="core/director-console.css">
+  <link rel="stylesheet" href="core/ultimate-rail.css">
   <link rel="stylesheet" href="manager.css">
+  <script type="module" src="core/ultimate-rail.js"></script>
   <script type="module" src="manager-live.js"></script>
 </head>
-<body class="manager-workspace">
+<body class="manager-workspace" data-ultimate-view="manager">
 <main>
   <header>
     <nav class="manager-topnav" aria-label="管理页面导航">
@@ -51,6 +53,7 @@
         </tbody>
       </table>
     </div>
+    <div id="replay-embed" class="replay-embed" aria-label="三案静态证据对照复盘"></div>
     <p><a href="manager-replay.html">打开完整三案教学回放 ↗</a></p>
   </section>
 

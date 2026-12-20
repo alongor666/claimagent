@@ -14,6 +14,18 @@ async function submitAction(page, id) {
   assert.equal((await receipt).status(), 200, `${id} 应成功`);
 }
 
+async function openComposer(page) {
+  const direct = button(page, "发消息");
+  if (await direct.isVisible().catch(() => false)) {
+    await direct.click();
+    return direct;
+  }
+  const more = button(page, "更多");
+  await more.click();
+  await button(page.getByRole("dialog", { name: "更多功能" }), "发消息").click();
+  return more;
+}
+
 async function withCase(browser, verify) {
   const app = await fixture({ liveStage: true, singleCaseRehearsal: true });
   const pages = [];
@@ -32,7 +44,10 @@ async function withCase(browser, verify) {
     await submitAction(customer, "contacted");
     await submitAction(staff, "groupCreated");
     await submitAction(customer, "joined");
-    await Promise.all(pages.map(page => button(page, "发消息").waitFor()));
+    await Promise.all([
+      button(customer, "发消息").waitFor(),
+      button(staff, "更多").waitFor(),
+    ]);
     const roomId = new URL(customer.url()).searchParams.get("case");
     assert.ok(roomId);
     assert.equal(new URL(staff.url()).searchParams.get("case"), roomId);
@@ -79,7 +94,7 @@ async function interruptSend(sender, roomId, { commit }) {
       assert.equal(snapshot.roomId, roomId);
       assert.equal(new URL(sender.url()).searchParams.get("case"), roomId);
       assert.equal(requests.length, previousAttempts, "同案恢复应先查回执，不能自动重发");
-      await button(sender, "发消息").click();
+      await openComposer(sender);
       return snapshot;
     },
     waitForSend() {
@@ -145,7 +160,7 @@ async function customerRecoversCommitted({ customer, staff, roomId }) {
 
 async function staffRetainsUnsent({ customer, staff, roomId }) {
   const body = "合成核验：下一步我会核对查勘安排，并在群里反馈进度。";
-  await button(staff, "发消息").click();
+  await openComposer(staff);
   const dialog = staff.locator("dialog");
   const originalOption = dialog.getByRole("button", { name: /^\d+\. 我已接手/ });
   const editedOption = dialog.getByRole("button", { name: /^\d+\. 我会先核对材料/ });
@@ -170,8 +185,8 @@ async function staffRetainsUnsent({ customer, staff, roomId }) {
 
   await staff.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  assert.equal(await button(staff, "发消息").evaluate(node => node === document.activeElement), true);
-  await button(staff, "发消息").click();
+  assert.equal(await button(staff, "更多").evaluate(node => node === document.activeElement), true);
+  await openComposer(staff);
   await originalOption.click();
   assert.equal(await originalOption.getAttribute("aria-pressed"), "true");
   assert.equal(await dialog.getByText("✅ 已发送", { exact: true }).isVisible(), false, "新草稿不得沿用上次成功提示");
@@ -236,7 +251,7 @@ async function staffRetainsUnsent({ customer, staff, roomId }) {
   await button(customer, "转人工").click();
   await button(customer, "确认请求理赔管家").click();
   await submitAction(staff, "humanClaim");
-  await button(staff, "发消息").click();
+  await openComposer(staff);
   await editedOption.click();
   const firstResponse = staff.waitForResponse(response => response.url().endsWith("/actions") &&
     response.request().method() === "POST" && response.request().postDataJSON().action === "humanReply");

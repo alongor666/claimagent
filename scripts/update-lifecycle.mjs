@@ -320,6 +320,23 @@ export function inlineLocalStylesheets(html, baseDir) {
   );
 }
 
+export function inlineLocalScripts(html, baseDir) {
+  if (!baseDir) return html;
+  const resolvedBase = path.resolve(baseDir);
+  return html.replace(
+    /<script\s+type="module"\s+src="([^"]+)"\s*><\/script>/gi,
+    (match, src) => {
+      if (/^(https?:)?\/\//i.test(src) || src.startsWith("data:")) return match;
+      const target = path.resolve(resolvedBase, src);
+      if (!target.startsWith(path.resolve(ROOT) + path.sep) || !fs.existsSync(target)) return match;
+      const js = fs.readFileSync(target, "utf-8").replace(/<\/script/gi, "<\\/script");
+      // 仅内联无外部相对 import 的自包含脚本，避免离线 file:// 触发 CORS
+      if (/\bimport\s+[\s\S]*?\bfrom\s+["'](?:\.|\/)/.test(js)) return match;
+      return `<script type="module" data-inlined-src="${src}">\n${js}\n</script>`;
+    },
+  );
+}
+
 export function syncStatusFromLifecycle(status, lifecycleData) {
   if (!status || typeof status !== "object") throw new Error("status 快照无效");
   if (!lifecycleData || typeof lifecycleData !== "object") throw new Error("lifecycle 快照无效");
@@ -361,8 +378,11 @@ export function renderStandaloneHtml({ templateHtml, manifest, data, baseDir = p
   }
   const safeJson = escapeJsonForHtml({ manifest, data });
   const payload = `<script id="lifecycle-bootstrap" type="application/json">${safeJson}</script>`;
-  return inlineLocalStylesheets(
-    markOfflineBundle(stripPortalLoader(templateHtml.replace(BOOTSTRAP_SLOT, () => payload))),
+  return inlineLocalScripts(
+    inlineLocalStylesheets(
+      markOfflineBundle(stripPortalLoader(templateHtml.replace(BOOTSTRAP_SLOT, () => payload))),
+      baseDir,
+    ),
     baseDir,
   );
 }
