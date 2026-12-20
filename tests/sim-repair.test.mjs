@@ -42,6 +42,21 @@ test("合成网点交接逐步生成同案回执，凭证核验、发送与客�
   expect(repair.view().history).toEqual(history);
 });
 
+test("返修争议暂停完工通知，原凭证保留到质量复核", () => {
+  const repair = createRepair();
+  for (const id of ["choose", "appointment", "pickup", "start", "progress", "complete", "proof"]) completeStep(repair, id);
+  repair.act("rework");
+  expect(repair.view().blocked).toContain("暂停完工通知");
+  completeStep(repair, "review-quality");
+  const pending = repair.view();
+  repair.act("notify");
+  repair.act("verify");
+  expect(repair.view()).toEqual(pending);
+  completeStep(repair, "resolve-quality");
+  expect(progression(repair)).toMatchObject({ 质量复核: "模拟复查完成 · 无需改派", 合成维修凭证: "SHOP-SIM-02-PROOF" });
+  completeStep(repair, "verify");
+});
+
 test("跨案、越序和重复回传均保留原办理进度", () => {
   const repair = createRepair();
   const initial = repair.view();

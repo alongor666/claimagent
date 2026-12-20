@@ -22,6 +22,7 @@ export function createRepair() {
   let cursor = 0;
   let issue = null;
   let proofId = "";
+  let qualityReview = "";
   const receipts = [];
   const history = [];
 
@@ -40,7 +41,11 @@ export function createRepair() {
     const current = steps[cursor];
     const lastShopReceipt = receipts.findLast(({ source }) => source === "SHOP");
     let actions = [];
-    if (issue) {
+    if (issue?.quality) {
+      actions = [primary("review-quality", "顾问登记返修并请求质量复核")];
+    } else if (issue?.reviewing) {
+      actions = [primary("resolve-quality", "模拟质量岗复查并获客户确认无需返修")];
+    } else if (issue) {
       actions = issue.phone
         ? [primary("phone", "切回顾问模拟电话登记"), ...(lastShopReceipt
           ? [secondary("stale", "尝试重放旧网点回执")] : [])]
@@ -53,7 +58,10 @@ export function createRepair() {
       ];
     } else if (current) {
       actions = [primary(current.id, currentLabel(current)), risk("cross-case", "模拟跨案访问")];
-      if (current.id === "verify") actions.push(risk("wrong-proof", "模拟核验错案凭证"));
+      if (current.id === "verify") {
+        actions.push(risk("wrong-proof", "模拟核验错案凭证"));
+        if (!qualityReview) actions.push(risk("rework", "模拟客户反馈维修质量问题"));
+      }
       if (channel === "shop") {
         actions.push(risk("revoke", "模拟撤销网点授权"), risk("disable", "模拟停用网点接入"));
         if (lastShopReceipt) actions.push(secondary("repeat", "重放最近网点回执"));
@@ -62,7 +70,8 @@ export function createRepair() {
 
     return {
       title: !channel ? "客户自主选店" : current?.title ?? "合成交接完成",
-      detail: history.at(-1) ?? "合成案件已完成定损核准。客户选择维修机构后，才开始登记预约。",
+      detail: issue ? "办理进度已保留，当前步骤尚未推进。" :
+        history.at(-1) ?? "合成案件已完成定损核准。客户自主选店，不影响赔付。选店后才开始登记预约。",
       blocked: issue?.reason ?? "",
       next: actions[0]?.label ?? "在回执记录中核对客户选店、凭证核验和客户通知。",
       facts: [
@@ -70,6 +79,7 @@ export function createRepair() {
         ["维修机构", provider],
         ["交接方式", channel === "shop" ? "合成网点回传" : channel === "phone" ? "顾问模拟电话" : "待选择"],
         ["合成维修凭证", proofId || "待交接"],
+        ...(qualityReview ? [["质量复核", qualityReview]] : []),
         ["客户通知", !current ? "客户已核对合成收件" : current.id === "delivered" ? "顾问已发送，待客户核对" : "待顾问核验及发送"],
       ],
       actions,
@@ -96,6 +106,21 @@ export function createRepair() {
         return;
       case "wrong-proof":
         block(`凭证归属其他案件，核验已拒绝。请核对本案凭证 ${proofId}。`);
+        return;
+      case "rework":
+        qualityReview = "暂缓核验 · 等待登记";
+        block("客户提出返修。原凭证已保留，暂停完工通知，不能自动改派或承诺赔付。");
+        issue.quality = true;
+        return;
+      case "review-quality":
+        record("rework", "ADVISOR", "顾问登记客户返修申请，原维修凭证保留待查");
+        qualityReview = "待人工复核 · 未改派";
+        issue = { reason: "等待质量岗复核。真实返修制度与改派权限待确认。", reviewing: true };
+        return;
+      case "resolve-quality":
+        record("quality", "REVIEWER", "模拟质量岗复查与客户确认，问题已排除，无需改派");
+        qualityReview = "模拟复查完成 · 无需改派";
+        issue = null;
         return;
       case "revoke":
         block("网点授权已撤销，旧网点回执重放和后续回传均被拒绝。已接收回执保留供顾问核对。", true);

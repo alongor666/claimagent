@@ -46,7 +46,8 @@ async function withCase(browser, verify) {
     await submitAction(customer, "joined");
     await Promise.all([
       button(customer, "发消息").waitFor(),
-      button(staff, "更多").waitFor(),
+      // 更多入口在接待阶段就存在，等员工端实际收到入群快照再打开菜单。
+      staff.locator(".bar-title").filter({ hasText: "专属理赔群" }).waitFor(),
     ]);
     const roomId = new URL(customer.url()).searchParams.get("case");
     assert.ok(roomId);
@@ -86,7 +87,13 @@ async function interruptSend(sender, roomId, { commit }) {
     throttle: () => { throttleNextSend = true; },
     async reload() {
       const previousAttempts = requests.length;
-      connected = true;
+      // 保持旧文档断网，防止它在刷新提交前抢先核销待确认稿件。
+      const reconnect = frame => {
+        if (frame !== sender.mainFrame()) return;
+        connected = true;
+        sender.off("framenavigated", reconnect);
+      };
+      sender.on("framenavigated", reconnect);
       const fresh = sender.waitForResponse(response => isSnapshot(new URL(response.url())) &&
         response.request().method() === "GET" && response.ok());
       await sender.reload();
