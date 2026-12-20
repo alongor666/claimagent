@@ -24,7 +24,7 @@ export function workOrders(state, check, addNote, button, selected, reportImprov
   const rows = state.workOrders ?? [];
   const active = rows.filter(row => row.status === "active");
   panel.append(el("h3", "", state.caseId + " · " + state.title),
-    el("p", "", "理赔顾问和数字客服共用同一份案件记录。数字客服按演练规则生成督办，岗位负责处理和反馈。"),
+    el("p", "", "专属理赔管家和数字客服共用同一份案件记录。数字客服按演练规则生成督办，岗位负责处理和反馈。"),
     el("p", "muted", "合成时钟已额外推进 " + (state.workHours ?? 0) +
       " 小时。沿用演练三级督办线。各节点正式服务时限、值守和升级接收人待确认。"));
   const actions = el("div", "action-grid");
@@ -81,7 +81,7 @@ export function workOrders(state, check, addNote, button, selected, reportImprov
   if (runMaterialAction && materials) {
     const section = el("section", "material-demands");
     section.append(el("h3", "", "本案材料诉求核验"),
-      el("p", "muted", "仅限同批次同案理赔顾问凭核验回执逐条办结或凭新证据重开；当前可用未消费核验凭证 " +
+      el("p", "muted", "仅限同批次同案专属理赔管家凭核验回执逐条办结或凭新证据重开；当前可用未消费核验凭证 " +
         materials.credentials.length + " 项。"));
     const checkRow = el("div", "action-grid");
     const count = el("select");
