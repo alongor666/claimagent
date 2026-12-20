@@ -128,4 +128,18 @@ dialog.director-console input[type="checkbox"] {
 .director-fuse--L3 { background: #1D1D1F; color: #FFFFFF; }
 .director-slider { width: 100%; accent-color: var(--ca-accent-adjuster, #0071E3); }
 .director-probe-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.director-probe-links { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; }
+.director-probe-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ca-line-strong, rgba(0, 0, 0, 0.16));
+  background: var(--ca-bg-surface, #FFFFFF);
+  color: var(--ca-accent-adjuster, #0071E3);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.director-probe-link:hover { border-color: var(--ca-accent-adjuster, #0071E3); }
 .director-muted { margin: 0; color: var(--ca-ink-secondary, #6E6E73); font-size: 12px; }

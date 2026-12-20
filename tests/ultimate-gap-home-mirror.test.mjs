@@ -118,6 +118,7 @@ function createFakeNode(tagName, attrs = {}) {
     },
     removeAttribute(name) {
       this.attributes.delete(name);
+      if (name === "href") this.href = "";
     },
     addEventListener(type, fn) {
       if (!this.listeners.has(type)) this.listeners.set(type, new Set());
@@ -158,11 +159,12 @@ function matchesSimpleSelector(node, selector) {
     const cls = selector.slice(1);
     return node.className.split(/\s+/).includes(cls) || node.classList.contains(cls);
   }
-  const dataAttr = /^\[data-([a-z0-9-]+)(?:="([^"]*)")?\]$/i.exec(selector);
+  const dataAttr = /^([a-z0-9-]+)?\[data-([a-z0-9-]+)(?:="([^"]*)")?\]$/i.exec(selector);
   if (dataAttr) {
-    const key = dataAttr[1].replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+    if (dataAttr[1] && node.tagName.toLowerCase() !== dataAttr[1].toLowerCase()) return false;
+    const key = dataAttr[2].replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
     if (!(key in node.dataset)) return false;
-    return dataAttr[2] === undefined ? true : node.dataset[key] === dataAttr[2];
+    return dataAttr[3] === undefined ? true : node.dataset[key] === dataAttr[3];
   }
   return node.tagName.toLowerCase() === selector.toLowerCase();
 }
@@ -197,6 +199,26 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
   const simCard = createFakeNode("a", { id: "simulation" });
   const simLabel = createFakeNode("b");
   simCard.append(simLabel);
+
+  const singleDeskLink = createFakeNode("a", { hidden: true, dataset: { singlePath: "v3.html" } });
+  const singleStageLink = createFakeNode("a", { hidden: true, dataset: { singlePath: "v4-live-stage.html?pack=02" } });
+  const singleOffline = createFakeNode("span", { hidden: false, dataset: { singleOffline: "" } });
+  const singleBadge = createFakeNode("span", { dataset: { singleOnlineBadge: "" } });
+  const v5HeroLink = createFakeNode("a", { hidden: true, href: "v5-show.html", dataset: { v5Link: "" } });
+  const v5CardLink = createFakeNode("a", { hidden: true, href: "v5-show.html", dataset: { v5Link: "" } });
+  const v5Unavailable = createFakeNode("span", { hidden: false, dataset: { v5Unavailable: "" } });
+  const claimagentNavLink = createFakeNode("a", { href: "../nav/", dataset: { claimagentPath: "nav/" } });
+
+  const allNodes = [
+    singleDeskLink,
+    singleStageLink,
+    singleOffline,
+    singleBadge,
+    v5HeroLink,
+    v5CardLink,
+    v5Unavailable,
+    claimagentNavLink,
+  ];
 
   const elementsBySelector = {
     "#simulation": simCard,
@@ -236,7 +258,7 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
     },
     document: {
       querySelector: sel => elementsBySelector[sel] ?? null,
-      querySelectorAll: () => [],
+      querySelectorAll: sel => allNodes.filter(n => matchesSimpleSelector(n, sel)),
     },
     fetch: fetchMock,
   };
@@ -253,6 +275,14 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
     seatCard,
     managerCard,
     mirrorCard,
+    singleDeskLink,
+    singleStageLink,
+    singleOffline,
+    singleBadge,
+    v5HeroLink,
+    v5CardLink,
+    v5Unavailable,
+    claimagentNavLink,
   };
 }
 
@@ -346,6 +376,67 @@ describe("W1 · 首页角色预探测 P0 修复与单案服健康探测路径", 
       },
     });
     expect(fallbackMount.statusPill.textContent).toContain("单案服按需启停");
+  });
+
+  it("8791 在线/离线与 HTML 响应控显单案直达链接，/demos/chat-v4-single/ 正确改写兄弟路径，且 view=scope 控显 V5 链接", async () => {
+    const onlineSub = await runHomeJs({
+      href: "https://demo.invalid/demos/claimagent/chat/index.html",
+      routes: {
+        "api/health": { status: 200, body: { ok: true } },
+        "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true, service: "claimagent" } },
+        "api/v3/quality?view=scope": { status: 200, body: { packs: ["02"] } },
+      },
+    });
+    expect(onlineSub.singleDeskLink.hidden).toBe(false);
+    expect(onlineSub.singleDeskLink.getAttribute("href")).toBe("../../chat-v4-single/v3.html");
+    expect(onlineSub.singleStageLink.getAttribute("href")).toBe("../../chat-v4-single/v4-live-stage.html?pack=02");
+    expect(onlineSub.singleOffline.hidden).toBe(true);
+    expect(onlineSub.singleBadge.textContent).toContain("在线");
+    expect(onlineSub.v5HeroLink.hidden).toBe(false);
+    expect(onlineSub.v5CardLink.hidden).toBe(false);
+    expect(onlineSub.v5Unavailable.hidden).toBe(true);
+
+    const onlineStandalone = await runHomeJs({
+      href: "https://demo.invalid/demos/chat/index.html",
+      routes: {
+        "api/health": { status: 200, body: { ok: true } },
+        "../claimagent-v4-single/api/health": { status: 200, body: { ok: true, service: "claimagent" } },
+        "api/v3/quality?view=scope": { status: 403 },
+      },
+    });
+    expect(onlineStandalone.singleDeskLink.getAttribute("href")).toBe("../chat-v4-single/v3.html");
+    expect(onlineStandalone.claimagentNavLink.getAttribute("href")).toBe("../claimagent/nav/");
+    expect(onlineStandalone.v5HeroLink.hidden).toBe(true);
+    expect(onlineStandalone.v5CardLink.hidden).toBe(true);
+    expect(onlineStandalone.v5Unavailable.hidden).toBe(false);
+
+    const htmlSpoof = await runHomeJs({
+      href: "https://demo.invalid/demos/chat/index.html",
+      routes: {
+        "api/health": { status: 200, body: { ok: true } },
+        "../claimagent-v4-single/api/health": () => ({
+          ok: true,
+          status: 200,
+          headers: { get: name => (name.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null) },
+          json: async () => ({ ok: true }),
+        }),
+        "api/v3/quality?view=scope": { status: 403 },
+      },
+    });
+    expect(htmlSpoof.singleDeskLink.hidden).toBe(true);
+    expect(htmlSpoof.singleDeskLink.getAttribute("href")).toBe(null);
+    expect(htmlSpoof.singleOffline.hidden).toBe(false);
+
+    const singleMount = await runHomeJs({
+      href: "https://demo.invalid/demos/chat-v4-single/index.html",
+      routes: {
+        "api/health": { status: 200, body: { ok: true } },
+        "../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+      },
+    });
+    expect(singleMount.claimagentNavLink.getAttribute("href")).toBe("../claimagent/nav/");
+    expect(singleMount.singleDeskLink.getAttribute("href")).toBe("v3.html");
+    expect(singleMount.singleStageLink.getAttribute("href")).toBe("v4-live-stage.html?pack=02");
   });
 });
 
