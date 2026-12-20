@@ -23,6 +23,8 @@ export function createClaimOverlay(dialog, { background, fallbackFocus }) {
 
   function render(layer) {
     const head = el("header", "claim-overlay-head");
+    const grabber = el("span", "claim-overlay-grabber");
+    grabber.setAttribute("aria-hidden", "true");
     const heading = el("h2", "", layer.title);
     heading.id = headingId;
     heading.tabIndex = -1;
@@ -37,7 +39,7 @@ export function createClaimOverlay(dialog, { background, fallbackFocus }) {
     end.type = "button";
     end.onclick = close;
     controls.append(end);
-    head.append(heading, controls);
+    head.append(grabber, heading, controls);
     dialog.dataset.view = layer.view || "";
     dialog.replaceChildren(head, layer.content);
     dialog.scrollTop = layer.scroll ?? 0;
@@ -118,6 +120,15 @@ export function createClaimOverlay(dialog, { background, fallbackFocus }) {
       back();
     }
   });
+
+  // 栏内点击模糊遮罩关闭单层 Sheet（仅拦截当前栏内区域，绝不影响其它栏）。
+  const host = dialog.parentElement;
+  host?.addEventListener("pointerdown", event => {
+    if (!dialog.open || event.target === dialog || dialog.contains(event.target)) return;
+    if (!host.contains(event.target)) return;
+    event.preventDefault();
+    back();
+  }, true);
 
   return { open, close, back, replaceContent };
 }
