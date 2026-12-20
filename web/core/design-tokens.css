@@ -1,0 +1,69 @@
+/* ClaimAgent 全站统一 Apple 极简 Design System Tokens（ADR 0036） */
+:root {
+  color-scheme: light;
+  --ca-bg-canvas: #F5F5F7;
+  --ca-bg-surface: #FFFFFF;
+  --ca-bg-elevated: rgba(255, 255, 255, 0.88);
+  --ca-bg-subtle: #ECECF0;
+  --ca-bg-chip: #F2F2F7;
+
+  --ca-ink-primary: #1D1D1F;
+  --ca-ink-secondary: #6E6E73;
+  --ca-ink-tertiary: #86868B;
+
+  --ca-line: rgba(0, 0, 0, 0.08);
+  --ca-line-strong: rgba(0, 0, 0, 0.14);
+
+  --ca-accent-customer: #0A8754;
+  --ca-accent-customer-soft: #E9F6F0;
+  --ca-accent-adjuster: #0071E3;
+  --ca-accent-adjuster-soft: #EBF4FF;
+
+  --ca-warn: #B25000;
+  --ca-warn-soft: #FFF4E5;
+  --ca-danger: #D70015;
+  --ca-danger-soft: #FFEBEB;
+
+  --ca-radius-sm: 10px;
+  --ca-radius-card: 16px;
+  --ca-radius-sheet: 22px;
+  --ca-radius-pill: 999px;
+
+  --ca-shadow-card: 0 2px 12px rgba(0, 0, 0, 0.05);
+  --ca-shadow-sheet: 0 18px 48px rgba(0, 0, 0, 0.14);
+  --ca-shadow-pill: 0 6px 20px rgba(0, 0, 0, 0.08);
+
+  --ca-glass-blur: blur(22px) saturate(140%);
+  --ca-focus-ring: #0071E3;
+}
+
+/* 可选投影暗场皮肤（供 Stage 3 路演大屏复用） */
+.theme-dark {
+  color-scheme: dark;
+  --ca-bg-canvas: #0E1014;
+  --ca-bg-surface: #171A21;
+  --ca-bg-elevated: rgba(23, 26, 33, 0.9);
+  --ca-bg-subtle: #222630;
+  --ca-bg-chip: #262B36;
+
+  --ca-ink-primary: #F5F5F7;
+  --ca-ink-secondary: #A1A1A6;
+  --ca-ink-tertiary: #8E8E93;
+
+  --ca-line: rgba(255, 255, 255, 0.1);
+  --ca-line-strong: rgba(255, 255, 255, 0.18);
+
+  --ca-accent-customer: #30B97F;
+  --ca-accent-customer-soft: rgba(48, 185, 127, 0.16);
+  --ca-accent-adjuster: #3B9EFF;
+  --ca-accent-adjuster-soft: rgba(59, 158, 255, 0.16);
+
+  --ca-warn: #FFB340;
+  --ca-warn-soft: rgba(255, 179, 64, 0.16);
+  --ca-danger: #FF6961;
+  --ca-danger-soft: rgba(255, 105, 97, 0.16);
+
+  --ca-shadow-card: 0 4px 18px rgba(0, 0, 0, 0.35);
+  --ca-shadow-sheet: 0 22px 60px rgba(0, 0, 0, 0.55);
+  --ca-shadow-pill: 0 8px 26px rgba(0, 0, 0, 0.42);
+}

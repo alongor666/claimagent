@@ -272,8 +272,8 @@ export function deriveSingleCaseStepView({ role, awaitingReport = false, safetyC
     if (index === firstPendingIndex) {
       if (unexpectedHandover) {
         waitingReason = role === "adjuster"
-          ? "已提前触发人工接管，查勘/定损门禁已暂停：请先在下方执行「认领接手 → 发送首次有效回应」解锁流程（若需标准 26 步签收证据，请复位单案重跑）。"
-          : "已转入人工接管，等待理赔管家接手并回复后继续（若需标准 26 步签收证据，请联系主持人复位单案重跑）。";
+          ? "已提前触发人工接管：请先由理赔管家认领并回复客户；如需恢复标准 26 步单案签收流程，请复位单案重新开始。"
+          : "已提前触发人工接管，等待专属理赔管家认领并回复后继续；如需恢复标准 26 步单案签收流程，请联系主持人复位单案重新开始。";
         return {
           ...step,
           status: "waiting",

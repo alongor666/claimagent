@@ -17,6 +17,18 @@ const CATEGORY_LABEL = {
   repair_guidance: "维修办理指引",
 };
 
+const STYLE_OPTIONS = [
+  ["original", "原稿"],
+  ["warmer", "更温和"],
+  ["polish", "更专业"],
+  ["shorter", "精简"],
+];
+
+// 按钮级幂等 requestId 缓存（重试复用，成功或确定性 4xx 清除）。
+const pendingRequestIds = new Map();
+const rewriteCache = new Map();
+const selectedStyleByProposal = new Map();
+
 function node(tag, className, text) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -24,9 +36,22 @@ function node(tag, className, text) {
   return el;
 }
 
+function stableRequestId(key) {
+  let id = pendingRequestIds.get(key);
+  if (!id) {
+    id = crypto.randomUUID();
+    pendingRequestIds.set(key, id);
+  }
+  return id;
+}
+
+export function proposalCategoryLabel(category) {
+  return CATEGORY_LABEL[category] ?? category ?? "协同提案";
+}
+
 /**
- * 共享 L2 协同提案秒批条（ADR 0016 / 0017 / 0018）：
- * 零壳依赖，同时挂载到演练页 v3.html、生产企微侧边栏 wecom-sidebar.html 与桌面统筹台 workbench.html。
+ * 共享 L2 协同提案秒批条（ADR 0016 / 0017 / 0018 / 0036）：
+ * 支持 AI 三风格改写分段切换、驳回二次确认与按钮级幂等 requestId。
  */
 export function renderProposalBar(container, options) {
   const {
@@ -35,6 +60,7 @@ export function renderProposalBar(container, options) {
     allowSimulatedCallback = false,
     allowPrefill = false,
     onCopy,
+    onRewrite,
     busy: externalBusy = false,
     editing = false,
     onResolve,
@@ -58,15 +84,76 @@ export function renderProposalBar(container, options) {
   const head = node("div", "proposal-bar__head");
   head.append(
     node("span", "proposal-bar__badge", LEVEL_LABEL[proposal.hitlLevel] ?? "协同提案"),
-    node("span", "proposal-bar__category", CATEGORY_LABEL[proposal.category] ?? proposal.category),
+    node("span", "proposal-bar__category", proposalCategoryLabel(proposal.category)),
     proposal.status === "awaiting_callback"
       ? node("span", "proposal-bar__pending", "已回填 · 等待企微入群回调确认")
       : node("span", "proposal-bar__trace", "依据可溯源"),
   );
 
   const summary = node("p", "proposal-bar__summary", proposal.intentSummary);
-  const body = node("blockquote", "proposal-bar__body", proposal.suggestedBody);
-  card.append(head, summary, body);
+  let activeStyle = selectedStyleByProposal.get(proposal.id) || "original";
+  const getActiveText = () => {
+    if (activeStyle === "original") return proposal.suggestedBody;
+    return rewriteCache.get(`${proposal.id}:${activeStyle}`) || proposal.suggestedBody;
+  };
+  const body = node("blockquote", "proposal-bar__body", getActiveText());
+  card.append(head, summary);
+
+  let styleRow;
+  if (typeof onRewrite === "function" && proposal.status === "pending" && !editing) {
+    styleRow = node("div", "proposal-styles");
+    styleRow.setAttribute("role", "group");
+    styleRow.setAttribute("aria-label", "AI 改写风格");
+    for (const [styleKey, label] of STYLE_OPTIONS) {
+      const btn = node("button", "proposal-styles__btn", label);
+      btn.type = "button";
+      btn.dataset.rewriteStyle = styleKey;
+      btn.setAttribute("aria-pressed", String(activeStyle === styleKey));
+      btn.onclick = async () => {
+        if (busy) return;
+        const buttons = [...styleRow.querySelectorAll("button")];
+        if (styleKey === "original") {
+          activeStyle = "original";
+          selectedStyleByProposal.set(proposal.id, activeStyle);
+          buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === activeStyle)));
+          body.textContent = proposal.suggestedBody;
+          statusLine.textContent = "";
+          return;
+        }
+        const cacheKey = `${proposal.id}:${styleKey}`;
+        if (rewriteCache.has(cacheKey)) {
+          activeStyle = styleKey;
+          selectedStyleByProposal.set(proposal.id, activeStyle);
+          buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === activeStyle)));
+          body.textContent = rewriteCache.get(cacheKey);
+          statusLine.textContent = `已切换至「${label}」草稿`;
+          return;
+        }
+        buttons.forEach(b => { b.disabled = true; });
+        statusLine.textContent = `正在生成「${label}」改写…`;
+        try {
+          const rewritten = await onRewrite(proposal, styleKey);
+          if (typeof rewritten !== "string" || !rewritten.trim()) throw new Error("改写结果为空");
+          rewriteCache.set(cacheKey, rewritten.trim());
+          activeStyle = styleKey;
+          selectedStyleByProposal.set(proposal.id, activeStyle);
+          body.textContent = rewritten.trim();
+          statusLine.textContent = `已生成「${label}」改写，点击发送将记录为改写采纳`;
+        } catch (error) {
+          statusLine.textContent = error?.message || "改写失败，已保留当前草稿";
+        } finally {
+          buttons.forEach(b => {
+            b.disabled = false;
+            b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === activeStyle));
+          });
+        }
+      };
+      styleRow.append(btn);
+    }
+    card.append(styleRow);
+  }
+
+  card.append(body);
 
   if (proposal.guardrailVerdict && !proposal.guardrailVerdict.allowed) {
     card.append(node("p", "proposal-bar__warn", "出站门禁提示：" + proposal.guardrailVerdict.notes.join("；")));
@@ -100,16 +187,22 @@ export function renderProposalBar(container, options) {
   statusLine.setAttribute("role", "status");
 
   let busy = Boolean(externalBusy);
-  async function runAction(payload, triggerBtn) {
+  async function runAction(actionKey, payloadBuilder) {
     if (busy) return;
     busy = true;
     const allButtons = [...controls.querySelectorAll("button")];
     allButtons.forEach((b) => { b.disabled = true; });
     statusLine.textContent = "正在提交…";
+    const key = `${proposal.id}:${actionKey}`;
+    const requestId = stableRequestId(key);
     try {
-      await onResolve(proposal, payload);
+      await onResolve(proposal, payloadBuilder(requestId));
+      pendingRequestIds.delete(key);
     } catch (error) {
       const isStale = error?.code === "PROPOSAL_STALE" || error?.status === 409;
+      if (error?.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) {
+        pendingRequestIds.delete(key);
+      }
       const msg = isStale
         ? "客户已有新消息，该提案已过期，正在刷新最新建议。"
         : (error?.message || "提案提交失败，请重试");
@@ -123,13 +216,15 @@ export function renderProposalBar(container, options) {
   if (deliveryMode === "wecom_prefill" && proposal.status === "pending") {
     const prefillBtn = node("button", "proposal-btn proposal-btn--primary", "回填至企微输入框");
     prefillBtn.type = "button";
-    prefillBtn.onclick = () => runAction({ action: "prefill", requestId: crypto.randomUUID() }, prefillBtn);
+    prefillBtn.onclick = () => runAction("prefill", requestId => ({ action: "prefill", requestId }));
     controls.append(prefillBtn);
   } else if (proposal.status === "awaiting_callback") {
     if (allowSimulatedCallback) {
       const confirmBtn = node("button", "proposal-btn proposal-btn--primary", "确认演练回执");
       confirmBtn.type = "button";
-      confirmBtn.onclick = () => runAction({ action: "confirm_callback", externalMessageId: crypto.randomUUID(), requestId: crypto.randomUUID() }, confirmBtn);
+      confirmBtn.onclick = () => runAction("confirm_callback", requestId => ({
+        action: "confirm_callback", externalMessageId: requestId, requestId,
+      }));
       controls.append(confirmBtn);
     } else {
       controls.append(node("small", "proposal-bar__pending", "已回填至企微输入框，等待企业微信入群回调确认后自动落库"));
@@ -138,20 +233,26 @@ export function renderProposalBar(container, options) {
     const approveBtn = node("button", "proposal-btn proposal-btn--primary", "一键发送并执行");
     approveBtn.type = "button";
     approveBtn.dataset.proposalAction = "approve";
-    approveBtn.onclick = () => runAction({ action: "approve", requestId: crypto.randomUUID() }, approveBtn);
+    approveBtn.onclick = () => {
+      if (activeStyle !== "original" && rewriteCache.has(`${proposal.id}:${activeStyle}`)) {
+        const editedBody = getActiveText();
+        return runAction(`edit_send:${activeStyle}`, requestId => ({ action: "edit_send", editedBody, requestId }));
+      }
+      return runAction("approve", requestId => ({ action: "approve", requestId }));
+    };
     controls.append(approveBtn);
   }
 
   if (allowPrefill && deliveryMode === "direct" && proposal.status === "pending") {
     const prefill = node("button", "proposal-btn proposal-btn--secondary", "回填并等待回执");
     prefill.type = "button";
-    prefill.onclick = () => runAction({ action: "prefill", requestId: crypto.randomUUID() }, prefill);
+    prefill.onclick = () => runAction("prefill", requestId => ({ action: "prefill", requestId }));
     controls.append(prefill);
   }
   if (typeof onCopy === "function") {
     const copy = node("button", "proposal-btn proposal-btn--quiet", "复制建议");
     copy.type = "button";
-    copy.onclick = () => onCopy(proposal.suggestedBody);
+    copy.onclick = () => onCopy(getActiveText());
     controls.append(copy);
   }
 
@@ -165,14 +266,33 @@ export function renderProposalBar(container, options) {
     const editBtn = node("button", "proposal-btn proposal-btn--secondary", "载入微调");
     editBtn.type = "button";
     editBtn.dataset.proposalAction = "edit";
-    editBtn.onclick = () => onEditLoad(proposal);
+    editBtn.onclick = () => onEditLoad({ ...proposal, suggestedBody: getActiveText() });
     controls.append(editBtn);
   }
 
   const rejectBtn = node("button", "proposal-btn proposal-btn--quiet", "驳回");
   rejectBtn.type = "button";
   rejectBtn.dataset.proposalAction = "reject";
-  rejectBtn.onclick = () => runAction({ action: "reject", rejectReason: "policy_mismatch", requestId: crypto.randomUUID() }, rejectBtn);
+  let confirmTimer;
+  const resetReject = () => {
+    clearTimeout(confirmTimer);
+    confirmTimer = undefined;
+    delete rejectBtn.dataset.confirmReject;
+    rejectBtn.textContent = "驳回";
+  };
+  rejectBtn.addEventListener("blur", resetReject);
+  rejectBtn.onclick = () => {
+    if (rejectBtn.dataset.confirmReject !== "1") {
+      rejectBtn.dataset.confirmReject = "1";
+      rejectBtn.textContent = "确认驳回";
+      statusLine.textContent = "再次点击确认驳回此提案";
+      clearTimeout(confirmTimer);
+      confirmTimer = setTimeout(resetReject, 4000);
+      return;
+    }
+    resetReject();
+    void runAction("reject", requestId => ({ action: "reject", rejectReason: "policy_mismatch", requestId }));
+  };
   controls.append(rejectBtn);
 
   if (busy) {
