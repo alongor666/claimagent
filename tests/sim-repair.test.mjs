@@ -28,7 +28,7 @@ test("合成网点交接逐步生成同案回执，凭证核验、发送与客�
   completeStep(repair, "delivered");
   const { title, actions, blocked, history } = repair.view();
   expect(title).toBe("合成交接完成");
-  expect(actions).toEqual([]);
+  expect(actions).toEqual([{ id: "inspect-handoff", label: "按角色核对合成交接", kind: "secondary" }]);
   expect(blocked).toBe("");
   expect(progression(repair).客户通知).toBe("客户已核对合成收件");
   const completed = history.filter(entry => entry.includes("，回执 "));
@@ -93,6 +93,15 @@ test.each([["revoke", "授权已撤销"], ["disable", "接入已停用"]])(
     const stopped = repair.view();
     repair.act("progress");
     expect(repair.view()).toEqual(stopped);
+    repair.act("inspect-handoff");
+    repair.act("view-shop");
+    expect(repair.view().blocked).toContain(message);
+    expect(repair.view().facts).toEqual([]);
+    expect(repair.view().history).toEqual([]);
+    repair.act("view-advisor");
+    expect(progression(repair).接车交接).toBe("SHOP-SIM-02-PICKUP");
+    repair.act("back-to-repair");
+    expect(repair.view()).toEqual(stopped);
     completeStep(repair, "phone");
     expect(progression(repair).交接方式).toBe("顾问模拟电话");
     expect(repair.view().title).toBe("维修进展");
@@ -108,9 +117,60 @@ test("客户选择独立维修机构时由顾问接续，两个实例的记录�
   const second = createRepair();
   repair.act("independent");
   expect(progression(repair)).toMatchObject({ 维修机构: "客户自选机构（合成）", 交接方式: "顾问模拟电话" });
-  expect(repair.view().actions.map(({ id }) => id)).toEqual(["appointment", "cross-case"]);
+  expect(repair.view().actions.map(({ id }) => id)).toEqual(["appointment", "cross-case", "inspect-handoff"]);
   completeStep(repair, "appointment");
   expect(repair.view().history.at(-1)).toContain("PHONE-SIM-02-APPOINTMENT");
   expect(second.view().history).toEqual([]);
   expect(second.view().title).toBe("客户自主选店");
+});
+
+test("同案逐席核对获准回执，观察只读，客户收件与顾问发送分开", () => {
+  const repair = createRepair();
+  for (const id of ["choose", "appointment", "pickup", "start", "progress", "complete", "proof"]) completeStep(repair, id);
+  const before = repair.view();
+  repair.act("inspect-handoff");
+  const observed = progression(repair);
+  expect(observed).toMatchObject({
+    合成场次: "BATCH-SIM-REPAIR-01", 合成案号: "SIM-02", 权限: "只读核对", 维修完工: "SHOP-SIM-02-COMPLETE",
+  });
+  expect(observed).not.toHaveProperty("维修凭证交接");
+  repair.act("observer-write");
+  expect(repair.view().blocked).toContain("只有读取权限");
+  repair.act("notify");
+  expect(progression(repair)).toEqual(observed);
+  repair.act("resume-projection");
+  repair.act("view-shop");
+  expect(progression(repair)).toMatchObject({
+    合成场次: "BATCH-SIM-REPAIR-01", 合成案号: "SIM-02", 维修凭证交接: "SHOP-SIM-02-PROOF",
+  });
+  expect(progression(repair)).not.toHaveProperty("客户确认开修");
+  for (const negative of ["read-other-batch", "read-other-shop"]) {
+    repair.act(negative);
+    expect(repair.view().blocked).toMatch(/不匹配/);
+    expect(repair.view().facts).toEqual([]);
+    expect(repair.view().history).toEqual([]);
+    repair.act("resume-projection");
+  }
+  repair.act("view-advisor");
+  expect(progression(repair).维修凭证交接).toBe("SHOP-SIM-02-PROOF");
+  expect(progression(repair)).not.toHaveProperty("顾问核验凭证");
+  repair.act("view-customer");
+  expect(progression(repair)).toMatchObject({ 合成案号: "SIM-02", 客户选店: "CUSTOMER-SIM-02-SELECTION" });
+  expect(progression(repair)).not.toHaveProperty("维修凭证交接");
+  expect(progression(repair)).not.toHaveProperty("客户通知");
+  repair.act("back-to-repair");
+  expect(repair.view()).toEqual(before);
+  completeStep(repair, "verify");
+  completeStep(repair, "notify");
+  repair.act("inspect-handoff");
+  expect(progression(repair)).toMatchObject({
+    顾问核验凭证: "ADVISOR-SIM-02-VERIFY", 客户通知: "ADVISOR-SIM-02-NOTIFY",
+  });
+  repair.act("view-customer");
+  expect(progression(repair).客户通知).toBe("ADVISOR-SIM-02-NOTIFY");
+  expect(progression(repair)).not.toHaveProperty("客户收件核对");
+  repair.act("back-to-repair");
+  completeStep(repair, "delivered");
+  repair.act("inspect-handoff");
+  expect(progression(repair).客户收件核对).toBe("CUSTOMER-SIM-02-DELIVERED");
 });
