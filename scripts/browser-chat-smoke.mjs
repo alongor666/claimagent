@@ -49,6 +49,33 @@ try {
   const stagePage = await stageCtx.newPage();
   const stageErrors = [];
   stagePage.on("pageerror", (e) => stageErrors.push(e.message));
+  // 从两个实际挂载进入，受阻时不能丢进度或把待回查显示为办完。
+  for (const root of ["/demos/chat/", "/chat/"]) {
+    await stagePage.goto(origin + root);
+    await stagePage.locator("#open-simulator").click();
+    const panel = stagePage.locator("#simulator");
+    const tabs = panel.locator(".sim-switch button");
+    for (let i = 0; i < 4; i++) {
+      await tabs.nth(i).click();
+      await panel.locator('[data-kind="risk"]').first().click();
+      assert.ok(await panel.locator("#sim-block").isVisible());
+      assert.ok((await panel.locator("#sim-next").innerText()).trim());
+      const reason = await panel.locator("#sim-block").innerText();
+      await tabs.nth((i + 1) % 4).click();
+      await tabs.nth(i).click();
+      await panel.locator("#sim-block").waitFor({ state: "visible" });
+      assert.equal(await panel.locator("#sim-block").innerText(), reason);
+      const advance = panel.locator('[data-kind="primary"]');
+      for (let count = 0; count < 20 && await advance.count(); count++) await advance.first().click();
+      assert.equal(await tabs.nth(i).getAttribute("data-status"), "已完成");
+      assert.ok(await panel.locator("li").count() > 1);
+      await panel.locator("#sim-reset").click();
+      await panel.getByText("尚无操作", { exact: true }).waitFor();
+    }
+    await stagePage.keyboard.press("Escape");
+    assert.ok(await panel.isHidden());
+  }
+  console.log("二期四个合成场景双挂载：阻断提示、切换保持、恢复、完成与重置通过");
   await stagePage.goto(chatOrigin);
   await stagePage.locator('[data-launch-scenario="C-DAY-001"]').click();
   await stagePage.waitForURL(/view=stage/);

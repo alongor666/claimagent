@@ -71,6 +71,9 @@ describe("独立正式构件", () => {
     ["测试缺失身份", "ports.identity = undefined;", "正式身份端口缺失或不完整"],
     ["测试缺失消息", "ports.messaging = undefined;", "正式消息端口缺失或不完整"],
     ["测试缺失核心", "ports.coreClaim = undefined;", "正式理赔核心端口缺失或不完整"],
+    ["身份只能登录不能核验案件", "delete ports.identity.canAccessCase;", "正式身份端口缺失或不完整"],
+    ["消息只有模式无发送方法", "delete ports.messaging.sendOutbound;", "正式消息端口缺失或不完整"],
+    ["核心不能读取案件", "delete ports.coreClaim.getCaseState;", "正式理赔核心端口缺失或不完整"],
     ["测试缺少核心方法", "delete ports.coreClaim.executeAction;", "正式理赔核心端口缺失或不完整"],
     ["测试空身份对象", "ports.identity = {};", "正式身份端口缺失或不完整"],
     ["测试无效消息模式", "ports.messaging.deliveryMode = 'invalid';", "正式消息端口缺失或不完整"],
@@ -105,6 +108,17 @@ describe("独立正式构件", () => {
           const healthy = await fetch(base + "/healthz");
           assert.equal(healthy.status, 200);
           assert.deepEqual(await healthy.json(), { ok: true, environment: "prod" });
+          for (const prefix of ["", "/demos/chat", "/demos/claimagent/chat"]) {
+            for (const [method, path] of [
+              ["GET", "/api/v3/rooms"], ["POST", "/api/v3/rooms/example/session"],
+              ["GET", "/api/journeys/example"], ["POST", "/api/journeys/example/actions"],
+              ["POST", "/api/journeys/example/proposals/example/resolve"],
+            ]) {
+              const denied = await fetch(base + prefix + path, { method, redirect: "manual" });
+              assert.equal(denied.status, 404, method + " " + prefix + path);
+              assert.equal(await denied.text(), "");
+            }
+          }
           for (const route of ["/", "/plan", "/data/seed.json", "/demos/chat/v3.html",
               "/demos/claimagent/chat/v3.html", "/demos/chat/api/journeys",
               "/demos/claimagent/chat/api/journeys", "/demos/chat/v4-show.html",

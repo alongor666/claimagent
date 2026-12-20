@@ -100,7 +100,9 @@ try {
   await propose.locator('[data-script-action="propose"]').click();
   await proposer.locator("#script-versions").getByText(example.wording, { exact: true }).waitFor();
   const first = (await caseFor("business")).versions[0].id;
-  assert.equal((await caseFor("proposer")).suggestion, null);
+  const pending = await caseFor("proposer");
+  assert.equal(pending.suggestion, null);
+  await tool("proposer", payload("adopt", pending.revision, first), { status: 409 });
   await tool("publisher", payload("publish", (await caseFor("publisher")).revision, first), { status: 409 });
 
   const press = async (page, version, action) => {
@@ -135,9 +137,14 @@ try {
   assert.equal(race.filter(result => result.error).length, 1);
   await tool("publisher", payload("withdraw", competingRevision, first), { status: 409 });
   await tool("publisher", payload("withdraw", await current("publisher"), second));
-  assert.equal((await caseFor("proposer")).suggestion, null);
+  const withdrawn = await caseFor("proposer");
+  assert.equal(withdrawn.suggestion, null);
+  assert.equal(withdrawn.versions.find(item => item.id === second).status, "已撤回");
+  await tool("proposer", payload("adopt", withdrawn.revision, second), { status: 409 });
   await tool("publisher", payload("restore", await current("publisher"), first));
-  assert.equal((await caseFor("proposer")).suggestion.version, first);
+  const restored = await caseFor("proposer");
+  assert.equal(restored.suggestion.version, first);
+  await tool("proposer", payload("adopt", restored.revision, second), { status: 409 });
   await tool("publisher", payload("restore", await current("publisher"), second), { status: 409 });
 
   const adopt = payload("adopt", await current("proposer"), first);
