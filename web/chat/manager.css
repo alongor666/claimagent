@@ -61,32 +61,66 @@ dd { margin:0 0 10px; color:var(--quiet); }
 
 .manager-workspace {
   color-scheme: light;
-  --ink: #24364d;
-  --quiet: #4e6278;
-  --sea: #315e82;
-  --line: #bccddd;
-  background: radial-gradient(ellipse at top right, #e7edf7, transparent 62%), #f0f5f7;
+  --ink: var(--ca-ink-primary, #1D1D1F);
+  --quiet: var(--ca-ink-secondary, #6E6E73);
+  --sea: var(--ca-accent-adjuster, #0071E3);
+  --line: var(--ca-line, rgba(0, 0, 0, 0.08));
+  background: var(--ca-bg-canvas, #F5F5F7);
 }
-.manager-workspace main { width: min(1560px, calc(100% - 36px)); padding: 14px 0 86px; }
+.manager-workspace main { width: min(1320px, calc(100% - 36px)); padding: 16px 0 88px; }
 .manager-workspace header { padding-block: 12px; }
 .manager-workspace h2 { font-size: var(--ca-title); }
 .manager-workspace #detail summary { font-size: var(--ca-label); font-weight: var(--ca-semibold); }
 .manager-workspace :is(#observed, footer) { font-size: var(--ca-meta); }
-.manager-workspace .tag { margin-block: 10px; }
+.manager-workspace .tag { margin-block: 10px; background: var(--ca-bg-chip, #F2F2F7); color: var(--ca-ink-secondary, #6E6E73); border-color: var(--line); }
 .manager-workspace .panel,
 .manager-workspace #live .measures article {
-  background: rgb(255 255 255 / 76%);
+  background: var(--ca-bg-surface, #FFFFFF);
   border-color: var(--line);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 9px 24px rgb(35 63 89 / 7%);
+  box-shadow: var(--ca-shadow-card, 0 2px 12px rgba(0, 0, 0, 0.05));
 }
-.manager-workspace .panel { border-radius: 12px; }
+.manager-workspace .panel { border-radius: var(--ca-radius-card, 16px); }
 .manager-workspace :is(button, blockquote, #improvement-panel select, .script-field :is(input, select)) {
-  background: #f1f6fb;
+  background: var(--ca-bg-chip, #F2F2F7);
+  color: var(--ink);
+  border-color: var(--ca-line-strong, rgba(0, 0, 0, 0.12));
 }
-.manager-workspace button:is(:hover, [aria-pressed="true"]) { background: #dbe8f5; }
+.manager-workspace button:is(:hover, [aria-pressed="true"]) {
+  background: var(--ca-accent-adjuster-soft, #EBF4FF);
+  border-color: var(--ca-accent-adjuster, #0071E3);
+}
+.manager-workspace .manager-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-top: 10px;
+  border-radius: 12px;
+  background: var(--ca-bg-subtle, #ECECF0);
+}
+.manager-workspace .manager-tabs button {
+  min-height: 36px;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font-size: var(--ca-compact);
+  font-weight: var(--ca-semibold);
+}
+.manager-workspace .manager-tabs button[aria-selected="true"] {
+  background: var(--ca-bg-surface, #FFFFFF);
+  color: var(--ca-ink-primary, #1D1D1F);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+.manager-workspace .legacy-needs-fold {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: var(--ca-compact);
+  color: var(--quiet);
+}
+.manager-workspace .legacy-needs-fold summary { cursor: pointer; font-weight: var(--ca-semibold); }
 .manager-workspace :is(h2, [id="script-panel"]) { scroll-margin-top: 14px; }
-.manager-workspace #detail details { border-top: 1px solid #dce5ee; }
+.manager-workspace #detail details { border-top: 1px solid var(--line); }
 .manager-workspace #manager-shortcuts {
   position: fixed;
   z-index: 2;
@@ -96,12 +130,12 @@ dd { margin:0 0 10px; color:var(--quiet); }
   gap: 8px;
   padding: 7px 9px max(7px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
-  background: rgb(247 251 254 / 92%);
-  backdrop-filter: blur(12px);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(18px);
 }
 .manager-workspace #manager-shortcuts[hidden] { display: none; }
-.manager-workspace #manager-shortcuts a { border: 1px solid #c5d5e3; border-radius: 8px; padding: 5px 8px; font-size: var(--ca-label); font-weight: var(--ca-semibold); text-align: center; text-decoration: none; }
-.manager-workspace #manager-shortcuts a:hover { background: #e0ebf5; }
+.manager-workspace #manager-shortcuts a { border: 1px solid var(--ca-line-strong, rgba(0, 0, 0, 0.14)); border-radius: 8px; padding: 5px 10px; font-size: var(--ca-label); font-weight: var(--ca-semibold); text-align: center; text-decoration: none; color: var(--sea); }
+.manager-workspace #manager-shortcuts a:hover { background: var(--ca-accent-adjuster-soft, #EBF4FF); }
 @media (min-width: 1100px) {
   .manager-workspace #live:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); align-items: start; column-gap: 16px; }
   .manager-workspace #live > section:first-child { grid-column: 1 / -1; }
