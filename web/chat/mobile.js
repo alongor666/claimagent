@@ -9,7 +9,7 @@ import { renderQualityLedger } from "./core/quality-ledger.js";
 import { materials } from "./support.js";
 import { workOrders } from "./work-orders.js";
 import { createClaimOverlay } from "./claim-overlay.js";
-import { deriveSingleCaseStepView } from "./v4-single-case-steps.js";
+import { compactStepWaitLabel, deriveSingleCaseStepView } from "./v4-single-case-steps.js";
 
 const inbox = document.querySelector("#inbox");
 const inDesk = Boolean(inbox);
@@ -298,7 +298,7 @@ function choice(name, label, options, selected) {
 function report(scenario) {
   stop();
   const form = el("form", "scroll report");
-  const requestId = crypto.randomUUID();
+  let requestId = crypto.randomUUID();
   const night = scenario.id === "night";
   const crest = el("div", "intro");
   crest.append(el("span", "tag", "现场报案"), el("h1", "", scenario.title),
@@ -337,6 +337,9 @@ function report(scenario) {
       remember(result.roomId, "adjuster", result.adjuster);
       await group(result.roomId, "customer");
     } catch (error) {
+      if (error.status >= 400 && error.status < 500 && ![401, 403, 408, 409, 425, 429].includes(error.status)) {
+        requestId = crypto.randomUUID();
+      }
       announce(error.message);
       send.disabled = false;
     }
@@ -472,9 +475,6 @@ function billDetails(state, review) {
     row.append(title, meta);
     plainPane.append(row);
   }
-  const structured = el("details", "bill-row");
-  structured.append(el("summary", "", "查看结构化明细"), el("pre", "bill-structured", jsonText));
-  plainPane.append(structured);
 
   const jsonPane = el("div", "sheet-content");
   jsonPane.hidden = true;
@@ -483,7 +483,7 @@ function billDetails(state, review) {
   }, "secondary");
   jsonPane.append(
     el("small", "muted", "人机双读 · 供客户本人及客户个人 AI Agent 独立验真"),
-    el("pre", "bill-json bill-row", jsonText),
+    el("pre", "bill-structured bill-json bill-row", jsonText),
     copyJson,
   );
 
@@ -615,12 +615,43 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   send.disabled = true;
   let mentionTrigger;
   let mentionPalette;
-  const hideMentionPalette = () => { if (mentionPalette) mentionPalette.hidden = true; };
+  let mentionItems = [];
+  let mentionActiveIndex = 0;
+  let mentionRequest = null;
+  const setMentionActive = index => {
+    if (!mentionItems.length) return;
+    mentionActiveIndex = ((index % mentionItems.length) + mentionItems.length) % mentionItems.length;
+    mentionItems.forEach((btn, idx) => {
+      const active = idx === mentionActiveIndex;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+  };
+  const hideMentionPalette = () => {
+    if (mentionPalette) mentionPalette.hidden = true;
+    mentionTrigger?.setAttribute("aria-expanded", "false");
+  };
+  const openMentionPalette = (initialIndex = 0) => {
+    if (!mentionPalette) return;
+    mentionPalette.hidden = false;
+    mentionTrigger?.setAttribute("aria-expanded", "true");
+    setMentionActive(initialIndex);
+  };
+  const pickMentionAgent = agentName => {
+    const raw = input.value;
+    const prefix = raw.endsWith("@") ? raw.slice(0, -1).trim() : "";
+    input.value = prefix ? `@${agentName} ${prefix}` : `@${agentName} `;
+    hideMentionPalette();
+    refreshMessageDraft();
+    input.focus();
+  };
   if (role === "adjuster") {
     mentionTrigger = el("button", "mention-trigger", "@");
     mentionTrigger.type = "button";
     mentionTrigger.dataset.mentionTrigger = "";
     mentionTrigger.setAttribute("aria-label", "呼叫内部协同助手");
+    mentionTrigger.setAttribute("aria-haspopup", "menu");
+    mentionTrigger.setAttribute("aria-expanded", "false");
     mentionPalette = el("div", "mention-palette");
     mentionPalette.hidden = true;
     mentionPalette.setAttribute("role", "menu");
@@ -629,26 +660,46 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     const palClose = el("button", "btn btn--text", "收起");
     palClose.type = "button";
     palClose.style.minHeight = "28px";
-    palClose.onclick = hideMentionPalette;
+    palClose.onclick = () => {
+      hideMentionPalette();
+      input.focus();
+    };
     palHead.append(el("span", "", "仅内部可见 · 客户不可见"), palClose);
     mentionPalette.append(palHead);
-    for (const [agentName, desc] of MENTION_AGENTS) {
+    mentionItems = MENTION_AGENTS.map(([agentName, desc], idx) => {
       const itemBtn = el("button", "btn mention-palette__item");
       itemBtn.type = "button";
       itemBtn.setAttribute("role", "menuitem");
       itemBtn.dataset.mentionAgent = agentName;
       itemBtn.append(el("strong", "", "@" + agentName), el("small", "", desc));
-      itemBtn.onclick = () => {
-        input.value = `@${agentName} `;
-        hideMentionPalette();
-        refreshMessageDraft();
-        input.focus();
-      };
+      itemBtn.onmouseenter = () => setMentionActive(idx);
+      itemBtn.onclick = () => pickMentionAgent(agentName);
       mentionPalette.append(itemBtn);
-    }
+      return itemBtn;
+    });
+    mentionPalette.addEventListener("keydown", event => {
+      if (mentionPalette.hidden) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        hideMentionPalette();
+        input.focus();
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setMentionActive(mentionActiveIndex + 1);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setMentionActive(mentionActiveIndex - 1);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        const chosen = mentionItems[mentionActiveIndex];
+        if (chosen) pickMentionAgent(chosen.dataset.mentionAgent);
+      }
+    });
     mentionTrigger.onclick = () => {
       if (!mentionPalette) return;
-      mentionPalette.hidden = !mentionPalette.hidden;
+      if (mentionPalette.hidden) openMentionPalette(0);
+      else hideMentionPalette();
     };
     form.append(mentionPalette, mentionTrigger, input, send);
   } else {
@@ -668,6 +719,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const stepDeckCompactKey = `claim:step-deck-compact:${roomId}:${role}`;
   let stepDeckCompact = false;
   try { stepDeckCompact = store.getItem(stepDeckCompactKey) === "1"; } catch { /* ignore */ }
+  const stepDeckHiddenKey = `claim:step-deck-hidden:${roomId}:${role}`;
+  let stepDeckHidden = false;
+  try { stepDeckHidden = store.getItem(stepDeckHiddenKey) === "1"; } catch { /* ignore */ }
   let stepDeckOpen = false;
   const singleStepRequests = new Map();
   const back = button(inDesk ? "‹ 服务群" : "‹ 案件", leave, "text");
@@ -820,17 +874,17 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     if (state.singleCase) {
       content.append(el("p", "", "演示名片 · 安心@华安保险"),
-        el("p", "muted", "理赔管家 · 二维码和链接只打开本案演练页面，客户需使用本场授权账号。"), link);
-    } else content.append(el("p", "", "企业微信名片 · 专属理赔顾问"),
+        el("p", "muted", "专属理赔管家 · 二维码和链接只打开本案演练页面，客户需使用本场授权账号。"), link);
+    } else content.append(el("p", "", "企业微信名片 · 专属理赔管家"),
       el("p", "muted", role === "customer"
-        ? "扫描演练二维码或点击链接打开联系页。确认已添加后，等待顾问发出群邀请。"
+        ? "扫描演练二维码或点击链接打开联系页。确认已添加后，等待专属理赔管家发出群邀请。"
         : "将链接发给本案演练客户，客户在原报案浏览器打开。已报案的客户也可直接返回联系页。"),
       perks, el("p", "muted", "添加后从企业微信入口可使用已开通的服务。赠送项目以保单权益为准。此处演练添加流程。"),
       link);
     if (role === "adjuster") content.append(button("复制客户添加链接", async () => {
       announce(await copyText(url) ? "客户添加链接已复制" : "复制失败，请使用二维码");
     }, "secondary"));
-    openSheet(state.singleCase ? "添加理赔管家 · 合成演练" : "添加专属理赔顾问", content);
+    openSheet(state.singleCase ? "添加专属理赔管家 · 合成演练" : "添加专属理赔管家", content);
     try {
       const blob = await plainApi("api/qr", { method: "POST", json: { text: url }, blob: true });
       if (current !== generation || !sheet.contains(content)) return;
@@ -1203,9 +1257,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     const view = sheet.dataset.view;
     if (sheet.open && view && view !== "workbench" && view !== "message") {
       if (view === "bill") {
-        const expanded = [...sheet.querySelectorAll(".bill-row")].map(row => row.open);
+        const expanded = [...sheet.querySelectorAll("details.bill-row")].map(row => row.open);
+        const jsonSelected = sheet.querySelectorAll(".bill-tab")[1]?.getAttribute("aria-selected") === "true";
         const next = serviceView(view);
-        [...next.querySelectorAll(".bill-row")].forEach((row, index) => { row.open = expanded[index]; });
+        [...next.querySelectorAll("details.bill-row")].forEach((row, index) => { row.open = Boolean(expanded[index]); });
+        if (jsonSelected) next.querySelectorAll(".bill-tab")[1]?.click();
         overlay.replaceContent(next);
       } else {
         overlay.replaceContent(serviceView(view));
@@ -1518,6 +1574,18 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     step.append(progress);
     stage.append(step);
+    if (state.singleCase && stepDeckHidden) {
+      const restoreDeck = el("button", "v4-step-restore", "显示提词");
+      restoreDeck.type = "button";
+      restoreDeck.dataset.stepDeckShow = "";
+      restoreDeck.setAttribute("aria-label", "显示单案步骤提词");
+      restoreDeck.onclick = () => {
+        stepDeckHidden = false;
+        try { store.setItem(stepDeckHiddenKey, "0"); } catch { /* ignore */ }
+        if (current === generation && state) render(state, sequence);
+      };
+      stage.append(restoreDeck);
+    }
     const signature = items => items.map(item => item.id + (item.recalledAt || "")).join(" ");
     const reviewsChanged = JSON.stringify(prior?.messageFeedback ?? {}) !== JSON.stringify(state.messageFeedback ?? {});
     const changed = !prior || reviewsChanged || signature(prior.messages) !== signature(state.messages);
@@ -1553,12 +1621,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (!state.joined) {
       const ticket = el("div", "invitation glass");
       const title = {
-        contact: state.singleCase ? "添加理赔管家" : "添加专属理赔顾问",
+        contact: state.singleCase ? "添加专属理赔管家" : "添加专属理赔顾问",
         contacted: "等待工作人员发出邀请", invited: state.singleCase ? "专属演练群邀请" : "企业微信入群邀请",
       };
       ticket.append(el("span", "tag", "报案已受理"), el("h2", "", title[state.intake] ?? title.invited),
         el("p", "", state.title), el("small", "", state.caseId));
-      if (state.contactStatus === "offered") ticket.append(el("p", "muted", "理赔顾问已提供企业微信名片。"));
+      if (state.contactStatus === "offered") ticket.append(el("p", "muted", "专属理赔管家已提供企业微信名片。"));
       if (state.intake === "contact" && role === "customer") {
         ticket.append(button("查看企微名片和二维码", () => showContact(), "secondary"));
       }
@@ -1567,11 +1635,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         ticket.append(button("查看企微名片和添加话术", () => showContact(), "secondary"));
       }
       if (state.intake === "contacted" && role === "adjuster") {
-        ticket.append(el("p", "muted", "客户已确认添加。由理赔顾问建立专属群并邀请客户和数字客服。"));
+        ticket.append(el("p", "muted", "客户已确认添加。由专属理赔管家建立专属群并邀请客户和数字客服。"));
       }
       if (!state.joined && state.intake === "invited") {
-        ticket.append(el("p", "muted", state.singleCase ? "邀请人：安心@华安保险 · 群成员：客户、理赔管家与安安 Agent。"
-          : "邀请人：专属理赔顾问 · 群成员：客户、专属理赔顾问和理赔数字客服。"));
+        ticket.append(el("p", "muted", state.singleCase ? "邀请人：安心@华安保险 · 群成员：客户、专属理赔管家与安安 Agent。"
+          : "邀请人：专属理赔管家 · 群成员：客户、专属理赔管家和理赔数字客服。"));
         if (role === "adjuster") ticket.append(el("p", "muted", "等待客户接受邀请"));
       }
       tasks.append(ticket);
@@ -1595,14 +1663,14 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       tasks.append(card);
       if (state.billReview) tasks.append(el("p", "notice", "账单异议 · " + state.billReview));
     }
-    if (state.singleCase) {
+    if (state.singleCase && !stepDeckHidden) {
       const details = state.singleCase;
       const stepDeck = renderSingleCaseStepDeck();
       if (stepDeck) tasks.append(stepDeck);
-      if (details.stageLabel) tasks.append(el("p", "notice", "本案当前 · " + details.stageLabel));
-      if (details.repairEvidenceId) tasks.append(el("p", "notice", "本案合成维修凭证 · " + details.repairEvidenceId));
-      if (details.payment) tasks.append(el("p", "notice", "模拟付款流水 · " + details.payment.payoutId));
-      if (details.receipt) tasks.append(el("p", "notice", "匹配的合成到账回执 · " + details.receipt.receiptId));
+      if (details.stageLabel) tasks.append(el("p", "notice v4-demo-notice", "本案当前 · " + details.stageLabel));
+      if (details.repairEvidenceId) tasks.append(el("p", "notice v4-demo-notice", "本案合成维修凭证 · " + details.repairEvidenceId));
+      if (details.payment) tasks.append(el("p", "notice v4-demo-notice", "模拟付款流水 · " + details.payment.payoutId));
+      if (details.receipt) tasks.append(el("p", "notice v4-demo-notice", "匹配的合成到账回执 · " + details.receipt.receiptId));
     }
 
     const direct = state.actions.filter(action => action.id !== "human");
@@ -1923,6 +1991,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   }
 
   function renderSingleCaseStepDeck() {
+    if (stepDeckHidden) return null;
     const view = deriveSingleCaseStepView({
       role,
       awaitingReport: false,
@@ -1950,27 +2019,43 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (current === generation && state) render(state, sequence);
     };
 
+    const hideDeck = el("button", "v4-step-toggle v4-step-hide", "隐藏提词");
+    hideDeck.type = "button";
+    hideDeck.dataset.stepDeckHide = "";
+    hideDeck.setAttribute("aria-label", "隐藏单案步骤提词");
+    hideDeck.onclick = () => {
+      stepDeckHidden = true;
+      try { store.setItem(stepDeckHiddenKey, "1"); } catch { /* ignore */ }
+      if (current === generation && state) render(state, sequence);
+    };
+
     if (stepDeckCompact) {
       deck.append(el("strong", "v4-step-title", `#${view.currentSubstepId}/26`));
       if (view.activeSubstep) {
         const step = view.activeSubstep;
-        const quickBtn = button(`#${step.id} ${step.label}`, () => void executeSingleCaseStep(step, quickBtn), "primary");
+        const quickBtn = button(`点此推进 · #${step.id} ${step.label}`, () => void executeSingleCaseStep(step, quickBtn), "primary");
         quickBtn.classList.add("v4-step-btn", "v4-step-btn--active");
         quickBtn.dataset.singleStep = step.id;
+        quickBtn.title = `点此推进：#${step.id} ${step.label}`;
+        quickBtn.setAttribute("aria-label", `点此推进 #${step.id} ${step.label}`);
         quickBtn.disabled = Boolean(inFlightSingleStep);
         deck.append(quickBtn);
       } else {
-        deck.append(el("span", "v4-step-count", view.allCompleted ? "已完成" : "等待对方"));
+        const waitNode = el("span", "v4-step-count", compactStepWaitLabel(view, role, Boolean(inFlightSingleStep)));
+        if (view.waitingReason) waitNode.title = view.waitingReason;
+        deck.append(waitNode);
       }
-      deck.append(toggleCompact);
+      deck.append(toggleCompact, hideDeck);
       return deck;
     }
 
     const head = el("div", "v4-step-head");
+    const headActions = el("span", "v4-step-actions");
+    headActions.append(toggleCompact, hideDeck);
     head.append(
       el("strong", "v4-step-title", `单案同步步骤 · #${view.currentSubstepId} / 26`),
       el("span", "v4-step-count", `已完成 ${view.completedStepsCount} / 26`),
-      toggleCompact,
+      headActions,
     );
     const bar = el("div", "v4-step-bar");
     const fill = el("i", "v4-step-bar-fill");
@@ -2172,10 +2257,35 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   input.addEventListener("input", () => {
     refreshMessageDraft();
     if (role === "adjuster" && mentionPalette) {
-      mentionPalette.hidden = input.value !== "@";
+      if (input.value.endsWith("@")) openMentionPalette(0);
+      else hideMentionPalette();
     }
   });
   input.addEventListener("keydown", event => {
+    if (role === "adjuster" && mentionPalette && !mentionPalette.hidden) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        hideMentionPalette();
+        return;
+      }
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setMentionActive(mentionActiveIndex + 1);
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setMentionActive(mentionActiveIndex - 1);
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        const chosen = mentionItems[mentionActiveIndex];
+        if (chosen) pickMentionAgent(chosen.dataset.mentionAgent);
+        return;
+      }
+    }
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     if (!send.disabled) form.requestSubmit();
@@ -2191,22 +2301,31 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     const mentionMatch = role === "adjuster" && !first && !editingProposalId ? MENTION_RE.exec(text) : null;
     if (mentionMatch) {
       const [, agent, question] = mentionMatch;
+      const questionText = question.trim();
+      const mentionKey = `${agent}\n${questionText}`;
+      if (mentionRequest?.key !== mentionKey) {
+        mentionRequest = { key: mentionKey, requestId: crypto.randomUUID() };
+      }
       sending = true;
       hideMentionPalette();
       refreshSendControls();
       try {
         const result = await api(endpoint + "/actions", {
           method: "POST",
-          json: { action: "mentionAgent", agent, text: question.trim() },
+          json: { action: "mentionAgent", agent, text: questionText, requestId: mentionRequest.requestId },
         });
         if (current !== generation) return;
         if (!result?.ok) throw new Error(result?.error || "内部协同失败");
+        mentionRequest = null;
         input.value = "";
         refreshMessageDraft();
         await reload();
         announce(`已仅内部协同 @${agent}`);
         showLatest();
       } catch (error) {
+        if (error.status >= 400 && error.status < 500 && ![401, 403, 408, 409, 425, 429].includes(error.status)) {
+          mentionRequest = null;
+        }
         if (current === generation) announce(error.message || "内部协同失败");
       } finally {
         sending = false;

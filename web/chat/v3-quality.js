@@ -91,8 +91,10 @@ export function feedbackForm(submit) {
   const inputs = dimensions.map(text => {
     const field = el("div", "rating-field");
     const label = el("label", "", text);
-    const select = el("select");
+    const select = el("select", "rating-select sr-only");
     select.required = true;
+    select.tabIndex = -1;
+    select.setAttribute("aria-label", text + "评分");
     select.append(new Option("请选择", ""));
     for (let i = 5; i > 0; i--) select.append(new Option("★".repeat(i) + "　" + i + " 星", String(i)));
     const stars = el("div", "rating-stars");
@@ -103,6 +105,7 @@ export function feedbackForm(submit) {
       star.type = "button";
       star.dataset.score = String(score);
       star.setAttribute("aria-label", `${text} ${score} 星`);
+      star.setAttribute("aria-pressed", "false");
       star.onclick = () => {
         select.value = String(score);
         sync(score);
@@ -142,6 +145,10 @@ export function feedbackForm(submit) {
     event.preventDefault();
     if (send.disabled) return;
     const ratings = inputs.map(input => Number(input.value));
+    if (ratings.some(score => !score)) {
+      status.textContent = "请为四项体验分别点选星级。";
+      return;
+    }
     const issues = dimensions.filter((_, i) => ratings[i] <= 2);
     const low = issues.length || note.value.trim();
     send.disabled = true;
