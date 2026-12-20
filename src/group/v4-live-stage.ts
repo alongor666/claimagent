@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Request, Response, Router } from "express";
+import { readProposalStatsForRoom } from "../core/proposal-engine";
 import { getDb } from "../store";
-import { journeyManagerSnapshot } from "./journey";
+import { buildJourneyQualityReview } from "./core-bridge";
+import { getJourney, journeyManagerSnapshot } from "./journey";
 import { resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { readPrivateV3Config } from "./v3-improvement-access";
 import { v3Packs } from "./v3-packs";
@@ -139,7 +141,33 @@ export function mountLiveStage(router: Router, getBatch: () => string | undefine
         }
         const mirror = buildMirrorProjection(room, session, actor, asOf, !active);
         const { events, workOrders, promises, singleCase, intakeReceipt } = journeyManagerSnapshot(room.roomId, pack, asOf, true);
-        res.json({ session, pack, active, asOf, mirror, evidence: { events, workOrders, promises, singleCase, intakeReceipt } });
+        const auditRows = getDb().prepare(`SELECT rule_id AS ruleId, category, effect, created_at AS createdAt
+          FROM group_audit_logs
+          WHERE room_id = ? AND created_at <= ?
+            AND (rule_id LIKE 'OB_%' OR rule_id LIKE 'R4_%' OR rule_id LIKE 'KNOWLEDGE_%' OR rule_id LIKE 'PROPOSAL_%')
+          ORDER BY created_at DESC, rowid DESC LIMIT 5`).all(room.roomId, asOf) as Array<{
+            ruleId: string; category: string; effect: string; createdAt: number;
+          }>;
+        const quality = active ? buildJourneyQualityReview(room.roomId) : null;
+        const journey = getJourney(room.roomId);
+        const insights = {
+          proposalStats: readProposalStatsForRoom(getDb(), room.roomId),
+          auditIntercepts: auditRows,
+          qualityReview: quality ? {
+            checkedMessages: quality.checkedMessages,
+            highRiskCount: quality.highRiskCount,
+            warnCount: quality.warnCount,
+            findings: quality.findings.map(({ checkId, label, status, messageId, suggestion }) => ({
+              checkId, label, status, messageId, suggestion,
+            })),
+          } : null,
+          visionMeta: journey?.visionPrecheck ? {
+            result: journey.visionPrecheck.result,
+            source: journey.visionPrecheck.source,
+            elapsedMs: journey.visionPrecheck.elapsedMs,
+          } : null,
+        };
+        res.json({ session, pack, active, asOf, mirror, evidence: { events, workOrders, promises, singleCase, intakeReceipt }, insights });
       } catch {
         res.status(503).json({ error: "合成演练镜像暂不可用" });
       }

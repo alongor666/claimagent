@@ -326,7 +326,7 @@ function unwrapQuotes(text: string): string {
   );
 }
 
-function analyzeCustomerRiskSignals(rawText: string): { risks: Set<RiskIntent>; escalation: boolean } {
+export function analyzeCustomerRiskSignals(rawText: string): { risks: Set<RiskIntent>; escalation: boolean } {
   const selected = new Set<RiskIntent>();
   let escalation = false;
   const text = normalizeIntentText(rawText);
