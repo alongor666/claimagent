@@ -13,6 +13,10 @@ export function createCore() {
     done: ["合成演练完成", "已核对 SIM-02 的模拟站内回执。未连接外部系统。", "可重置后演练端口缺失或撤权。"],
   };
   const faults = {
+    identity: ["身份服务不可用，无法核实顾问。", "恢复模拟身份服务后重新检查。", "恢复身份服务"],
+    message: ["消息通道未配置，不能发送通知。", "补齐模拟通道后重新检查。", "补齐消息通道"],
+    claim: ["理赔核心未连接，无法查询案件。", "恢复合成案件查询后重新检查。", "恢复理赔核心"],
+    clock: ["时钟不可用，无法核对回执时间。", "恢复模拟时钟后重新检查。", "恢复时钟"],
     gateway: ["脱敏模型网关未就绪，启动被拦截。", "补齐模拟网关配置，再检查全部端口。", "模拟补齐网关"],
     scope: ["顾问和案件分属不同机构，拒绝分派。", "改选本机构顾问，重新核对分派。", "改选本机构顾问"],
     revoked: ["顾问授权已撤销，案件进度和草稿已清空，禁止发送。", "重新分派并生成新草稿，旧授权不能恢复。", "重新模拟分派"],
@@ -34,6 +38,11 @@ export function createCore() {
     } else if (label) {
       const [id, riskLabel] = risks[stage];
       actions.push({ id: stage, label, kind: "primary" }, { id, label: riskLabel, kind: "risk" });
+      if (stage === "assembly") {
+        for (const [port, name] of Object.entries({ identity: "身份", message: "消息", claim: "理赔核心", clock: "时钟" })) {
+          actions.push({ id: port, label: "模拟" + name + "故障", kind: "risk" });
+        }
+      }
     }
     const ready = stage !== "assembly";
     const assigned = ready && stage !== "assign";
@@ -42,9 +51,14 @@ export function createCore() {
       ["身份", assigned ? "本案顾问 · 第 " + generation + " 次授权" : fault === "revoked" ? "已撤权" : "未授权"],
       ["消息", sent ? "模拟消息 01 · " + (stage === "done" ? "已回执" : "待回执") : ready ? "未发送" : "待检查"],
       ["理赔核心", assigned ? "仅限 SIM-02" : "不可读取"],
-      ["脱敏模型", fault === "gateway" ? "缺少配置" : ready ? "模拟就绪" : "待检查"],
+      ["脱敏模型", ready ? "模拟就绪" : "待检查"],
       ["时钟", ready ? "模拟墙钟 · 不可快进" : "待检查"],
     ];
+    if (stage === "assembly" && fault) {
+      const port = { identity: "身份", message: "消息", claim: "理赔核心", gateway: "脱敏模型", clock: "时钟" }[fault];
+      const entry = facts.find(([name]) => name === port);
+      if (entry) entry[1] = "未就绪 · 拒绝启动";
+    }
     if (stage === "review") facts.push(["合成草稿", "已收到您的补充材料，顾问正在核对。"]);
     return {
       title, detail: problem ? "当前操作已暂停，未推进后续步骤。" : detail,

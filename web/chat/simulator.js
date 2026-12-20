@@ -23,7 +23,51 @@ function node(tag, text) {
   return element;
 }
 
+// 只使用浏览器明确标记为本地的中文声音。没有可用声音时仍可人工核对文字。
+let playback;
+function stopPlayback() {
+  if (!playback) return;
+  playback.onend = playback.onerror = null;
+  playback = undefined;
+  window.speechSynthesis.cancel();
+}
+function addPlayback(text) {
+  const synth = window.speechSynthesis;
+  const button = node("button", "试听合成语音");
+  const status = node("span", "");
+  status.setAttribute("role", "status");
+  button.type = "button";
+  button.onclick = () => {
+    if (playback) {
+      stopPlayback();
+      button.textContent = "试听合成语音";
+      status.textContent = "已停止";
+      return;
+    }
+    const voice = synth?.getVoices().find(v => v.localService && /^zh([-_]|$)/i.test(v.lang));
+    if (!voice || !window.SpeechSynthesisUtterance) {
+      status.textContent = "本机中文语音不可用，请核对转写摘录或转人工。";
+      return;
+    }
+    const audio = new SpeechSynthesisUtterance(text);
+    audio.voice = voice;
+    audio.lang = voice.lang;
+    playback = audio;
+    button.textContent = "停止试听";
+    status.textContent = "正在本机合成播放";
+    audio.onend = audio.onerror = event => {
+      if (playback !== audio) return;
+      playback = undefined;
+      button.textContent = "试听合成语音";
+      status.textContent = event.type === "error" ? "播放失败，请核对文字或转人工。" : "试听结束";
+    };
+    synth.speak(audio);
+  };
+  find(".sim-actions").append(button, status);
+}
+
 function render(state, focus) {
+  stopPlayback();
   const { title, detail, blocked, next, facts, actions, history } = state;
   find("#sim-step").textContent = title;
   find("#sim-detail").textContent = detail;
@@ -46,6 +90,7 @@ function render(state, focus) {
     };
     return button;
   }));
+  if (state.audio) addPlayback(state.audio);
   if (focus) {
     find("#sim-step").focus({ preventScroll: true });
     panel.scrollTop = 0;
@@ -53,6 +98,7 @@ function render(state, focus) {
 }
 
 async function select(index, reset = false) {
+  stopPlayback();
   selected = index;
   const ticket = ++generation;
   const slot = slots[index];
@@ -77,4 +123,10 @@ document.querySelector("#open-simulator").onclick = () => {
   panel.showModal();
   select(selected);
 };
+panel.addEventListener("close", () => {
+  stopPlayback();
+  find(".sim-actions").replaceChildren();
+  find("dl").replaceChildren();
+});
+window.addEventListener("pagehide", stopPlayback);
 find("#sim-reset").onclick = () => select(selected, true);
