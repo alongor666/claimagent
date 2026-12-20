@@ -580,6 +580,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   let boardVersion = 0;
   let boardFocusAfterResume;
   const stage = el("div", "stage-bar glass");
+  let lastStageLabel = null;
+  let lastCurrentSubstep = null;
   const stream = el("div", "scroll stream");
   const messages = el("div", "messages");
   messages.setAttribute("aria-label", "群消息");
@@ -1564,8 +1566,17 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     more.textContent = state.joined ? "群详情" : "接待详情";
     form.hidden = !state.joined;
     stage.replaceChildren();
-    const step = el("span", "stage-label", state.singleCase?.stageLabel ??
-      (state.intakeMaterials?.confirmation ? "收单确认（材料齐备待定损）" : stages[state.stage - 1]));
+    const stageLabel = state.singleCase?.stageLabel ??
+      (state.intakeMaterials?.confirmation ? "收单确认（材料齐备待定损）" : stages[state.stage - 1]);
+    const step = el("span", "stage-label", stageLabel);
+    const stageLabelChanged = stageLabel !== lastStageLabel;
+    stage.classList.toggle("stage-bar--single", Boolean(state.singleCase));
+    if (stageLabelChanged) {
+      lastStageLabel = stageLabel;
+      stage.classList.remove("v4-stage-pulse");
+      void stage.offsetWidth;
+      stage.classList.add("v4-stage-pulse");
+    }
     const roleCaption = heading.querySelector(".bar-title small");
     if (role === "adjuster") roleCaption.textContent = "企业微信 · 专属理赔管家";
     const progress = el("div", "mini-progress");
@@ -1825,7 +1836,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     refreshSendControls();
     input.placeholder = waiting ? "请先接手群聊，可先输入草稿" :
       state.actions.some(item => item.id === "humanReply") ? "写明下一步后点上方记录，回车仅发消息" : "在专属群里留言";
-    if (changed || prior?.stage !== state.stage) showLatest();
+    const currentSubstep = tasks.querySelector("[data-v4-step-deck]")?.dataset.currentSubstep ?? null;
+    const stepDeckChanged = currentSubstep !== lastCurrentSubstep;
+    if (stepDeckChanged) tasks.querySelector(".v4-step-btn--active")?.classList.add("v4-step-pulse");
+    lastCurrentSubstep = currentSubstep;
+    if (changed || prior?.stage !== state.stage || stageLabelChanged || stepDeckChanged) showLatest();
   }
 
   async function reload() {

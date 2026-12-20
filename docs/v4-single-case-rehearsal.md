@@ -73,3 +73,16 @@ node scripts/audit-v4-single-case-evidence.mjs --single-run <recordings-dir>/v4-
 node scripts/demo-v4-single-case.mjs --target remote --login-setup
 node scripts/demo-v4-single-case.mjs --target remote --mode both --pace demo
 ```
+
+## 单案进展消息与双端验收
+
+客户入群后，客户和理赔管家都能看到以下合成进展。入群前客户看不到群消息。
+
+- 建案时，`startJourney` 一并写入第 01 至 03 步的三条进展，记录现场情况、报案受理和回执生成。按报案编号和步骤去重。观察席核对没有独立写入点，回执生成不代表人工已核对。
+- 第 14 步受理推修提案后，`requestSingleCaseReferral` 调用 `postSingleCaseProgress` 告知客户正在准备网点推荐。按提案编号去重，重复点击复用同一提案时只播报一次。
+- 四条进展均通过 `post()` 和 `sendCustomerSafeMessage` 写入，必须为 `visibility: "all"`。重放 26 步时逐条核对两端的消息编号相同，且各出现一次。
+- 客户消息流和只读镜像的公共时间线不得包含 `internal` 消息。理赔管家的办理页保留仅岗位可见的内部提醒，例如人工接管提示。双端对账时单独核对这类差异，不能只比较消息总数。
+
+配套的置底行为：客户席/员工席在消息签名、阶段标签或步骤条当前步变化时自动滚到消息流底部（`web/chat/mobile.js` 的 `showLatest` 触发条件）；演示脚本在点击步骤按钮后主动再置底一次，抵消 `scrollIntoViewIfNeeded` 把视图滚到步骤区的影响。
+
+三处顶部状态采用同一套配色语言（深靛蓝渐变底 + 琥珀高亮 + 青紫点缀，均与页面内容形成明显区分，切步有脉冲反馈）：演示 HUD 条（`scripts/demo-v4-single-case.mjs`）、办理页 `stage-bar`（`web/chat/mobile.js` / `mobile.css`）、步骤条 `v4-step-deck`（`web/chat/mobile.js` / `v3.css`）。

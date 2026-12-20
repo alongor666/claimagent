@@ -190,20 +190,32 @@ const HUD_INIT_SCRIPT = ({ roleTitle, isObserver }) => {
       #v4-demo-hud {
         position: fixed; top: 0; left: 0; right: 0; height: 34px;
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        padding: 0 12px; background: rgba(15, 23, 42, 0.90); color: #f8fafc;
+        padding: 0 12px; color: #f8fafc;
         font: 600 12px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
         letter-spacing: 0.01em; pointer-events: none; z-index: 2147483646;
-        border-bottom: 1px solid rgba(56, 189, 248, 0.35);
+        background: linear-gradient(135deg, #1e1b4b 0%, #312e81 60%, #1e3a8a 100%);
+        border-bottom: 2px solid #fbbf24;
+        box-shadow: 0 2px 10px rgb(30 27 75 / 38%);
       }
       #v4-demo-hud .v4-hud-badge {
         display: inline-flex; align-items: center; gap: 6px;
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
       #v4-demo-hud .v4-hud-step {
-        color: #38bdf8; font-variant-numeric: tabular-nums; flex: none;
+        color: #fbbf24; font-variant-numeric: tabular-nums; flex: none;
+        padding: 2px 8px; border-radius: 999px; transition: background 0.3s ease, color 0.3s ease;
+      }
+      #v4-demo-hud .v4-hud-step.v4-hud-step--pulse {
+        background: #fbbf24; color: #1e1b4b;
+        animation: v4HudStepPulse 0.85s ease-out;
+      }
+      @keyframes v4HudStepPulse {
+        0% { box-shadow: 0 0 0 0 rgb(251 191 36 / 75%); }
+        70% { box-shadow: 0 0 0 9px rgb(251 191 36 / 0%); }
+        100% { box-shadow: 0 0 0 0 rgb(251 191 36 / 0%); }
       }
       #v4-demo-hud .v4-hud-clock {
-        color: #cbd5e1; font-variant-numeric: tabular-nums; flex: none;
+        color: #a5b4fc; font-variant-numeric: tabular-nums; flex: none;
       }
       #v4-demo-cursor {
         position: fixed; top: 0; left: 0; width: 22px; height: 22px;
@@ -263,11 +275,20 @@ const HUD_INIT_SCRIPT = ({ roleTitle, isObserver }) => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install, { once: true });
   else install();
 
+  let lastStepText = null;
   window.__v4UpdateHud = (stepText, clockText) => {
     install();
     const s = document.getElementById("v4-hud-step");
     const c = document.getElementById("v4-hud-clock");
-    if (s) s.textContent = stepText;
+    if (s) {
+      s.textContent = stepText;
+      if (stepText !== lastStepText) {
+        lastStepText = stepText;
+        s.classList.remove("v4-hud-step--pulse");
+        void s.offsetWidth;
+        s.classList.add("v4-hud-step--pulse");
+      }
+    }
     if (c) c.textContent = clockText;
   };
   window.__v4ShowCursor = (x, y, pulse) => {
@@ -692,6 +713,15 @@ async function main() {
       await broadcastHud(allPages, `#${substepId} / 26 · ${stepLabel}`, wallAt ?? syncAt);
       const btn = page.locator(`[data-single-step="${substepId}"]`).first();
       await moveAndClick(page, btn, opts.pace);
+      // moveAndClick 的 scrollIntoViewIfNeeded 会把视图滚到步骤按钮区；点击后主动把消息流再置底，
+      // 保证客户席/员工席始终停在最新一条进展气泡（异步到达的消息由前端 render 再次置底）。
+      await page.evaluate(() => {
+        const stream = document.querySelector("#mobile .stream") || document.querySelector(".stream");
+        const toBottom = () => { if (stream && stream.scrollHeight > stream.clientHeight) stream.scrollTop = stream.scrollHeight - stream.clientHeight; };
+        toBottom();
+        requestAnimationFrame(() => requestAnimationFrame(toBottom));
+        setTimeout(toBottom, 350);
+      }).catch(() => {});
     };
 
     // #01 核对现场安全

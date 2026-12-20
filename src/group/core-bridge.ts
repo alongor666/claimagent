@@ -18,7 +18,7 @@ import {
 import type { QualityReviewSummary } from "../core/quality-judge";
 import { getDb } from "../store";
 import {
-  currentV5Adjuster, getJourney, isV5AdjusterMember, recordProposalReplyInTx, recordSingleCaseReferral,
+  currentV5Adjuster, getJourney, isV5AdjusterMember, postSingleCaseProgress, recordProposalReplyInTx, recordSingleCaseReferral,
   reviewJourneyConversation, singleCaseReferralPolicy, singleCaseSettlementStage,
 } from "./journey";
 import { singleCaseSettlementConflict } from "./v4-single-case";
@@ -102,6 +102,9 @@ export function requestSingleCaseReferral(roomId: string, actor: string | undefi
     const proposal = generateProposal(db, { caseId: room.caseId, roomId, triggerEventId: eventId, latestCustomerMessageId,
       customerText: "", corePort, agentMode: room.agentMode, overrideCategory: "repair_referral",
       referralSource: "staff", supersedePending: false, traceId: requestId });
+    // #14 客户可见进展播报：当前发起提案只走提案栏，客户侧无气泡；补一条 system 消息。
+    // visibility=all，双端共用同一 timeline；重复点击可能带来不同请求号，按同一提案去重。
+    postSingleCaseProgress(roomId, "理赔管家正在准备就近合作网点推荐，请稍候。", `single-case-referral-progress:${proposal.id}`);
     return { ok: true, status: 200, proposal };
   });
 }
