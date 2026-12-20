@@ -49,6 +49,18 @@ function make(tag, className, text) {
 export const WORKBUDDY_CMD = "node scripts/demo-v4-single-case.mjs --target local --mode both --pace demo";
 
 function resolveProbeTargets(pathname = location.pathname) {
+  if (/^\/demos\/claimagent-v4-single\/chat(?:\/|$)/.test(pathname)) {
+    return [
+      ["十组多案（8790）", "../../claimagent/api/health"],
+      ["单案 26 步（8791）", "../../claimagent-v4-single/api/health"],
+    ];
+  }
+  if (/^\/demos\/chat-v4-single(?:\/|$)/.test(pathname)) {
+    return [
+      ["十组多案（8790）", "../claimagent/api/health"],
+      ["单案 26 步（8791）", "../claimagent-v4-single/api/health"],
+    ];
+  }
   if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
     return [
       ["十组多案（8790）", "api/health"],
@@ -65,6 +77,16 @@ function resolveProbeTargets(pathname = location.pathname) {
     ["十组多案（8790）", "api/health"],
     ["单案 26 步（8791）", "/demos/claimagent-v4-single/api/health"],
   ];
+}
+
+function resolveSingleChatBase(pathname = location.pathname) {
+  if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
+    return "../../chat-v4-single/";
+  }
+  if (/^\/demos\/(?:chat-v4-single|claimagent-v4-single\/chat)(?:\/|$)/.test(pathname)) {
+    return "";
+  }
+  return "../chat-v4-single/";
 }
 
 export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer } = {}) {
@@ -187,20 +209,40 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
     probeBtn.disabled = true;
     probeList.replaceChildren();
     const targets = resolveProbeTargets();
+    const singleChatBase = resolveSingleChatBase();
     for (const [label, url] of targets) {
+      const item = make("li", "");
       try {
         const res = await fetch(url, { cache: "no-store", credentials: "same-origin", redirect: "manual", signal: AbortSignal.timeout(2500) });
-        const status = res.ok
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        let healthy = false;
+        if (res.ok && ct.includes("application/json")) {
+          const data = await res.json().catch(() => null);
+          healthy = data?.ok === true;
+        }
+        const status = healthy
           ? "在线可用"
-          : res.status === 401 || res.status === 403
-            ? "需授权/无权限"
-            : url.includes("claimagent-v4-single") && [404, 502, 503].includes(res.status)
-              ? "按需启停（当前未开启）"
-              : `状态 ${res.status}`;
-        probeList.append(make("li", "", `${label}：${status}`));
+          : res.ok
+            ? "响应异常"
+            : res.status === 401 || res.status === 403
+              ? "需授权/无权限"
+              : url.includes("claimagent-v4-single") && [404, 502, 503].includes(res.status)
+                ? "按需启停（当前未开启）"
+                : `状态 ${res.status}`;
+        item.textContent = `${label}：${status}`;
+        if (healthy && url.includes("claimagent-v4-single")) {
+          const links = make("span", "director-probe-links");
+          const deskLink = make("a", "director-probe-link", "办理端");
+          deskLink.href = `${singleChatBase}v3.html`;
+          const stageLink = make("a", "director-probe-link", "超管投屏");
+          stageLink.href = `${singleChatBase}v4-live-stage.html?pack=02`;
+          links.append(deskLink, stageLink);
+          item.append(links);
+        }
       } catch {
-        probeList.append(make("li", "", `${label}：离线或未挂载`));
+        item.textContent = `${label}：离线或未挂载`;
       }
+      probeList.append(item);
     }
     probeBtn.disabled = false;
   };

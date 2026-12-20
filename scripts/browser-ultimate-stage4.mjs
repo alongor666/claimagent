@@ -56,14 +56,25 @@ try {
       await page.locator("#role-banner").waitFor({ state: "visible", timeout: 5000 });
       assert.match(await page.locator("#role-banner").innerText(), expectedBannerText);
     }
-    // 核对历史兼容归档可折叠且 #simulation 可见
+    // 核对历史兼容归档默认折叠、可展开/收起且 #simulation 无死链 href
     const archive = page.locator("details.legacy-archive");
+    assert.equal(await archive.evaluate(el => el.open), false);
+    await archive.locator("summary").click();
     assert.equal(await archive.evaluate(el => el.open), true);
     assert.equal(await page.locator("#simulation").getAttribute("href"), null);
     await archive.locator("summary").click();
     assert.equal(await archive.evaluate(el => el.open), false);
-    await archive.locator("summary").click();
-    assert.equal(await archive.evaluate(el => el.open), true);
+    // 核对单实例测试下 8791 入口默认隐藏且离线提示可见
+    assert.equal(await page.locator("[data-single-path]:visible").count(), 0);
+    assert.equal(await page.locator("[data-single-offline]").isVisible(), true);
+    // 核对 V5 受控入口按 view=scope 可用性控显（多元素使用 count() 避免 strict mode 冲突）
+    if (forbiddenHrefs.has("v5-show.html")) {
+      assert.equal(await page.locator("[data-v5-link]:visible").count(), 0, "无观察权限时应隐藏 v5-show.html 入口");
+      assert.equal(await page.locator("[data-v5-unavailable]").isVisible(), true, "无观察权限时应显示 V5 受控说明");
+    } else {
+      assert.equal(await page.locator("[data-v5-link]:visible").count(), 2, "授权观察席应展示 2 个 v5-show.html 入口");
+      assert.equal(await page.locator("[data-v5-unavailable]").isHidden(), true, "授权观察席应隐藏 V5 不可用说明");
+    }
     // 核对主要站内链接 HTTP 200（真实解析，不再由测试替 /demos/chat/ 补 claimagent/ 前缀）
     const hrefs = await page.evaluate(() =>
       [...document.querySelectorAll("a[href]")]
@@ -80,6 +91,12 @@ try {
       } else {
         assert.equal(check.status(), 200, `首页链接不可达: ${href} (${targetUrl}) -> ${check.status()}`);
       }
+    }
+    // 独立核验所有受控页后端 403 安全契约（不因入口隐藏而漏检）
+    for (const restricted of forbiddenHrefs) {
+      const targetUrl = new URL(restricted, app.base + "index.html").href;
+      const check = await page.request.get(targetUrl);
+      assert.equal(check.status(), 403, `预期受控页返回 403: ${restricted} -> ${check.status()}`);
     }
     const chatHealth = await page.request.get(app.base + "api/health");
     assert.equal(chatHealth.status(), 200, `/demos/chat/api/health 应返回 200，实得 ${chatHealth.status()}`);
@@ -104,6 +121,18 @@ try {
     assert.ok(res?.ok(), `${rel} HTTP ${res?.status()}`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
     assert.ok(overflow, `${rel} 横向溢出`);
+    if (rel === "nav/") {
+      assert.equal(await page.locator('a[href*="v3-show.html"]').count(), 0, "nav/ 不应保留旧 V3 十分钟快讲链接");
+      assert.equal(await page.locator('a[href="../"]').count(), 0, "nav/ 不应保留早期双屏规则骨架链接");
+      const v5Nav = page.locator("[data-v5-nav-link]");
+      assert.equal(await v5Nav.getAttribute("href"), null, "未授权时 nav/ 的 V5 观察不应带 href");
+      assert.equal(await v5Nav.getAttribute("aria-disabled"), "true");
+      const singleStates = await page.locator("[data-single-path]").evaluateAll(nodes =>
+        nodes.map(n => ({ href: n.getAttribute("href"), disabled: n.getAttribute("aria-disabled") })),
+      );
+      assert.ok(singleStates.length === 2 && singleStates.every(s => s.href === null && s.disabled === "true"),
+        `单实例下 nav/ 的 8791 入口应保持不可点: ${JSON.stringify(singleStates)}`);
+    }
     if (rel === "workbuddy/") {
       assert.equal(await page.locator('a[href="../nav/"]').count(), 1);
       assert.equal(await page.locator('a[href="../portal/"]').getAttribute("hidden"), "");

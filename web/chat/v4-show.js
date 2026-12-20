@@ -26,6 +26,49 @@ for (const key of ["session", "pack"]) {
   if (value) liveUrl.searchParams.set(key, value);
 }
 byId("open-direct-mirror").href = liveUrl.href;
+const sandboxLink = byId("open-live-sandbox");
+if (sandboxLink && /^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(location.pathname)) {
+  sandboxLink.setAttribute("href", "../claimagent/status/lifecycle.html#screen=experience");
+}
+const switchSingleBtn = byId("switch-single-stage");
+const singleStageNotice = byId("single-stage-notice");
+const isOnSingleMount = /^\/demos\/(?:chat-v4-single|claimagent-v4-single\/chat)(?:\/|$)/.test(location.pathname);
+if (switchSingleBtn) {
+  if (isOnSingleMount) {
+    switchSingleBtn.hidden = true;
+  } else {
+    switchSingleBtn.addEventListener("click", async () => {
+      switchSingleBtn.disabled = true;
+      if (singleStageNotice) {
+        singleStageNotice.hidden = true;
+        singleStageNotice.textContent = "";
+      }
+      const isClaimagentSub = /^\/demos\/claimagent\/chat(?:\/|$)/.test(location.pathname);
+      const healthUrl = isClaimagentSub ? "../../claimagent-v4-single/api/health" : "../claimagent-v4-single/api/health";
+      const singleBase = isClaimagentSub ? "../../chat-v4-single/" : "../chat-v4-single/";
+      let online = false;
+      try {
+        const res = await fetch(healthUrl, { cache: "no-store", credentials: "same-origin", redirect: "error" });
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (res.ok && ct.includes("application/json")) {
+          const data = await res.json();
+          online = data?.ok === true;
+        }
+      } catch {
+        online = false;
+      }
+      if (online) {
+        location.assign(singleBase + "v4-live-stage.html?pack=02");
+        return;
+      }
+      if (singleStageNotice) {
+        singleStageNotice.textContent = "8791 单案专服当前未开启（按需启停），可继续在下方选择当前场次镜像，或按 ⌘K 在导演台查看双服状态。";
+        singleStageNotice.hidden = false;
+      }
+      switchSingleBtn.disabled = false;
+    });
+  }
+}
 const liveOptions = Object.fromEntries(liveUrl.searchParams);
 let live;
 let liveEntry;

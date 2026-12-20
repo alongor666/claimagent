@@ -27,10 +27,10 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
 
   async function probeJson(url) {
     try {
-      const res = await fetch(url, { cache: "no-store", credentials: "same-origin" });
+      const res = await fetch(url, { cache: "no-store", credentials: "same-origin", redirect: "error" });
       if (!res.ok) return { ok: false, status: res.status, data: null };
       const ct = (res.headers.get("content-type") || "").toLowerCase();
-      if (ct && !ct.includes("json")) return { ok: false, status: res.status, data: null };
+      if (!ct.includes("application/json")) return { ok: false, status: res.status, data: null };
       return { ok: true, status: res.status, data: await res.json() };
     } catch {
       return { ok: false, status: 0, data: null };
@@ -38,8 +38,8 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   }
 
   function resolveClaimagentBase() {
-    // 生产主挂载在 /demos/chat/ 时，兄弟目录位于 ../claimagent/ 下，而非 ../。
-    const isStandaloneChat = /^\/demos\/chat(?:\/|$)/.test(location.pathname);
+    // 生产主挂载在 /demos/chat/ 或 /demos/chat-v4-single/ 时，兄弟目录位于 ../claimagent/ 下，而非 ../。
+    const isStandaloneChat = /^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(location.pathname);
     if (!isStandaloneChat) return;
     for (const anchor of document.querySelectorAll("a[data-claimagent-path]")) {
       anchor.setAttribute("href", "../claimagent/" + (anchor.dataset.claimagentPath || ""));
@@ -55,13 +55,23 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   }
 
   function resolveSingleHealthUrl(pathname = location.pathname) {
-    if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
+    if (/^\/demos\/claimagent(?:-v4-single)?\/chat(?:\/|$)/.test(pathname)) {
       return "../../claimagent-v4-single/api/health";
     }
-    if (/^\/demos\/chat(?:\/|$)/.test(pathname)) {
+    if (/^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(pathname)) {
       return "../claimagent-v4-single/api/health";
     }
     return "../claimagent-v4-single/api/health";
+  }
+
+  function resolveSingleChatBase(pathname = location.pathname) {
+    if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
+      return "../../chat-v4-single/";
+    }
+    if (/^\/demos\/(?:chat-v4-single|claimagent-v4-single\/chat)(?:\/|$)/.test(pathname)) {
+      return "";
+    }
+    return "../chat-v4-single/";
   }
 
   async function probeRoleAndServices() {
@@ -80,10 +90,36 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       probeJson("api/v3/quality?view=manager"),
     ]);
 
+    const singleOnline = singleHealth.ok && singleHealth.data?.ok === true;
+    const singleBase = resolveSingleChatBase();
+    for (const anchor of document.querySelectorAll("[data-single-path]")) {
+      if (singleOnline) {
+        anchor.setAttribute("href", singleBase + (anchor.dataset.singlePath || ""));
+        anchor.hidden = false;
+      } else {
+        anchor.removeAttribute("href");
+        anchor.hidden = true;
+      }
+    }
+    for (const node of document.querySelectorAll("[data-single-offline]")) {
+      node.hidden = singleOnline;
+    }
+    for (const badge of document.querySelectorAll("[data-single-online-badge]")) {
+      badge.textContent = singleOnline ? "8791 单案专服在线 · 推荐演示" : "8791 单案专服按需启停";
+    }
+
+    const v5Accessible = scopeRes.ok && Array.isArray(scopeRes.data?.packs);
+    for (const anchor of document.querySelectorAll("[data-v5-link]")) {
+      anchor.hidden = !v5Accessible;
+    }
+    for (const node of document.querySelectorAll("[data-v5-unavailable]")) {
+      node.hidden = v5Accessible;
+    }
+
     const parts = [];
     if (currentHealth.ok) parts.push("当前场次在线");
     else parts.push("当前场次待核实");
-    if (singleHealth.ok) parts.push("单案服在线");
+    if (singleOnline) parts.push("单案服在线");
     else parts.push("单案服按需启停");
 
     if (scopeRes.ok || managerRes.ok) {

@@ -42,9 +42,31 @@
 .v4-live-mode:has(.claim-live-mirror[data-live-active="true"]) .live-stage { padding-block-start: 0; }
 .live-heading, .live-navigation { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .live-heading { justify-content: space-between; }
+.live-title-group { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .45rem; min-width: 0; }
+.live-role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .15rem .5rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #e6f0f5;
+  color: var(--mint);
+  font-size: var(--ca-meta);
+  font-weight: 600;
+  white-space: nowrap;
+}
 .live-heading h1 { line-height: var(--ca-heading-leading); font-size: var(--ca-section); margin: 0; }
 .live-heading h1:focus { outline: none; }
-#leave-live, #open-direct-mirror { color: var(--mint); font-size: var(--ca-compact); border: 1px solid var(--line); padding: .3rem .5rem; }
+.live-navigation :is(a, button) {
+  color: var(--mint);
+  font-size: var(--ca-compact);
+  border: 1px solid var(--line);
+  padding: .3rem .5rem;
+  background: transparent;
+  border-radius: 6px;
+  text-decoration: none;
+  white-space: nowrap;
+}
 .live-context {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -57,6 +79,14 @@
 .live-guide ol { margin-block: .35em; padding-inline-start: 1.4em; }
 .live-guide li + li { margin-top: .25em; }
 .live-stage .v4-rehearsal-boundary { font-size: var(--ca-compact); }
+.v4-live-readonly-note,
+.v4-single-notice {
+  grid-column: 1 / -1;
+  margin: .2rem 0 0;
+  font-size: var(--ca-compact);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 #live-mirror { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 @media (max-width: 900px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   .v4-live-mode { padding-bottom: env(safe-area-inset-bottom, 0px); }
