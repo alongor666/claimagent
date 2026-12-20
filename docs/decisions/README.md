@@ -42,7 +42,8 @@
 | [0033](0033-per-demand-material-resolution-and-reopen.md) | 逐条需求办结与重开（首期：确认指定材料齐备） | accepted |
 | [0034](0034-worktree-branch-session-isolation.md) | 工作树、分支与会话隔离：不介入其他工作单元的工作实施 | accepted |
 | [0035](0035-v4-single-case-isolated-service-and-demo-engine.md) | V4 单案隔离演练服务与双端同号步骤引导引擎 | accepted |
-| [0036](0036-demo-direct-script-workflow.md) | Demo 环境话术免审批直发简化流程（非生产开关下有限取代 0022 审批与公告条款） | accepted |
+| [0036](0036-ultimate-unified-surface-and-caliber-consolidation.md) | 终极整合版统一界面契约、口径大一统与只读透视扩展 | accepted |
+| [0037](0037-demo-direct-script-workflow.md) | Demo 环境话术免审批直发简化流程（非生产开关下有限取代 0022 审批与公告条款） | accepted |
 
 ## 规则
 

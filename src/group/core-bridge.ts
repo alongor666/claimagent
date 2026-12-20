@@ -4,6 +4,7 @@ import { openCoreStores } from "../core/ports";
 import {
   formatRepairReferralBody,
   generateProposal,
+  getActiveRoomProposal,
   getProposalStats,
   getRoomProposal,
   listRoomProposals,
@@ -730,7 +731,8 @@ export function getAdjusterProposalsPayload(roomId: string): {
   const db = getDb();
   const proposals = listRoomProposals(db, roomId, 20);
   const activeProposal =
-    proposals.find((p) => p.status === "pending" || p.status === "awaiting_callback") ?? null;
+    proposals.find((p) => p.status === "pending" || p.status === "awaiting_callback")
+    ?? getActiveRoomProposal(db, roomId);
   const proposalStats = getProposalStats(db, roomId);
   return { proposals, activeProposal, proposalStats };
 }
