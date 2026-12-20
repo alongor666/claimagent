@@ -6,12 +6,14 @@
   <meta name="referrer" content="no-referrer">
   <title>专属理赔群 · ClaimAgent V3</title>
   <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="core/design-tokens.css">
   <link rel="stylesheet" href="mobile.css">
   <link rel="stylesheet" href="case-info.css">
   <link rel="stylesheet" href="evidence.css">
   <link rel="stylesheet" href="core/proposal-bar.css">
   <link rel="stylesheet" href="v3.css">
   <link rel="stylesheet" href="claim-overlay.css">
+  <link rel="stylesheet" href="claim-role-layout.css">
 </head>
 <body class="desk">
   <div class="claim-role-shell">
@@ -23,6 +25,7 @@
         <input id="find" type="search" placeholder="搜索群名或案件编号" aria-label="搜索群名或案件编号">
         <select aria-label="筛选案件" id="filter"><option value="all">全部</option><option value="urgent">需优先处理</option><option value="unread">未读</option><option value="active">已入群</option><option value="new">接待中</option></select>
       </div>
+      <section id="single-case-precheck" class="v4-step-deck" aria-label="单案报案前步骤引导" hidden></section>
       <nav id="rooms" aria-label="已分配的案件"></nav>
       <p id="connection" role="status"></p>
       <button id="quality" class="btn" hidden>服务质量与交接记录</button>

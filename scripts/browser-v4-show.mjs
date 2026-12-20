@@ -1,5 +1,6 @@
 // 本机合成授权、三个独立会话与真实项目服务。不会调用生产或外部业务系统。
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright";
 import { fixture } from "./v3-fixture.mjs";
 import { scenes } from "../web/chat/v3-show-scenes.js";
@@ -23,7 +24,133 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const waitText = (locator, expected) => locator.getByText(expected, { exact: true }).waitFor({ timeout: 8000 });
 const headings = ["开发过程", "理赔演练", "开发复盘", "制作彩蛋"];
 
-async function open(who, size) {
+async function desktopLayout(page) {
+  const toggle = page.locator(".claim-live-toggle");
+  const chrome = page.locator(".claim-live-chrome");
+  for (const size of [
+    { width: 1280, height: 654 }, { width: 1280, height: 720 },
+    { width: 1440, height: 900 }, { width: 1920, height: 1080 },
+    { width: 1024, height: 576 },
+  ]) {
+    await page.setViewportSize(size);
+    assert.equal(await chrome.isVisible(), false, "三端展示时顶部自动隐藏");
+    assert.equal(await toggle.isVisible(), true, "保留浮窗折叠按钮");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    const { columns, toggleBox, documentWidth, documentHeight } = await page.locator(".claim-live-mirror").evaluate(root => {
+      const rectangle = node => node.getBoundingClientRect().toJSON();
+      return {
+        columns: [...root.querySelectorAll(".claim-live-grid [data-pane]")].map(column => ({
+          box: rectangle(column), role: column.dataset.pane,
+          actions: [...column.querySelectorAll(".claim-frame-actions button:not([hidden])")].map(rectangle),
+        })),
+        toggleBox: rectangle(root.querySelector(".claim-live-toggle")),
+        documentWidth: document.documentElement.scrollWidth,
+        documentHeight: document.documentElement.scrollHeight,
+      };
+    });
+    assert.deepEqual(columns.map(column => column.role), ["customer", "desk", "manager"], "三栏业务顺序一致");
+    const [client, staff, observer] = columns.map(column => column.box);
+    const contained = (inner, outer) => inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1 &&
+      inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
+    assert.ok(documentWidth <= size.width + 1 && documentHeight <= size.height + 1);
+    assert.ok(toggleBox.bottom <= client.top + 1 && toggleBox.right <= size.width - 28, "折叠按钮留在顶部留白处且不遮挡三栏");
+    for (const { box: panel, role, actions } of columns) {
+      assert.ok(Math.abs(panel.width - (size.width - 120) / 3) <= 1 &&
+        Math.abs(panel.height - (size.height - 60)) <= 1,
+        `${size.width}×${size.height} ${role} 栏实测 ${panel.width}×${panel.height}，顶部 ${panel.top}，底部 ${panel.bottom}`);
+      assert.ok(Math.abs(panel.width - client.width) <= 1 &&
+        Math.abs(panel.top - client.top) <= 1 && Math.abs(panel.bottom - client.bottom) <= 1, "三栏等宽且上下对齐");
+      assert.ok(Math.abs(panel.top - 30) <= 1 && Math.abs(size.height - panel.bottom - 30) <= 1, "三栏上下均留 30px 全屏展示");
+      assert.ok(actions.length && actions.every(action => contained(action, panel)),
+        `${size.width}×${size.height} ${role} 栏的底部操作留在框内`);
+    }
+    const gaps = [client.left, staff.left - client.right, observer.left - staff.right, size.width - observer.right];
+    assert.ok(gaps.every(gap => Math.abs(gap - 30) <= 1), "两侧和栏间均为 30px");
+
+    await toggle.click();
+    assert.equal(await chrome.isVisible(), true);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    const expanded = await page.locator(".claim-live-mirror").evaluate(root => {
+      const rectangle = node => node.getBoundingClientRect().toJSON();
+      const title = root.querySelector(".claim-live-case");
+      const textRange = document.createRange();
+      textRange.selectNodeContents(title);
+      return {
+        chrome: rectangle(root.querySelector(".claim-live-chrome")),
+        toggleBox: rectangle(root.querySelector(".claim-live-toggle")),
+        heading: rectangle(title),
+        toolbar: rectangle(root.querySelector(".claim-live-toolbar")),
+        textLines: [...textRange.getClientRects()].map(rect => rect.toJSON()),
+      };
+    });
+    assert.ok(expanded.toggleBox.bottom <= expanded.chrome.top + 1 &&
+      expanded.heading.right <= expanded.toolbar.left + 1 &&
+      expanded.textLines.length && expanded.textLines.every(line => contained(line, expanded.heading)),
+    "展开浮窗内案标完整显示并与控件及折叠按钮分开");
+    await toggle.click();
+    assert.equal(await chrome.isVisible(), false);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+async function handsetLayout() {
+  const page = await open(app.liveStageLogin, { width: 390, height: 844 });
+  try {
+    for (const size of [{ width: 390, height: 844 }, { width: 932, height: 430 }]) {
+      await page.setViewportSize(size);
+      await page.goto(app.base + "v4-live-stage.html");
+      await choose(page);
+      await result(page).waitFor();
+      const toggle = page.locator(".claim-live-toggle");
+      const chrome = page.locator(".claim-live-chrome");
+      assert.equal(await chrome.isVisible(), false, "手机展示时顶部自动隐藏");
+      assert.equal(await toggle.isVisible(), true, "手机保留浮窗折叠按钮");
+      const picker = page.getByRole("group", { name: "切换展示端" });
+      for (const [role, label] of [["customer", "客户端"], ["desk", "员工端"], ["manager", "管理端"]]) {
+        await button(picker, label).click();
+        assert.equal(await button(picker, label).getAttribute("aria-pressed"), "true");
+        assert.equal(await result(page).locator(".claim-frame:visible").count(), 1);
+        const box = await pane(page, role).boundingBox();
+        const toggleBox = await toggle.boundingBox();
+        assert.equal(box.width, size.width);
+        assert.ok(toggleBox.y + toggleBox.height <= box.y + 1, "手机折叠按钮与切换栏同列不遮挡内容");
+        assert.ok(Math.abs(box.y + box.height - size.height) <= 1, "单栏填满手机浏览器剩余高度");
+      }
+      await toggle.click();
+      assert.equal(await chrome.isVisible(), true);
+      await toggle.click();
+      assert.equal(await chrome.isVisible(), false);
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+async function standaloneRoleLayout() {
+  for (const [seat, entry, selector] of [
+    ["c02", "live.html", ".claim-live-shell"],
+    ["a02", "v3.html", ".claim-role-shell"],
+    ["manager", "manager.html", ".claim-manager-page > .claim-frame"],
+  ]) {
+    const page = await open(seat);
+    try {
+      await page.goto(app.base + entry);
+      for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(size);
+        const box = await page.locator(selector).boundingBox();
+        const desktop = size.width > 900;
+        assert.ok(Math.abs(box.width - (desktop ? (size.width - 120) / 3 : size.width)) <= 1);
+        assert.ok(Math.abs(box.height - (desktop ? size.height - 60 : size.height)) <= 1);
+        assert.ok(Math.abs(2 * box.x + box.width - size.width) <= 1 &&
+          Math.abs(2 * box.y + box.height - size.height) <= 1, "独立角色页居中");
+      }
+    } finally {
+      await page.close();
+    }
+  }
+}
+
+async function open(who, size, base = app.base) {
   const page = await browser.newPage({
     viewport: size ?? { width: 1440, height: 900 },
     isMobile: Boolean(size),
@@ -39,7 +166,7 @@ async function open(who, size) {
       return createOscillator.call(this);
     };
   });
-  if (who) await page.context().addCookies([{ name: "demoSeat", value: who, url: app.base }]);
+  if (who) await page.context().addCookies([{ name: "demoSeat", value: who, url: base }]);
   return page;
 }
 const move = (page, seconds) => page.locator("#seek").evaluate((node, value) => {
@@ -49,8 +176,8 @@ const move = (page, seconds) => page.locator("#seek").evaluate((node, value) => 
 const assetWait = page => page.waitForFunction(() => (
   document.querySelector("#status").textContent === "录制配音 · 1× 原速"
 ));
-const choose = async (page, group = "02") => {
-  await page.locator(".claim-live-session").selectOption(app.liveStageSession);
+const choose = async (page, group = "02", session = app.liveStageSession) => {
+  await page.locator(".claim-live-session").selectOption(session);
   await page.locator(".claim-live-pack").selectOption(group);
   await button(page, "确认同案并展示").click();
 };
@@ -60,6 +187,145 @@ const expectCleared = async page => {
 };
 const proxyHeaders = route => ({ ...route.request().headers(), "x-claim-platform-mode": "regular" });
 const withProxy = route => route.continue({ headers: proxyHeaders(route) });
+
+async function stopBeforeReport() {
+  const rehearsal = await fixture({ liveStage: true, singleCaseRehearsal: true });
+  const longBase = new URL("/demos/claimagent/chat/", rehearsal.base).href;
+  const pages = [];
+  const observers = [];
+  try {
+    for (const [base, entry] of [[rehearsal.base, "v4-live-stage.html"], [longBase, "v4-show.html"]]) {
+      const observer = await open(rehearsal.liveStageLogin, undefined, base);
+      pages.push(observer);
+      observers.push(observer);
+      await observer.goto(base + entry);
+      if (entry === "v4-show.html") await button(observer, "进入现场互动").click();
+      await choose(observer, "02", rehearsal.liveStageSession);
+      await waitText(snapshotStatus(observer), "已验权 · 等待客户提交合成报案");
+      await expectCleared(observer);
+      await button(observer, "停止展示").click({ timeout: 3000 });
+      await waitText(snapshotStatus(observer), "已停止展示");
+      assert.equal(await button(observer, "停止展示").isVisible(), false);
+    }
+
+    const customer = await open("c02", viewport, rehearsal.base);
+    pages.push(customer);
+    await customer.goto(rehearsal.base + "v3.html");
+    await customer.getByRole("checkbox", { name: /确认现场安全/ }).check();
+    const submitted = customer.waitForResponse(response =>
+      response.url().endsWith("/single-case/report") && response.request().method() === "POST");
+    await button(customer, "提交合成报案").click();
+    const response = await submitted;
+    assert.equal(response.status(), 201);
+    const { caseId } = await response.json();
+    // Stop must leave no background polling after the customer publishes the report.
+    await Promise.all(observers.map(observer => assert.rejects(
+      observer.waitForRequest(request => isSnapshot(new URL(request.url())), { timeout: 2500 }),
+      { name: "TimeoutError" },
+    )));
+    for (const observer of observers) {
+      await expectCleared(observer);
+      await choose(observer, "02", rehearsal.liveStageSession);
+      await result(observer).waitFor();
+      await observer.locator(".claim-live-toggle").click();
+      await observer.locator(".claim-live-case").filter({ hasText: caseId }).waitFor();
+      await observer.locator(".claim-live-toggle").click();
+    }
+    console.log("待报案时两挂载均可停止。实际提交后未重新轮询，重新确认才显示同案。");
+  } finally {
+    await Promise.all(pages.map(page => page.close()));
+    await rehearsal.stop();
+  }
+}
+
+async function retryStageCatalog() {
+  const rehearsal = await fixture({ liveStage: true, singleCaseRehearsal: true });
+  const longBase = new URL("/demos/claimagent/chat/", rehearsal.base).href;
+  try {
+    for (const [base, entry] of [[rehearsal.base, "v4-live-stage.html"], [longBase, "v4-show.html"]]) {
+      const observer = await open(rehearsal.liveStageLogin, undefined, base);
+      const retry = button(observer, "重新读取场次");
+      const connect = button(observer, "确认同案并展示");
+      const catalog = base + "api/v4/live-stage/sessions";
+      const loginTarget = base + "synthetic-login-redirect";
+      let reads = 0;
+      let snapshots = 0;
+      let loginRequests = 0;
+      let release;
+      const hold = new Promise(resolve => { release = resolve; });
+      try {
+        observer.on("request", request => {
+          if (isSnapshot(new URL(request.url()))) snapshots++;
+          if (request.url() === loginTarget) loginRequests++;
+        });
+        await observer.route(catalog, async route => {
+          reads++;
+          if (reads === 1) return route.fulfill({ status: 503, json: { error: "合成网络故障" } });
+          if (reads === 2) await hold;
+          if (reads === 4) return route.fulfill({ status: 302, headers: { location: loginTarget } });
+          return route.continue();
+        });
+        await observer.goto(base + entry);
+        if (entry === "v4-show.html") await button(observer, "进入现场互动").click();
+        await waitText(snapshotStatus(observer), "场次目录暂时不可用，请重新读取。");
+        assert.equal(await connect.isDisabled(), true);
+        assert.equal(snapshots, 0);
+
+        rehearsal.revokeLiveStage();
+        const denied = observer.waitForResponse(response => response.url() === catalog && response.status() === 403);
+        await retry.focus();
+        await observer.keyboard.press("Enter");
+        await waitText(snapshotStatus(observer), "正在核验场次访问权限…");
+        assert.equal(await retry.isDisabled(), true);
+        assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+        await retry.evaluate(button => button.click());
+        release();
+        await denied;
+        await waitText(snapshotStatus(observer), "当前会话没有项目超管权限，请核对后重新读取场次。");
+        assert.equal(reads, 2, "等待期间不得重复读取目录");
+        assert.equal(await connect.isDisabled(), true);
+        assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+        assert.equal(snapshots, 0);
+        await expectCleared(observer);
+
+        rehearsal.restoreLiveStage();
+        await observer.context().clearCookies();
+        await observer.keyboard.press("Enter");
+        await waitText(snapshotStatus(observer), "平台登录失效，请登录后重新读取场次。");
+        assert.equal(await connect.isDisabled(), true);
+        assert.equal(snapshots, 0);
+        await observer.context().addCookies([{ name: "demoSeat", value: rehearsal.liveStageLogin, url: base }]);
+        // Chromium exposes a manually handled redirect to fetch as an opaque response.
+        const redirected = observer.waitForRequest(request => request.url() === catalog);
+        await observer.keyboard.press("Enter");
+        await redirected;
+        await waitText(snapshotStatus(observer), "平台登录失效，请登录后重新读取场次。");
+        assert.equal(reads, 4);
+        assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+        assert.equal(await connect.isDisabled(), true);
+        assert.equal(loginRequests, 0, "目录登录重定向不得请求跳转地址");
+        assert.equal(snapshots, 0);
+        await observer.keyboard.press("Enter");
+        await waitText(snapshotStatus(observer), "请与两部手机核对场次和案件");
+        assert.equal(await retry.isVisible(), false);
+        assert.equal(await observer.getByRole("combobox", { name: "场次" })
+          .evaluate(node => node === document.activeElement), true);
+        assert.equal(reads, 5);
+        assert.equal(snapshots, 0, "目录恢复不得自动读取案件");
+        await expectCleared(observer);
+        await choose(observer, "02", rehearsal.liveStageSession);
+        await waitText(snapshotStatus(observer), "已验权 · 等待客户提交合成报案");
+        assert.ok(snapshots > 0);
+      } finally {
+        release();
+        await observer.close();
+      }
+    }
+    console.log("两挂载目录失败后可原地重试，真实失权保持清屏，恢复后仍须确认才读取同案。");
+  } finally {
+    await rehearsal.stop();
+  }
+}
 
 async function enterLive(page) {
   if (liveOnly) {
@@ -76,6 +342,38 @@ async function enterLive(page) {
   assert.equal(page.url(), path);
   assert.equal(await page.locator("iframe").count(), 0);
   assert.equal(await page.locator("#cast").evaluate(audio => audio.playbackRate), 1);
+}
+
+async function longLabelLayout() {
+  const batch = "W".repeat(64);
+  const caseId = "SIM-01234567-89AB-4DEF-ABCD-0123456789AB";
+  app.restoreLiveStage();
+  await app.activateLiveStageBatch(batch);
+  const db = new DatabaseSync(app.liveStageDb);
+  try {
+    const room = db.prepare("SELECT room_id FROM group_v3_rooms WHERE batch = ? AND pack_id = '02'").get(batch);
+    assert.ok(room);
+    db.prepare("UPDATE group_rooms SET case_id = ? WHERE id = ?").run(caseId, room.room_id);
+  } finally {
+    db.close();
+  }
+  for (const standalone of [false, true]) {
+    const manager = await open(app.liveStageLogin);
+    try {
+      await manager.goto(standalone ? app.base + "v4-live-stage.html" : path);
+      if (!standalone) await button(manager, "进入现场互动").click();
+      await choose(manager, "02", batch);
+      await result(manager).waitFor();
+      const heading = manager.locator(".claim-live-case");
+      await manager.locator(".claim-live-toggle").click();
+      await heading.filter({ hasText: caseId }).waitFor();
+      assert.ok((await heading.textContent()).includes(batch));
+      await manager.locator(".claim-live-toggle").click();
+      await desktopLayout(manager);
+    } finally {
+      await manager.close();
+    }
+  }
 }
 
 const point = source => {
@@ -461,18 +759,16 @@ try {
     assert.equal(await result(manager).isVisible(), false);
     await choose(manager);
     await result(manager).waitFor();
-    for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
-      await manager.setViewportSize(size);
-      const [client, staff, observer] = await result(manager).locator("[data-pane]").evaluateAll(columns =>
-        columns.map(column => column.getBoundingClientRect().toJSON()));
-      for (const panel of [client, staff, observer]) {
-        assert.ok(Math.abs(panel.width / panel.height - 78 / 163.4) < .002, "三栏按同一机身比例渲染");
-        assert.equal(panel.y, client.y);
-        assert.ok(panel.bottom <= size.height + 1, "宽屏完整呈现三栏");
-      }
-      assert.ok(staff.x - client.right >= 20 && observer.x - staff.right >= 20, "三栏之间有留白");
-    }
-    await manager.setViewportSize({ width: 1440, height: 900 });
+    await desktopLayout(manager);
+    const direct = await open(app.liveStageLogin);
+    await direct.goto(app.base + "v4-live-stage.html");
+    await choose(direct);
+    await result(direct).waitFor();
+    await desktopLayout(direct);
+    await direct.close();
+    await handsetLayout();
+    await standaloneRoleLayout();
+    console.log("大屏三栏、手机角色切换及三端独立页同尺寸通过 Chrome 核验。");
     await pairedPhones(manager);
 
     let requestSeen;
@@ -487,6 +783,7 @@ try {
     };
     try {
       await pending;
+      await manager.locator(".claim-live-toggle").click();
       await button(manager, "返回路演").click();
       await expectCleared(manager);
     } finally { release(); }
@@ -537,6 +834,10 @@ try {
     ));
     await expectCleared(unauthorized);
     await Promise.all([manager.close(), unauthorized.close()]);
+    await longLabelLayout();
+    console.log("两个入口的长场次名和案号通过四种原型窗口及 125% 缩放等效尺寸核验，三栏底部操作完整。");
+    await stopBeforeReport();
+    await retryStageCatalog();
   }
   if (process.env.V4_NATURAL === "1") await natural();
   assert.deepEqual(errors, []);

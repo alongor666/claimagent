@@ -34,7 +34,7 @@ if (process.send && process.argv[2] === "--fixture") {
 }
 
 export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false, vision = false, v5 = false,
-  liveStage = false } = {}) {
+  liveStage = false, singleCaseRehearsal = false, multiSeat04 = false } = {}) {
   assert(Number.isInteger(port) && port >= 0 && port <= 65535);
   assert(!simulate || ["customer", "adjuster"].includes(simulate));
   assert(!(improvement || scripts) || experience);
@@ -43,18 +43,19 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
   const liveStageLogin = "stage-admin";
   let liveStageIdentityPause;
   const platform = createServer(async (req, res) => {
-    const id = /^demoSeat=([ca](?:0[1-9]|10)|manager|proposer|business|compliance|publisher|successor|other|simulator|stage-admin)$/.exec(req.headers.cookie || "")?.[1];
+    const id = /^demoSeat=([ca](?:0[1-9]|10)b?|manager|proposer|business|compliance|publisher|successor|other|simulator|stage-admin)$/.exec(req.headers.cookie || "")?.[1];
     if (!id) { res.writeHead(401).end(); return; }
     if (id === "manager" && !experience && !v5) { res.writeHead(401).end(); return; }
     const stageAccount = liveStage && id === liveStageLogin;
-    if (id.length > 3 && id !== "manager" && !stageAccount && !scripts) { res.writeHead(401).end(); return; }
+    const isSeat = /^[ca](?:0[1-9]|10)b?$/.test(id);
+    if (!isSeat && id !== "manager" && !stageAccount && !scripts) { res.writeHead(401).end(); return; }
     if (stageAccount && liveStageIdentityPause) {
       const { entered, hold } = liveStageIdentityPause;
       liveStageIdentityPause = undefined;
       entered();
       await hold;
     }
-    const settled = id.length > 3 || liveStage ? { id, organization: id === "other" ? "test-b" : "test-a",
+    const settled = id.length > 3 || liveStage || singleCaseRehearsal ? { id, organization: id === "other" ? "test-b" : "test-a",
       branchScope: { defaultBranch: "fixture" } } : {};
     res.end(JSON.stringify({ success: true, data: { username: id, tokenType: id === "simulator" ? "experience" : "session",
       mustChangePassword: false, ...settled } }));
@@ -78,10 +79,16 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
     }] }));
     writeFileSync(join(dir, "mock"), "fixture");
     const platformSession = { socketPath, path: "/identity", cookie: "demoSeat" };
-    const configureBatch = (batch, packs) => writeFileSync(join(dir, "seats.json"), JSON.stringify({
+    const configureBatch = (batch, packs, extraAdjusters = multiSeat04 ? { "04": ["a04b"] } : {}) => writeFileSync(join(dir, "seats.json"), JSON.stringify({
       session: platformSession, batch,
       ...(v5 && { stopAfterIntakeConfirmation: true }),
-      seats: packs.map(packId => ({ packId, customer: "c" + packId, adjuster: "a" + (shared ? "01" : packId), simulate })),
+      ...(singleCaseRehearsal && { singleCaseRehearsal: true, stopAfterIntakeConfirmation: false }),
+      seats: (singleCaseRehearsal ? ["02"] : packs).map(packId => {
+        const primary = "a" + (shared ? "01" : packId);
+        const extras = extraAdjusters[packId] ?? [];
+        return { packId, customer: "c" + packId, adjuster: primary,
+          ...(extras.length ? { adjusters: [primary, ...extras] } : {}), simulate };
+      }),
     }));
     configureBatch("fixture", seats);
     const managerConfig = join(dir, "manager.json");
@@ -143,7 +150,7 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
       execArgv: ["--import", "tsx"],
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOST: "127.0.0.1", PORT: String(port),
         ...(scripts || v5 || liveStage ? { BASE_PATH: "/demos/claimagent" } : {}),
-        DB_PATH: scripts || liveStage ? join(dir, "data", "rehearsal.db") : ":memory:",
+        DB_PATH: scripts || liveStage || multiSeat04 ? join(dir, "data", "rehearsal.db") : ":memory:",
         CLAIM_V3_CONFIG: join(dir, "seats.json"), CLAIM_KNOWLEDGE_MODEL: vision ? "deepseek-flash" : "fixture",
         ...(vision ? { CLAIM_VISION_DEMO: "1" } : {}),
         CLAIM_KNOWLEDGE_BASE: "https://model.invalid", CLAIM_KNOWLEDGE_KEY_FILE: join(dir, "mock"),
@@ -214,6 +221,10 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
           publishedAt: Date.now() }), { mode: 0o600 });
       },
       revokeScripts: () => writeFileSync(scriptConfig + ".review.json", "{}", { mode: 0o600 }),
+      setExtraAdjusters: async (packId, list) => {
+        configureBatch("fixture", seats, list.length ? { [packId]: list } : {});
+        await restart();
+      },
       restart,
     };
   } catch (error) {

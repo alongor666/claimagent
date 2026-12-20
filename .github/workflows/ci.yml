@@ -43,6 +43,9 @@ jobs:
       - name: Governance gate
         run: python3 scripts/check-governance.py
 
+      - name: Mirror access contract
+        run: node scripts/verify-mirror-contract.mjs
+
       - name: Install Chromium
         env:
           PLAYWRIGHT_SKIP_BROWSER_GC: "1"
@@ -62,8 +65,31 @@ jobs:
           V4_LIVE_ONLY: "1"
         run: node scripts/browser-v4-show.mjs
 
+      - name: V4 observation UI and revocation
+        run: node scripts/browser-v4-stage-ui.mjs
+
+      - name: V4 single-case rehearsal
+        env:
+          V4_SINGLE_CASE_EVIDENCE_FILE: ${{ runner.temp }}/v4-single-case-evidence.json
+        run: node scripts/browser-v4-single-case.mjs
+
+      - name: Replay V4 single-case synthetic evidence
+        env:
+          V4_SINGLE_CASE_EVIDENCE_FILE: ${{ runner.temp }}/v4-single-case-evidence.json
+        run: node scripts/audit-v4-single-case-evidence.mjs "$V4_SINGLE_CASE_EVIDENCE_FILE"
+
+      - name: Upload V4 single-case synthetic evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: v4-single-case-evidence
+          path: ${{ runner.temp }}/v4-single-case-evidence.json
+          if-no-files-found: error
+
       - name: Three-case mobile journey
         run: bun run test:browser:journey
+
+      - name: Mobile message recovery after a network interruption
+        run: node scripts/browser-v3-message-recovery.mjs
 
   windows:
     # 可见性检查：暴露 Windows 回归；不是 branch protection 的必需检查。

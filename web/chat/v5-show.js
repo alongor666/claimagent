@@ -1,4 +1,4 @@
-import { el } from "./client.js";
+import { apiUrl, el } from "./client.js";
 import { createMirror } from "./v5-mirror.js";
 
 const content = document.querySelector("#observation");
@@ -7,20 +7,15 @@ const packs = document.querySelector("#pack");
 const mirror = document.querySelector("#mirror");
 const recap = document.querySelector("#recap");
 const stop = document.querySelector("#stop");
-const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+// 范围列表只需低频核对，单案内容继续由镜像按各自租期读取。
+const SCOPE_CHECK_INTERVAL_MS = 3600;
+const clock = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const sourceLabels = { real: "真人", customer_stand_in: "客户代演", adjuster_stand_in: "顾问代演", backend_sim: "后台模拟", unknown: "未知" };
 const materialLabels = { panorama: "现场全景", closeup: "受损近照", driverLicense: "驾驶证", vehicleLicense: "行驶证" };
 const materialStates = { confirmed: "已核验", submitted: "已提交", rephoto_needed: "待补拍", missing: "待提交" };
 const proposalStates = { pending: "待确认", awaiting_callback: "待回调", approved: "已确认", edited_and_sent: "编辑已发送", rejected: "已驳回", expired: "已过期" };
 const questionStates = { pending: "在途", chitchat: "寒暄", case_fact: "案内事实", knowledge_auto: "知识直答",
   knowledge_gap_handoff: "知识缺口", repair_inquiry: "推修咨询", explicit_handover: "显式交接", takeover_assist: "接管辅助", expired: "已过期" };
-
-for (let i = 1; i <= 10; i++) {
-  const pack = String(i).padStart(2, "0");
-  const opt = el("option", "", pack + " 组");
-  opt.value = pack;
-  packs.append(opt);
-}
 
 const time = at => Number.isFinite(at) ? clock.format(new Date(at)) : "—";
 const seconds = ms => Number.isFinite(ms) ? (ms / 1000).toFixed(1) + " 秒" : "—";
@@ -105,9 +100,11 @@ function renderMirror(data, media) {
       (item?.confirmedAt ? " " + time(item.confirmedAt) : "");
   });
   const staff = data.staffPane;
+  const intake = data.intakeConfirmed && Number.isSafeInteger(data.intakeConfirmedAt)
+    ? ["收单确认时间 " + time(data.intakeConfirmedAt)] : [];
   const anan = { idle: "待命", waiting: "已转人工", thinking: "核对依据中", takeover: "顾问接管，安安静默" };
   side.append(panel("安安状态", [anan[staff.ananStatus] ?? "待核实"]),
-    panel("材料与收单", [data.stageLabel, ...progress]),
+    panel("材料与收单", [data.stageLabel, ...intake, ...progress]),
     panel("岗位依据与待批提案", [
       ...(staff.internalHints ?? []).map(hint => [hint.title, hint.topic, hint.ref].filter(Boolean).join(" · ")),
       ...(staff.proposals ?? []).map(proposal => [proposal.intentSummary, proposalStates[proposal.displayStatus],
@@ -134,6 +131,25 @@ function renderRecap(data) {
     item.children[0].after(el("p", "value", value));
     return item;
   };
+  const feedbackItems = (data.feedbackCounts.latestComments ?? []).map(item => item.commentText ?? "评论原话已屏蔽");
+  const gapItems = (data.knowledgeGaps.samples ?? []).map(item => item.questionExcerpt ?? "问题原话已屏蔽");
+  const commentGapPanel = el("section", "panel recap-split");
+  commentGapPanel.append(el("h3", "", "近期评论与知识缺口"));
+  for (const [label, items, emptyText] of [
+    ["近期客户评论", feedbackItems, "暂无客户评论"],
+    ["知识缺口样本", gapItems, "暂无知识缺口"],
+  ]) {
+    const group = el("div", "recap-group");
+    group.append(el("strong", "", label));
+    if (items.length) {
+      const ul = el("ul");
+      for (const item of items) ul.append(el("li", "", item));
+      group.append(ul);
+    } else {
+      group.append(el("p", "recap-empty", emptyText));
+    }
+    commentGapPanel.append(group);
+  }
   grid.append(
     metric("逐条评价覆盖率", ratioText(data.feedbackCoverage), [count(data.feedbackCoverage)]),
     metric("赞、踩与评论", `${data.feedbackCounts.up} / ${data.feedbackCounts.down} / ${data.feedbackCounts.comments}`),
@@ -155,16 +171,19 @@ function renderRecap(data) {
       ...countLabel(data.sources.feedbackTargets, sourceLabels).map(item => "被评价回复 · " + item),
       ...countLabel(data.sources.questions, sourceLabels).map(item => "提问者 · " + item),
     ]),
-    panel("近期评论与知识缺口", [
-      ...(data.feedbackCounts.latestComments ?? []).map(item => item.commentText ?? "评论原话已屏蔽"),
-      ...(data.knowledgeGaps.samples ?? []).map(item => item.questionExcerpt ?? "问题原话已屏蔽"),
-    ]),
+    commentGapPanel,
   );
   content.replaceChildren(heading, grid);
 }
 
 const observer = createMirror({
   render(view, data, media) {
+    if (view === "recap" && data.scope === "batch" && validPacks(data.packs)) {
+      cancelScope();
+      acceptScope(data.packs);
+    } else if (!scopeRequest && performance.now() - scopeCheckedAt >= SCOPE_CHECK_INTERVAL_MS) {
+      void verifyScope({ background: true });
+    }
     const tick = view === "mirror" ? renderMirror(data, media) : renderRecap(data);
     content.hidden = false;
     tick?.(data.asOf);
@@ -172,27 +191,138 @@ const observer = createMirror({
   },
   clear() { content.replaceChildren(); content.hidden = true; },
   status(message) { notice.textContent = message; },
+  onFailure() {
+    resetView();
+    void verifyScope({ clear: true });
+  },
 });
 let view;
+let scopeRequest;
+let chosenPack = "";
+let scopeBlocksControls = false;
+let scopeCheckedAt = 0;
+let scopePageActive = true;
+const scopeAvailable = () => scopePageActive && document.visibilityState === "visible";
+
+function cancelScope() {
+  scopeRequest?.abort();
+  scopeRequest = undefined;
+  scopeBlocksControls = false;
+}
+
+function updateScopeControls() {
+  packs.disabled = scopeBlocksControls || packs.options.length < 2;
+  mirror.disabled = packs.disabled || !packs.value;
+  recap.disabled = Boolean(scopeBlocksControls && packs.value);
+}
+
+function showScope(allowed, selected) {
+  if (allowed.length !== packs.options.length - 1 || allowed.some((pack, index) => pack !== packs.options[index + 1].value)) {
+    packs.replaceChildren(packs.options[0], ...allowed.map(pack => new Option(pack + " 组", pack)));
+  }
+  packs.value = allowed.includes(selected) ? selected : "";
+  updateScopeControls();
+}
+
+function suspendScope() {
+  cancelScope();
+  showScope([], "");
+}
+
+const validPacks = allowed => Array.isArray(allowed) && allowed.length > 0 &&
+  allowed.every(pack => typeof pack === "string" && /^[0-9]{2}$/.test(pack)) && new Set(allowed).size === allowed.length;
+
+function acceptScope(allowed) {
+  scopeCheckedAt = performance.now();
+  if (chosenPack && !allowed.includes(chosenPack)) {
+    if (view) close("已清除旧的观察范围，请重新选择");
+    chosenPack = "";
+  }
+  showScope(allowed, chosenPack);
+}
+
+async function verifyScope({ clear = false, background = false } = {}) {
+  if (!scopeAvailable() || (scopeRequest && !clear)) return;
+  scopeRequest?.abort();
+  const controller = new AbortController();
+  scopeRequest = controller;
+  scopeBlocksControls = !background;
+  const timeout = setTimeout(() => controller.abort(), 2200);
+  if (clear) showScope([], "");
+  else updateScopeControls();
+  if (!view) notice.textContent = "正在核验观察范围";
+  try {
+    // 仅探测轻量授权范围接口，不再高频拉取重型复盘聚合。
+    const result = await fetch(apiUrl("api/v3/quality?view=scope"), {
+      credentials: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal,
+    });
+    if (!result.ok || result.redirected || result.headers.get("content-type")?.split(";", 1)[0] !== "application/json") {
+      throw new Error("观察范围不可用");
+    }
+    const data = await result.json();
+    if (scopeRequest !== controller || !scopeAvailable()) return;
+    if (controller.signal.aborted || typeof data?.batch !== "string" || !validPacks(data.packs)) throw new Error("观察范围无效");
+    acceptScope(data.packs);
+    if (!view) notice.textContent = "选择获准资料包开始同屏演练，或查看批次复盘。";
+  } catch {
+    if (scopeRequest !== controller || !scopeAvailable()) return;
+    close("无法核验观察范围，已清除，请重新进入页面或打开实时复盘重试。");
+    chosenPack = "";
+    showScope([], "");
+  } finally {
+    clearTimeout(timeout);
+    if (scopeRequest === controller) {
+      scopeRequest = undefined;
+      scopeBlocksControls = false;
+      updateScopeControls();
+    }
+  }
+}
+
 function open(next) {
+  if ((next === "mirror" && mirror.disabled) || (next === "recap" && recap.disabled)) return;
+  chosenPack = packs.value;
   view = next;
   mirror.setAttribute("aria-pressed", String(view === "mirror"));
   recap.setAttribute("aria-pressed", String(view === "recap"));
   stop.disabled = false;
   observer.open(view, packs.value);
 }
-function close(message) {
+function resetView() {
   view = undefined;
   mirror.setAttribute("aria-pressed", "false");
   recap.setAttribute("aria-pressed", "false");
   stop.disabled = true;
+}
+function close(message) {
+  resetView();
   observer.stop(message);
 }
 packs.onchange = () => {
-  mirror.disabled = !packs.value;
+  chosenPack = packs.value;
+  updateScopeControls();
   if (view === "recap" || (view === "mirror" && packs.value)) open(view);
   else close("请选择观察范围");
 };
 mirror.onclick = () => { if (packs.value) open("mirror"); };
 recap.onclick = () => open("recap");
 stop.onclick = () => close();
+window.addEventListener("focus", () => void verifyScope());
+window.addEventListener("pagehide", () => {
+  scopePageActive = false;
+  suspendScope();
+});
+window.addEventListener("pageshow", event => {
+  scopePageActive = true;
+  if (event.persisted) void verifyScope();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void verifyScope();
+  else suspendScope();
+});
+setInterval(() => {
+  if (!view && !scopeRequest && performance.now() - scopeCheckedAt >= SCOPE_CHECK_INTERVAL_MS) {
+    void verifyScope({ background: true });
+  }
+}, SCOPE_CHECK_INTERVAL_MS);
+void verifyScope();

@@ -4,7 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright";
 import { fixture, sampleAnswer } from "./v3-fixture.mjs";
 
-const app = await fixture({ v5: true });
+const app = await fixture({ v5: true, liveStage: true });
 let browser;
 const proxy = { "x-claim-platform-mode": "regular" };
 const errors = [];
@@ -34,18 +34,183 @@ async function act(page, id, note, kind) {
   await target.waitFor({ state: "hidden" });
 }
 
+// 先让指定提案实际发送，再丢弃浏览器收到的响应，按同一提案和消息编号验收回执。
+async function verifyProposalReceipt(advisor, customer, proposalId, resolution, text, trigger) {
+  assert.ok(proposalId, `${resolution} 缺少提案编号`);
+  const actions = "**/api/journeys/*/actions";
+  const saved = Promise.withResolvers();
+  let receiptUrl;
+  let submissions = 0;
+  const dropResponse = async route => {
+    const req = route.request();
+    if (req.method() !== "POST" || !req.headers()["content-type"]?.startsWith("application/json")) {
+      return route.fallback();
+    }
+    const payload = req.postDataJSON();
+    if (payload?.action !== "resolveProposal" || payload.proposalId !== proposalId ||
+        payload.resolution?.action !== resolution) return route.fallback();
+    if (++submissions !== 1) return route.fallback();
+    receiptUrl = new URL("proposals", req.url());
+    receiptUrl.searchParams.set("proposalId", proposalId);
+    try {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200, `${resolution} 提案提交未成功`);
+      const result = await response.json();
+      assert.ok(result.sentMessageId, `${resolution} 提案提交未返回消息编号`);
+      await route.abort();
+      saved.resolve(result.sentMessageId);
+    } catch (error) {
+      saved.reject(error);
+      await route.abort().catch(() => {});
+    }
+  };
+  await advisor.route(actions, dropResponse);
+  try {
+    const receipt = advisor.waitForResponse(res => res.request().method() === "GET" && res.url() === receiptUrl?.href)
+      .catch(error => { throw new Error(`${resolution} 未收到指定提案回执，匹配的提交次数 ${submissions}`, { cause: error }); });
+    const [response, messageId] = await Promise.all([receipt, saved.promise, trigger.click()]);
+    assert.equal(response.status(), 200, `${resolution} 提案回执读取未成功`);
+    const result = await response.json();
+    assert.equal(result.proposal.id, proposalId);
+    assert.equal(result.proposal.finalBody, text);
+    assert.equal(result.sentMessageId, messageId);
+    const sent = advisor.locator(`.v5-send-status[data-message-id="${messageId}"]`);
+    await sent.filter({ hasText: /^✅ 已发送$/ }).waitFor();
+    const delivered = customer.locator(`.message[data-message-id="${messageId}"]`).getByText(text, { exact: true });
+    await delivered.waitFor();
+    assert.equal(await customer.locator(".message").getByText(text, { exact: true }).count(), 1);
+    assert.equal(submissions, 1);
+  } finally {
+    await advisor.unroute(actions, dropResponse);
+  }
+}
+
 async function waitCleared(page) {
   await observerData(page).waitFor({ state: "hidden" });
   assert.equal(await observerData(page).locator("*").count(), 0);
+}
+
+async function verifyAuthorizedPicker(base) {
+  app.allowMirrorPacks(["02"]);
+  const observer = await session(base, "manager");
+  const picker = observer.locator("#pack");
+  const methods = [];
+  const batchRecap = "**/api/v3/quality?view=scope";
+  const scopeHeld = Promise.withResolvers();
+  const releaseScope = Promise.withResolvers();
+  const departedScopeHeld = Promise.withResolvers();
+  const releaseDepartedScope = Promise.withResolvers();
+  const departedScopeReleased = Promise.withResolvers();
+  const returnScopeHeld = Promise.withResolvers();
+  const releaseReturnScope = Promise.withResolvers();
+  observer.on("request", req => { if (req.url().startsWith(base)) methods.push(req.method()); });
+  const waitForPacks = expected => observer.waitForFunction(values => {
+    const actual = Array.from(document.querySelector("#pack").options, item => item.value).filter(Boolean);
+    return JSON.stringify(actual) === JSON.stringify(values);
+  }, expected);
+  try {
+    await observer.route(batchRecap, async route => {
+      const response = await route.fetch();
+      scopeHeld.resolve();
+      await releaseScope.promise;
+      await route.fulfill({ response }).catch(() => {});
+    }, { times: 1 });
+    await observer.goto(base + "v5-show.html");
+    assert.equal(await picker.locator('option[value]:not([value=""])').count(), 0, "未验权时不应显示资料组");
+    await scopeHeld.promise;
+    releaseScope.resolve();
+    await waitForPacks(["02"]);
+    await picker.selectOption("02");
+    await button(observer, "同屏演练").click();
+    await observerData(observer).locator(".case-heading").getByText(/^02 组 · /).waitFor();
+
+    app.allowMirrorPacks(["02", "03"]);
+    await waitForPacks(["02", "03"]);
+    await picker.selectOption("03");
+    await observerData(observer).locator(".case-heading").getByText(/^03 组 · /).waitFor();
+    assert.equal(await observerData(observer).locator(".case-heading").getByText(/^02 组 · /).count(), 0);
+    await picker.selectOption("02");
+    await observerData(observer).locator(".case-heading").getByText(/^02 组 · /).waitFor();
+    app.allowMirrorPacks(["02"]);
+    await waitForPacks(["02"]);
+    assert.equal(await picker.inputValue(), "02");
+    await observerData(observer).locator(".case-heading").getByText(/^02 组 · /).waitFor();
+
+    app.allowMirrorPacks(["03"]);
+    await waitCleared(observer);
+    await waitForPacks(["03"]);
+    assert.equal(await picker.inputValue(), "");
+    assert.equal(await button(observer, "同屏演练").isDisabled(), true);
+    await button(observer, "实时复盘").click();
+    await observerData(observer).locator(".case-heading").getByText(/^03 组 · 截至/).waitFor();
+    await picker.selectOption("03");
+    await button(observer, "同屏演练").click();
+    await observerData(observer).locator(".case-heading").getByText(/^03 组 · /).waitFor();
+
+    app.revokeManager();
+    await waitCleared(observer);
+    await waitForPacks([]);
+    app.allowMirrorPacks(["02"]);
+    await button(observer, "实时复盘").click();
+    await observerData(observer).locator(".case-heading").getByText(/^02 组 · 截至/).waitFor();
+    await waitForPacks(["02"]);
+    await button(observer, "停止展示").click();
+    await observer.route(batchRecap, async route => {
+      const response = await route.fetch();
+      departedScopeHeld.resolve();
+      await releaseDepartedScope.promise;
+      await route.fulfill({ response }).catch(() => {});
+      departedScopeReleased.resolve();
+    }, { times: 1 });
+    await observer.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await departedScopeHeld.promise;
+    app.allowMirrorPacks(["03"]);
+    const holdReturns = async route => {
+      const response = await route.fetch();
+      returnScopeHeld.resolve();
+      await releaseReturnScope.promise;
+      await route.fulfill({ response }).catch(() => {});
+    };
+    await observer.route(batchRecap, holdReturns);
+    await observer.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    await returnScopeHeld.promise;
+    assert.deepEqual(await picker.locator("option").evaluateAll(options => options.map(option => option.value)), [""]);
+    assert.equal(await picker.isDisabled(), true);
+    releaseDepartedScope.resolve();
+    await departedScopeReleased.promise;
+    await observer.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await picker.locator("option").evaluateAll(options => options.map(option => option.value)), [""]);
+    releaseReturnScope.resolve();
+    await waitForPacks(["03"]);
+    await observer.unroute(batchRecap, holdReturns);
+    await waitCleared(observer);
+    app.revokeManager();
+    await waitForPacks([]);
+    assert.equal(await picker.isDisabled(), true);
+    await waitCleared(observer);
+    assert.ok(methods.length > 0 && methods.every(method => method === "GET"));
+    console.log(`${new URL(base).pathname} · V5 只显示获准组，换组重选、撤权清屏和批次复盘通过`);
+  } finally {
+    releaseScope.resolve();
+    releaseDepartedScope.resolve();
+    releaseReturnScope.resolve();
+    await observer.context().close();
+  }
 }
 
 async function verifyMount(base, pack, full) {
   const customer = await session(base, "c" + pack, 390);
   const advisor = await session(base, "a" + pack, 430);
   const observer = await session(base, "manager", full ? 1440 : 430);
+  const stage = await session(base, app.liveStageLogin, 1440);
   const anonymous = await session(base, null);
   const observedMethods = [];
+  const stageMethods = [];
   observer.on("request", req => { if (req.url().startsWith(base)) observedMethods.push(req.method()); });
+  stage.on("request", req => { if (req.url().startsWith(base)) stageMethods.push(req.method()); });
   try {
     assert.equal((await request(anonymous, base, "v5-show.html")).status(), 401);
     assert.equal((await request(anonymous, base, "%765-show.html")).status(), 401);
@@ -143,14 +308,84 @@ async function verifyMount(base, pack, full) {
       assert.equal(new Set([snapshot.intakeMaterials.panorama.mediaId, snapshot.intakeMaterials.closeup.mediaId]).size, 2);
     }
     await customer.locator('[data-action="submitIntakeDocs"]').first().waitFor({ timeout: 20000 });
+    const snapshotPath = "api/v4/live-stage/snapshot?" + new URLSearchParams({ session: app.liveStageSession, pack });
+    const fullEvidence = stage.locator("[data-pane=manager]").getByRole("dialog", { name: "查看完整证据" });
+    const receipt = fullEvidence.getByRole("heading", { name: "合成收单回执" }).locator("..");
+    const openStage = await stage.goto(base + "v4-live-stage.html?session=" + app.liveStageSession + "&pack=" + pack);
+    assert.equal(openStage.status(), 200);
+    await button(stage, "确认同案并展示").click();
+    await button(stage, "查看完整证据").click();
+    await fullEvidence.getByText("同案办理时间线").waitFor();
+    assert.equal(await receipt.count(), 0);
+    const observation = observerData(observer);
+    assert.equal(await observation.getByText(/^收单确认时间 /).count(), 0);
+
     for (const kind of ["driver_license", "vehicle_license"]) {
       await act(customer, "submitIntakeDocs", undefined, kind);
-      await act(advisor, "verifyIntakeDocs", undefined, kind);
     }
+    await act(advisor, "verifyIntakeDocs", undefined, "driver_license");
+    const incomplete = await request(stage, base, snapshotPath);
+    assert.equal(incomplete.status(), 200);
+    assert.equal((await incomplete.json()).evidence.intakeReceipt, undefined);
+
+    const finalVerification = advisor.waitForResponse(response => {
+      const req = response.request();
+      return req.method() === "POST" && req.url().endsWith("/actions") &&
+        req.postDataJSON().action === "verifyIntakeDocs";
+    });
+    await act(advisor, "verifyIntakeDocs", undefined, "vehicle_license");
+    const accepted = await finalVerification;
+    assert.equal(accepted.status(), 200);
+    const acceptedState = await accepted.json();
+    const { panorama, closeup, documents, confirmation } = acceptedState.intakeMaterials;
+    assert.equal(confirmation.version, "v5-intake-1");
+    assert.equal(new Set(confirmation.evidence).size, 4);
+    assert.deepEqual(confirmation.evidence,
+      [panorama.mediaId, closeup.mediaId, documents.driver_license.id, documents.vehicle_license.id]);
+    assert.equal(acceptedState.events.filter(event => event.key === "intakeConfirmed").length, 1);
+    const retry = await advisor.request.post(accepted.url(), {
+      headers: { "X-Claim-Token": accepted.request().headers()["x-claim-token"] },
+      data: accepted.request().postDataJSON(),
+    });
+    assert.equal(retry.status(), 200);
+    const retried = await retry.json();
+    assert.deepEqual(retried.intakeMaterials.confirmation, confirmation);
+    assert.equal(retried.events.filter(event => event.key === "intakeConfirmed").length, 1);
+
     await customer.locator(".stage-label").filter({ hasText: "收单确认（材料齐备待定损）" }).waitFor();
     assert.equal(await advisor.locator('[data-action="plan"]').count(), 0);
-    await observerData(observer).getByText("收单确认（材料齐备待定损）", { exact: true }).first().waitFor();
-    const image = observerData(observer).locator("img[data-media-id]").first();
+    await observation.getByText("收单确认（材料齐备待定损）", { exact: true }).first().waitFor();
+    await observation.getByText(/^收单确认时间 \d{2}:\d{2}:\d{2}$/).waitFor();
+    const v5Snapshot = await request(observer, base, "api/v3/quality?view=mirror&pack=" + pack);
+    assert.equal(v5Snapshot.status(), 200);
+    assert.equal((await v5Snapshot.json()).intakeConfirmedAt, confirmation.at);
+
+    await receipt.waitFor();
+    await fullEvidence.getByText("合成案件 " + acceptedState.caseId, { exact: true }).waitFor();
+    await receipt.getByText("收单清单 " + confirmation.version, { exact: true }).waitFor();
+    assert.equal(await receipt.locator("time").getAttribute("datetime"), new Date(confirmation.at).toISOString());
+    assert.equal(await receipt.getByText("已核验", { exact: true }).count(), 4);
+    for (const title of ["现场全景", "清晰受损近照", "驾驶证", "行驶证"]) {
+      await receipt.getByText(title, { exact: true }).waitFor();
+    }
+    const snapshot = await request(stage, base, snapshotPath);
+    assert.equal(snapshot.status(), 200);
+    const stageEvidence = (await snapshot.json()).evidence;
+    assert.deepEqual(stageEvidence.intakeReceipt, {
+      version: confirmation.version, at: confirmation.at,
+      verifiedMaterials: ["panorama", "closeup", "driverLicense", "vehicleLicense"],
+    });
+    for (const id of confirmation.evidence) assert.ok(!JSON.stringify(stageEvidence).includes(id));
+    assert.equal(stageEvidence.events.filter(event => event.key === "intakeConfirmed").length, 1);
+    assert.equal(stageEvidence.events.filter(event => ["plan", "assessment", "approved"].includes(event.key)).length, 0);
+
+    const denial = stage.waitForResponse(response => response.url().includes("/live-stage/snapshot?") && response.status() === 403);
+    app.revokeLiveStage();
+    await denial;
+    await stage.locator(".claim-live-grid").waitFor({ state: "hidden" });
+    assert.equal(await receipt.count(), 0);
+    assert.ok(stageMethods.length > 0 && stageMethods.every(method => method === "GET"));
+    const image = observation.locator("img[data-media-id]").first();
     await image.waitFor();
     assert.match(await image.getAttribute("src"), /^blob:/);
     const mediaId = await image.getAttribute("data-media-id");
@@ -188,17 +423,14 @@ async function verifyMount(base, pack, full) {
       const copy = button(advisor, "复制建议");
       await copy.click();
       assert.equal(writes.length, 0);
-      await button(advisor, "载入微调").click();
-      await advisor.locator("#mobile .composer-input").fill("我已接手，下一步核对维修范围与办理材料。");
-      const receiptRead = advisor.waitForRequest(req => req.method() === "GET" && req.url().includes("proposals?proposalId="));
-      await advisor.route("**/api/journeys/*/actions", async route => {
-        await route.fetch();
-        await route.abort();
-      }, { times: 1 });
-      await advisor.locator("#mobile .send").click();
-      await receiptRead;
-      await shown(advisor, "✅ 已发送");
-      await shown(customer, "下一步核对维修范围与办理材料");
+      const activeProposal = advisor.locator(".proposal-panel [data-proposal-id]");
+      const proposalId = await activeProposal.getAttribute("data-proposal-id");
+      const proposal = advisor.locator(`[data-proposal-id="${proposalId}"]`);
+      const edited = "我已接手，下一步核对维修范围与办理材料。";
+      await button(proposal, "载入微调").click();
+      await advisor.locator("#mobile .composer-input").fill(edited);
+      await verifyProposalReceipt(advisor, customer, proposalId, "edit_send", edited, advisor.locator("#mobile .send"));
+
       // 接管后的新提案从同一个办案页编辑、回填和核对实际回调回执。
       await customer.locator("#mobile .composer-input").fill("接下来怎么核对材料？");
       await customer.locator("#mobile .send").click();
@@ -206,19 +438,17 @@ async function verifyMount(base, pack, full) {
       const head = proposalPanel.locator(":scope > summary");
       await head.waitFor();
       if (!await proposalPanel.evaluate(panel => panel.open)) await head.click();
-      await button(advisor, "载入微调").click();
-      await advisor.locator("#mobile .composer-input").fill("我会核对本案材料清单，再向您反馈需要补交的资料。");
-      await button(advisor, "回填并等待回执").click();
-      await button(advisor, "确认演练回执").waitFor();
+      const nextId = await advisor.locator(`.proposal-panel [data-proposal-id]:not([data-proposal-id="${proposalId}"])`)
+        .getAttribute("data-proposal-id");
+      const nextProposal = advisor.locator(`[data-proposal-id="${nextId}"]`);
+      const prefilled = "我会核对本案材料清单，再向您反馈需要补交的资料。";
+      await button(nextProposal, "载入微调").click();
+      await advisor.locator("#mobile .composer-input").fill(prefilled);
+      await button(nextProposal, "回填并等待回执").click();
+      const confirm = button(nextProposal, "确认演练回执");
+      await confirm.waitFor();
       assert.equal(await advisor.locator("#mobile .composer-input").inputValue(), "");
-      const callbackRead = advisor.waitForRequest(req => req.method() === "GET" && req.url().includes("proposals?proposalId="));
-      await advisor.route("**/api/journeys/*/actions", async route => {
-        await route.fetch();
-        await route.abort();
-      }, { times: 1 });
-      await button(advisor, "确认演练回执").click();
-      await callbackRead;
-      await shown(customer, "再向您反馈需要补交的资料");
+      await verifyProposalReceipt(advisor, customer, nextId, "confirm_callback", prefilled, confirm);
 
     }
     await button(observer, "实时复盘").click();
@@ -273,7 +503,8 @@ async function verifyMount(base, pack, full) {
     assert.ok(observedMethods.length > 0 && observedMethods.every(method => method === "GET"));
     console.log(`${new URL(base).pathname} · ${pack} 组合成办理、评价、复盘、媒体校验与撤权清屏通过`);
   } finally {
-    await Promise.all([customer, advisor, observer, anonymous].map(page => page.context().close()));
+    app.restoreLiveStage();
+    await Promise.all([customer, advisor, observer, stage, anonymous].map(page => page.context().close()));
   }
 }
 
@@ -338,8 +569,12 @@ async function verifyRepairPreparation() {
 
 try {
   browser = await chromium.launch({ headless: true });
-  await verifyRepairPreparation();
   if (process.env.V5_REPAIR_PREP_ONLY !== "1") {
+    for (const base of [app.base, new URL("/demos/claimagent/chat/", app.base).href]) await verifyAuthorizedPicker(base);
+  }
+  if (process.env.V5_PICKER_ONLY !== "1") await verifyRepairPreparation();
+  if (process.env.V5_REPAIR_PREP_ONLY !== "1" && process.env.V5_PICKER_ONLY !== "1") {
+    app.allowMirrorPacks(["02", "03"]);
     await verifyMount(app.base, "02", true);
     await verifyMount(new URL("/demos/claimagent/chat/", app.base).href, "03", false);
   }

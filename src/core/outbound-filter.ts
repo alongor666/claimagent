@@ -54,6 +54,22 @@ export function compactForGuardrail(text: string): string {
   return text.normalize("NFKC").replace(/[\s\p{Cf}]/gu, "");
 }
 
+export function isConcreteRepairRecommendation(body: string): boolean {
+  return /(?:推荐|建议|可前往|可以去|可以到|就近去|指定)[^。！？]{0,35}(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷|4s店)|(?:合作|认证|授权)(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷中心)/i
+    .test(compactForGuardrail(body));
+}
+
+const REPAIR_CHOICE = /自主选择|自由选择|自行选择|可自择/;
+const REPAIR_PAYOUT_UNAFFECTED = /不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付/;
+const REPAIR_CHOICE_DENIED = /(?:不能|不可(?:以)?|不得|不允许|无权)(?:自主选择|自由选择|自行选择|自择)/;
+const REPAIR_PAYOUT_NOTICE_DENIED = new RegExp(`(?:并非|不是)${REPAIR_PAYOUT_UNAFFECTED.source}`);
+
+export function hasRepairChoiceNotice(body: string): boolean {
+  const text = compactForGuardrail(body);
+  return REPAIR_CHOICE.test(text) && REPAIR_PAYOUT_UNAFFECTED.test(text)
+    && !REPAIR_CHOICE_DENIED.test(text) && !REPAIR_PAYOUT_NOTICE_DENIED.test(text);
+}
+
 export function filterOutboundText(
   text: string,
   context: OutboundFilterContext,

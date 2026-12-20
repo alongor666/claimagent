@@ -1,6 +1,7 @@
 import { apiUrl, el } from "./client.js";
 import { createClaimOverlay } from "./claim-overlay.js";
 import { createMirror } from "./v5-mirror.js";
+import { mountDirectorConsole } from "./core/director-console.js";
 import {
   evidenceButtons, evidenceDetails, evidenceSummary, evidenceViews, formatEvidenceTime,
 } from "./manager-evidence.js";
@@ -101,15 +102,73 @@ function messageRow(message, side, media, openImage) {
   return row;
 }
 
+function messageSignature(message, media) {
+  const mediaUrls = (message.mediaIds ?? []).map(id => media.get(id) ?? "").join(",");
+  return JSON.stringify([message.body, message.redactedReason, mediaUrls, message.feedback]);
+}
+
 function updateTimeline(stream, stage, data, pane, side, media, onImage) {
   const follow = !stream.hasChildNodes() || stream.scrollHeight - stream.scrollTop - stream.clientHeight < 48;
   const top = stream.scrollTop;
   const previousMedia = stream.contains(document.activeElement) ? document.activeElement.dataset.mediaId : undefined;
   stage.textContent = data.stageLabel ?? stages[data.stage - 1] ?? "办理中";
-  stream.replaceChildren(...(pane.messages.length ? pane.messages.map(message => messageRow(message, side, media, onImage))
-    : [el("p", "claim-empty", "暂无可显示的公开消息")]));
+
+  const nextMessages = pane.messages ?? [];
+  if (!nextMessages.length) {
+    stream.replaceChildren(el("p", "claim-empty", "暂无可显示的公开消息"));
+    return;
+  }
+  const emptyNode = stream.querySelector(".claim-empty");
+  if (emptyNode) emptyNode.remove();
+
+  const existing = new Map();
+  for (const child of [...stream.children]) {
+    const id = child.dataset?.messageId;
+    if (id) existing.set(id, child);
+  }
+  const nextIds = new Set(nextMessages.map(m => m.id));
+  for (const [id, node] of existing) {
+    if (!nextIds.has(id)) node.remove();
+  }
+
+  let cursor = stream.firstElementChild;
+  let hadExisting = existing.size > 0;
+  for (const message of nextMessages) {
+    const sig = messageSignature(message, media);
+    let row = existing.get(message.id);
+    if (!row) {
+      row = messageRow(message, side, media, onImage);
+      row.dataset.msgSig = sig;
+      if (hadExisting) {
+        row.classList.add("claim-pulse");
+        setTimeout(() => row.classList.remove("claim-pulse"), 900);
+      }
+      stream.insertBefore(row, cursor);
+      continue;
+    }
+    if (row.dataset.msgSig !== sig) {
+      const fresh = messageRow(message, side, media, onImage);
+      fresh.dataset.msgSig = sig;
+      fresh.classList.add("claim-pulse");
+      setTimeout(() => fresh.classList.remove("claim-pulse"), 900);
+      const wasCursor = row === cursor;
+      row.replaceWith(fresh);
+      row = fresh;
+      if (wasCursor) cursor = fresh;
+    }
+    if (row !== cursor) stream.insertBefore(row, cursor);
+    cursor = row.nextElementSibling;
+  }
   stream.scrollTop = follow ? stream.scrollHeight : top;
   if (previousMedia) findMediaButton(stream, previousMedia)?.focus({ preventScroll: true });
+}
+
+function formatAnanClock(timer, now) {
+  if (!timer || !Number.isFinite(timer.sinceAt)) return "安安待命";
+  const sec = Math.max(0, (now - timer.sinceAt) / 1000).toFixed(1);
+  if (timer.mode === "thinking") return `安安思考 · ${sec}s`;
+  if (timer.mode === "waiting") return timer.claimed ? `已认领处理 · ${sec}s` : `等待人工 · ${sec}s`;
+  return "安安待命";
 }
 
 const findMediaButton = (stream, id) => [...stream.querySelectorAll("[data-media-id]")].find(button => button.dataset.mediaId === id);
@@ -126,9 +185,14 @@ export function mountLiveMirror(container, options = {}) {
   pack.setAttribute("aria-label", "案件");
   const notice = el("p", "claim-live-status", "等待主持人开启");
   notice.setAttribute("role", "status");
+  notice.tabIndex = -1;
   const heading = el("p", "claim-live-case");
+  const panels = el("div", "claim-live-panels");
+  const rolePicker = el("div", "claim-live-role-picker");
+  rolePicker.setAttribute("role", "group");
+  rolePicker.setAttribute("aria-label", "切换展示端");
   const grid = el("div", "claim-live-grid");
-  grid.hidden = true;
+  grid.dataset.selected = "customer";
 
   sessionLabel.append(session);
   packLabel.append(pack);
@@ -141,25 +205,93 @@ export function mountLiveMirror(container, options = {}) {
     connected = undefined;
     mirror.stop();
   });
-  toolbar.append(sessionLabel, packLabel, connect, stop, notice);
+  const retry = action("重新读取场次", () => { void loadCatalog(true); });
+  retry.hidden = true;
+  toolbar.append(sessionLabel, packLabel, connect, stop, retry, notice);
   const instance = ++stageInstance;
+  const chrome = el("div", "claim-live-chrome");
+  chrome.id = "claim-live-chrome-" + instance;
+  const headerNodes = (options.headerNodes ?? []).filter(Boolean);
+  chrome.append(...headerNodes, heading, toolbar);
   const customer = frame(instance, "customer", "客户端", "客户对话");
-  const staff = frame(instance, "desk", "员工端", "理赔顾问");
+  const staff = frame(instance, "desk", "员工端", "专属理赔管家");
   const management = frame(instance, "manager", "管理端", "案件监看 · 只读");
   const columns = [customer, staff, management];
+  for (const pane of columns) {
+    const role = pane.box.dataset.pane;
+    const choice = action(pane.box.getAttribute("aria-label"), () => {
+      const previous = columns.find(column => column.box.dataset.pane === grid.dataset.selected);
+      previous.overlay.close();
+      mediaOverlays.delete(previous);
+      grid.dataset.selected = role;
+      for (const button of rolePicker.children) {
+        button.setAttribute("aria-pressed", String(button === choice));
+      }
+      choice.focus({ preventScroll: true });
+    });
+    choice.setAttribute("aria-pressed", String(role === grid.dataset.selected));
+    rolePicker.append(choice);
+  }
   for (const pane of [customer, staff]) {
     pane.stage = el("p", "claim-frame-stage");
     pane.stream.before(pane.stage);
   }
   grid.append(...columns.map(pane => pane.box));
-  root.append(toolbar, heading, grid);
+  panels.append(rolePicker, grid);
+
+  let liveActive = false;
+  let controlsOpen = false;
+  const toggle = action("场次控制 ▾", () => {
+    if (!liveActive) return;
+    applyChromeState(true, !controlsOpen);
+  });
+  toggle.className = "claim-live-toggle";
+  toggle.setAttribute("aria-controls", chrome.id);
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.hidden = true;
+
+  function applyChromeState(nextActive, nextOpen) {
+    liveActive = nextActive;
+    controlsOpen = nextActive ? nextOpen : false;
+    root.dataset.liveActive = String(liveActive);
+    root.dataset.controlsOpen = String(liveActive ? controlsOpen : true);
+    toggle.hidden = !liveActive;
+    toggle.setAttribute("aria-expanded", String(controlsOpen));
+    toggle.textContent = controlsOpen ? "收起控制 ▴" : "场次控制 ▾";
+    const hideChrome = liveActive && !controlsOpen;
+    const focusInsideChrome = chrome.contains(document.activeElement);
+    chrome.hidden = hideChrome;
+    if (hideChrome && focusInsideChrome) toggle.focus({ preventScroll: true });
+  }
+
+  root.append(toggle, chrome, panels);
   container.append(root);
+
+  const onDocPointerDown = event => {
+    if (!liveActive || !controlsOpen) return;
+    if (chrome.contains(event.target) || toggle.contains(event.target)) return;
+    applyChromeState(true, false);
+  };
+  const onDocKeyDown = event => {
+    if (event.key !== "Escape" || !liveActive || !controlsOpen) return;
+    if (root.querySelector("dialog[open]") || document.querySelector("dialog.director-console[open]")) return;
+    event.preventDefault();
+    applyChromeState(true, false);
+    toggle.focus({ preventScroll: true });
+  };
+  document.addEventListener("pointerdown", onDocPointerDown);
+  document.addEventListener("keydown", onDocKeyDown);
+
+  const director = document.querySelector("[data-director-trigger]")
+    ? null
+    : mountDirectorConsole({ readOnlyStage: true });
 
   let catalog = [];
   let catalogRequest;
   let entered = false;
   let connected;
   let current;
+  let lastInsightsSig = "";
   let mediaCurrent = new Map();
   const mediaOverlays = new Map();
   let userSession = options.session;
@@ -198,8 +330,9 @@ export function mountLiveMirror(container, options = {}) {
       pane.stream.replaceChildren();
       if (pane.stage) pane.stage.textContent = "";
     }
-    grid.hidden = true;
+    rolePicker.hidden = grid.hidden = true;
     stop.hidden = true;
+    applyChromeState(false, false);
   }
 
   function clearCatalog() {
@@ -233,6 +366,11 @@ export function mountLiveMirror(container, options = {}) {
   const mirror = createMirror({
     snapshotPath: (_view, packId) => stageApi + "snapshot?" + scope(packId),
     mediaPath: (id, packId) => stageApi + "media/" + encodeURIComponent(id) + "?" + scope(packId),
+    awaitingReport: (payload, packId) =>
+      payload?.awaitingReport === true && payload.session === connected?.session && payload.pack === packId,
+    onAwaitingReport() {
+      stop.hidden = false;
+    },
     project(payload, _view, packId) {
       if (!payload || payload.session !== connected?.session || payload.pack !== packId ||
           payload.mirror?.batch !== payload.session || payload.mirror?.asOf !== payload.asOf ||
@@ -251,8 +389,10 @@ export function mountLiveMirror(container, options = {}) {
       mediaCurrent = media;
       const sessionTitle = catalog.find(item => item.id === payload.session)?.title ?? "合成演练";
       heading.textContent = [sessionTitle, payload.pack + " 组", data.caseId, data.stageLabel].filter(Boolean).join(" · ");
-      grid.hidden = false;
+      const wasActive = liveActive;
+      rolePicker.hidden = grid.hidden = false;
       stop.hidden = false;
+      if (!wasActive) applyChromeState(true, false);
       for (const [pane, projection, side] of [
         [customer, data.customerPane, "customer"], [staff, data.staffPane, "adjuster"],
       ]) {
@@ -265,6 +405,26 @@ export function mountLiveMirror(container, options = {}) {
           (id, opener) => showImage(pane, id, opener));
       }
       management.stream.replaceChildren(evidenceSummary(current));
+      const insightsSig = JSON.stringify(current.insights ?? null);
+      const pulseInsights = lastInsightsSig && insightsSig !== lastInsightsSig;
+      lastInsightsSig = insightsSig;
+      const updateClock = now => {
+        const activeTimer = data.staffPane?.timer?.mode === "waiting" || data.staffPane?.timer?.mode === "thinking"
+          ? data.staffPane.timer
+          : data.customerPane?.timer;
+        const label = formatAnanClock(activeTimer, now);
+        for (const clockEl of root.querySelectorAll("[data-anan-clock]")) {
+          clockEl.textContent = label;
+        }
+      };
+      updateClock(data.asOf);
+      if (pulseInsights) {
+        const card = management.stream.querySelector("[data-ai-insights]");
+        if (card) {
+          card.classList.add("claim-pulse");
+          setTimeout(() => card.classList.remove("claim-pulse"), 900);
+        }
+      }
       if (customer.dialog.dataset.view === "materials") {
         customer.overlay.replaceContent(materialContent(data.customerPane));
       }
@@ -273,21 +433,30 @@ export function mountLiveMirror(container, options = {}) {
       }
       const view = management.dialog.dataset.view;
       if (view) management.overlay.replaceContent(evidenceDetails(current, view));
+      return updateClock;
     },
   });
 
-  async function loadCatalog() {
+  async function loadCatalog(manualRetry = false) {
     if (!entered || catalogRequest || document.hidden) return;
     const controller = new AbortController();
     catalogRequest = controller;
+    retry.setAttribute("aria-disabled", "true");
+    notice.textContent = "正在核验场次访问权限…";
+    let failure = "场次目录暂时不可用，请重新读取。";
     const timeout = setTimeout(() => controller.abort(), 2200);
     try {
       const response = await fetch(apiUrl(stageApi + "sessions"), {
-        cache: "no-store", credentials: "same-origin", redirect: "error", signal: controller.signal,
+        cache: "no-store", credentials: "same-origin", redirect: "manual", signal: controller.signal,
       });
+      if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400) || response.status === 401) {
+        failure = "平台登录失效，请登录后重新读取场次。";
+      }
+      if (response.status === 403) failure = "当前会话没有项目超管权限，请核对后重新读取场次。";
       if (!response.ok || !response.headers.get("content-type")?.startsWith("application/json")) throw new Error("无法读取场次");
       const result = await response.json();
-      if (!entered || document.hidden || catalogRequest !== controller || controller.signal.aborted) return;
+      if (!entered || document.hidden || catalogRequest !== controller) return;
+      controller.signal.throwIfAborted();
       if (!Array.isArray(result?.sessions) || !result.sessions.every(item => item &&
           typeof item.id === "string" && typeof item.title === "string" && typeof item.active === "boolean" &&
           Array.isArray(item.cases) && item.cases.every(row => row && typeof row.pack === "string" && typeof row.title === "string"))) {
@@ -297,14 +466,22 @@ export function mountLiveMirror(container, options = {}) {
       createOptions(session, catalog, userSession, "id", "选择场次");
       showPacks();
       notice.textContent = catalog.length ? "请与两部手机核对场次和案件" : "暂无获准演练场次";
+      if (manualRetry && document.activeElement === retry) {
+        (session.disabled ? notice : session).focus({ preventScroll: true });
+      }
+      retry.hidden = true;
     } catch {
       if (catalogRequest === controller && entered && !document.hidden) {
         clearCatalog();
-        notice.textContent = "演练目录不可用，请核对平台登录与项目超管权限。";
+        notice.textContent = failure;
+        retry.hidden = false;
       }
     } finally {
       clearTimeout(timeout);
-      if (catalogRequest === controller) catalogRequest = undefined;
+      if (catalogRequest === controller) {
+        catalogRequest = undefined;
+        retry.removeAttribute("aria-disabled");
+      }
     }
   }
 
@@ -312,28 +489,41 @@ export function mountLiveMirror(container, options = {}) {
     catalogRequest?.abort();
     catalogRequest = undefined;
     connected = undefined;
+    retry.hidden = true;
     clearCatalog();
     mirror.stop("已清除展示，请重新核对场次与案件。");
   }
   clearCatalog();
   clearContent();
-  document.addEventListener("visibilitychange", () => {
+  const onStageVisibility = () => {
     if (!entered) return;
     if (document.hidden) suspend();
     else void loadCatalog();
-  });
+  };
+  const onStagePageShow = event => { if (entered && event.persisted) void loadCatalog(); };
+  document.addEventListener("visibilitychange", onStageVisibility);
   window.addEventListener("pagehide", suspend);
-  window.addEventListener("pageshow", event => { if (entered && event.persisted) void loadCatalog(); });
+  window.addEventListener("pageshow", onStagePageShow);
   return {
     enter() {
       if (entered) return;
       entered = true;
-      notice.textContent = "正在核验场次访问权限…";
       void loadCatalog();
     },
     leave() {
       entered = false;
       suspend();
+    },
+    destroy() {
+      entered = false;
+      suspend();
+      mirror.destroy();
+      director?.destroy();
+      document.removeEventListener("pointerdown", onDocPointerDown);
+      document.removeEventListener("keydown", onDocKeyDown);
+      document.removeEventListener("visibilitychange", onStageVisibility);
+      window.removeEventListener("pagehide", suspend);
+      window.removeEventListener("pageshow", onStagePageShow);
     },
   };
 }

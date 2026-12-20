@@ -32,9 +32,9 @@ export async function observationQuality(req: Request, res: Response, query: URL
   if (!requireGet(req, res)) return;
   const view = query.get("view");
   const pack = query.get("pack");
-  if ((view !== "mirror" && view !== "recap") || query.getAll("view").length !== 1 ||
+  if ((view !== "mirror" && view !== "recap" && view !== "scope") || query.getAll("view").length !== 1 ||
       query.size !== (pack === null ? 1 : 2) || (pack !== null && !validPack(pack)) ||
-      (view === "mirror" && !pack)) {
+      (view === "mirror" && !pack) || (view === "scope" && pack !== null)) {
     return void res.status(400).json({ error: "无效的观察视图参数" });
   }
   try {
@@ -42,6 +42,11 @@ export async function observationQuality(req: Request, res: Response, query: URL
     if (!access) return;
     const { batch, actor, rooms } = access;
     const asOf = Date.now();
+    if (view === "scope") {
+      const packs = rooms.map(room => room.packId);
+      res.json({ batch, asOf, signature: `${batch}:${packs.join(",")}`, packs });
+      return;
+    }
     res.json(view === "mirror" ? buildMirrorProjection(rooms[0], batch, actor, asOf) :
       buildRecap(rooms, batch, actor, asOf, pack ? "case" : "batch"));
   } catch {

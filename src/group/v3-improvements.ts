@@ -71,10 +71,13 @@ export function managerImprovements(batch: string, actor: string, rooms: Room[],
 export function advisorImprovements(roomId: string, actor: string, batch: string | undefined) {
   const grant = readImprovementGrant(batch);
   if (!grant) return undefined;
-  const room = getDb().prepare("SELECT room_id,pack_id,adjuster FROM group_v3_rooms WHERE room_id=? AND batch=? AND active=1 AND adjuster=?")
-    .get(roomId, grant.batch, actor) as Room | undefined;
+  const room = getDb().prepare(`SELECT v.room_id,v.pack_id,v.adjuster FROM group_v3_rooms v
+    WHERE v.room_id=? AND v.batch=? AND v.active=1 AND (v.adjuster=?
+      OR EXISTS (SELECT 1 FROM group_v3_room_members m
+        WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
+    .get(roomId, grant.batch, actor, actor) as Room | undefined;
   if (!room) return undefined;
-  const view = evidenceView(room, grant.batch, Date.now(), actor);
+  const view = evidenceView(room, grant.batch, Date.now(), room.adjuster);
   if (!view) return undefined;
   return { categories: definitions, ...view, evidence: view.evidence.filter(item => item.timing) };
 }
@@ -171,10 +174,13 @@ export function mutateImprovement(context: { batch?: string; actor: string; role
     const grant = readImprovementGrant(batch, now);
     if (!grant || (role === "manager" && actor !== grant.managerHash)) return bad(403, "当前会话无整改写入权限");
     const query = command.action === "report"
-      ? "SELECT room_id,pack_id,adjuster FROM group_v3_rooms WHERE batch=? AND active=1 AND room_id=? AND adjuster=?"
+      ? `SELECT v.room_id,v.pack_id,v.adjuster FROM group_v3_rooms v
+        WHERE v.batch=? AND v.active=1 AND v.room_id=? AND (v.adjuster=?
+          OR EXISTS (SELECT 1 FROM group_v3_room_members m
+            WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`
       : "SELECT room_id,pack_id,adjuster FROM group_v3_rooms WHERE batch=? AND active=1 AND pack_id=?";
     const room = getDb().prepare(query).get(grant.batch,
-      ...(command.action === "report" ? [roomId ?? "", actor] : [command.caseId])) as Room | undefined;
+      ...(command.action === "report" ? [roomId ?? "", actor, actor] : [command.caseId])) as Room | undefined;
     return room ? change(grant, room, actor, command, now) : bad(404, "未找到办案范围内的合成案件");
   });
 }

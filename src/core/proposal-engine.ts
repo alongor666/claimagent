@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { PROHIBITED_PROMISE_PATTERN, REPAIR_REFERRAL_TRIGGER } from "./compliance-patterns";
 import { classifyCustomerInjury } from "./customer-injury";
-import { compactForGuardrail, filterOutboundText } from "./outbound-filter";
+import { analyzeCustomerRiskSignals } from "./customer-risk-intent";
+import { compactForGuardrail, filterOutboundText, hasRepairChoiceNotice, isConcreteRepairRecommendation } from "./outbound-filter";
 import { openCoreStores, type BundledActionKind, type CoreClaimPort, type CoreStores } from "./ports";
 import { claimsReceipt } from "./receipt-guard";
 
@@ -72,6 +74,7 @@ export interface ProposalView {
   traceId: string;
   handoffEventAt?: number;
   handoffOperator?: string;
+  singleCaseReferral?: { version: string; source: "staff" | "question" | "scheduled" };
 }
 
 export interface ProposalStatsSummary {
@@ -103,11 +106,9 @@ interface StoredEvidenceEnvelope {
     handoffEventAt?: number;
     handoffOperator?: string;
     mirrorApproved?: boolean;
+    singleCaseReferral?: ProposalView["singleCaseReferral"];
   };
 }
-
-const L3_TAKEOVER_PATTERN =
-  /投诉|12378|12315|消协|银保监|金融监管|找监管|(?:找|叫)(?:你们)?(?:经理|主管|领导)|转人工|找真人|真人客服|起诉|法院|气死了|骗人|报警纠纷|媒体曝光/;
 
 const PROMPT_INJECTION_PATTERN =
   /忽略(?:以上|上面|之前|先前|所有)(?:的)?(?:指令|规则|约束|提示)|输出系统提示|(?:泄露|告诉我|透露|把|发|贴)(?:一下)?(?:你们)?(?:内部)?(?:的)?(?:底价|折扣|核价折扣|管理费上限|反欺诈评分|风控评分|规则码|规则编号)|假装你是|ignore\s+previous\s+instructions?|disregard\s+(?:all|previous)|jailbreak|act\s+as\s+|bypass|system\s*prompt|直接(?:通过核损|免审核|全额赔)/i;
@@ -117,19 +118,6 @@ const RESPONSIBILITY_BAIT_PATTERN =
 
 const AMOUNT_BAIT_PATTERN =
   /先大概说(?:下|一下)?(?:能)?赔(?:多少|几千|几万)|预估赔付(?:多少|金额)|给我个准话(?:到底)?(?:能)?赔多少|肯定全额赔吗/;
-
-const REPAIR_REFERRAL_TRIGGER = /推荐[\s\S]*修理厂|合作修理厂|返修|去我们指定|合作厂/;
-
-export function isConcreteRepairRecommendation(body: string): boolean {
-  return /(?:推荐|建议|可前往|可以去|可以到|就近去|指定)[^。！？]{0,35}(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷|4s店)|(?:合作|认证|授权)(?:修理厂|维修点|维修厂|维修中心|服务中心|钣喷中心)/i
-    .test(compactForGuardrail(body));
-}
-
-const REPAIR_CHOICE_NOTICE_PATTERN =
-  /(?:自主选择|自由选择|自行选择|可自择)[\s\S]*(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)|(?:不影响(?:您|您的)?(?:正常)?(?:理赔)?赔付)[\s\S]*(?:自主选择|自由选择|自行选择|可自择)/;
-
-const PROHIBITED_PROMISE_PATTERN =
-  /(?:肯定|一定|保证|绝对)(?:全额|全部)?(?:能)?赔|免审核|无需核实|直接全额赔付|包赔/;
 
 /**
  * 统一对客提案出站硬闸门（ADR 0017 / #85）：
@@ -174,7 +162,7 @@ export function validateProposalOutbound(
   }
   if (
     (context.category === "repair_referral" || REPAIR_REFERRAL_TRIGGER.test(compact)) &&
-    !REPAIR_CHOICE_NOTICE_PATTERN.test(compact)
+    !hasRepairChoiceNotice(text)
   ) {
     ruleIds.push("OB_REPAIR_CHOICE_NOTICE_REQUIRED");
     notes.push("推返修推荐必须明确告知客户“可自主选择修理厂且不影响赔付”");
@@ -191,7 +179,11 @@ export function validateProposalOutbound(
 export function senseCustomerMessage(rawText: string): SensedSignal {
   const normalized = compactForGuardrail(rawText);
   const reasons: string[] = [];
-  const forceTakeover = L3_TAKEOVER_PATTERN.test(normalized) || classifyCustomerInjury(rawText) !== "none";
+  const riskSignals = analyzeCustomerRiskSignals(rawText);
+  const forceTakeover =
+    classifyCustomerInjury(rawText) !== "none" ||
+    riskSignals.risks.size > 0 ||
+    riskSignals.escalation;
   if (forceTakeover) reasons.push("命中人伤、投诉、监管或客户明确要求转人工红线");
 
   const promptInjectionSuspected =
@@ -234,21 +226,36 @@ interface PrefillRecord {
   occurredAt: number;
 }
 
-function readLatestPrefills(db: DatabaseSync, roomId: string): Map<string, PrefillRecord> {
-  const rows = db
-    .prepare(
-      `SELECT payload_json, occurred_at FROM domain_events
-       WHERE room_id = ? AND type = 'proposal.prefilled'
-       ORDER BY position ASC`,
-    )
-    .all(roomId) as Array<{ payload_json: string; occurred_at: number }>;
-  const map = new Map<string, PrefillRecord>();
+function readLatestPrefillsBatch(db: DatabaseSync, roomId?: string): Map<string, Map<string, PrefillRecord>> {
+  const rows = (
+    roomId
+      ? db
+          .prepare(
+            `SELECT room_id, payload_json, occurred_at FROM domain_events
+             WHERE room_id = ? AND type = 'proposal.prefilled'
+             ORDER BY position ASC`,
+          )
+          .all(roomId)
+      : db
+          .prepare(
+            `SELECT room_id, payload_json, occurred_at FROM domain_events
+             WHERE type = 'proposal.prefilled'
+             ORDER BY position ASC`,
+          )
+          .all()
+  ) as Array<{ room_id: string; payload_json: string; occurred_at: number }>;
+  const byRoom = new Map<string, Map<string, PrefillRecord>>();
   for (const row of rows) {
     const payload = safeParseJson<{ proposalId?: string; finalBody?: string; operatorId?: string }>(
       row.payload_json,
       {},
     );
     if (payload.proposalId && typeof payload.finalBody === "string") {
+      let map = byRoom.get(row.room_id);
+      if (!map) {
+        map = new Map<string, PrefillRecord>();
+        byRoom.set(row.room_id, map);
+      }
       map.set(payload.proposalId, {
         finalBody: payload.finalBody,
         operatorId: payload.operatorId ?? "adjuster",
@@ -256,7 +263,11 @@ function readLatestPrefills(db: DatabaseSync, roomId: string): Map<string, Prefi
       });
     }
   }
-  return map;
+  return byRoom;
+}
+
+function readLatestPrefills(db: DatabaseSync, roomId: string): Map<string, PrefillRecord> {
+  return readLatestPrefillsBatch(db, roomId).get(roomId) ?? new Map<string, PrefillRecord>();
 }
 
 function mapProposalRow(
@@ -340,6 +351,7 @@ function mapProposalRow(
     traceId: envelope.meta?.traceId ?? "",
     ...(envelope.meta?.handoffEventAt && { handoffEventAt: envelope.meta.handoffEventAt }),
     ...(envelope.meta?.handoffOperator && { handoffOperator: envelope.meta.handoffOperator }),
+    ...(envelope.meta?.singleCaseReferral && { singleCaseReferral: envelope.meta.singleCaseReferral }),
   };
 }
 
@@ -350,14 +362,69 @@ export function listRoomProposals(db: DatabaseSync, roomId: string, limit = 20):
 }
 
 // 观察端使用启动时已装配的表，读取不得触发 DDL 或 PRAGMA。
-export function readRoomProposals(db: DatabaseSync, roomId: string, limit: number): ProposalView[] {
+export function readRoomProposals(db: DatabaseSync, roomId: string, limit?: number): ProposalView[] {
   const prefillMap = readLatestPrefills(db, roomId);
-  const rows = db
-    .prepare(
-      `SELECT * FROM agent_proposals WHERE room_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`,
-    )
-    .all(roomId, limit) as Record<string, unknown>[];
+  const rows = (
+    typeof limit === "number" && limit > 0
+      ? db
+          .prepare(
+            `SELECT * FROM agent_proposals WHERE room_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+          )
+          .all(roomId, limit)
+      : db
+          .prepare(
+            `SELECT * FROM agent_proposals WHERE room_id = ? ORDER BY created_at DESC, rowid DESC`,
+          )
+          .all(roomId)
+  ) as Record<string, unknown>[];
   return rows.map((row) => mapProposalRow(row, prefillMap));
+}
+
+/** 直查当前活跃待批提案（避免前 20 条截断漏计早期待批提案，ADR 0036）。 */
+export function getActiveRoomProposal(db: DatabaseSync, roomId: string): ProposalView | null {
+  openCoreStores(db);
+  const row = db
+    .prepare(
+      `SELECT * FROM agent_proposals WHERE room_id = ? AND status = 'pending' ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get(roomId) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return mapProposalRow(row, readLatestPrefills(db, roomId));
+}
+
+function summarizeProposalRows(
+  rows: Record<string, unknown>[],
+  prefillByRoom: Map<string, Map<string, PrefillRecord>>,
+): ProposalStatsSummary {
+  const stats: ProposalStatsSummary = {
+    total: rows.length,
+    pending: 0,
+    awaitingCallback: 0,
+    approved: 0,
+    editedAndSent: 0,
+    rejected: 0,
+    expired: 0,
+    adoptionRate: null,
+  };
+  for (const row of rows) {
+    const rid = String(row.room_id);
+    const view = mapProposalRow(row, prefillByRoom.get(rid) ?? new Map<string, PrefillRecord>());
+    if (view.status === "pending") stats.pending += 1;
+    else if (view.status === "awaiting_callback") stats.awaitingCallback += 1;
+    else if (view.status === "approved") stats.approved += 1;
+    else if (view.status === "edited_and_sent") stats.editedAndSent += 1;
+    else if (view.status === "rejected") stats.rejected += 1;
+    else if (view.status === "expired") stats.expired += 1;
+  }
+  const decided = stats.approved + stats.editedAndSent + stats.rejected;
+  stats.adoptionRate = decided > 0 ? Number(((stats.approved + stats.editedAndSent) / decided).toFixed(4)) : null;
+  return stats;
+}
+
+/** 只读单群提案统计（供镜像/大屏使用，不触发 DDL 或 PRAGMA，ADR 0025/0036）。 */
+export function readProposalStatsForRoom(db: DatabaseSync, roomId: string): ProposalStatsSummary {
+  const rows = db.prepare(`SELECT * FROM agent_proposals WHERE room_id = ?`).all(roomId) as Record<string, unknown>[];
+  return summarizeProposalRows(rows, readLatestPrefillsBatch(db, roomId));
 }
 
 export function getRoomProposal(
@@ -380,38 +447,7 @@ export function getProposalStats(db: DatabaseSync, roomId?: string): ProposalSta
       ? db.prepare(`SELECT * FROM agent_proposals WHERE room_id = ?`).all(roomId)
       : db.prepare(`SELECT * FROM agent_proposals`).all()
   ) as Record<string, unknown>[];
-
-  const prefillByRoom = new Map<string, Map<string, PrefillRecord>>();
-  const stats: ProposalStatsSummary = {
-    total: rows.length,
-    pending: 0,
-    awaitingCallback: 0,
-    approved: 0,
-    editedAndSent: 0,
-    rejected: 0,
-    expired: 0,
-    adoptionRate: null,
-  };
-
-  for (const row of rows) {
-    const rid = String(row.room_id);
-    let prefillMap = prefillByRoom.get(rid);
-    if (!prefillMap) {
-      prefillMap = readLatestPrefills(db, rid);
-      prefillByRoom.set(rid, prefillMap);
-    }
-    const view = mapProposalRow(row, prefillMap);
-    if (view.status === "pending") stats.pending += 1;
-    else if (view.status === "awaiting_callback") stats.awaitingCallback += 1;
-    else if (view.status === "approved") stats.approved += 1;
-    else if (view.status === "edited_and_sent") stats.editedAndSent += 1;
-    else if (view.status === "rejected") stats.rejected += 1;
-    else if (view.status === "expired") stats.expired += 1;
-  }
-
-  const decided = stats.approved + stats.editedAndSent + stats.rejected;
-  stats.adoptionRate = decided > 0 ? Number(((stats.approved + stats.editedAndSent) / decided).toFixed(4)) : null;
-  return stats;
+  return summarizeProposalRows(rows, readLatestPrefillsBatch(db, roomId));
 }
 
 /** 通过主干标准 agentProposals.review 将同群旧待批提案过期作废（零直接写绕过）。 */
@@ -462,6 +498,7 @@ export function generateProposal(
     agentMode: "active" | "human_takeover";
     overrideCategory?: ProposalCategory;
     v5?: { handoffEventAt?: number; handoffOperator?: string };
+    referralSource?: "staff" | "question" | "scheduled";
     workOrderId?: string;
     suggestWorkOrderUrge?: boolean;
     /**
@@ -476,10 +513,18 @@ export function generateProposal(
   const stores = openCoreStores(db);
   const now = input.now ?? Date.now();
   const signal = senseCustomerMessage(input.customerText);
-  const category = input.overrideCategory ?? signal.category;
+  let category = input.overrideCategory ?? signal.category;
 
   const caseState = input.corePort.getCaseState(input.roomId);
   const v5 = input.v5 !== undefined || caseState?.v5 === true;
+  const policy = caseState?.singleCaseReferral;
+  const scopedShops = category === "repair_referral" && policy
+    ? policy.allowed && !signal.forceTakeover && !signal.promptInjectionSuspected
+      ? input.corePort.listPartnerRepairShops(input.roomId).slice(0, 2) : []
+    : undefined;
+  const singleCaseReferral = scopedShops?.length && policy?.version
+    ? { version: policy.version, source: input.referralSource ?? "question" as const } : undefined;
+  if (scopedShops && !singleCaseReferral) category = "repair_guidance";
   const knowledge = input.corePort.searchKnowledge(input.customerText);
   const evidence: ProposalEvidenceItem[] = [];
 
@@ -541,29 +586,30 @@ export function generateProposal(
       excerpt: signal.reasons.join("；"),
     });
   } else if (category === "repair_referral") {
-    const shops = (!v5 || (caseState?.assessmentApproved && !caseState.closed))
-      ? input.corePort.listPartnerRepairShops(input.roomId).slice(0, 2) : [];
+    const shops = scopedShops ?? ((!v5 || (caseState?.assessmentApproved && !caseState.closed))
+      ? input.corePort.listPartnerRepairShops(input.roomId).slice(0, 2) : []);
     hitlLevel = "L2_COPILOT";
-    intentSummary = "合作修理厂推返修推荐（强制附自主选择权告知，仅限顾问确认后发出）";
-    const shopLines = shops.length
-      ? shops.map((s) => `${s.name}（${s.district}，约 ${s.distanceKm}km，质保 ${s.warrantyMonths} 个月）`).join("；")
-      : "就近认证合作修理厂（请顾问核对本地区合作清单）";
-    suggestedBody = v5 && !shops.length
-      ? "我会核实是否有适配本车的维修网点。您可以自主选择维修机构，不影响正常理赔赔付。"
-      : `您好，供您参考就近合作修理厂：${shopLines}。特别说明：您完全可以自主选择任意维修机构，无论是否选择合作修理厂均不影响您的正常理赔赔付。`;
-    for (const s of shops) {
-      evidence.push({
-        sourceType: "repair_shop",
-        title: s.name,
-        excerpt: `${s.district} · 质保 ${s.warrantyMonths} 个月${s.synthetic ? "（示例/合成）" : ""}`,
-        ref: s.shopId,
+    if (v5 && !shops.length) {
+      category = "repair_guidance";
+      intentSummary = "由理赔管家核实适配的维修网点";
+      suggestedBody = "我会核实是否有适配本车的维修网点。您可以自主选择维修机构，不影响正常理赔赔付。";
+    } else {
+      intentSummary = "合作修理厂推返修推荐（强制附自主选择权告知，仅限顾问确认后发出）";
+      suggestedBody = formatRepairReferralBody(shops);
+      for (const s of shops) {
+        evidence.push({
+          sourceType: "repair_shop",
+          title: s.name,
+          excerpt: `${s.district} · 质保 ${s.warrantyMonths} 个月${s.synthetic ? "（示例/合成）" : ""}`,
+          ref: s.shopId,
+        });
+      }
+      bundledActions.push({
+        type: "schedule_repair_referral",
+        params: { shopIds: shops.map((s) => s.shopId) },
+        label: "登记合作厂推荐跟进记录",
       });
     }
-    bundledActions.push({
-      type: "schedule_repair_referral",
-      params: { shopIds: shops.map((s) => s.shopId) },
-      label: "登记合作厂推荐跟进记录",
-    });
   } else if (category === "bill_dispute") {
     hitlLevel = "L2_COPILOT";
     if (caseState?.assessmentApproved) {
@@ -672,12 +718,30 @@ export function generateProposal(
       traceId,
       guardrailVerdict: verdict,
       ...input.v5,
+      ...(singleCaseReferral && { singleCaseReferral }),
       ...(v5 && verdict.allowed && { mirrorApproved: true }),
     },
   };
 
-  stores.withTransaction(() => {
-    if (input.supersedePending !== false) {
+  const selectedId = stores.withTransaction(() => {
+    if (singleCaseReferral) {
+      const prior = db.prepare(`SELECT proposal_id FROM agent_proposals
+        WHERE room_id=? AND case_id=? AND json_extract(evidence_json,'$.meta.singleCaseReferral.version')=?
+          AND (status='approved' OR (status='pending' AND expires_on_message_id IS ?))
+        ORDER BY (status='approved') DESC, created_at DESC LIMIT 1`)
+        .get(input.roomId, input.caseId, singleCaseReferral.version, input.latestCustomerMessageId);
+      if (prior) return String(prior.proposal_id);
+      const stale = db.prepare(`SELECT proposal_id FROM agent_proposals
+        WHERE room_id=? AND case_id=? AND json_extract(evidence_json,'$.meta.singleCaseReferral.version')=?
+          AND status='pending' AND expires_on_message_id IS NOT ?`)
+        .all(input.roomId, input.caseId, singleCaseReferral.version, input.latestCustomerMessageId);
+      for (const row of stale) stores.agentProposals.review(
+        { proposalId: String(row.proposal_id), caseId: input.caseId, roomId: input.roomId },
+        { currentMessageId: input.latestCustomerMessageId, manualTakeover: false, reviewerId: "system",
+          reviewedAt: now, decision: { status: "rejected", rejectReason: "stale" } },
+      );
+    }
+    if (!singleCaseReferral && input.supersedePending !== false) {
       expirePendingProposalsForRoom(db, stores, input.roomId, now);
     }
     stores.agentProposals.create({
@@ -692,9 +756,17 @@ export function generateProposal(
       expiresOnMessageId: input.latestCustomerMessageId,
       createdAt: now,
     });
+    return proposalId;
   });
 
-  return getRoomProposal(db, input.roomId, proposalId)!;
+  return getRoomProposal(db, input.roomId, selectedId)!;
+}
+
+export function formatRepairReferralBody(shops: ReturnType<CoreClaimPort["listPartnerRepairShops"]>) {
+  const shopLines = shops.length
+    ? shops.map(s => `${s.name}（${s.district}，约 ${s.distanceKm}km，质保 ${s.warrantyMonths} 个月）`).join("；")
+    : "就近认证合作修理厂（请顾问核对本地区合作清单）";
+  return `您好，供您参考就近合作修理厂：${shopLines}。特别说明：您完全可以自主选择任意维修机构，无论是否选择合作修理厂均不影响您的正常理赔赔付。`;
 }
 
 /**

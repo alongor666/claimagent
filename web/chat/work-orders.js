@@ -2,6 +2,13 @@ import { el } from "./client.js";
 
 const statusNames = { pending: "待开始", active: "待岗位办理", waiting: "等待前置动作", completed: "已完成" };
 const levelNames = { L1: "橙色提醒", L2: "红色预警", L3: "黑色熔断" };
+const materialCredentialNames = { "v5-intake-1": "收单四件齐备确认", adjuster_material_check: "顾问材料核验凭证" };
+const materialReopenNames = {
+  returned: "核损退回补件",
+  rephoto: "客户补拍近照",
+  client_supply: "客户补充材料",
+  supplement_receipt: "已登记补件回执",
+};
 const dateTime = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
   second: "2-digit", hourCycle: "h23", timeZone: "Asia/Shanghai" });
 
@@ -12,7 +19,7 @@ function elapsed(value) {
   return mins < 1 ? Math.floor(value / 1000) + " 秒" : Math.floor(mins / 60) + " 小时 " + mins % 60 + " 分";
 }
 
-export function workOrders(state, check, addNote, button, selected, reportImprovement) {
+export function workOrders(state, check, addNote, button, selected, reportImprovement, runMaterialAction) {
   const panel = el("section", "sheet-content work-orders");
   const rows = state.workOrders ?? [];
   const active = rows.filter(row => row.status === "active");
@@ -54,6 +61,7 @@ export function workOrders(state, check, addNote, button, selected, reportImprov
       if (record.state === "assigned" || record.assessment?.outcome === "待取证") {
         const evidence = el("select");
         evidence.setAttribute("aria-label", "整改回填证据");
+        evidence.dataset.overlayFocus = "improvement-evidence-" + record.id;
         for (const [id, label] of [["", "暂无发送证据"], ...improvement.evidence.filter(proof =>
           proof.timing.promisedAt >= record.createdAt && proof.id !== record.baselineId)
           .map(proof => [proof.id, "反馈发送 · " + formatTime(proof.at)])]) {
@@ -61,11 +69,135 @@ export function workOrders(state, check, addNote, button, selected, reportImprov
           option.value = id;
           evidence.append(option);
         }
-        item.append(evidence, button("提交整改回填", e =>
-          reportImprovement(record.id, evidence.value || null, e.currentTarget), "secondary"));
+        const submit = button("提交整改回填", e =>
+          reportImprovement(record.id, evidence.value || null, e.currentTarget), "secondary");
+        submit.dataset.overlayFocus = "improvement-submit-" + record.id;
+        item.append(evidence, submit);
       } else item.append(el("p", "", record.assessment ? "跟进反馈复验 · " + record.assessment.outcome : "已回填，待经理复验"));
       panel.append(item);
     }
+  }
+  const materials = state.experienceMaterials;
+  if (runMaterialAction && materials) {
+    const section = el("section", "material-demands");
+    section.append(el("h3", "", "本案材料诉求核验"),
+      el("p", "muted", "仅限同批次同案理赔顾问凭核验回执逐条办结或凭新证据重开；当前可用未消费核验凭证 " +
+        materials.credentials.length + " 项。"));
+    const checkRow = el("div", "action-grid");
+    const count = el("select");
+    count.setAttribute("aria-label", "核验材料项数");
+    count.dataset.overlayFocus = "material-check-count";
+    for (let i = 1; i <= 5; i++) {
+      const option = el("option", "", i + " 项材料已核验");
+      option.value = String(i);
+      count.append(option);
+    }
+    count.value = selected.materialCount || "1";
+    count.onchange = () => { selected.materialCount = count.value; };
+    const verify = button("登记材料核验凭证", e => {
+      const materialsCount = Number(count.value) || 1;
+      void runMaterialAction(
+        { action: "verifyMaterials", materialsCount },
+        e.currentTarget,
+        "verify:" + materialsCount,
+      );
+    }, "secondary");
+    verify.dataset.overlayFocus = "material-check-submit";
+    checkRow.append(count, verify);
+    section.append(checkRow);
+    if (!materials.demands.length) {
+      section.append(el("p", "muted", "暂无可核验的补传材料诉求。"));
+    }
+    for (const demand of materials.demands) {
+      const key = demand.openedBy.slice(0, 12);
+      const item = el("article", "work-order");
+      item.dataset.demand = demand.openedBy;
+      const heading = el("div", "work-order-heading");
+      heading.append(el("h4", "", "材料诉求 · " + key),
+        el("span", "work-level work-level--" + (demand.status === "resolved" ? "none" : "L1"),
+          demand.status === "resolved" ? "已办结" : "未办结"));
+      item.append(heading,
+        el("p", "muted", "登记 " + formatTime(demand.at) + " · 追问 " + demand.followUps + " 次 · 重开 " + demand.reopens + " 次"));
+      if (demand.status === "open") {
+        const eligible = demand.eligibleCredentials ?? [];
+        if (eligible.length) {
+          const select = el("select");
+          select.setAttribute("aria-label", "材料办结凭证");
+          select.dataset.overlayFocus = "material-cred-" + key;
+          for (const cred of eligible) {
+            const option = el("option", "",
+              (materialCredentialNames[cred.kind] ?? cred.kind) + " · " + formatTime(cred.at) + " · " + cred.id.slice(0, 12));
+            option.value = JSON.stringify({ kind: cred.kind, id: cred.id });
+            select.append(option);
+          }
+          const resolveBtn = button("办结此材料诉求", e => {
+            const picked = JSON.parse(select.value);
+            void runMaterialAction(
+              { action: "resolveMaterialDemand", openedBy: demand.openedBy,
+                credentialKind: picked.kind, credentialId: picked.id },
+              e.currentTarget,
+              "resolve:" + demand.openedBy + ":" + picked.kind + ":" + picked.id,
+            );
+          }, "primary");
+          resolveBtn.dataset.overlayFocus = "material-resolve-" + key;
+          item.append(select, resolveBtn);
+        } else {
+          item.append(el("p", "muted", "暂无晚于当前周期起点的可用核验凭证，请先登记核验凭证。"));
+        }
+      } else if (demand.resolvedId) {
+        item.append(el("p", "muted", "当前办结凭证 · " + demand.resolvedId.slice(0, 12)));
+        const choices = [
+          ...(demand.eligibleReopenEvidences ?? []).map(ev => ({
+            mode: "evidence",
+            kind: ev.kind,
+            id: ev.id,
+            label: (materialReopenNames[ev.kind] ?? ev.kind) + " · " + formatTime(ev.at) + " · " + ev.id.slice(0, 12),
+          })),
+          ...(demand.eligibleReopenSources ?? []).map(src => ({
+            mode: "source",
+            kind: src.kind,
+            id: src.id,
+            label: "客户补充照片（登记回执并重开） · " + formatTime(src.at) + " · " + src.id.slice(0, 12),
+          })),
+        ];
+        if (choices.length) {
+          const select = el("select");
+          select.setAttribute("aria-label", "材料重开新证据");
+          select.dataset.overlayFocus = "material-reopen-ev-" + key;
+          for (const choice of choices) {
+            const option = el("option", "", choice.label);
+            option.value = JSON.stringify({ mode: choice.mode, kind: choice.kind, id: choice.id });
+            select.append(option);
+          }
+          const reopenBtn = button("凭新证据重开诉求", e => {
+            const picked = JSON.parse(select.value);
+            if (picked.mode === "source") {
+              void runMaterialAction(
+                {
+                  receipt: { action: "recordMaterialReopenReceipt", sourceKind: picked.kind, sourceId: picked.id },
+                  reopen: { action: "reopenMaterialDemand", openedBy: demand.openedBy, resolvedId: demand.resolvedId },
+                },
+                e.currentTarget,
+                "reopen-src:" + demand.openedBy + ":" + demand.resolvedId + ":" + picked.kind + ":" + picked.id,
+              );
+            } else {
+              void runMaterialAction(
+                { action: "reopenMaterialDemand", openedBy: demand.openedBy, resolvedId: demand.resolvedId,
+                  evidenceKind: picked.kind, evidenceId: picked.id },
+                e.currentTarget,
+                "reopen:" + demand.openedBy + ":" + demand.resolvedId + ":" + picked.kind + ":" + picked.id,
+              );
+            }
+          }, "secondary");
+          reopenBtn.dataset.overlayFocus = "material-reopen-" + key;
+          item.append(select, reopenBtn);
+        } else {
+          item.append(el("p", "muted", "暂无晚于办结时点的可用重开新证据。"));
+        }
+      }
+      section.append(item);
+    }
+    panel.append(section);
   }
   const filter = el("select");
   filter.setAttribute("aria-label", "筛选工单");
@@ -105,7 +237,11 @@ export function workOrders(state, check, addNote, button, selected, reportImprov
       for (const entry of state.workNotes.filter(n => n.key === row.key)) {
         item.append(el("p", "notice", "处置记录 · " + formatTime(entry.at) + "　" + entry.note));
       }
-      if (row.status === "active") item.append(button("记录处置进展", () => addNote(row), "secondary"));
+      if (row.status === "active") {
+        const note = button("记录处置进展", event => addNote(row, event.currentTarget), "secondary");
+        note.dataset.overlayFocus = "work-order-note-" + row.key;
+        item.append(note);
+      }
       list.append(item);
     }
     if (!list.childElementCount) list.append(el("p", "muted", "此筛选下暂无工单"));

@@ -1,7 +1,8 @@
 import { getDb } from "../store";
-import { readRoomProposals } from "../core/proposal-engine";
+import { readRoomProposals, type ProposalView } from "../core/proposal-engine";
+import { compactForGuardrail, hasRepairChoiceNotice, isConcreteRepairRecommendation } from "../core/outbound-filter";
 import { createDemoCoreClaimPort } from "../adapters/demo/demo-ports";
-import { getJourney } from "./journey";
+import { getJourney, repairPreparationRuleId, singleCaseCurrentStage } from "./journey";
 import {
   getRoom, listRoomMessageFeedback, listRoomQuestionResolutions, sanitizeUserTextForStorage,
   stableJsonSha256, verifyStoredMediaSyntheticIntegrity, v5PrivateTextCheck,
@@ -62,7 +63,7 @@ function recordFor({ roomId, packId }: ObservationRoom, asOf: number) {
   const eligible = new Set(messages.filter(message => eligibleRoles.has(message.senderRole)).map(message => message.id));
   const feedback = listRoomMessageFeedback(roomId).filter(item => eligible.has(item.messageId) && item.updatedAt <= asOf);
   const questions = listRoomQuestionResolutions(roomId).filter(question => question.createdAt <= asOf);
-  const proposals = readRoomProposals(getDb(), roomId, -1).filter(proposal => proposal.createdAt <= asOf);
+  const proposals = readRoomProposals(getDb(), roomId).filter(proposal => proposal.createdAt <= asOf);
   const events = journey.events.filter(event => event.at <= asOf);
   const first = (key: string) => events.find(event => event.key === key)?.at ?? null;
   const repairCandidates = first("photoConfirmed") !== null && first("closed") === null
@@ -75,7 +76,9 @@ export function buildMirrorProjection(input: ObservationRoom, batch: string, act
   const { roomId, packId } = input;
   const data = recordFor(input, asOf);
   const { room, journey, feedback, messages, first, blocked } = data;
-  const displayNames: Record<string, string> = { customer: room.customerName, adjuster: "专属理赔管家", agent: "安安", system: "办理进度" };
+  const displayNames: Record<string, string> = { customer: room.customerName,
+    adjuster: journey.singleCaseRehearsal ? room.adjusterName : "专属理赔管家",
+    agent: journey.singleCaseRehearsal ? "安安 Agent" : "安安", system: "办理进度" };
   const feedbackByMessage = new Map(feedback.map(item => [item.messageId, item]));
   const mediaCache = new Map<string, boolean>();
   const timeline = messages.filter(message => Object.hasOwn(displayNames, message.senderRole)).map(message => {
@@ -131,7 +134,8 @@ export function buildMirrorProjection(input: ObservationRoom, batch: string, act
   };
   return {
     asOf, batch, packId, title: safeText(blocked, room.title || v3Packs[packId].title, 200), caseId: room.caseId,
-    stage, stageLabel: progress.intakeConfirmed ? "收单确认（材料齐备待定损）" : stageLabels[stage - 1],
+    stage, stageLabel: singleCaseCurrentStage(journey) ??
+      (progress.intakeConfirmed ? "收单确认（材料齐备待定损）" : stageLabels[stage - 1]),
     standIn: journey.standIn ?? null, intakeStopEnabled: journey.stopAfterIntakeConfirmation === true,
     intakeConfirmed: progress.intakeConfirmed, intakeConfirmedAt: intake?.confirmation?.at ?? null,
     signature: stableJsonSha256({ batch, actor, roomId }),
@@ -156,6 +160,43 @@ function elapsed(samples: number[]) {
   // 事件乱序是证据错误，不能修剪后输出看似正确的指标。
   if (samples.some(value => value < 0)) throw new Error("交接与回应时间顺序错误");
   return { count, totalMs, avgMs: count ? totalMs / count : null };
+}
+
+function confirmsRepairReferral(proposal: ProposalView, body: string, receiptShopIds?: readonly string[]) {
+  if (proposal.finalBody !== body || !isConcreteRepairRecommendation(body) || !hasRepairChoiceNotice(body)) return false;
+  const shopIds = proposal.bundledActions.find(action => action.type === "schedule_repair_referral")?.params.shopIds;
+  if (!Array.isArray(shopIds)) return false;
+  const text = compactForGuardrail(body);
+  return proposal.evidence.some(item => {
+    if (item.sourceType !== "repair_shop" || !item.ref || !shopIds.includes(item.ref) ||
+        (receiptShopIds && !receiptShopIds.includes(item.ref))) return false;
+    const name = compactForGuardrail(item.title);
+    return Boolean(name && text.includes(name));
+  });
+}
+
+function hasRepairPreparation(row: ReturnType<typeof recordFor>, asOf: number) {
+  if (row.journey.stopAfterIntakeConfirmation === undefined) return Boolean(row.repairCandidates?.length);
+  const survey = row.journey.events.find(event => event.key === "photoConfirmed" && event.at <= asOf);
+  if (!survey) return false;
+  const endAt = row.first("closed") ?? asOf;
+  const receipt = survey.requestId && getDb().prepare(`
+    SELECT json_array_length(detail_json, '$.shopIds') AS shopCount
+    FROM group_audit_logs WHERE room_id = ? AND rule_id = ?
+      AND created_at BETWEEN ? AND ? AND json_extract(detail_json, '$.surveyRequestId') = ?
+      AND length(json_extract(detail_json, '$.catalogVersion')) > 0
+      AND json_type(detail_json, '$.shopIds') = 'array'
+    ORDER BY created_at, rowid LIMIT 1
+  `).get(row.room.id, repairPreparationRuleId, survey.at, endAt, survey.requestId);
+  if (receipt) return Number(receipt.shopCount) > 0;
+  // 旧案依据当时留存的合成提案复盘，当前待选网点仅用于在途办理展示。
+  return row.proposals.some(proposal => {
+    if (proposal.caseId !== row.room.caseId || proposal.category !== "repair_referral" ||
+        proposal.createdAt < survey.at || proposal.createdAt > endAt) return false;
+    const shopIds = proposal.bundledActions.find(action => action.type === "schedule_repair_referral")?.params.shopIds;
+    return Array.isArray(shopIds) && proposal.evidence.some(item =>
+      item.sourceType === "repair_shop" && item.ref && shopIds.includes(item.ref));
+  });
 }
 
 export function buildRecap(rooms: ObservationRoom[], batch: string, actor: string, asOf: number, scope: "case" | "batch") {
@@ -186,18 +227,22 @@ export function buildRecap(rooms: ObservationRoom[], batch: string, actor: strin
   const feedbackTargets = breakdown();
   const questionSources = breakdown();
   for (const row of rows) {
-    const handoff = row.first("human");
-    if (handoff !== null) {
-      const claimed = row.first("humanClaim");
-      const replied = row.first("humanReply");
-      if (claimed !== null) claimTimes.push(claimed - handoff);
-      if (replied !== null) replyTimes.push(replied - handoff);
-      else waitingTimes.push(asOf - handoff);
+    // 与 manager-evidence 口径一致：剔除代演样本，避免混入真人 SLA 耗时分母（ADR 0036）。
+    const roomEvents = row.journey.events.filter(event => event.at <= asOf);
+    const handoffEvent = roomEvents.find(event => event.key === "human");
+    const claimedEvent = roomEvents.find(event => event.key === "humanClaim");
+    const repliedEvent = roomEvents.find(event => event.key === "humanReply");
+    const isSimulated = row.journey.standIn === "adjuster"
+      || Boolean(handoffEvent?.simulatedBy || claimedEvent?.simulatedBy || repliedEvent?.simulatedBy);
+    if (handoffEvent && !isSimulated) {
+      if (claimedEvent) claimTimes.push(claimedEvent.at - handoffEvent.at);
+      if (repliedEvent) replyTimes.push(repliedEvent.at - handoffEvent.at);
+      else waitingTimes.push(asOf - handoffEvent.at);
     }
     for (const message of row.messages) if (row.eligible.has(message.id)) messageSources[sourceOf(message.source)]++;
     for (const proposal of row.proposals) { proposals[proposal.status]++; proposals.total++; }
     if (row.first("photoConfirmed") !== null) repair.surveyed++;
-    if (row.repairCandidates?.length) repair.prepared++;
+    if (hasRepairPreparation(row, asOf)) repair.prepared++;
     const audit = getDb().prepare(`SELECT
       json_extract(detail_json, '$.proposalId') AS proposalId,
       json_extract(detail_json, '$.sentMessageId') AS messageId,
@@ -205,16 +250,27 @@ export function buildRecap(rooms: ObservationRoom[], batch: string, actor: strin
       COALESCE(json_array_length(detail_json, '$.skippedBundledActions'), 0) AS skipped
       FROM group_audit_logs WHERE room_id = ? AND created_at <= ?
         AND rule_id IN ('PROPOSAL_APPROVED','PROPOSAL_EDITED_AND_SENT','PROPOSAL_CALLBACK_CONFIRMED')`).all(row.roomId, asOf);
-    const ids = new Set(row.proposals.filter(p => p.category === "repair_referral" &&
+    const approvedAt = row.first("approved") ?? Infinity;
+    const referrals = new Map(row.proposals.filter(p => p.category === "repair_referral" &&
       (p.status === "approved" || p.status === "edited_and_sent") &&
-      p.resolvedAt !== null && p.resolvedAt >= (row.first("approved") ?? Infinity)).map(p => p.id));
+      p.resolvedAt !== null && p.resolvedAt >= approvedAt).map(p => [p.id, p]));
+    const sentByAdjuster = new Map(row.messages.filter(message => message.senderRole === "adjuster" && message.createdAt >= approvedAt)
+      .map(message => [message.id, message.body]));
+    const singleCaseReferral = row.journey.singleCaseDetails?.referral;
     let confirmed = false;
     for (const entry of audit) {
-      if (!ids.has(String(entry.proposalId)) || !row.eligible.has(String(entry.messageId))) continue;
-      ids.delete(String(entry.proposalId));
-      confirmed = true;
+      const proposal = referrals.get(String(entry.proposalId));
+      const messageId = String(entry.messageId);
+      const body = sentByAdjuster.get(messageId);
+      if (!proposal || body === undefined) continue;
+      referrals.delete(proposal.id);
+      // 历史跳过动作照实保留。正式推修另以实际对客消息和已选网点证明判定。
       repair.executedCount += Number(entry.executed);
       repair.skippedCount += Number(entry.skipped);
+      const dedicatedReceipt = !row.journey.singleCaseRehearsal ||
+        (singleCaseReferral?.proposalId === proposal.id && singleCaseReferral.messageId === messageId &&
+          singleCaseReferral.shopIds.length > 0);
+      if (dedicatedReceipt && confirmsRepairReferral(proposal, body, singleCaseReferral?.shopIds)) confirmed = true;
     }
     if (confirmed) repair.confirmed++;
   }

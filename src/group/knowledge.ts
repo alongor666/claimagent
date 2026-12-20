@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ClaimCard, KnowledgeSourceKind } from "./types";
 
@@ -49,18 +49,41 @@ export function readLibrary(file: string): Library | null {
   }
 }
 
+const libraryCache = new Map<string, { mtimeMs: number; size: number; value: { kind: KnowledgeSourceKind; library: Library | null } }>();
+
+function readCachedLibrary(file: string, kind: "local" | "synthetic"): {
+  found: boolean;
+  value: { kind: KnowledgeSourceKind; library: Library | null };
+} {
+  try {
+    const st = statSync(file);
+    const cached = libraryCache.get(file);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      return { found: true, value: cached.value };
+    }
+    const parsed = parseLibrary(readFileSync(file, "utf8"));
+    const value: { kind: KnowledgeSourceKind; library: Library | null } =
+      kind === "local"
+        ? { kind: parsed ? "local" : "broken_local", library: parsed }
+        : { kind: parsed ? "synthetic" : "none", library: parsed };
+    libraryCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, value });
+    return { found: true, value };
+  } catch (error) {
+    libraryCache.delete(file);
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { found: false, value: { kind: "none", library: null } };
+    }
+    return { found: true, value: { kind: kind === "local" ? "broken_local" : "none", library: null } };
+  }
+}
+
 export function loadV5Library(root = join(process.cwd(), "data")): {
   kind: KnowledgeSourceKind;
   library: Library | null;
 } {
-  try {
-    const local = parseLibrary(readFileSync(join(root, "knowledge.local.json"), "utf8"));
-    return { kind: local ? "local" : "broken_local", library: local };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return { kind: "broken_local", library: null };
-  }
-  const synthetic = readLibrary(join(root, "knowledge.synthetic.json"));
-  return { kind: synthetic ? "synthetic" : "none", library: synthetic };
+  const local = readCachedLibrary(join(root, "knowledge.local.json"), "local");
+  if (local.found) return local.value;
+  return readCachedLibrary(join(root, "knowledge.synthetic.json"), "synthetic").value;
 }
 
 const library = readLibrary(join(process.cwd(), "data", "knowledge.local.json"));
@@ -81,7 +104,7 @@ export interface AnswerEvidence {
 export function lookup(question: string, source = library): {
   card: ClaimCard;
   evidence?: AnswerEvidence;
-  reason?: "no_match" | "survey_only" | "tie_score" | "knowledge_unavailable";
+  reason?: "no_match" | "survey_only" | "tie_score" | "knowledge_unavailable" | "policy_restricted";
 } {
   const card: ClaimCard = {
     type: "internal_alert", title: "岗位知识参考", badge: "仅理赔岗可见",
@@ -107,11 +130,17 @@ export function lookup(question: string, source = library): {
       }))),
     ];
   }
-  // 只把排名第一的主题交给模型。只有调研或主题并列时，留给理赔岗判断。
+  // 主题白名单按标题批准。重复标题或多份手册不能由数组顺序决定对客依据。
   const best = hits[0];
-  const handbook = best?.topic.refs.find(item => item.kind === "handbook");
   if (!best) return { card, reason: "no_match" };
   if (hits[1]?.score === best.score) return { card, reason: "tie_score" };
+  const title = normalize(best.topic.title);
+  const handbooks = best.topic.refs.filter(item => item.kind === "handbook");
+  if (handbooks.length > 1 || source.topics.some(topic => topic !== best.topic && normalize(topic.title) === title)) {
+    card.subtitle = "手册依据不唯一或主题重复，请理赔岗核实。";
+    return { card, reason: "policy_restricted" };
+  }
+  const [handbook] = handbooks;
   if (!handbook) return { card, reason: "survey_only" };
   return { card, evidence: {
     topic: best.topic.title, terms: best.terms.slice(0, 4),

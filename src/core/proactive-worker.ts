@@ -434,6 +434,7 @@ export function drainDueProactiveTriggers(
             corePort: input.corePort,
             agentMode: "active",
             overrideCategory: lease.kind === "repair_referral" ? "repair_referral" : "proactive_followup",
+            referralSource: "scheduled",
             workOrderId,
             suggestWorkOrderUrge: lease.kind === "sla_overdue",
             // 主动巡检不得过期作废同群既有待批提案（上一步已抑制，这里再加一道保险）

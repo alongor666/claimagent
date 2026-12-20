@@ -18,7 +18,7 @@ const known = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const before = (value: unknown, asOf: number): value is number => known(value) && value <= asOf;
 const eventKeys = ["human", "humanClaim", "humanReply"];
-const notReady = ["请求唯一编号", "责任人", "客户已见", "邀评触达", "需求重开", "话术审批"];
+const notReady = ["责任人", "客户已见"];
 
 function row(sample: Sample, asOf: number) {
   const events = sample.events.filter(event => eventKeys.includes(event.key));

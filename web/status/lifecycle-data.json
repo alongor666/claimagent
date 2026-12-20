@@ -1,0 +1,270 @@
+{
+  "schemaVersion": 1,
+  "repo": "alongor666/claimagent",
+  "updatedAt": "2026-12-19T12:03:23.965Z",
+  "main": {
+    "sha": "28b1ecee96b66e5215a69622e49bbd8a3c09f84f",
+    "shortSha": "28b1ece",
+    "message": "feat(portal): 收敛理赔演练中心为「一核三端」主门面并同步项目动态 (#295)",
+    "committedAt": "2026-12-19T10:59:29Z",
+    "ci": "success"
+  },
+  "counts": {
+    "openIssues": 23,
+    "openPRs": 6,
+    "gatesClosed": 0,
+    "gatesTotal": 7
+  },
+  "gates": [
+    {
+      "id": "gate-195",
+      "issue": 195,
+      "state": "OPEN",
+      "closedAt": null,
+      "url": "https://github.com/alongor666/claimagent/issues/195"
+    },
+    {
+      "id": "gate-196",
+      "issue": 196,
+      "state": "OPEN",
+      "closedAt": null,
+      "url": "https://github.com/alongor666/claimagent/issues/196"
+    },
+    {
+      "id": "gate-192",
+      "issue": 192,
+      "state": "OPEN",
+      "closedAt": null,
+      "url": "https://github.com/alongor666/claimagent/issues/192"
+    },
+    {
+      "id": "gate-182",
+      "issue": 182,
+      "state": "OPEN",
+      "closedAt": null,
+      "url": "https://github.com/alongor666/claimagent/issues/182"
+    },
+    {
+      "id": "gate-166",
+      "issue": 166,
+      "state": "OPEN",
+      "closedAt": null,
+      "url": "https://github.com/alongor666/claimagent/issues/166"
+    },
+    {
+      "id": "gate-142",
+      "issue": 142,
+      "state": "OPEN",
+      "closedAt": null,
+      "url": "https://github.com/alongor666/claimagent/issues/142"
+    },
+    {
+      "id": "gate-98",
+      "issue": 98,
+      "state": "OPEN",
+      "closedAt": null,
+      "url": "https://github.com/alongor666/claimagent/issues/98"
+    }
+  ],
+  "uxStatuses": [
+    {
+      "id": "P1-1",
+      "state": "open_pr",
+      "label": "PR 待合入",
+      "prState": "OPEN",
+      "issueState": "OPEN",
+      "url": "https://github.com/alongor666/claimagent/pull/297"
+    },
+    {
+      "id": "P1-2",
+      "state": "policy_keep",
+      "label": "规范维持",
+      "prState": "MERGED",
+      "issueState": null,
+      "url": "https://github.com/alongor666/claimagent/pull/279"
+    },
+    {
+      "id": "P1-3",
+      "state": "open_pr",
+      "label": "PR 待合入",
+      "prState": "OPEN",
+      "issueState": "OPEN",
+      "url": "https://github.com/alongor666/claimagent/pull/297"
+    },
+    {
+      "id": "P1-4",
+      "state": "open_pr",
+      "label": "PR 待合入",
+      "prState": "OPEN",
+      "issueState": "OPEN",
+      "url": "https://github.com/alongor666/claimagent/pull/297"
+    },
+    {
+      "id": "P1-5",
+      "state": "open_pr",
+      "label": "PR 待合入",
+      "prState": "OPEN",
+      "issueState": "OPEN",
+      "url": "https://github.com/alongor666/claimagent/pull/297"
+    },
+    {
+      "id": "P1-6a",
+      "state": "boundary_keep",
+      "label": "边界暂不改",
+      "prState": null,
+      "issueState": null,
+      "url": null
+    },
+    {
+      "id": "P1-6b",
+      "state": "open_pr",
+      "label": "PR 待合入",
+      "prState": "OPEN",
+      "issueState": "OPEN",
+      "url": "https://github.com/alongor666/claimagent/pull/297"
+    },
+    {
+      "id": "P1-7",
+      "state": "open_pr",
+      "label": "PR 待合入",
+      "prState": "OPEN",
+      "issueState": "OPEN",
+      "url": "https://github.com/alongor666/claimagent/pull/297"
+    },
+    {
+      "id": "P2-1",
+      "state": "merged",
+      "label": "主干已合入",
+      "prState": "MERGED",
+      "issueState": null,
+      "url": "https://github.com/alongor666/claimagent/pull/295"
+    },
+    {
+      "id": "P2-2",
+      "state": "backlog",
+      "label": "后续排期",
+      "prState": null,
+      "issueState": null,
+      "url": null
+    },
+    {
+      "id": "P2-3",
+      "state": "backlog",
+      "label": "后续排期",
+      "prState": null,
+      "issueState": null,
+      "url": null
+    },
+    {
+      "id": "P2-4",
+      "state": "backlog",
+      "label": "后续排期",
+      "prState": null,
+      "issueState": null,
+      "url": null
+    },
+    {
+      "id": "P2-5",
+      "state": "backlog",
+      "label": "后续排期",
+      "prState": null,
+      "issueState": null,
+      "url": null
+    },
+    {
+      "id": "P2-6",
+      "state": "backlog",
+      "label": "后续排期",
+      "prState": null,
+      "issueState": null,
+      "url": null
+    }
+  ],
+  "mergedPrs": [
+    {
+      "number": 295,
+      "title": "feat(portal): 收敛理赔演练中心为「一核三端」主门面并同步项目动态",
+      "mergedAt": "2026-12-19T10:59:29Z",
+      "mergeCommitSha": "28b1ece",
+      "url": "https://github.com/alongor666/claimagent/pull/295"
+    },
+    {
+      "number": 291,
+      "title": "docs: 对齐 README 治理节的 Agent 合并边界说明 (#290)",
+      "mergedAt": "2026-12-19T02:08:10Z",
+      "mergeCommitSha": "b825044",
+      "url": "https://github.com/alongor666/claimagent/pull/291"
+    },
+    {
+      "number": 276,
+      "title": "feat(v3-experience): 逐条需求办结与重开、多席位适配与工单入口（ADR 0033 / #81 第二切片）",
+      "mergedAt": "2026-12-19T01:40:22Z",
+      "mergeCommitSha": "d90f73e",
+      "url": "https://github.com/alongor666/claimagent/pull/276"
+    },
+    {
+      "number": 286,
+      "title": "docs: 建立开发拓扑与协作枢纽并同步入口索引 (#285)",
+      "mergedAt": "2026-12-19T01:20:39Z",
+      "mergeCommitSha": "c25ead1",
+      "url": "https://github.com/alongor666/claimagent/pull/286"
+    },
+    {
+      "number": 277,
+      "title": "fix(intent): 分开修复人工接手判定与复盘风险意图识别 (#81)",
+      "mergedAt": "2026-12-19T00:54:18Z",
+      "mergeCommitSha": "6c2d7b1",
+      "url": "https://github.com/alongor666/claimagent/pull/277"
+    },
+    {
+      "number": 275,
+      "title": "fix(roadshow): 旧实时对练确认后发送快捷消息 (#273)",
+      "mergedAt": "2026-12-19T00:40:01Z",
+      "mergeCommitSha": "0c959f1",
+      "url": "https://github.com/alongor666/claimagent/pull/275"
+    },
+    {
+      "number": 284,
+      "title": "feat(group): 分组演练多席位成员模型与整改/V5 授权补齐（ADR 0032）",
+      "mergedAt": "2026-12-19T00:31:54Z",
+      "mergeCommitSha": "aad83c8",
+      "url": "https://github.com/alongor666/claimagent/pull/284"
+    },
+    {
+      "number": 279,
+      "title": "fix(roadshow): 三端同屏适配视口并支持顶部浮窗折叠 (#278)",
+      "mergedAt": "2026-12-19T00:19:52Z",
+      "mergeCommitSha": "20961eb",
+      "url": "https://github.com/alongor666/claimagent/pull/279"
+    },
+    {
+      "number": 281,
+      "title": "docs(adr): 将生产漂移检查从 PR 合并必需门禁解耦至运维与发布侧（ADR 0031）",
+      "mergedAt": "2026-12-18T23:54:48Z",
+      "mergeCommitSha": "a40ebf3",
+      "url": "https://github.com/alongor666/claimagent/pull/281"
+    },
+    {
+      "number": 274,
+      "title": "fix(roadshow): 按实际发送正文签收快捷回复 (#272)",
+      "mergedAt": "2026-12-18T21:35:55Z",
+      "mergeCommitSha": "88f6d2f",
+      "url": "https://github.com/alongor666/claimagent/pull/274"
+    },
+    {
+      "number": 271,
+      "title": "fix(roadshow): 对练页统一单栏并复验同案凭据 (#270)",
+      "mergedAt": "2026-12-18T21:07:23Z",
+      "mergeCommitSha": "2f24182",
+      "url": "https://github.com/alongor666/claimagent/pull/271"
+    },
+    {
+      "number": 269,
+      "title": "fix(v5): 结案备料复盘只认当次凭证 (#267)",
+      "mergedAt": "2026-12-18T20:31:51Z",
+      "mergeCommitSha": "88b36b7",
+      "url": "https://github.com/alongor666/claimagent/pull/269"
+    }
+  ],
+  "evidence": null
+}

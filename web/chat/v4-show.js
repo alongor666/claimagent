@@ -3,6 +3,7 @@ import { scenes } from "./v3-show-scenes.js";
 import { productionBonus, walkthrough } from "./v3-show-extension.js";
 import { renderStage } from "./v3-show-stage.js";
 import { createKeySound, mountSummaryBoard, renderPresenterTip } from "./show-host-controls.js";
+import { mountDirectorConsole } from "./core/director-console.js";
 import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "./v4-show-media.js";
 
 const byId = id => document.getElementById(id);
@@ -201,7 +202,10 @@ async function enterLive(returnPosition) {
   try {
     const { mountLiveMirror } = await import("./v4-live-stage.js");
     if (liveEntry !== entry) return;
-    live ??= mountLiveMirror(byId("live-mirror"), liveOptions);
+    live ??= mountLiveMirror(byId("live-mirror"), {
+      ...liveOptions,
+      headerNodes: [liveStage.querySelector(".live-heading"), liveStage.querySelector(".live-context")],
+    });
     liveStatus.hidden = true;
     await live.enter();
   } catch {
@@ -372,3 +376,5 @@ window.addEventListener("pagehide", () => {
 
 updateRate();
 cast.src = v4AudioFile;
+// 放映首屏即挂载 ⌘K 导演台；进入三端镜像时 v4-live-stage.js 会检测现有触发器避免重复挂载。
+mountDirectorConsole({ readOnlyStage: true });

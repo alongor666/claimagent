@@ -5,7 +5,18 @@ import { v3Packs } from "../src/group/v3-packs";
 import { getDb, initStore } from "../src/store";
 import { initGroupStore, revokeRoleTokens } from "../src/group/store";
 import { applyJourneyAction, getJourney, journeyQualitySnapshot, journeySnapshot, scanV3Services, setStandIn, startJourney, talkInJourney } from "../src/group/journey";
-import { confirmExperienceDisplay, initV3Experience, managerExperience } from "../src/group/v3-experience-evidence";
+import {
+  adjusterExperienceMaterials,
+  confirmExperienceDisplay,
+  initV3Experience,
+  intakeConfirmationCredentialId,
+  managerExperience,
+  recordExperienceMaterialCheck,
+  recordExperienceMaterialReopenReceipt,
+  reopenExperienceMaterialDemand,
+  resolveExperienceMaterialDemand,
+} from "../src/group/v3-experience-evidence";
+import { appendMessage, recallMessage, saveVerifiedSyntheticMedia } from "../src/group/store";
 
 vi.hoisted(() => { process.env.DB_PATH = ":memory:"; });
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
@@ -512,5 +523,514 @@ describe("共享通道公平调度", () => {
     expect(task).toHaveBeenCalledTimes(20);
     await vi.advanceTimersByTimeAsync(52_000);
     expect(await schedule("同群", task)).toBe("回复");
+  });
+});
+
+describe("逐条需求办结与重开（首期 materials）", () => {
+  function setupExperienceRoom(packId = "02", batch = crypto.randomUUID()) {
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+    initV3Experience(batch);
+    const id = launch(packId, batch);
+    act(id, "customer", "contacted");
+    act(id, "adjuster", "groupCreated");
+    act(id, "customer", "joined");
+    act(id, "adjuster", "firstReply", "我来为您核对本案材料和进度。");
+    return { id, batch };
+  }
+
+  it("支持追问计数、同案办结、办结后新立诉求、凭原办结+新证据重开、幂等与迟到快照", () => {
+    const { id, batch } = setupExperienceRoom("02");
+    const rooms = [{ room_id: id, pack_id: "02" }];
+    const reportAt = (at: number) => managerExperience(batch, rooms, at)!;
+    const t0 = Date.now();
+
+    // t0+1000: 客户提 progress + materials；t0+2000: 追问 materials
+    vi.setSystemTime(t0 + 1000);
+    talkInJourney(id, "customer", { text: "进度怎么样，还缺哪些资料？", requestId: crypto.randomUUID() });
+    vi.setSystemTime(t0 + 2000);
+    talkInJourney(id, "customer", { text: "可不可以给我发补件清单？", requestId: crypto.randomUUID() });
+
+    const beforeResolve = reportAt(t0 + 2500);
+    const materialNeed1 = beforeResolve.cases[0].needs.find(item => item.label === "补传材料")!;
+    expect(materialNeed1).toMatchObject({ demands: 1, open: 1, resolved: 0, followUps: 1, reopens: 0 });
+    const firstOpenedBy = materialNeed1.episodes[0].openedBy;
+
+    // 消息发送、已读、结案均不得自动办结
+    vi.setSystemTime(t0 + 2600);
+    act(id, "adjuster", "promise", "", { seconds: 60 });
+    const dueAt = journeySnapshot(id, "customer").promises![0].dueAt;
+    act(id, "adjuster", "fulfillPromise", "", { dueAt, message: "已核对查勘安排，下一步联系定损员。" });
+    const fbTarget = journeySnapshot(id, "customer").experienceTargets![0];
+    expect(confirmExperienceDisplay(id, fbTarget.messageId)).toBe(true);
+    expect(reportAt(t0 + 2700).cases[0].needs.find(item => item.label === "补传材料")).toMatchObject({
+      demands: 1, open: 1, resolved: 0, followUps: 1, reopens: 0,
+    });
+
+    // t0+3000: 顾问核验材料并办结第一条 materials 诉求（幂等重试只计一次）
+    vi.setSystemTime(t0 + 3000);
+    const checkReq = crypto.randomUUID();
+    const check = recordExperienceMaterialCheck(id, checkReq, 2);
+    expect(check.ok).toBe(true);
+    if (!check.ok) throw new Error("unexpected");
+    expect(recordExperienceMaterialCheck(id, checkReq, 2)).toMatchObject({ ok: true, idempotent: true, credentialId: check.credentialId });
+    expect(recordExperienceMaterialCheck(id, checkReq, 3)).toMatchObject({ ok: false, status: 409 });
+
+    const resolved1 = resolveExperienceMaterialDemand(id, {
+      openedBy: firstOpenedBy, credentialKind: "adjuster_material_check", credentialId: check.credentialId,
+    });
+    expect(resolved1).toMatchObject({ ok: true, idempotent: false });
+    if (!resolved1.ok) throw new Error("unexpected");
+    expect(resolveExperienceMaterialDemand(id, {
+      openedBy: firstOpenedBy, credentialKind: "adjuster_material_check", credentialId: check.credentialId,
+    })).toMatchObject({ ok: true, idempotent: true, resolvedId: resolved1.resolvedId });
+
+    // t0+2999 仍未办结，t0+3000 办结生效（迟到/按时点快照）
+    expect(reportAt(t0 + 2999).cases[0].needs.find(item => item.label === "补传材料")).toMatchObject({
+      demands: 1, open: 1, resolved: 0,
+    });
+    expect(reportAt(t0 + 3000).cases[0].needs.find(item => item.label === "补传材料")).toMatchObject({
+      demands: 1, open: 0, resolved: 1, followUps: 1, reopens: 0,
+    });
+
+    // t0+4000: 办结后客户再提新 materials 诉求 -> 新立第 2 条，并用核验凭证办结第 2 条
+    vi.setSystemTime(t0 + 4000);
+    talkInJourney(id, "customer", { text: "发票在哪里上传？", requestId: crypto.randomUUID() });
+    const afterFresh = reportAt(t0 + 4000).cases[0].needs.find(item => item.label === "补传材料")!;
+    expect(afterFresh).toMatchObject({ demands: 2, open: 1, resolved: 1, followUps: 1, reopens: 0 });
+    const secondOpenedBy = afterFresh.episodes[1].openedBy;
+    expect(secondOpenedBy).not.toBe(firstOpenedBy);
+
+    vi.setSystemTime(t0 + 4500);
+    const check2 = recordExperienceMaterialCheck(id, crypto.randomUUID(), 1);
+    if (!check2.ok) throw new Error("unexpected");
+    const resolved2 = resolveExperienceMaterialDemand(id, {
+      openedBy: secondOpenedBy, credentialKind: "adjuster_material_check", credentialId: check2.credentialId,
+    });
+    expect(resolved2.ok).toBe(true);
+
+    // t0+5000: 客户补拍产生新证据 -> 凭原办结 resolved1 + rephoto 证据重开第 1 条（第 2 条保持已办结）
+    vi.setSystemTime(t0 + 5000);
+    const samplePhoto = "data:image/gif;base64," + Buffer.from("GIF89a000000").toString("base64");
+    act(id, "customer", "self");
+    act(id, "customer", "photo", "", { photo: samplePhoto });
+    const rephotoReq = crypto.randomUUID();
+    applyJourneyAction(id, "customer", { action: "rephoto", requestId: rephotoReq, photo: samplePhoto });
+    const reopened = reopenExperienceMaterialDemand(id, {
+      openedBy: firstOpenedBy, resolvedId: resolved1.resolvedId, evidenceKind: "rephoto", evidenceId: rephotoReq,
+    });
+    expect(reopened).toMatchObject({ ok: true, idempotent: false, reopens: 1 });
+    // 重复重开幂等
+    expect(reopenExperienceMaterialDemand(id, {
+      openedBy: firstOpenedBy, resolvedId: resolved1.resolvedId, evidenceKind: "rephoto", evidenceId: rephotoReq,
+    })).toMatchObject({ ok: true, idempotent: true, reopens: 1 });
+
+    // t0+4999 仍显示 2 条已办结，t0+5000 后显示第 1 条重开、第 2 条已办结
+    expect(reportAt(t0 + 4999).cases[0].needs.find(item => item.label === "补传材料")).toMatchObject({
+      demands: 2, open: 0, resolved: 2, reopens: 0,
+    });
+    const afterReopen = reportAt(t0 + 5000);
+    expect(afterReopen.cases[0].needs.find(item => item.label === "补传材料")).toMatchObject({
+      demands: 2, open: 1, resolved: 1, followUps: 1, reopens: 1,
+      episodes: [
+        expect.objectContaining({ openedBy: firstOpenedBy, status: "open", followUps: 1, reopens: 1 }),
+        expect.objectContaining({ openedBy: secondOpenedBy, status: "resolved", followUps: 0, reopens: 0 }),
+      ],
+    });
+    expect(afterReopen.totals.demandCounts.find(item => item.key === "materials")).toMatchObject({
+      demands: 2, open: 1, resolved: 1, followUps: 1, reopens: 1,
+    });
+    expect(adjusterExperienceMaterials(id)?.demands).toHaveLength(2);
+  });
+
+  it("严格拒绝缺凭证、非 materials 诉求、跨案/跨批/跨房、未办结重开、缺原办结、伪造回放与历史回填", () => {
+    const batch = crypto.randomUUID();
+    const { id: roomA } = setupExperienceRoom("01", batch);
+    const roomB = launch("02", batch);
+    act(roomB, "customer", "contacted");
+    act(roomB, "adjuster", "groupCreated");
+    act(roomB, "customer", "joined");
+
+    const t0 = Date.now();
+    vi.setSystemTime(t0 + 100);
+    talkInJourney(roomA, "customer", { text: "我的理赔进度到哪一步了？", requestId: crypto.randomUUID() });
+    talkInJourney(roomA, "customer", { text: "还要补传哪些资料？", requestId: crypto.randomUUID() });
+    talkInJourney(roomB, "customer", { text: "还要补传哪些资料？", requestId: crypto.randomUUID() });
+
+    const snapA = adjusterExperienceMaterials(roomA)!;
+    const snapB = adjusterExperienceMaterials(roomB)!;
+    const reportA = managerExperience(batch, [{ room_id: roomA, pack_id: "01" }, { room_id: roomB, pack_id: "02" }], Date.now())!;
+    const progressOpenedBy = reportA.cases[0].needs.find(n => n.label === "案件进度")!.episodes[0].openedBy;
+    const matOpenedA = snapA.demands[0].openedBy;
+    const matOpenedB = snapB.demands[0].openedBy;
+
+    vi.setSystemTime(t0 + 200);
+    const checkA = recordExperienceMaterialCheck(roomA, crypto.randomUUID(), 1);
+    const checkB = recordExperienceMaterialCheck(roomB, crypto.randomUUID(), 1);
+    if (!checkA.ok || !checkB.ok) throw new Error("unexpected");
+
+    // 1. 缺凭证 / 伪造凭证
+    expect(resolveExperienceMaterialDemand(roomA, { openedBy: matOpenedA, credentialKind: "adjuster_material_check", credentialId: "" }))
+      .toMatchObject({ ok: false, status: 400 });
+    expect(resolveExperienceMaterialDemand(roomA, { openedBy: matOpenedA, credentialKind: "adjuster_material_check", credentialId: "f".repeat(64) }))
+      .toMatchObject({ ok: false, status: 404 });
+    // 2. 关联非 materials 诉求（仅 progress）
+    expect(resolveExperienceMaterialDemand(roomA, { openedBy: progressOpenedBy, credentialKind: "adjuster_material_check", credentialId: checkA.credentialId }))
+      .toMatchObject({ ok: false, status: 400 });
+    // 3. 跨房间/跨案件凭证、跨房间 openedBy
+    expect(resolveExperienceMaterialDemand(roomA, { openedBy: matOpenedA, credentialKind: "adjuster_material_check", credentialId: checkB.credentialId }))
+      .toMatchObject({ ok: false, status: 404 });
+    expect(resolveExperienceMaterialDemand(roomA, { openedBy: matOpenedB, credentialKind: "adjuster_material_check", credentialId: checkA.credentialId }))
+      .toMatchObject({ ok: false, status: 404 });
+    // 4. 原诉求未办结即重开
+    expect(reopenExperienceMaterialDemand(roomA, {
+      openedBy: matOpenedA, resolvedId: "a".repeat(64), evidenceKind: "rephoto", evidenceId: crypto.randomUUID(),
+    })).toMatchObject({ ok: false, status: 409 });
+
+    // 正常办结 roomA
+    const resA = resolveExperienceMaterialDemand(roomA, {
+      openedBy: matOpenedA, credentialKind: "adjuster_material_check", credentialId: checkA.credentialId,
+    });
+    if (!resA.ok) throw new Error("unexpected");
+
+    // 5. 缺原办结记录 / 原办结记录不匹配 / 复用原办结凭证重开 / 缺新有效证据
+    expect(reopenExperienceMaterialDemand(roomA, {
+      openedBy: matOpenedA, resolvedId: "", evidenceKind: "returned", evidenceId: crypto.randomUUID(),
+    })).toMatchObject({ ok: false, status: 400 });
+    expect(reopenExperienceMaterialDemand(roomA, {
+      openedBy: matOpenedA, resolvedId: "b".repeat(64), evidenceKind: "returned", evidenceId: crypto.randomUUID(),
+    })).toMatchObject({ ok: false, status: 409 });
+    expect(reopenExperienceMaterialDemand(roomA, {
+      openedBy: matOpenedA, resolvedId: resA.resolvedId, evidenceKind: "supplement_receipt", evidenceId: checkA.credentialId,
+    })).toMatchObject({ ok: false, status: 404 });
+    expect(recordExperienceMaterialReopenReceipt(roomA, crypto.randomUUID(), { kind: "returned", id: "missing" }))
+      .toMatchObject({ ok: false, status: 404 });
+
+    // 6. 顾问代演状态下禁止写入
+    setStandIn(roomA, "adjuster");
+    expect(recordExperienceMaterialCheck(roomA, crypto.randomUUID(), 1)).toMatchObject({ ok: false, status: 403 });
+    expect(reopenExperienceMaterialDemand(roomA, {
+      openedBy: matOpenedA, resolvedId: resA.resolvedId, evidenceKind: "returned", evidenceId: crypto.randomUUID(),
+    })).toMatchObject({ ok: false, status: 403 });
+    setStandIn(roomA, null);
+
+    // 7. 跨批次：切换批次后旧房间写操作拒绝
+    const otherBatch = crypto.randomUUID();
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", otherBatch);
+    initV3Experience(otherBatch);
+    expect(resolveExperienceMaterialDemand(roomA, {
+      openedBy: matOpenedA, credentialKind: "adjuster_material_check", credentialId: checkA.credentialId,
+    })).toMatchObject({ ok: false, status: 404 });
+
+    // 恢复原批次并直接往 domain_events 注入伪造/篡改的办结与重开事件，回放层必须拒收不入账
+    vi.stubEnv("CLAIM_V3_EXPERIENCE_BATCH", batch);
+    initV3Experience(batch);
+    const db = getDb();
+    const fakeId1 = "1".repeat(64);
+    const fakeId2 = "2".repeat(64);
+    db.prepare(`INSERT INTO domain_events(event_id,case_id,room_id,type,source,payload_json,idempotency_key,occurred_at,trace_id)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(
+      fakeId1, "02", roomB, "v3-experience.demand_resolved", "v3-experience-v1",
+      JSON.stringify({ batch, caseId: "02", roomId: roomB, label: "materials", openedBy: matOpenedB,
+        credentialKind: "adjuster_material_check", credentialId: checkA.credentialId }),
+      fakeId1, Date.now(), fakeId1,
+    );
+    db.prepare(`INSERT INTO domain_events(event_id,case_id,room_id,type,source,payload_json,idempotency_key,occurred_at,trace_id)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(
+      fakeId2, "01", roomA, "v3-experience.demand_reopened", "v3-experience-v1",
+      JSON.stringify({ batch, caseId: "01", roomId: roomA, label: "materials", openedBy: matOpenedA,
+        resolvedId: resA.resolvedId, evidenceKind: "rephoto", evidenceId: "missing-rephoto" }),
+      fakeId2, Date.now(), fakeId2,
+    );
+
+    // 8. 整案结案后（无办结凭证的 roomB）仍保持待办，绝不回填虚假办结记录
+    act(roomB, "adjuster", "firstReply", "我在核对查勘安排。");
+    setStandIn(roomB, "customer");
+    for (let step = 0; step < 16; step++) advance(12_000, batch);
+    act(roomB, "adjuster", "closed");
+    const finalReport = managerExperience(batch, [{ room_id: roomA, pack_id: "01" }, { room_id: roomB, pack_id: "02" }], Date.now())!;
+    expect(finalReport.cases[0].needs.find(n => n.label === "补传材料")).toMatchObject({
+      demands: 1, open: 0, resolved: 1, reopens: 0,
+    });
+    expect(finalReport.cases[1].needs.find(n => n.label === "补传材料")).toMatchObject({
+      demands: 1, open: 1, resolved: 0, reopens: 0,
+    });
+  });
+
+  it("禁止用办结前旧媒体、同一 MED 换 requestId 重复包装、已消费收单媒体重开，及拦截代演收单与过期周期重放", () => {
+    const { id, batch } = setupExperienceRoom("02");
+    const rooms = [{ room_id: id, pack_id: "02" }];
+    const t0 = Date.now();
+
+    // 1. 在办结前上传一张客户媒体 oldMedia
+    vi.setSystemTime(t0 + 100);
+    const oldMedia = saveVerifiedSyntheticMedia({
+      roomId: id, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    appendMessage({
+      roomId: id, senderRole: "customer", senderName: "示例客户", body: "合成旧照片",
+      mediaIds: [oldMedia.id], senderStandIn: "real", createdAt: t0 + 100,
+    });
+
+    vi.setSystemTime(t0 + 200);
+    talkInJourney(id, "customer", { text: "还要补传哪些资料？", requestId: crypto.randomUUID() });
+    const openedBy = adjusterExperienceMaterials(id)!.demands[0].openedBy;
+
+    vi.setSystemTime(t0 + 150);
+    const earlyCheck = recordExperienceMaterialCheck(id, crypto.randomUUID(), 1);
+    if (!earlyCheck.ok) throw new Error("unexpected");
+    // 回到诉求出现之后（t0+250）校验：早于诉求起点的核验凭证不得出现在该条 demand 的 eligibleCredentials 中
+    vi.setSystemTime(t0 + 250);
+    expect(adjusterExperienceMaterials(id)!.demands[0].eligibleCredentials).toEqual([]);
+
+    vi.setSystemTime(t0 + 300);
+    const check1 = recordExperienceMaterialCheck(id, crypto.randomUUID(), 1);
+    if (!check1.ok) throw new Error("unexpected");
+    expect(adjusterExperienceMaterials(id)!.demands[0].eligibleCredentials.map(c => c.id)).toEqual([check1.credentialId]);
+    const res1 = resolveExperienceMaterialDemand(id, {
+      openedBy, credentialKind: "adjuster_material_check", credentialId: check1.credentialId,
+    });
+    if (!res1.ok) throw new Error("unexpected");
+
+    // 孤儿媒体、已撤回客户消息、customer_stand_in 消息均不得作为 customer_media 重开来源
+    vi.setSystemTime(t0 + 350);
+    const orphanMedia = saveVerifiedSyntheticMedia({
+      roomId: id, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    expect(recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: orphanMedia.id,
+    })).toMatchObject({ ok: false, status: 404 });
+
+    const recalledMedia = saveVerifiedSyntheticMedia({
+      roomId: id, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    const recalledMsg = appendMessage({
+      roomId: id, senderRole: "customer", senderName: "示例客户", body: "合成撤回照",
+      mediaIds: [recalledMedia.id], senderStandIn: "real", createdAt: t0 + 350,
+    }).message;
+    expect(recallMessage(id, recalledMsg.id, "customer")).toMatchObject({ ok: true });
+    expect(recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: recalledMedia.id,
+    })).toMatchObject({ ok: false, status: 404 });
+
+    const standInMedia = saveVerifiedSyntheticMedia({
+      roomId: id, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    appendMessage({
+      roomId: id, senderRole: "customer", senderName: "示例客户", body: "合成代演照",
+      mediaIds: [standInMedia.id], senderStandIn: "customer_stand_in", createdAt: t0 + 350,
+    });
+    expect(recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: standInMedia.id,
+    })).toMatchObject({ ok: false, status: 404 });
+
+    const unknownMedia = saveVerifiedSyntheticMedia({
+      roomId: id, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    appendMessage({
+      roomId: id, senderRole: "customer", senderName: "示例客户", body: "合成未标来源照",
+      mediaIds: [unknownMedia.id], senderStandIn: "unknown", createdAt: t0 + 350,
+    });
+    expect(recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: unknownMedia.id,
+    })).toMatchObject({ ok: false, status: 404 });
+    expect(adjusterExperienceMaterials(id)!.demands[0].eligibleReopenSources).toEqual([]);
+
+    // P1-a: 办结前上传的 oldMedia 在办结后（t0+400）包装为 supplement_receipt，必须拒绝重开
+    vi.setSystemTime(t0 + 400);
+    const staleReceipt = recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: oldMedia.id,
+    });
+    expect(staleReceipt.ok).toBe(true);
+    if (!staleReceipt.ok) throw new Error("unexpected");
+    expect(reopenExperienceMaterialDemand(id, {
+      openedBy, resolvedId: res1.resolvedId,
+      evidenceKind: staleReceipt.evidenceKind, evidenceId: staleReceipt.evidenceId,
+    })).toMatchObject({ ok: false, status: 409 });
+
+    // P1-b: 办结后新上传 freshMedia，首次包装可重开；再次办结后同一 freshMedia 换新 requestId 二次包装必须拒绝
+    vi.setSystemTime(t0 + 500);
+    const freshMedia = saveVerifiedSyntheticMedia({
+      roomId: id, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    appendMessage({
+      roomId: id, senderRole: "customer", senderName: "示例客户", body: "合成新补件照",
+      mediaIds: [freshMedia.id], senderStandIn: "real", createdAt: t0 + 500,
+    });
+    expect(adjusterExperienceMaterials(id)!.demands[0].eligibleReopenSources.map(s => s.id)).toEqual([freshMedia.id]);
+    const freshReceipt1ReqId = crypto.randomUUID();
+    const freshReceipt1 = recordExperienceMaterialReopenReceipt(id, freshReceipt1ReqId, {
+      kind: "customer_media", id: freshMedia.id,
+    });
+    expect(freshReceipt1.ok).toBe(true);
+    if (!freshReceipt1.ok) throw new Error("unexpected");
+    // 未消费期间同一来源换新 requestId 再次登记回执必须拒绝（409），避免重复创建回执
+    expect(recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: freshMedia.id,
+    })).toMatchObject({ ok: false, status: 409 });
+    // 已有合法 supplement_receipt 后不再在 eligibleReopenSources 重复暴露，改在 eligibleReopenEvidences 暴露
+    const projectedAfterReceipt = adjusterExperienceMaterials(id)!.demands[0];
+    expect(projectedAfterReceipt.eligibleReopenSources).toEqual([]);
+    expect(projectedAfterReceipt.eligibleReopenEvidences.map(e => e.id)).toEqual([freshReceipt1.evidenceId]);
+    expect(reopenExperienceMaterialDemand(id, {
+      openedBy, resolvedId: res1.resolvedId,
+      evidenceKind: freshReceipt1.evidenceKind, evidenceId: freshReceipt1.evidenceId,
+    })).toMatchObject({ ok: true, idempotent: false, reopens: 1 });
+    // 已消费后按相同 requestId 重放回执请求保持幂等 200（先查 existing 再查 consumed）
+    expect(recordExperienceMaterialReopenReceipt(id, freshReceipt1ReqId, {
+      kind: "customer_media", id: freshMedia.id,
+    })).toMatchObject({ ok: true, idempotent: true, evidenceId: freshReceipt1.evidenceId });
+
+    // 若同时存在另一条未办结材料诉求，已办结项的重开候选必须为空
+    vi.setSystemTime(t0 + 520);
+    const idMulti = launch("04", batch);
+    act(idMulti, "customer", "contacted");
+    act(idMulti, "adjuster", "groupCreated");
+    act(idMulti, "customer", "joined");
+    vi.setSystemTime(t0 + 530);
+    talkInJourney(idMulti, "customer", { text: "需要补什么材料？", requestId: crypto.randomUUID() });
+    const mOpen1 = adjusterExperienceMaterials(idMulti)!.demands[0].openedBy;
+    vi.setSystemTime(t0 + 540);
+    const mCheck1 = recordExperienceMaterialCheck(idMulti, crypto.randomUUID(), 1);
+    if (!mCheck1.ok) throw new Error("unexpected");
+    expect(resolveExperienceMaterialDemand(idMulti, {
+      openedBy: mOpen1, credentialKind: "adjuster_material_check", credentialId: mCheck1.credentialId,
+    }).ok).toBe(true);
+    vi.setSystemTime(t0 + 550);
+    talkInJourney(idMulti, "customer", { text: "再问一下要上传哪些资料？", requestId: crypto.randomUUID() });
+    const mMedia = saveVerifiedSyntheticMedia({
+      roomId: idMulti, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    appendMessage({
+      roomId: idMulti, senderRole: "customer", senderName: "示例客户", body: "合成补充照片",
+      mediaIds: [mMedia.id], senderStandIn: "real", createdAt: t0 + 550,
+    });
+    const mFirst = adjusterExperienceMaterials(idMulti)!.demands.find(d => d.openedBy === mOpen1)!;
+    expect(mFirst.eligibleReopenEvidences).toEqual([]);
+    expect(mFirst.eligibleReopenSources).toEqual([]);
+
+    // 跨通道互锁：rephoto 关联的 mediaId 不得同时暴露于 eligibleReopenSources 或在重开后二次包装 customer_media
+    const idCross = launch("05", batch);
+    act(idCross, "customer", "contacted");
+    act(idCross, "adjuster", "groupCreated");
+    act(idCross, "customer", "joined");
+    act(idCross, "adjuster", "firstReply", "我负责核实本案材料。");
+    advance(15_000, batch);
+    const gif = "data:image/gif;base64," + Buffer.from("GIF89a000000").toString("base64");
+    const tCross = Date.now();
+    vi.setSystemTime(tCross + 10);
+    act(idCross, "customer", "photo", undefined, { photo: gif });
+    vi.setSystemTime(tCross + 20);
+    talkInJourney(idCross, "customer", { text: "还要补传什么材料？", requestId: crypto.randomUUID() });
+    const cOpen = adjusterExperienceMaterials(idCross)!.demands[0].openedBy;
+    vi.setSystemTime(tCross + 30);
+    const cCheck1 = recordExperienceMaterialCheck(idCross, crypto.randomUUID(), 1);
+    if (!cCheck1.ok) throw new Error("unexpected");
+    const cRes1 = resolveExperienceMaterialDemand(idCross, {
+      openedBy: cOpen, credentialKind: "adjuster_material_check", credentialId: cCheck1.credentialId,
+    });
+    if (!cRes1.ok) throw new Error("unexpected");
+    vi.setSystemTime(tCross + 40);
+    const rephotoReq = crypto.randomUUID();
+    act(idCross, "customer", "rephoto", undefined, { requestId: rephotoReq, photo: gif });
+    const cJourney = getJourney(idCross)!;
+    const rephotoMediaId = cJourney.events.find(e => e.key === "rephoto" && e.requestId === rephotoReq)?.mediaId;
+    expect(rephotoMediaId).toBeTruthy();
+    const cProjBefore = adjusterExperienceMaterials(idCross)!.demands[0];
+    expect(cProjBefore.eligibleReopenEvidences.map(e => `${e.kind}:${e.id}`)).toEqual([`rephoto:${rephotoReq}`]);
+    expect(cProjBefore.eligibleReopenSources).toEqual([]);
+    expect(reopenExperienceMaterialDemand(idCross, {
+      openedBy: cOpen, resolvedId: cRes1.resolvedId, evidenceKind: "rephoto", evidenceId: rephotoReq,
+    })).toMatchObject({ ok: true, idempotent: false, reopens: 1 });
+    expect(recordExperienceMaterialReopenReceipt(idCross, crypto.randomUUID(), {
+      kind: "customer_media", id: rephotoMediaId,
+    })).toMatchObject({ ok: false, status: 409 });
+
+    // P2-b: 已重开回到 open 后，重放旧的 (openedBy, check1) 必须报 409 状态冲突，不得返回 ok: true
+    expect(resolveExperienceMaterialDemand(id, {
+      openedBy, credentialKind: "adjuster_material_check", credentialId: check1.credentialId,
+    })).toMatchObject({ ok: false, status: 409 });
+
+    // 用新核验凭证再次办结
+    vi.setSystemTime(t0 + 600);
+    const check2 = recordExperienceMaterialCheck(id, crypto.randomUUID(), 1);
+    if (!check2.ok) throw new Error("unexpected");
+    const res2 = resolveExperienceMaterialDemand(id, {
+      openedBy, credentialKind: "adjuster_material_check", credentialId: check2.credentialId,
+    });
+    if (!res2.ok) throw new Error("unexpected");
+
+    // 同一 freshMedia 换新 requestId 再次包装重开，必须被拒绝（写入端 409 + 回放端拦截直接注入的二次回执）
+    vi.setSystemTime(t0 + 700);
+    const freshReceipt2 = recordExperienceMaterialReopenReceipt(id, crypto.randomUUID(), {
+      kind: "customer_media", id: freshMedia.id,
+    });
+    expect(freshReceipt2).toMatchObject({ ok: false, status: 409 });
+    const db = getDb();
+    const dupReceiptId = "a".repeat(64);
+    const dupReopenId = "b".repeat(64);
+    db.prepare(`INSERT INTO domain_events(event_id,case_id,room_id,type,source,payload_json,idempotency_key,occurred_at,trace_id)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(
+      dupReceiptId, "02", id, "v3-experience.material_reopen_receipt", "v3-experience-v1",
+      JSON.stringify({ batch, caseId: "02", roomId: id, requestId: crypto.randomUUID(),
+        sourceKind: "customer_media", sourceId: freshMedia.id, sourceAt: t0 + 500, verifiedAt: t0 + 700 }),
+      dupReceiptId, t0 + 700, dupReceiptId,
+    );
+    db.prepare(`INSERT INTO domain_events(event_id,case_id,room_id,type,source,payload_json,idempotency_key,occurred_at,trace_id)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(
+      dupReopenId, "02", id, "v3-experience.demand_reopened", "v3-experience-v1",
+      JSON.stringify({ batch, caseId: "02", roomId: id, label: "materials", openedBy,
+        resolvedId: res2.resolvedId, evidenceKind: "supplement_receipt", evidenceId: dupReceiptId }),
+      dupReopenId, t0 + 750, dupReopenId,
+    );
+    expect(managerExperience(batch, rooms, t0 + 800)!.cases[0].needs.find(n => n.label === "补传材料")).toMatchObject({
+      demands: 1, open: 0, resolved: 1, reopens: 1,
+    });
+
+    // P2-a: 代演期间生成的 v5-intake-1 收单媒体/证件，即使后续清掉 run.standIn 也不得作为办结凭证
+    const idStandIn = launch("03", batch);
+    act(idStandIn, "customer", "contacted");
+    act(idStandIn, "adjuster", "groupCreated");
+    act(idStandIn, "customer", "joined");
+    vi.setSystemTime(t0 + 900);
+    talkInJourney(idStandIn, "customer", { text: "还要补传哪些资料？", requestId: crypto.randomUUID() });
+    const standInOpenedBy = adjusterExperienceMaterials(idStandIn)!.demands[0].openedBy;
+    const pano = saveVerifiedSyntheticMedia({
+      roomId: idStandIn, uploaderRole: "customer", source: "server_generated_sample", sampleId: "panorama", assetKind: "panorama",
+    });
+    const closeup = saveVerifiedSyntheticMedia({
+      roomId: idStandIn, uploaderRole: "customer", source: "server_generated_sample", sampleId: "clear", assetKind: "closeup_clear",
+    });
+    appendMessage({ roomId: idStandIn, senderRole: "customer", senderName: "客户", mediaIds: [pano.id], body: "合成现场全景" });
+    appendMessage({ roomId: idStandIn, senderRole: "customer", senderName: "客户", mediaIds: [closeup.id], body: "合成清晰受损近照" });
+    const journeyRow = JSON.parse((db.prepare("SELECT state_json FROM group_journeys WHERE room_id=?").get(idStandIn) as { state_json: string }).state_json);
+    const intakeAt = t0 + 950;
+    const doc1 = "DOC-" + crypto.randomUUID();
+    const doc2 = "DOC-" + crypto.randomUUID();
+    journeyRow.intakeMaterials = {
+      panorama: { mediaId: pano.id, submittedAt: intakeAt, confirmedAt: intakeAt, standIn: "客户代演" },
+      closeup: { mediaId: closeup.id, submittedAt: intakeAt, confirmedAt: intakeAt, clear: true },
+      documents: {
+        driver_license: { id: doc1, submittedAt: intakeAt, verification: { at: intakeAt, role: "adjuster", standIn: "顾问代演" } },
+        vehicle_license: { id: doc2, submittedAt: intakeAt, verification: { at: intakeAt, role: "adjuster" } },
+      },
+      confirmation: { version: "v5-intake-1", at: intakeAt, evidence: [pano.id, closeup.id, doc1, doc2] },
+    };
+    db.prepare("UPDATE group_journeys SET state_json=? WHERE room_id=?").run(JSON.stringify(journeyRow), idStandIn);
+    const credId = intakeConfirmationCredentialId(
+      { batch, caseId: "03", roomId: idStandIn },
+      { at: intakeAt, evidence: [pano.id, closeup.id, doc1, doc2] },
+    );
+    vi.setSystemTime(t0 + 1000);
+    expect(resolveExperienceMaterialDemand(idStandIn, {
+      openedBy: standInOpenedBy, credentialKind: "v5-intake-1", credentialId: credId,
+    })).toMatchObject({ ok: false, status: 404 });
+
+    // 清掉代演标记后同一凭证即可正常核验通过（证明上述 404 唯一由 !standIn 守卫拦截）
+    delete journeyRow.intakeMaterials.panorama.standIn;
+    delete journeyRow.intakeMaterials.documents.driver_license.verification.standIn;
+    db.prepare("UPDATE group_journeys SET state_json=? WHERE room_id=?").run(JSON.stringify(journeyRow), idStandIn);
+    expect(resolveExperienceMaterialDemand(idStandIn, {
+      openedBy: standInOpenedBy, credentialKind: "v5-intake-1", credentialId: credId,
+    })).toMatchObject({ ok: true, idempotent: false, openedBy: standInOpenedBy });
   });
 });

@@ -63,10 +63,54 @@ try {
   await advisor.goto(f.base + "v3.html");
   await advisor.getByRole("button", { name: /^案件工单/ }).click();
   await advisor.getByRole("heading", { name: "本案整改工单" }).waitFor();
-  await advisor.getByRole("combobox", { name: "整改回填证据" }).selectOption({ index: 1 });
-  await advisor.getByRole("button", { name: "提交整改回填" }).click();
+  const evidence = advisor.getByRole("combobox", { name: "整改回填证据" });
+  const submit = advisor.getByRole("button", { name: "提交整改回填" });
+  await evidence.selectOption({ index: 1 });
+  const chosenEvidence = await evidence.inputValue();
+  const requests = [];
+  const responseReady = Promise.withResolvers();
+  const releaseResponse = Promise.withResolvers();
+  await advisor.route("**/api/journeys/*/actions", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const payload = route.request().postDataJSON();
+    if (payload?.action !== "reportImprovement") return route.fallback();
+    requests.push(payload);
+    if (requests.length === 1) return route.fulfill({ status: 503, json: { error: "合成回填暂时失败" } });
+    try {
+      const response = await route.fetch();
+      responseReady.resolve(response.status());
+      await releaseResponse.promise;
+      await route.fulfill({ response });
+    } catch (error) {
+      responseReady.reject(error);
+      await route.abort().catch(() => {});
+    }
+  });
+  await submit.click();
+  await advisor.getByText("合成回填暂时失败", { exact: true }).waitFor();
+  assert.equal(await evidence.inputValue(), chosenEvidence);
+  const received = advisor.waitForResponse(response => response.request().method() === "POST" &&
+    response.url().endsWith("/actions") && response.request().postDataJSON()?.action === "reportImprovement");
+  await submit.click();
+  try {
+    const accepted = await Promise.race([responseReady.promise, received.then(response => response.status())]);
+    assert.equal(accepted, 200);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1], requests[0], "结果未知的回填使用原请求与证据");
+    await advisor.getByRole("dialog", { name: "案件工单" }).getByRole("button", { name: "关闭" }).click();
+    await advisor.getByRole("button", { name: "群详情" }).click();
+    await advisor.getByRole("dialog", { name: "群详情" }).waitFor();
+  } finally {
+    releaseResponse.resolve();
+  }
+  assert.ok((await received).ok());
   await panel.getByRole("button", { name: "复验本项整改" }).click();
   await panel.getByText("跟进反馈复验 · 已达标", { exact: true }).waitFor();
+  assert.equal(await advisor.getByRole("dialog", { name: "案件工单" }).waitFor({ timeout: 1500 }).then(
+    () => true, () => false), false, "迟到回填不应打开已经关闭的工单面板");
+  await advisor.getByRole("dialog", { name: "群详情" }).getByRole("button", { name: "关闭" }).click();
+  await advisor.getByRole("button", { name: /^案件工单/ }).click();
+  await advisor.getByRole("dialog", { name: "案件工单" }).getByText("跟进反馈复验 · 已达标").waitFor();
   assert.equal(await panel.getByText(/^基线 1 \/ 1/).count(), 1);
   assert.equal(await panel.getByText(/^复验 1 \/ 1/).count(), 1);
   f.revokeImprovement();

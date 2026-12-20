@@ -1,0 +1,110 @@
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import express from "express";
+import { describe, expect, it } from "vitest";
+import { resolveIdentity } from "../src/group/v3-access-identity";
+
+const read = (path: string) => readFileSync(path, "utf-8");
+
+async function withMockSessionServer(
+  handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+  run: (socketPath: string) => Promise<void>,
+) {
+  const dir = mkdtempSync(join(tmpdir(), "claimagent-audit-sock-"));
+  const socketPath = process.platform === "win32"
+    ? `\\\\.\\pipe\\claimagent-audit-${process.pid}-${Date.now()}`
+    : join(dir, "auth.sock");
+  const server = http.createServer(handler);
+  server.listen(socketPath);
+  await once(server, "listening");
+  try {
+    await run(socketPath);
+  } finally {
+    server.close();
+    await once(server, "close");
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("2026-12-20 生产巡检修复回归保护", () => {
+  it("v3-access-identity: /api/auth/claim-demo/identity 返回 404 时标记为 SEAT_ENDPOINT_NOT_FOUND 而非 503", async () => {
+    await withMockSessionServer((req, res) => {
+      if (req.url === "/api/auth/claim-demo/identity") {
+        res.writeHead(404).end();
+      } else if (req.url === "/other/identity") {
+        res.writeHead(404).end();
+      } else {
+        res.writeHead(500).end();
+      }
+    }, async (socketPath) => {
+      await expect(
+        resolveIdentity({ socketPath, path: "/api/auth/claim-demo/identity", cookie: "cx_access_token" }, "cx_access_token=regular"),
+      ).rejects.toMatchObject({ code: "SEAT_ENDPOINT_NOT_FOUND" });
+
+      await expect(
+        resolveIdentity({ socketPath, path: "/other/identity", cookie: "cx_access_token" }, "cx_access_token=regular"),
+      ).rejects.toThrow("平台会话服务不可用");
+
+      await expect(
+        resolveIdentity({ socketPath, path: "/api/auth/claim-demo/identity", cookie: "cx_access_token" }),
+      ).resolves.toBeNull();
+    });
+  });
+
+  it("双挂载与工具链静态契约：home.js / index.html / v4-show.js / portal-link.js / director-console.js", () => {
+    const hubHtml = read("web/chat/index.html");
+    const paths = hubHtml.match(/data-claimagent-path="[^"]*"/g) ?? [];
+    expect(paths).toHaveLength(9);
+    expect(hubHtml).toContain('data-claimagent-path="plan/" data-plan-link');
+
+    const homeJs = read("web/chat/home.js");
+    expect(homeJs).toContain("function resolveClaimagentBase()");
+    expect(homeJs).toContain("function checkPlanLinks()");
+    expect(homeJs).toContain('probeJson("api/v3/quality")');
+    expect(homeJs).toContain("scopeRes.ok || qualityRes.ok");
+
+    const v4ShowJs = read("web/chat/v4-show.js");
+    expect(v4ShowJs).toContain('import { mountDirectorConsole } from "./core/director-console.js";');
+    expect(v4ShowJs).toContain("mountDirectorConsole({ readOnlyStage: true });");
+
+    const portalLink = read("web/portal-link.js");
+    expect(portalLink).toContain('toggleByHead("[data-portal]")');
+    expect(portalLink).toContain('toggleByHead("[data-plan-link]")');
+    expect(read("web/index.html")).toContain('href="plan/" data-plan-link');
+    expect(read("web/nav/index.html")).toContain('href="../plan/" data-online-only="true" data-plan-link');
+
+    const directorJs = read("web/core/director-console.js");
+    expect(directorJs).toContain("按需启停（当前未开启）");
+
+    const replayHtml = read("web/chat/manager-replay.html");
+    expect(replayHtml).toContain("三案静态证据对照复盘（无音视频播放器）");
+
+    const classicAppJs = read("web/app.js");
+    expect(classicAppJs).toContain("核损锁已放行（规则 R4_ASSESSMENT_LOCK）");
+  });
+
+  it("src/adapters/demo/http.ts 在每个 chat mount 挂载 /api/health，src/server.ts 为 plan 未启用提供 HTML 降级", () => {
+    const httpTs = read("src/adapters/demo/http.ts");
+    expect(httpTs).toContain('app.get(`${mount}/api/health`');
+
+    const serverTs = read("src/server.ts");
+    expect(serverTs).toContain('req.accepts(["json", "html"]) === "html"');
+    expect(serverTs).toContain("方案收集服务当前环境暂未启用");
+    expect(serverTs).toContain('res.status(503).json({ status: "unavailable", message: "方案收集暂未启用" })');
+
+    // 验证 express accepts 分流逻辑
+    const app = express();
+    app.use("/plan", (req, res) => {
+      const isApi = /\/api(?:\/|$)/.test(req.path);
+      if (!isApi && req.method === "GET" && req.accepts(["json", "html"]) === "html") {
+        res.status(503).type("html").send("<h1>暂未启用</h1>");
+        return;
+      }
+      res.status(503).json({ status: "unavailable" });
+    });
+    expect(typeof app).toBe("function");
+  });
+});

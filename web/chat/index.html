@@ -4,64 +4,131 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#091627">
+  <meta name="theme-color" content="#F5F5F7">
   <title>理赔演练中心 · ClaimAgent</title>
   <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="core/design-tokens.css">
   <link rel="stylesheet" href="home.css">
   <script src="home.js" defer></script>
 </head>
 <body>
-<main>
-  <header>
-    <strong><svg viewBox="0 0 42 42" aria-hidden="true"><path fill="#79ebcd" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/><path fill="none" stroke="#0b2b37" stroke-width="4" d="m12 19 6 6 12-13"/></svg>ClaimAgent</strong>
-    <span>车险理赔 · 合成演练</span>
-  </header>
-  <h1>理赔演练中心</h1>
-  <section class="v3-entry" aria-label="全景路演与演练">
-    <div><small>V3　团队 3 分钟 · 业务 5 分钟 · 现场 2 分钟</small><h2>让客户感受到被关怀</h2></div>
-    <a href="v3-show.html">▶ 开始正式路演</a>
-    <a href="v4-show.html">V4 原速路演</a>
-    <a href="v4-live-stage.html">三端实操镜像</a>
-    <a href="v5-show.html">V5 同案观察 →</a>
-    <a href="v3.html">进入我的服务群 →</a>
-    <a href="manager.html">打开实时管理看板 →</a>
+<header class="hub-topbar">
+  <div class="hub-topbar-inner">
+    <a class="hub-brand" href="./">
+      <svg viewBox="0 0 42 42" aria-hidden="true">
+        <path fill="#1D1D1F" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/>
+        <path fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="m12 19 6 6 12-13"/>
+      </svg>
+      <span><strong>ClaimAgent</strong><small>合成演练</small></span>
+    </a>
+    <nav class="hub-segmented" aria-label="快捷视图切换">
+      <a href="v4-live-stage.html">三端同屏</a>
+      <a href="manager-workspace.html">管理总控</a>
+      <a href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">30 秒导览</a>
+      <a href="../nav/" data-claimagent-path="nav/">项目与协作</a>
+    </nav>
+    <div class="hub-status-pill" id="hub-status" aria-live="polite">正在探测场次与权限…</div>
+  </div>
+</header>
+
+<main class="hub-shell">
+  <section class="role-banner" id="role-banner" hidden aria-live="polite">
+    <div class="role-banner-copy">
+      <strong id="role-banner-title">已识别当前席位</strong>
+      <span id="role-banner-desc">可直达对应工作台继续演练。</span>
+    </div>
+    <a class="role-banner-cta" id="role-banner-cta" href="v3.html">直达工作台 →</a>
   </section>
-  <nav aria-label="选择演练方式">
-    <a href="roadshow.html" aria-labelledby="present">
-      <svg viewBox="0 0 260 136" aria-hidden="true">
-        <path d="M128 88v17m-30 16 30-16 30 16M54 17h148"/>
-        <rect x="60" y="17" width="136" height="77" rx="5"/>
-        <path class="accent" d="M79 72V58m16 14V48m16 24V38M136 66l14-18 14 8 18-20m-12 0h12v12"/>
+
+  <section class="hub-intro" aria-label="理赔演练中心标题">
+    <small>V4 主路演 · 一核三端 · 全部基于合成数据与既有平台登录态</small>
+    <h1>理赔演练中心</h1>
+  </section>
+
+  <section class="portal-hero" aria-label="正式交付主入口">
+    <div class="hero-copy">
+      <small>推荐起点 · 苹果极简浅灰白统一画布</small>
+      <h2>让客户感受到被关怀</h2>
+      <p>18:16 原速讲演衔接三端同案实操大屏，客户端、专属理赔管家端与管理端共享同一套合成案件、安安（AI 理赔管家）推理回执与实时质检数据。</p>
+    </div>
+    <div class="hero-actions">
+      <a class="hero-primary" href="v4-show.html">▶ 开始 V4 正式路演与三端实操</a>
+      <a class="hero-secondary" href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">30 秒导览</a>
+      <a class="hero-secondary" href="v4-live-stage.html">三端同案镜像</a>
+      <a class="hero-secondary" href="v5-show.html">V5 观察与复盘</a>
+    </div>
+  </section>
+
+  <section class="primary-grid" aria-label="核心三角色端入口">
+    <article class="primary-card tone-customer" data-role-card="seat">
+      <svg viewBox="0 0 260 112" aria-hidden="true">
+        <path d="M52 74H38L20 90V28Q20 16 32 16H118Q130 16 130 28V40"/>
+        <path class="accent" d="M92 38H220Q234 38 234 52V94Q234 106 222 106H122L98 110V106H92Q80 106 80 94V52Q80 38 92 38Z"/>
+        <path class="dots" d="M130 72h.1m27 0h.1m27 0h.1"/>
       </svg>
-      <small>四幕讲解 · 20 分钟</small>
-      <h2 id="present">项目路演</h2>
-      <p>了解研发过程、三类案件与人工接管，查看收益测算和试点计划。</p>
-      <b>开始讲解</b>
-    </a>
-    <a id="simulation" aria-labelledby="watch" aria-disabled="true">
-      <svg viewBox="0 0 260 136" aria-hidden="true">
-        <rect x="56" y="19" width="148" height="98" rx="12"/>
-        <path d="M70 98h120"/><path class="accent" d="M70 98h47m-1-60v40l34-20z"/>
-        <circle class="accent" cx="118" cy="98" r="4"/>
+      <small>客户端 / 专属理赔管家端 · 唯一办理入口</small>
+      <h2>我的服务群</h2>
+      <p>客户与专属理赔管家共用居中单栏办理端，支持十群演练、安安（AI 理赔管家）有据直答、补拍双证与整改回填。</p>
+      <div class="card-links">
+        <a class="card-main-link" href="v3.html">进入我的服务群</a>
+      </div>
+    </article>
+
+    <article class="primary-card tone-adjuster" data-role-card="manager">
+      <svg viewBox="0 0 260 112" aria-hidden="true">
+        <rect x="28" y="14" width="204" height="84" rx="10"/>
+        <path d="M28 38H232"/>
+        <path class="accent" d="M54 82V62m26 20V50m26 32V68m26 14V46m26 36V58m26 24V42"/>
       </svg>
-      <small>十段短片 · 1.5 倍速制作</small>
-      <h2 id="watch">理赔仿真演示</h2>
-      <p>跟随客户、精灵 AI 和理赔顾问，观看报案、查勘、赔付与救援。</p>
-      <b>正在检查短片…</b>
-    </a>
-    <a href="live.html" aria-labelledby="practice">
-      <svg viewBox="0 0 260 136" aria-hidden="true">
-        <path d="M105 82H87L63 99V33Q63 20 76 20H148Q161 20 161 33V45"/>
-        <path class="accent" d="M112 45H188Q199 45 199 56V117L177 102H112Q101 102 101 91V56Q101 45 112 45Z"/>
-        <path class="dots" d="M131 74h.1m19 0h.1m19 0h.1"/>
+      <small>管理端 · 看板与改进闭环</small>
+      <h2>案件看板与管理工作台</h2>
+      <p>实时查看十群指标、九类客户需求办结与重开，从工作台统一发起整改指派、复验、话术双审及教学回放。</p>
+      <div class="card-links">
+        <a class="card-main-link" href="manager.html">打开实时管理看板</a>
+        <a class="card-sub-link" href="manager-workspace.html">进入管理总控工作台（整改 / 话术 / 复盘） →</a>
+      </div>
+    </article>
+
+    <article class="primary-card tone-mirror" data-role-card="mirror">
+      <svg viewBox="0 0 260 112" aria-hidden="true">
+        <rect x="20" y="18" width="66" height="76" rx="8"/>
+        <rect x="97" y="18" width="66" height="76" rx="8" class="accent"/>
+        <rect x="174" y="18" width="66" height="76" rx="8"/>
+        <path d="M34 40h38M34 54h28M111 40h38M111 54h28M188 40h38M188 54h28"/>
       </svg>
-      <small>实时对话 · 可邀请同伴</small>
-      <h2 id="practice">实时交互体验</h2>
-      <p>扮演客户或理赔岗，亲自输入消息，体验 AI 应答与人工接手。</p>
-      <b>进入对练</b>
-    </a>
+      <small>只读观察 · 投屏与实时复盘</small>
+      <h2>三端镜像与 V5 观察</h2>
+      <p>受控只读席同屏核对客户、专属理赔管家与管理端消息回执，内嵌安安决策透视、秒表与切后台隐私清屏保护。</p>
+      <div class="card-links">
+        <a class="card-main-link" href="v4-live-stage.html">打开三端同案镜像</a>
+        <a class="card-sub-link" href="v5-show.html">打开 V5 同案观察 →</a>
+      </div>
+    </article>
+  </section>
+
+  <nav class="utility-strip" aria-label="配套工具">
+    <span class="strip-label">配套工具</span>
+    <a href="../nav/" data-claimagent-path="nav/">项目总导航</a>
+    <a href="../status/" data-claimagent-path="status/">项目动态</a>
+    <a href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">三端生命周期看板</a>
+    <a href="../plan/" data-claimagent-path="plan/" data-plan-link>方案收集</a>
+    <a href="../workbuddy/" data-claimagent-path="workbuddy/">需求采访指引</a>
   </nav>
-  <footer>仅用于演练，请勿输入真实客户资料。</footer>
+
+  <details class="legacy-archive" open>
+    <summary>历史版本与兼容入口（7 项）</summary>
+    <div class="legacy-links">
+      <a href="v3-show.html">V3 十分钟快讲版</a>
+      <a href="manager-replay.html">三案教学回放</a>
+      <a href="roadshow.html">项目路演</a>
+      <a id="simulation" aria-disabled="true">理赔仿真演示 <b>正在检查短片…</b></a>
+      <a href="live.html">实时交互体验</a>
+      <a href="classic.html">早期三方群</a>
+      <a href="../" data-claimagent-path="">双屏演示骨架</a>
+    </div>
+  </details>
+
+  <footer class="hub-footer">仅用于示例与合成演练，请勿输入真实客户资料。</footer>
 </main>
 </body>
 </html>

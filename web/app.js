@@ -22,10 +22,17 @@ function addMsg(chat, role, text) {
   chat.scrollTop = chat.scrollHeight;
 }
 
+function formatRuleLabel(d) {
+  if (d?.ruleId === "R4_ASSESSMENT_LOCK" && d?.effect === "allow") {
+    return "核损锁已放行（规则 R4_ASSESSMENT_LOCK）";
+  }
+  return d?.ruleId ?? "";
+}
+
 function renderDecision(d) {
   $("decision").innerHTML = `
     <span class="tag ${tagClass(d.effect)}">${d.effect}</span>
-    <b>${d.ruleId}</b> · ${d.track || "-"}<br/>
+    <b>${formatRuleLabel(d)}</b> · ${d.track || "-"}<br/>
     <span class="muted">${d.reason}</span>
   `;
 }
@@ -106,7 +113,10 @@ function bindGuards() {
           body: JSON.stringify({ lossAssessorId: "u1", acceptorId: "u1", amount: 1000 }),
         });
       }
-      $("guard-out").textContent = JSON.stringify(d, null, 2);
+      const display = d?.ruleId === "R4_ASSESSMENT_LOCK" && d?.effect === "allow"
+        ? { ...d, label: "核损锁已放行（规则 R4_ASSESSMENT_LOCK）" }
+        : d;
+      $("guard-out").textContent = JSON.stringify(display, null, 2);
     };
   });
 }

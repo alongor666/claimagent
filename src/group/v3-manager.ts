@@ -40,6 +40,58 @@ const knownNeeds = [
   { label: "回访问题", start: "low", end: "feedback", alternate: "supervisorFeedback" },
 ] as const;
 
+function projectExperienceWhitelist(experience: NonNullable<ReturnType<typeof managerExperience>>) {
+  const proof = (item: { id: string; at: number }) => ({ id: item.id, at: item.at });
+  return {
+    cases: experience.cases.map(row => ({
+      id: row.id,
+      observed: row.observed,
+      needs: row.needs.map(need => ({
+        label: need.label,
+        demands: need.demands,
+        open: need.open,
+        resolved: need.resolved,
+        followUps: need.followUps,
+        reopens: need.reopens,
+        evidence: need.evidence.map(item => ({ id: item.id, at: item.at, kind: item.kind })),
+        episodes: need.episodes.map(episode => ({
+          openedBy: episode.openedBy,
+          status: episode.status,
+          followUps: episode.followUps,
+          reopens: episode.reopens,
+          resolvedBy: episode.resolvedBy ? {
+            id: episode.resolvedBy.id,
+            at: episode.resolvedBy.at,
+            credentialKind: episode.resolvedBy.credentialKind,
+          } : null,
+          evidence: episode.evidence.map(item => ({ id: item.id, at: item.at, kind: item.kind })),
+        })),
+      })),
+      feedback: row.feedback.map(item => ({ sent: proof(item.sent), read: item.read ? proof(item.read) : null })),
+      invitations: row.invitations.map(item => ({ eligible: proof(item.eligible), delivered: item.delivered ? proof(item.delivered) : null })),
+      rating: row.rating ? { id: row.rating.id, at: row.rating.at, linkage: row.rating.linkage } : null,
+    })),
+    totals: {
+      observationCoverage: experience.totals.observationCoverage,
+      needs: experience.totals.needs.map(item => ({ label: item.label, numerator: item.numerator, denominator: item.denominator })),
+      demandCounts: experience.totals.demandCounts.map(item => ({
+        key: item.key,
+        label: item.label,
+        cases: item.cases,
+        demands: item.demands,
+        open: item.open,
+        resolved: item.resolved,
+        followUps: item.followUps,
+        reopens: item.reopens,
+      })),
+      feedbackRead: experience.totals.feedbackRead,
+      invitationDelivery: experience.totals.invitationDelivery,
+      invitedRating: experience.totals.invitedRating,
+      independentRatings: experience.totals.independentRatings,
+    },
+  };
+}
+
 function snapshot(batch: string, actor: string) {
   const asOf = Date.now();
   const rooms = getDb().prepare("SELECT room_id,pack_id,adjuster FROM group_v3_rooms WHERE batch=? AND active=1 ORDER BY pack_id")
@@ -50,7 +102,8 @@ function snapshot(batch: string, actor: string) {
     return { id: pack_id, batch, title: getRoom(room_id)?.title || v3Packs[pack_id].title, ...detail };
   });
   const report = reconcileClaims({ synthetic: true, batch, asOf, cases });
-  const experience = managerExperience(batch, rooms, asOf);
+  const rawExperience = managerExperience(batch, rooms, asOf);
+  const experience = rawExperience ? projectExperienceWhitelist(rawExperience) : undefined;
   const improvements = managerImprovements(batch, actor, rooms, asOf);
   const needs = knownNeeds.map(kind => {
     const groups = cases.flatMap(({ id, events }) => {
@@ -64,13 +117,15 @@ function snapshot(batch: string, actor: string) {
     });
     return { label: kind.label, groups };
   });
+  // 仅输出不可逆摘要作为批次变更标识，避免外泄内部批次号（保留既有安全断言）。
+  const batchToken = createHash("sha256").update(batch).digest("hex").slice(0, 16);
   return {
     asOf, totals: report.totals, needs, notReady: report.notReady,
     ...(experience ? { experience } : {}),
     ...(improvements ? { improvements } : {}),
     cases: report.cases.map((row, index) => {
       const { title, events, workOrders, feedback } = cases[index];
-      return { ...row, title, events, workOrders, feedback };
+      return { ...row, batchToken, title, events, workOrders, feedback };
     }),
   };
 }
@@ -119,7 +174,8 @@ export async function authenticateManagerRequest(req: Request, res: Response,
   if (batch !== getBatch() || !current?.managerHashes.includes(actor) ||
       current.session.path !== access.session.path || current.session.cookie !== access.session.cookie ||
       current.session.socketPath !== access.session.socketPath ||
-      getDb().prepare("SELECT 1 FROM group_v3_rooms WHERE active=1 AND (customer=? OR adjuster=?)").get(actor, actor)) {
+      getDb().prepare(`SELECT 1 FROM group_v3_rooms v WHERE v.active=1 AND (v.customer=? OR v.adjuster=?
+        OR EXISTS (SELECT 1 FROM group_v3_room_members m WHERE m.room_id=v.room_id AND m.actor=?))`).get(actor, actor, actor)) {
     return unavailable();
   }
   const grant = mode === "mirror" ? mirrorGrant(current) : null;

@@ -140,6 +140,17 @@ export function initGroupStore(dbInput?: DatabaseSync): void {
       FOREIGN KEY (room_id) REFERENCES group_rooms(id)
     );
 
+    CREATE TABLE IF NOT EXISTS group_synthetic_settlement_receipts (
+      room_id TEXT PRIMARY KEY REFERENCES group_journeys(room_id),
+      receipt_id TEXT NOT NULL UNIQUE,
+      case_id TEXT NOT NULL,
+      payout_id TEXT NOT NULL,
+      bill_version TEXT NOT NULL,
+      recipient_id TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      settled_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS group_v3_rooms (
       room_id TEXT PRIMARY KEY REFERENCES group_journeys(room_id),
       batch TEXT NOT NULL,
@@ -148,6 +159,13 @@ export function initGroupStore(dbInput?: DatabaseSync): void {
       adjuster TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1,
       UNIQUE (batch, pack_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS group_v3_room_members (
+      room_id TEXT NOT NULL REFERENCES group_v3_rooms(room_id),
+      role TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      PRIMARY KEY (room_id, role, actor)
     );
 
     CREATE TABLE IF NOT EXISTS group_v3_ratings (

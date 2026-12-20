@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import { singleCaseSteps, verifySingleCaseEvidence } from "../scripts/audit-v4-single-case-evidence.mjs";
+
+function syntheticRun() {
+  return {
+    caseId: "SYN-01",
+    reportId: "SYN-REPORT",
+    entry: "v4-live-stage.html",
+    mount: "/demos/chat/",
+    limitMs: null,
+    elapsedMs: 2500,
+    steps: Object.entries(singleCaseSteps).map(([id, label], index) => ({
+      step: index + 1, id, label, elapsedMs: index * 100,
+    })),
+    evidence: {
+      knowledge: "SYN-ANSWER",
+      photos: { panorama: "SYN-PANORAMA", glare: "SYN-GLARE", rephoto: "SYN-CLOSEUP" },
+      vision: { key: "photoCheck", source: "视觉模型" },
+      intake: { key: "intakeConfirmed" },
+      referral: { source: "staff", proposalId: "SYN-PROPOSAL", messageId: "SYN-SENT", shopIds: ["SHOP-SYN-01"] },
+      notifications: [
+        ...["approved", "bill", "payout"].map(key => ({ key, simulatedBy: "后台模拟" })),
+        { key: "receipt", source: "合成结算模拟器" },
+      ],
+      takeover: [{ key: "human", role: "customer" }, { key: "humanClaim", role: "adjuster" },
+        { key: "humanReply", role: "adjuster" }],
+      feedback: { key: "good", role: "customer" },
+    },
+  };
+}
+
+describe("V4 单案彩排回执完整性", () => {
+  it("接受 26 步稳定标识和按原说明归档的旧记录", () => {
+    const current = syntheticRun();
+    expect(current.steps).toHaveLength(26);
+    expect(current.steps[8]).toMatchObject({ id: "photo-retake", label: "只补一张近照，原全景保留" });
+    expect(verifySingleCaseEvidence(current)).toBe("按步骤标识复验");
+    const legacy = { ...current, steps: current.steps.map(({ id: _id, ...step }) => step) };
+    legacy.steps[0].elapsedMs = null;
+    expect(verifySingleCaseEvidence(legacy)).toBe("按原步骤说明复验");
+  });
+
+  it("拒绝同样为 26 条却重复步骤掩盖漏步的新旧回执", () => {
+    const current = syntheticRun();
+    current.steps[8] = { ...current.steps[7], step: 9 };
+    expect(() => verifySingleCaseEvidence(current)).toThrow("第 9 步缺失、重复或顺序错误");
+    const legacy = { ...current, steps: current.steps.map(({ id: _id, ...step }) => step) };
+    expect(() => verifySingleCaseEvidence(legacy)).toThrow("第 9 步缺失、重复或顺序错误");
+  });
+
+  it("拒绝乱序、缺步及混用两种步骤格式", () => {
+    const current = syntheticRun();
+    const first = current.steps[0];
+    current.steps[0] = { ...current.steps[1], step: 1 };
+    current.steps[1] = { ...first, step: 2 };
+    expect(() => verifySingleCaseEvidence(current)).toThrow("第 1 步缺失、重复或顺序错误");
+    const missing = syntheticRun();
+    missing.steps.pop();
+    expect(() => verifySingleCaseEvidence(missing)).toThrow("须含 26 个同案步骤");
+    const mixed = syntheticRun();
+    delete mixed.steps[0].id;
+    expect(() => verifySingleCaseEvidence(mixed)).toThrow("第 1 步缺失、重复或顺序错误");
+  });
+
+  it.each([-1, 0.5, null])("拒绝无效首步墙钟用时 %s", elapsedMs => {
+    const run = syntheticRun();
+    run.steps[0].elapsedMs = elapsedMs;
+    expect(() => verifySingleCaseEvidence(run)).toThrow("第 1 步墙钟用时无效");
+  });
+
+  it("拒绝倒走的墙钟和与末步不一致的总用时", () => {
+    const run = syntheticRun();
+    run.steps[6].elapsedMs = run.steps[5].elapsedMs - 1;
+    expect(() => verifySingleCaseEvidence(run)).toThrow("第 7 步墙钟用时无效");
+    run.steps[6].elapsedMs = 600;
+    run.elapsedMs++;
+    expect(() => verifySingleCaseEvidence(run)).toThrow("总用时须与最后一步一致");
+  });
+
+  it("按固定挂载区分内嵌 300 秒与独立不限时，拒绝产物自行放宽限时", () => {
+    const standalone = syntheticRun();
+    standalone.elapsedMs = standalone.steps.at(-1).elapsedMs = 300_001;
+    expect(verifySingleCaseEvidence(standalone)).toBe("按步骤标识复验");
+    const embedded = { ...standalone, entry: "v4-show.html", mount: "/demos/claimagent/chat/", limitMs: 400_000 };
+    expect(() => verifySingleCaseEvidence(embedded)).toThrow("内嵌路线超过 300 秒");
+    embedded.elapsedMs = embedded.steps.at(-1).elapsedMs = 300_000;
+    expect(() => verifySingleCaseEvidence(embedded)).toThrow("产物记载的限时与入口不匹配");
+    embedded.limitMs = 300_000;
+    expect(verifySingleCaseEvidence(embedded)).toBe("按步骤标识复验");
+    embedded.mount = "/demos/chat/";
+    expect(() => verifySingleCaseEvidence(embedded)).toThrow("入口和挂载不匹配");
+    const isolatedStandalone = {
+      ...syntheticRun(),
+      entry: "v4-live-stage.html",
+      mount: "/demos/chat-v4-single/",
+      limitMs: null,
+    };
+    isolatedStandalone.elapsedMs = isolatedStandalone.steps.at(-1).elapsedMs = 300_001;
+    expect(verifySingleCaseEvidence(isolatedStandalone)).toBe("按步骤标识复验");
+    const isolatedEmbedded = {
+      ...syntheticRun(),
+      entry: "v4-show.html",
+      mount: "/demos/claimagent-v4-single/chat/",
+      limitMs: 300_000,
+    };
+    isolatedEmbedded.elapsedMs = isolatedEmbedded.steps.at(-1).elapsedMs = 300_000;
+    expect(verifySingleCaseEvidence(isolatedEmbedded)).toBe("按步骤标识复验");
+    isolatedEmbedded.elapsedMs = isolatedEmbedded.steps.at(-1).elapsedMs = 300_001;
+    expect(() => verifySingleCaseEvidence(isolatedEmbedded)).toThrow("内嵌路线超过 300 秒");
+    isolatedStandalone.mount = "/demos/other/";
+    expect(() => verifySingleCaseEvidence(isolatedStandalone)).toThrow("入口和挂载不匹配");
+  });
+
+  it("节点通知和接管分别按后台模拟与办理席来源签收", () => {
+    const wrongNotice = syntheticRun();
+    delete wrongNotice.evidence.notifications[0].simulatedBy;
+    expect(() => verifySingleCaseEvidence(wrongNotice)).toThrow("须保留后台模拟来源");
+    const actedByStandIn = syntheticRun();
+    actedByStandIn.evidence.takeover[1].simulatedBy = "顾问代演";
+    expect(() => verifySingleCaseEvidence(actedByStandIn)).toThrow("办理席人工交接不得以后台代演签收");
+  });
+
+  it("步骤齐全时仍要求独立的合成媒体、对客消息和接管回执", () => {
+    const missingMedia = syntheticRun();
+    missingMedia.evidence.photos.rephoto = missingMedia.evidence.photos.glare;
+    expect(() => verifySingleCaseEvidence(missingMedia)).toThrow("缺少三份独立上传及补拍媒体回执");
+    const missingSent = syntheticRun();
+    delete missingSent.evidence.referral.messageId;
+    expect(() => verifySingleCaseEvidence(missingSent)).toThrow("缺少顾问发起的推修提案、消息或候选网点回执");
+    const missingHandoff = syntheticRun();
+    missingHandoff.evidence.takeover.pop();
+    expect(() => verifySingleCaseEvidence(missingHandoff)).toThrow("缺少人工交接回执");
+  });
+});

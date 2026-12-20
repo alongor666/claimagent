@@ -12,8 +12,8 @@ from rag_query import tokenize
 
 HEADING = re.compile(r"^(#{1,6})\s+(.+)$")
 SECTION = re.compile(r"^\*\*[（(][一二三四五六七八九十]+[）)]([^*]+)\*\*$")
-LAYER_MARK = re.compile(r"^<!-- (导读|配图说明)·(起|止) -->$")
-LAYERS = {"导读": "overview", "配图说明": "caption"}
+LAYER_MARK = re.compile(r"^<!-- (导读|原文正文|配图说明)·(起|止) -->$")
+LAYERS = {"导读": "overview", "原文正文": "source", "配图说明": "caption"}
 
 
 def read_markdown(path):

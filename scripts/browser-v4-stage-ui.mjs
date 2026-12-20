@@ -1,4 +1,4 @@
-// 使用本机授权 fixture 核对管理端。镜像端点由同源合成响应驱动，实际权限由服务端专项验收。
+// 管理端和撤权使用本机授权 fixture；镜像的内容变化和延迟由同源合成响应驱动。
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright";
@@ -12,6 +12,7 @@ const sessions = [
   { id: "past-rehearsal", title: "上一场合成演练", active: false, cases: [{ pack: "02", title: "定损说明回放" }] },
 ];
 const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2t8AAAAASUVORK5CYII=", "base64");
+const staffHint = "示例岗位依据";
 
 function snapshot(session, pack, version, showPhoto) {
   const open = session === sessions[0].id;
@@ -24,7 +25,8 @@ function snapshot(session, pack, version, showPhoto) {
   const pane = { timer: { mode: "idle" }, progress: { closeup: { status: "confirmed", confirmedAt: asOf - 20 } }, messages };
   return { session, pack, asOf, mirror: {
     asOf, batch: session, signature: pack.repeat(32), packId: pack, caseId: "SIM-" + pack, stage: 4,
-    stageLabel: "查勘确认", title: "合成演练", customerPane: pane, staffPane: pane,
+    stageLabel: "查勘确认", title: "合成演练", customerPane: pane,
+    staffPane: { ...pane, internalHints: open ? [{ topic: staffHint, ref: "合成依据编号" }] : [] },
   }, evidence: {
     events: [
       { eventId: "synthetic-event-intake", key: "rephoto", role: "customer", label: "补拍合成近照", at: asOf - 40 },
@@ -36,7 +38,7 @@ function snapshot(session, pack, version, showPhoto) {
 }
 
 try {
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = await chromium.launch({ headless: true, ...(process.env.CI ? {} : { channel: "chrome" }) });
   const manager = await browser.newPage({
     viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-claim-platform-mode": "regular" },
   });
@@ -45,7 +47,7 @@ try {
   await manager.context().addCookies([{ name: "demoSeat", value: "manager", url: app.base }]);
   await manager.goto(app.base + "manager.html");
   await manager.getByText("授权案件 · 实时更新").waitFor();
-  assert.equal((await manager.locator("main").boundingBox()).width, 430);
+  assert.ok(Math.abs((await manager.locator("main").boundingBox()).width - (1440 - 120) / 3) <= 1);
   await manager.getByLabel("选择合成案件").selectOption("05");
   await manager.locator("#board-content").getByText("05 组合成演练", { exact: false }).waitFor();
   for (const label of ["案件总览", "客户留痕", "岗位留痕"]) {
@@ -69,9 +71,16 @@ try {
   await manager.waitForURL(/manager-workspace\.html\?scriptCase=02#script-panel$/);
   await manager.goto(app.base + "manager.html");
   await manager.getByText("授权案件 · 实时更新").waitFor();
+  await evidence.click();
+  await manager.getByRole("dialog").getByText("同案办理时间线").waitFor();
+  const managerDenial = manager.waitForResponse(response =>
+    new URL(response.url()).searchParams.get("view") === "manager" && response.status() === 403);
   app.revokeManager();
+  await managerDenial;
   await manager.getByText("当前会话无权查看管理案件。").waitFor();
   assert.equal(await manager.locator("#board-content .claim-caseboard").count(), 0);
+  assert.equal(await manager.locator("dialog[open]").count(), 0);
+  assert.equal(await manager.locator("#board-case option").count(), 0);
   await manager.close();
 
   const stage = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -84,23 +93,25 @@ try {
   let version = 1;
   let stall = false;
   let stalledRequests = 0;
+  let completeStall;
+  const stalledDelivery = new Promise(resolve => { completeStall = resolve; });
   await stage.route("**/api/v4/live-stage/**", async route => {
     const url = new URL(route.request().url());
     methods.add(route.request().method());
     const name = url.pathname.split("/").at(-1);
-    if (denied) return route.fulfill({ status: 403 });
+    if (denied) return route.continue();
     if (name === "sessions") return route.fulfill({ json: { sessions } });
     if (name === "synthetic-photo") return route.fulfill({ contentType: "image/png", body: photo });
     if (name !== "snapshot") return route.fulfill({ status: 404 });
     const session = url.searchParams.get("session");
     const pack = url.searchParams.get("pack");
-    if (stall) {
-      stalledRequests++;
-      await wait(3000);
-    }
-    await route.fulfill({ json: snapshot(session, pack, version, showPhoto) }).catch(error => {
-      if (!stall) throw error;
-    });
+    const payload = snapshot(session, pack, version, showPhoto);
+    if (!stall) return route.fulfill({ json: payload });
+    stalledRequests++;
+    await wait(3000);
+    // 展示租期先过期时，浏览器可以取消这个已发出的请求。
+    await route.fulfill({ json: payload }).catch(() => {});
+    completeStall();
   });
   const stagePage = await stage.goto(app.base + "v4-live-stage.html?session=active-rehearsal&pack=02");
   assert.equal(stagePage.status(), 200);
@@ -112,9 +123,16 @@ try {
   await stage.waitForFunction(() => !document.querySelector(".claim-live-toolbar button").disabled);
   await confirm.click();
   await grid.waitFor();
+  const toggle = stage.locator(".claim-live-toggle");
+  const chrome = stage.locator(".claim-live-chrome");
+  assert.equal(await chrome.isVisible(), false);
+  assert.equal(await toggle.isVisible(), true);
   const panes = ["customer", "desk", "manager"].map(role => grid.locator("[data-pane='" + role + "']"));
   const boxes = await Promise.all(panes.map(pane => pane.boundingBox()));
-  for (const box of boxes) assert.ok(Math.abs(box.width / box.height - 78 / 163.4) < .004, JSON.stringify(box));
+  for (const box of boxes) {
+    assert.ok(Math.abs(box.width - (1600 - 120) / 3) <= 1, JSON.stringify(box));
+    assert.ok(Math.abs(box.height - (1000 - 60)) <= 1, JSON.stringify(box));
+  }
   assert.ok(boxes[1].x > boxes[0].x + boxes[0].width);
   assert.ok(boxes[2].x > boxes[1].x + boxes[1].width);
   for (const pane of panes.slice(0, 2)) await pane.getByText("合成说明 02 第 1 轮").waitFor();
@@ -124,7 +142,11 @@ try {
   for (const [index, label] of [[0, "资料与进度"], [1, "案件与工具"], [2, "案件总览"], [2, "客户留痕"], [2, "岗位留痕"]]) {
     const trigger = panes[index].getByRole("button", { name: label, exact: true });
     await trigger.click();
-    await panes[index].getByRole("dialog", { name: label }).getByRole("button", { name: "关闭" }).click();
+    const dialog = panes[index].getByRole("dialog", { name: label });
+    const hint = dialog.getByText(staffHint, { exact: false });
+    if (index === 1) await hint.waitFor();
+    else assert.equal(await hint.count(), 0, "岗位依据不得进入客户或管理面板");
+    await dialog.getByRole("button", { name: "关闭" }).click();
     assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
   }
 
@@ -142,29 +164,49 @@ try {
   await panes[0].getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(await panes[0].getByRole("button", { name: "查看已核验的合成影像" }).count(), 0);
 
+  await toggle.click();
+  assert.equal(await chrome.isVisible(), true);
+  await stage.keyboard.press("Escape");
+  assert.equal(await chrome.isVisible(), false);
+  await toggle.click();
   await choosePack.selectOption("03");
   await grid.waitFor({ state: "hidden" });
+  assert.equal(await chrome.isVisible(), true);
   assert.equal(await stage.getByText("合成说明 02 第 2 轮").count(), 0);
   await confirm.click();
   await panes[0].getByText("合成说明 03 第 2 轮").waitFor();
+  assert.equal(await chrome.isVisible(), false);
+  await toggle.click();
   await chooseSession.selectOption("past-rehearsal");
   await grid.waitFor({ state: "hidden" });
   await confirm.click();
   await panes[0].getByText("原话保留期限已过").waitFor();
+  const completeEvidence = managerPane.getByRole("button", { name: "查看完整证据" });
+  await completeEvidence.click();
+  await managerPane.getByRole("dialog").getByText("同案办理时间线").waitFor();
 
   stall = true;
   await grid.waitFor({ state: "hidden", timeout: 6000 });
   assert.ok(stalledRequests > 0);
-  await wait(1200);
+  await stalledDelivery;
   assert.equal(await stage.getByText("原话保留期限已过").count(), 0);
+  assert.equal(await grid.locator("dialog[open]").count(), 0);
+  assert.equal(await grid.getByText("同案办理时间线").count(), 0);
   stall = false;
   await stage.waitForFunction(() => !document.querySelector(".claim-live-toolbar button").disabled);
   await confirm.click();
   await grid.waitFor();
+  await completeEvidence.click();
+  const stageDenial = stage.waitForResponse(response =>
+    new URL(response.url()).pathname.endsWith("/live-stage/sessions") && response.status() === 403);
   denied = true;
+  app.revokeLiveStage();
+  await stageDenial;
   await grid.waitFor({ state: "hidden", timeout: 6000 });
-  await stage.getByText("演练目录不可用，请核对平台登录与项目超管权限。").waitFor();
+  await stage.getByRole("status").filter({ hasText: "当前会话没有项目超管权限" }).waitFor();
   assert.equal(await chooseSession.locator("option").count(), 0);
+  assert.equal(await choosePack.locator("option").count(), 0);
+  assert.equal(await grid.locator("dialog[open]").count(), 0);
   assert.deepEqual([...methods], ["GET"]);
   assert.deepEqual(errors, []);
   console.log("管理端手机单栏、授权案切换、管理工作台兼容与撤权清屏均通过");

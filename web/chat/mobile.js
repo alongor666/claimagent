@@ -4,25 +4,28 @@ import {
 
 import { caseInfo, stages } from "./case-info.js";
 import { isReference, renderEvidence } from "./evidence.js";
-import { renderProposalBar } from "./core/proposal-bar.js";
+import { proposalCategoryLabel, renderProposalBar } from "./core/proposal-bar.js";
 import { renderQualityLedger } from "./core/quality-ledger.js";
 import { materials } from "./support.js";
 import { workOrders } from "./work-orders.js";
 import { createClaimOverlay } from "./claim-overlay.js";
+import { deriveSingleCaseStepView } from "./v4-single-case-steps.js";
 
-const inDesk = Boolean(document.querySelector("#inbox"));
+const inbox = document.querySelector("#inbox");
+const inDesk = Boolean(inbox);
 let desk;
 const phone = document.querySelector("#mobile");
 const sheet = document.querySelector("#sheet");
 const announcement = document.querySelector("#announcement");
-const overlay = inDesk ? createClaimOverlay(sheet, {
-  background: [document.querySelector("#inbox"), phone],
+const overlay = createClaimOverlay(sheet, {
+  background: inbox ? [inbox, phone] : [phone],
   fallbackFocus: opener => {
     const name = opener?.dataset.overlayEntry;
     return name && phone.querySelector(`[data-overlay-entry="${CSS.escape(name)}"]`) ||
-      (document.body.hasAttribute("data-active") ? phone.querySelector("header button") : document.querySelector("#rooms button"));
+      (!inDesk || document.body.hasAttribute("data-active")
+        ? phone.querySelector("header button, header a") : inbox.querySelector("#rooms button"));
   },
-}) : null;
+});
 const plainApi = createApiClient();
 const roleName = { customer: "微信 · 客户", adjuster: "企业微信 · 理赔岗" };
 const tileIcon = { quick: "↗", onsite: "◈", night: "☾" };
@@ -33,6 +36,7 @@ let activeResize;
 let activeExperienceObserver;
 let onExperienceSheetClose;
 let onVisible;
+let rememberWorkbenchView;
 let generation = 0;
 let pendingRefresh = false;
 let announceTimer;
@@ -58,6 +62,54 @@ function go(url) {
 
 function base() {
   return new URL(inDesk ? "v3.html" : "live.html", baseDirectoryUrl());
+}
+
+// 每个标签页保留发出后仍待核对的稿件，密钥只来自当前已验权的案件会话。
+function createMessageDraftStore(storage, roomId, role, keyHex) {
+  if (!globalThis.crypto?.subtle || !/^[a-f0-9]{64}$/.test(keyHex ?? "")) return null;
+  const slot = `journey:pending-message:${roomId}:${role}`;
+  const key = crypto.subtle.importKey("raw", Uint8Array.from(keyHex.match(/../g), byte => parseInt(byte, 16)),
+    "AES-GCM", false, ["encrypt", "decrypt"]);
+  const unpack = bytes => Uint8Array.from(atob(bytes), char => char.charCodeAt(0));
+  const pack = bytes => btoa(String.fromCharCode(...bytes));
+
+  function clear() {
+    try { storage.removeItem(slot); } catch { /* 存储被浏览器禁用时，原发送仍可继续。 */ }
+  }
+
+  return {
+    clear,
+    async load() {
+      try {
+        const raw = storage.getItem(slot);
+        if (!raw) return undefined;
+        const { iv, body } = JSON.parse(raw);
+        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unpack(iv) }, await key, unpack(body));
+        const request = JSON.parse(new TextDecoder().decode(plain));
+        if (request?.recoverable !== true || request.first !== false ||
+          !/^[a-f0-9-]{36}$/i.test(request.requestId) || typeof request.text !== "string" ||
+          !request.text.trim() || request.text.length > 800) {
+          clear();
+          return undefined;
+        }
+        return request;
+      } catch {
+        clear();
+        return undefined;
+      }
+    },
+    async save(request) {
+      try {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const plain = new TextEncoder().encode(JSON.stringify(request));
+        const body = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key, plain);
+        storage.setItem(slot, JSON.stringify({ iv: pack(iv), body: pack(new Uint8Array(body)) }));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 function sessionKey(roomId, role) {
@@ -97,10 +149,10 @@ function stop() {
     window.removeEventListener("focus", onVisible);
   }
   onVisible = undefined;
+  rememberWorkbenchView = undefined;
   channel?.close();
   channel = null;
-  if (overlay) overlay.close();
-  else if (sheet.open) sheet.close();
+  if (sheet.open) overlay.close();
   pendingRefresh = false;
   generation++;
   for (const url of imageUrls.values()) URL.revokeObjectURL(url);
@@ -121,18 +173,7 @@ function actionLink(text, href, variant = "quiet") {
 }
 
 function openSheet(title, content, view = "") {
-  if (overlay) {
-    overlay.open({ title, content, view, push: sheet.open && sheet.querySelector("#sheet-title")?.textContent !== title });
-    return;
-  }
-  sheet.dataset.view = view;
-  const header = el("header", "sheet-head");
-  const heading = el("h2", "", title);
-  heading.id = "sheet-title";
-  header.append(heading, button("关闭", () => sheet.close(), "text"));
-  sheet.replaceChildren(header, content);
-  sheet.scrollTop = 0;
-  if (!sheet.open) sheet.showModal();
+  overlay.open({ title, content, view, push: sheet.open && sheet.querySelector("#sheet-title")?.textContent !== title });
 }
 
 async function join(code) {
@@ -348,11 +389,72 @@ function showProgress(state) {
   openSheet("办理进度", content);
 }
 
+const MENTION_AGENTS = [
+  ["关心助手", "共情回应与下一节点"],
+  ["统筹助手", "首次回应 SLA 与升级"],
+  ["查勘助手", "定向补拍与清晰度"],
+  ["维修助手", "直赔推荐与自主选择权"],
+];
+const MENTION_RE = /^@(关心助手|统筹助手|查勘助手|维修助手)[\s:：]+(.+)$/s;
+
+function makeSvgIcon(pathD) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", pathD);
+  svg.append(path);
+  return svg;
+}
+
+function decorateShortcut(btn) {
+  btn.querySelector("svg")?.remove();
+  const text = btn.textContent.trim();
+  const iconD = text.startsWith("发消息") ? "M4 5h16v11H8l-4 4V5z"
+    : text.startsWith("案件工单") ? "M6 4h12v16H6zM9 9h6M9 13h6M9 17h3"
+      : text.startsWith("查看我的案件") || text.startsWith("合成资料") ? "M5 4h10l4 4v12H5zM14 4v5h5"
+        : text.startsWith("补传资料") ? "M12 16V6m0 0l-4 4m4-4l4 4M5 18h14"
+          : text.startsWith("知识参考") ? "M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2V5zm16 0a2 2 0 0 0-2-2h-6v18h6a2 2 0 0 0 2-2V5z"
+            : text.startsWith("话术质检") ? "M12 3l8 4v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V7l8-4zm-3 9l2 2 4-4"
+              : text.startsWith("四层事实") ? "M4 7l8-4 8 4-8 4-8-4zm0 5l8 4 8-4m-16 5l8 4 8-4"
+                : text.startsWith("进度与时间") ? "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"
+                  : text.startsWith("转人工") || text.startsWith("等待接手") || text.startsWith("已接手") ? "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0"
+                    : "M12 12h.01M6 12h.01M18 12h.01";
+  btn.prepend(makeSvgIcon(iconD));
+  return btn;
+}
+
 function billDetails(state, review) {
   const { bill } = state;
   const content = el("div", "sheet-content");
   const billed = bill.items.reduce((total, item) => total + item.amount, 0);
   const deductions = bill.items.reduce((total, item) => total + item.deduction, 0);
+  const payload = {
+    currency: "CNY",
+    assessed: billed,
+    deductions,
+    payable: bill.total,
+    payment: bill.payment,
+    items: bill.items.map((item) => ({ ...item, payable: item.amount - item.deduction })),
+  };
+  const jsonText = JSON.stringify(payload, null, 2);
+
+  const tabs = el("div", "bill-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "账单阅读视图");
+  const plainTab = el("button", "bill-tab", "白话明细");
+  plainTab.type = "button";
+  plainTab.setAttribute("role", "tab");
+  plainTab.setAttribute("aria-selected", "true");
+  const jsonTab = el("button", "bill-tab", "AI 验真 JSON");
+  jsonTab.type = "button";
+  jsonTab.setAttribute("role", "tab");
+  jsonTab.setAttribute("aria-selected", "false");
+  tabs.append(plainTab, jsonTab);
+
+  const plainPane = el("div", "sheet-content");
   const total = el("div", "bill-total");
   total.append(el("span", "", "最终应赔 · 合成账单"), el("strong", "", fmtMoney(bill.total)),
     el("p", "", `核定 ${fmtMoney(billed)} − 扣减 ${fmtMoney(deductions)} = 应赔 ${fmtMoney(bill.total)}`),
@@ -360,7 +462,7 @@ function billDetails(state, review) {
   if (state.events.some(event => event.key === "quickConfirm")) {
     total.append(el("small", "", "客户已确认快赔"));
   }
-  content.append(total);
+  plainPane.append(total);
   for (const item of bill.items) {
     const row = el("details", "bill-row");
     const title = el("summary", "", item.label + " " + fmtMoney(item.amount - item.deduction));
@@ -368,15 +470,34 @@ function billDetails(state, review) {
     meta.append(el("p", "", item.coverage), el("p", "", `核定 ${fmtMoney(item.amount)} · 扣减 ${fmtMoney(item.deduction)}`),
       el("p", "", item.basis));
     row.append(title, meta);
-    content.append(row);
+    plainPane.append(row);
   }
   const structured = el("details", "bill-row");
-  structured.append(el("summary", "", "查看结构化明细"),
-    el("pre", "bill-structured", JSON.stringify({
-      currency: "CNY", assessed: billed, deductions, payable: bill.total,
-      items: bill.items.map((item) => ({ ...item, payable: item.amount - item.deduction })),
-    }, null, 2)));
-  content.append(structured);
+  structured.append(el("summary", "", "查看结构化明细"), el("pre", "bill-structured", jsonText));
+  plainPane.append(structured);
+
+  const jsonPane = el("div", "sheet-content");
+  jsonPane.hidden = true;
+  const copyJson = button("复制验真 JSON", async () => {
+    announce(await copyText(jsonText) ? "验真 JSON 已复制" : "复制失败，请手动选中复制");
+  }, "secondary");
+  jsonPane.append(
+    el("small", "muted", "人机双读 · 供客户本人及客户个人 AI Agent 独立验真"),
+    el("pre", "bill-json bill-row", jsonText),
+    copyJson,
+  );
+
+  const selectMode = mode => {
+    const isJson = mode === "json";
+    plainTab.setAttribute("aria-selected", String(!isJson));
+    jsonTab.setAttribute("aria-selected", String(isJson));
+    plainPane.hidden = isJson;
+    jsonPane.hidden = !isJson;
+  };
+  plainTab.onclick = () => selectMode("plain");
+  jsonTab.onclick = () => selectMode("json");
+
+  content.append(tabs, plainPane, jsonPane);
   if (state.billReview) content.append(el("p", "notice", "账单异议 · " + state.billReview));
   const dispute = state.actions.find(action => action.id === "billReview");
   if (state.role === "customer" && dispute) {
@@ -392,7 +513,11 @@ function workbench(state, retry) {
   panel.append(el("h3", "", "异常督办"), el("p", "muted", "理赔岗 · 本案"));
   if (!state || state.role !== "adjuster") {
     panel.append(el("p", "notice", retry ? "暂时无法读取岗位进展" : "正在读取岗位进展"));
-    if (retry) panel.append(button("重试岗位预警", retry, "secondary"));
+    if (retry) {
+      const again = button("重试岗位预警", retry, "secondary");
+      again.dataset.overlayFocus = "retry-workbench";
+      panel.append(again);
+    }
     return panel;
   }
   const event = key => state.events.find(item => item.key === key);
@@ -439,20 +564,21 @@ function workbench(state, retry) {
 
 async function group(roomId, role, initialView, assigned, leave = lobby) {
   const current = stop();
+  const ownsOpenSheet = element => Boolean(element && current === generation && sheet.open && sheet.contains(element));
   const session = assigned ?? load(roomId, role);
   if (!session) return lobby();
+  const draft = inDesk ? createMessageDraftStore(store, roomId, role, session.draftKey) : null;
   go(restoreUrl(roomId, role));
   phone.className = `phone phone--${role}`;
   const api = createApiClient(() => session.token);
   const endpoint = `api/journeys/${encodeURIComponent(roomId)}`;
   const adjusterSession = inDesk ? (role === "adjuster" ? session : null) : load(roomId, "adjuster");
   const adjusterApi = adjusterSession?.token ? createApiClient(() => adjusterSession.token) : null;
-  const workbenchKey = `journey:workbench:${roomId}`;
-  let boardOpen = !inDesk && (role === "adjuster" || Boolean(adjusterSession?.token && store.getItem(workbenchKey)));
+  const workbenchKey = `journey:workbench:${roomId}` + (role === "adjuster" ? ":adjuster" : "");
   let boardState;
   let boardFailed = false;
   let boardVersion = 0;
-  const desktop = matchMedia("(min-width: 920px)");
+  let boardFocusAfterResume;
   const stage = el("div", "stage-bar glass");
   const stream = el("div", "scroll stream");
   const messages = el("div", "messages");
@@ -465,52 +591,122 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   proposalSlot.hidden = true;
   const proposalPanel = el("details", "proposal-panel");
   proposalPanel.hidden = true;
-  proposalPanel.append(el("summary", "", "查看协同提案"), proposalSlot);
+  const proposalDot = el("span", "proposal-panel__dot");
+  proposalDot.setAttribute("aria-hidden", "true");
+  const proposalSummaryText = el("span", "proposal-panel__text", "安安提案待批");
+  const proposalSummaryCta = el("span", "proposal-panel__cta", "展开秒批 ▾");
+  const proposalSummary = el("summary", "proposal-panel__summary");
+  proposalSummary.append(proposalDot, proposalSummaryText, proposalSummaryCta);
+  proposalPanel.append(proposalSummary, proposalSlot);
+  proposalPanel.addEventListener("toggle", () => {
+    proposalSummaryCta.textContent = proposalPanel.open ? "收起 ▴" : "展开秒批 ▾";
+  });
   let editingProposalId = null;
   let expiredDraft = "";
-  let quickChoice = null;
   let recentSend = null;
   let proposalBusy = false;
-  const overview = el("aside", "overview scroll");
-  overview.setAttribute("aria-label", "案件信息");
-  overview.hidden = true;
-  const form = el("form", "composer glass");
+  const form = el("form", role === "adjuster" ? "composer composer--has-mention glass" : "composer glass");
   const input = el("textarea", "composer-input");
   input.placeholder = "在专属群里留言";
   input.setAttribute("aria-label", "群消息");
   input.rows = 1;
   input.maxLength = 800;
   const send = el("button", "btn btn--primary send", "发送");
-  form.append(input, send);
+  send.disabled = true;
+  let mentionTrigger;
+  let mentionPalette;
+  const hideMentionPalette = () => { if (mentionPalette) mentionPalette.hidden = true; };
+  if (role === "adjuster") {
+    mentionTrigger = el("button", "mention-trigger", "@");
+    mentionTrigger.type = "button";
+    mentionTrigger.dataset.mentionTrigger = "";
+    mentionTrigger.setAttribute("aria-label", "呼叫内部协同助手");
+    mentionPalette = el("div", "mention-palette");
+    mentionPalette.hidden = true;
+    mentionPalette.setAttribute("role", "menu");
+    mentionPalette.setAttribute("aria-label", "内部协同助手");
+    const palHead = el("div", "mention-palette__head");
+    const palClose = el("button", "btn btn--text", "收起");
+    palClose.type = "button";
+    palClose.style.minHeight = "28px";
+    palClose.onclick = hideMentionPalette;
+    palHead.append(el("span", "", "仅内部可见 · 客户不可见"), palClose);
+    mentionPalette.append(palHead);
+    for (const [agentName, desc] of MENTION_AGENTS) {
+      const itemBtn = el("button", "btn mention-palette__item");
+      itemBtn.type = "button";
+      itemBtn.setAttribute("role", "menuitem");
+      itemBtn.dataset.mentionAgent = agentName;
+      itemBtn.append(el("strong", "", "@" + agentName), el("small", "", desc));
+      itemBtn.onclick = () => {
+        input.value = `@${agentName} `;
+        hideMentionPalette();
+        refreshMessageDraft();
+        input.focus();
+      };
+      mentionPalette.append(itemBtn);
+    }
+    mentionTrigger.onclick = () => {
+      if (!mentionPalette) return;
+      mentionPalette.hidden = !mentionPalette.hidden;
+    };
+    form.append(mentionPalette, mentionTrigger, input, send);
+  } else {
+    form.append(input, send);
+  }
   let state;
   let sequence = 0;
   let rendered = 0;
   let talkRequest;
-  const quickRequests = new Map();
   const workFilter = { value: "all" };
   const workCheckRequests = new Map();
+  const workNoteRequests = new Map();
+  let workNotePanel;
   const improvementRequests = new Map();
   let sending = false;
+  let inFlightSingleStep = null;
+  const stepDeckCompactKey = `claim:step-deck-compact:${roomId}:${role}`;
+  let stepDeckCompact = false;
+  try { stepDeckCompact = store.getItem(stepDeckCompactKey) === "1"; } catch { /* ignore */ }
+  let stepDeckOpen = false;
+  const singleStepRequests = new Map();
   const back = button(inDesk ? "‹ 服务群" : "‹ 案件", leave, "text");
   const more = button("接待详情", () => showGroupInfo(), "text");
   const heading = top(back, "理赔联系");
   const headingLabel = heading.querySelector(".bar-title").firstChild;
   heading.querySelector(".bar-title").append(el("small", "", roleName[role]));
   const suggestions = el("div", "action-grid suggestions");
+  const practiceSuggestions = inDesk ? null : el("div", "action-grid suggestions");
   const sendStatus = el("p", "v5-send-status");
   sendStatus.hidden = true;
   sendStatus.setAttribute("role", "status");
+  const sendStatusSlot = document.createComment("发送状态原位置");
   stream.append(messages);
-  if (!inDesk) stream.append(suggestions);
-  stream.append(sendStatus);
-  phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, form, shortcuts);
-  if (!inDesk) phone.append(overview);
+  if (practiceSuggestions) stream.append(practiceSuggestions);
+  phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, sendStatusSlot, sendStatus, form, shortcuts);
+
+  function confirmMessage({ text, choice }, messageId) {
+    // 旧版待核对草稿可能保存了改写前的选项。
+    recentSend = { choice: choice === text || choice === "" ? choice : messageChoice(text), id: messageId };
+    sendStatus.hidden = false;
+    sendStatus.textContent = "✅ 已发送";
+    sendStatus.dataset.messageId = messageId;
+    showLatest();
+    if (input.value.trim() === text) input.value = "";
+    input.readOnly = false;
+    talkRequest = undefined;
+    draft?.clear();
+  }
 
   function showMessageComposer(opener) {
     const content = el("div", "sheet-content");
     const effectiveReply = role === "adjuster" && state.actions.some(action => action.id === "humanReply")
       ? button("发送并记录首次有效回应", () => sendMessage(true), "secondary")
       : null;
+    if (effectiveReply) {
+      effectiveReply.dataset.firstMessageSend = "";
+      effectiveReply.disabled = send.disabled;
+    }
     // Move the existing editor so both entry points share one draft and one request.
     const editorSlot = document.createComment("消息编辑器原位置");
     form.before(editorSlot);
@@ -518,7 +714,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (effectiveReply) content.append(effectiveReply);
     sheet.addEventListener("close", () => {
       if (editorSlot.isConnected) editorSlot.replaceWith(form);
-      if (stream.isConnected) stream.append(sendStatus);
+      if (sendStatusSlot.isConnected) sendStatusSlot.after(sendStatus);
     }, { once: true });
     overlay.open({ title: "发消息", content, view: "message", opener });
   }
@@ -583,41 +779,29 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   function openExperienceRating(invitationId) {
     if (!state.actions.some(action => action.id === "good")) return;
-    openSheet("四项服务体验", desk.feedbackForm(async payload => {
+    const form = desk.feedbackForm(async payload => {
       await mutate("actions", invitationId ? { ...payload, invitationId } : payload);
-      if (current === generation) { sheet.close(); announce("谢谢您的反馈"); }
-    }));
+      if (current !== generation) return;
+      if (ownsOpenSheet(form)) overlay.close();
+      announce("谢谢您的反馈");
+    });
+    openSheet("四项服务体验", form);
   }
 
-  async function sendQuick(text, choice = null) {
+  function sendQuick(text) {
     if (sending) return;
-    if (inDesk) {
-      if (editingProposalId || talkRequest) return announce("请先核对当前草稿或待确认发送");
-      if (input.value.trim() && input.value.trim() !== quickChoice?.text && input.value.trim() !== text) {
-        return announce("请先处理正在编辑的草稿");
-      }
-      if (sheet.open && sheet.dataset.view !== "message") overlay.close();
-      quickChoice = { text, choice };
-      recentSend = null;
-      input.value = text;
-      renderSuggestions();
-      input.focus();
-      return;
+    if (editingProposalId || talkRequest) return announce("请先核对当前草稿或待确认发送");
+    const existing = input.value.trim();
+    if (existing && !messageChoice(existing) && existing !== text) {
+      return announce("请先处理正在编辑的草稿");
     }
-    sheet.close();
-    const id = quickRequests.get(text) ?? crypto.randomUUID();
-    quickRequests.set(text, id);
-    sending = send.disabled = true;
-    try {
-      await mutate("talk", { text, requestId: id });
-      quickRequests.delete(text);
-      showLatest();
-    } catch (error) {
-      if (error.status >= 400 && error.status < 500) quickRequests.delete(text);
-      announce(error.message);
-    } finally {
-      sending = send.disabled = false;
+    if (sheet.dataset.view !== "message") {
+      if (inDesk && sheet.open) overlay.close();
+      else if (!inDesk) showMessageComposer();
     }
+    input.value = text;
+    refreshMessageDraft();
+    input.focus();
   }
 
   async function showContact() {
@@ -634,7 +818,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       link.target = "_blank";
       link.rel = "noopener";
     }
-    content.append(el("p", "", "企业微信名片 · 专属理赔顾问"),
+    if (state.singleCase) {
+      content.append(el("p", "", "演示名片 · 安心@华安保险"),
+        el("p", "muted", "理赔管家 · 二维码和链接只打开本案演练页面，客户需使用本场授权账号。"), link);
+    } else content.append(el("p", "", "企业微信名片 · 专属理赔顾问"),
       el("p", "muted", role === "customer"
         ? "扫描演练二维码或点击链接打开联系页。确认已添加后，等待顾问发出群邀请。"
         : "将链接发给本案演练客户，客户在原报案浏览器打开。已报案的客户也可直接返回联系页。"),
@@ -643,7 +830,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (role === "adjuster") content.append(button("复制客户添加链接", async () => {
       announce(await copyText(url) ? "客户添加链接已复制" : "复制失败，请使用二维码");
     }, "secondary"));
-    openSheet("添加专属理赔顾问", content);
+    openSheet(state.singleCase ? "添加理赔管家 · 合成演练" : "添加专属理赔顾问", content);
     try {
       const blob = await plainApi("api/qr", { method: "POST", json: { text: url }, blob: true });
       if (current !== generation || !sheet.contains(content)) return;
@@ -678,28 +865,74 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
   }
 
-  function noteOrder(row) {
+  function noteOrder(row, trigger) {
     const form = el("form", "sheet-content");
     const input = el("textarea", "composer-input");
     input.required = true;
     input.maxLength = 500;
     input.setAttribute("aria-label", "处置进展");
+    const status = el("p", "muted");
+    status.setAttribute("role", "status");
     const submit = el("button", "btn btn--primary", "保存处置记录");
-    const id = crypto.randomUUID();
-    form.append(el("p", "", row.title), input, submit);
+    form.append(el("p", "", row.title), input, status, submit);
+
+    function renderNoteStatus(message = "") {
+      const request = workNoteRequests.get(row.key);
+      if (request) input.value = request.payload.note;
+      input.readOnly = Boolean(request);
+      submit.disabled = Boolean(request?.sending);
+      submit.textContent = request?.sending ? "正在保存…" : request ? "重试保存原记录" : "保存处置记录";
+      status.textContent = request?.sending ? "正在等待处置记录回执。" : request
+        ? "保存结果待核对，请按原内容重试。" : message;
+    }
+
+    function visibleNotePanel() {
+      return current === generation && workNotePanel?.key === row.key && sheet.open && sheet.contains(workNotePanel.form)
+        ? workNotePanel : null;
+    }
+
     form.onsubmit = async event => {
       event.preventDefault();
-      submit.disabled = true;
+      const request = workNoteRequests.get(row.key) ?? {
+        payload: { action: "noteWorkOrder", key: row.key, note: input.value, requestId: crypto.randomUUID() },
+      };
+      if (request.sending) return;
+      request.sending = true;
+      workNoteRequests.set(row.key, request);
+      renderNoteStatus();
       try {
-        await mutate("actions", { action: "noteWorkOrder", key: row.key, note: input.value, requestId: id });
-        if (current === generation) showOrders();
-      } catch (error) { announce(error.message); submit.disabled = false; }
+        await mutate("actions", request.payload);
+      } catch (error) {
+        request.sending = false;
+        // Rejection of a retry does not determine whether an earlier attempt was saved.
+        const rejected = !request.uncertain && (error.status === 400 || error.status === 409);
+        if (rejected) workNoteRequests.delete(row.key);
+        else request.uncertain = true;
+        visibleNotePanel()?.renderNoteStatus(rejected ? error.message + "。可修改后重新保存。" : "");
+        if (current === generation) announce(error.message);
+        return;
+      }
+      workNoteRequests.delete(row.key);
+      const active = visibleNotePanel();
+      if (active?.form === form) {
+        overlay.back();
+        overlay.replaceContent(serviceView("orders"));
+      } else active?.confirmLastNote();
     };
+    workNotePanel = {
+      key: row.key, form, renderNoteStatus,
+      confirmLastNote() {
+        input.value = "";
+        renderNoteStatus("上一条处置记录已保存，可继续填写。");
+      },
+    };
+    renderNoteStatus();
+    trigger.focus({ preventScroll: true });
     openSheet("记录处置进展", form);
   }
 
   function serviceView(view) {
-    if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter, reportImprovement);
+    if (view === "orders") return workOrders(state, checkOrders, noteOrder, button, workFilter, reportImprovement, runMaterialAction);
     if (view === "references") return renderEvidence(state, role);
     if (view === "profile" && role === "adjuster") {
       const panel = el("div", "sheet-content");
@@ -733,34 +966,30 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (view === "workbench") {
       const snapshot = role === "adjuster" ? state : boardState;
       const board = workbench(snapshot, boardFailed ? refreshWorkbench : null);
-      if (role === "customer") {
-        board.append(button("收起岗位预警", () => {
-          boardOpen = false;
-          boardState = null;
-          boardVersion++;
-          store.removeItem(workbenchKey);
-          if (sheet.open) sheet.close();
-          overview.setAttribute("aria-label", "案件信息");
-          renderServices();
-        }, "secondary"));
-      }
       if (snapshot) {
         const next = snapshot.actions.find(action => action.id === "humanClaim" || action.id === "humanReply");
         if (next && role === "adjuster") {
           const process = button(next.id === "humanClaim" ? "认领当前请求" : "填写并发送有效回复",
             () => takeAction(next, process), "primary");
+          process.dataset.overlayFocus = next.id;
           board.append(process);
         } else if (next && adjusterApi) {
           board.append(button("切到理赔岗办理", () => group(roomId, "adjuster"), "secondary"));
         }
-        board.append(button("查看案件概况", () => openSheet("案件概况", serviceView("case"), "case"), "secondary"));
+        const openCase = button("查看案件概况", () => {
+          openCase.focus({ preventScroll: true });
+          openSheet("案件概况", serviceView("case"), "case");
+        }, "secondary");
+        openCase.dataset.overlayFocus = "workbench-case";
+        board.append(openCase);
       }
       return board;
     }
     if (view === "bill") return billDetails(state, takeAction);
     const info = caseInfo(state, role);
     if (state.bill) info.append(button("查看赔款明细", showBill, "secondary"));
-    if (role === "customer") info.append(button("发送 · 我的案件到哪一步了？", () => sendQuick("我的案件到哪一步了？"), "secondary"));
+    if (role === "customer") info.append(button(
+      (inDesk ? "发送" : "准备发送") + " · 我的案件到哪一步了？", () => sendQuick("我的案件到哪一步了？"), "secondary"));
     return info;
   }
 
@@ -773,7 +1002,6 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     try {
       await mutate("actions", { action: "reportImprovement", id, evidenceId, requestId: request.requestId });
       improvementRequests.delete(key);
-      if (current === generation) showOrders();
     } catch (error) {
       announce(error.message);
       if (error.status >= 400 && error.status < 500) improvementRequests.delete(key);
@@ -782,54 +1010,154 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
   }
 
+  const materialRequests = new Map();
+
+  async function runMaterialAction(payload, trigger, retryKey) {
+    const entry = materialRequests.get(retryKey) ?? { requestId: crypto.randomUUID(), sending: false, receipt: null };
+    if (entry.sending) return;
+    materialRequests.set(retryKey, entry);
+    entry.sending = true;
+    if (sheet.open && sheet.contains(trigger) && document.activeElement === trigger) {
+      sheet.querySelector("h2")?.focus({ preventScroll: true });
+    }
+    trigger.disabled = true;
+    const isTwoStep = Boolean(payload?.receipt && payload?.reopen);
+    let receiptCreated = false;
+    try {
+      if (isTwoStep) {
+        if (!entry.receipt) {
+          const receiptRes = await api(endpoint + "/actions", {
+            method: "POST",
+            json: { ...payload.receipt, requestId: entry.requestId },
+          });
+          if (current !== generation) return;
+          if (!receiptRes?.ok) throw new Error(receiptRes?.error || "补件回执登记失败");
+          entry.receipt = receiptRes;
+          receiptCreated = true;
+        }
+        const reopenRes = await api(endpoint + "/actions", {
+          method: "POST",
+          json: {
+            ...payload.reopen,
+            evidenceKind: entry.receipt.evidenceKind,
+            evidenceId: entry.receipt.evidenceId,
+          },
+        });
+        if (current !== generation) return;
+        if (!reopenRes?.ok) throw new Error(reopenRes?.error || "材料诉求重开失败");
+        materialRequests.delete(retryKey);
+        const reloaded = await reload();
+        if (current !== generation) return;
+        announce(reloaded ? "已凭新证据重开材料诉求。" : "诉求已重开，但界面刷新失败，请手动刷新确认最新状态。");
+        return;
+      }
+      const body = payload.action === "verifyMaterials" || payload.action === "recordMaterialReopenReceipt"
+        ? { ...payload, requestId: entry.requestId }
+        : payload;
+      const result = await api(endpoint + "/actions", { method: "POST", json: body });
+      if (current !== generation) return;
+      if (!result?.ok) throw new Error(result?.error || "材料核验操作失败");
+      materialRequests.delete(retryKey);
+      const reloaded = await reload();
+      if (current !== generation) return;
+      if (reloaded) {
+        const messages = {
+          verifyMaterials: "已登记材料核验凭证。",
+          resolveMaterialDemand: "已办结该条材料诉求。",
+          reopenMaterialDemand: "已凭新证据重开材料诉求。",
+          recordMaterialReopenReceipt: "已登记补件回执。",
+        };
+        announce(messages[payload.action] || "操作已登记。");
+      } else {
+        announce("操作已登记，但界面刷新失败，请手动刷新确认最新状态。");
+      }
+    } catch (error) {
+      if (current !== generation) return;
+      if (error.status === 401) {
+        materialRequests.delete(retryKey);
+        leave();
+        announce(error.message);
+        return;
+      }
+      if (receiptCreated) {
+        const reloaded = await reload();
+        if (current !== generation) return;
+        if (reloaded) {
+          materialRequests.delete(retryKey);
+          announce("补件回执已登记，但重开失败：" + error.message);
+        } else {
+          announce("补件回执已登记，但重开及刷新失败：" + error.message + "；可再次点击继续重开。");
+        }
+        return;
+      }
+      if (error.status >= 400 && error.status < 500) {
+        materialRequests.delete(retryKey);
+      }
+      announce(error.message || "操作失败，请稍后重试。");
+      if (error.status === 403 || error.status === 409) {
+        void reload();
+      }
+    } finally {
+      entry.sending = false;
+      trigger.disabled = false;
+    }
+  }
+
   function showBill() {
     openSheet("赔款明细", serviceView("bill"), "bill");
   }
 
-  function showWorkbench() {
-    if (!adjusterApi) return;
-    boardOpen = true;
-    if (!inDesk && role === "customer" && desktop.matches) store.setItem(workbenchKey, "1");
-    if (inDesk || !desktop.matches) openSheet("岗位预警", serviceView("workbench"), "workbench");
-    renderWorkbench();
+  function showWorkbench(opener) {
+    if (!adjusterApi || !state?.joined) return;
+    opener.focus({ preventScroll: true });
+    const fromCustomer = role === "customer";
+    overlay.open({
+      title: "岗位预警", view: "workbench", push: true, opener,
+      content: fromCustomer ? resetWorkbench() : serviceView("workbench"),
+      resumeContent: fromCustomer ? resumeWorkbench : undefined,
+    });
     void refreshWorkbench();
   }
 
-  function renderWorkbench() {
-    if (!boardOpen || !state.joined) return;
-    const view = serviceView("workbench");
-    overview.setAttribute("aria-label", "理赔岗异常督办");
-    overview.replaceChildren(view);
-    if (sheet.open && sheet.dataset.view === "workbench") {
-      if (overlay) overlay.replaceContent(serviceView("workbench"));
-      else sheet.lastElementChild.replaceWith(serviceView("workbench"));
-    }
+  const workbenchIsOpen = () => sheet.open && sheet.dataset.view === "workbench";
+
+  function resetWorkbench() {
+    boardVersion++;
+    boardState = undefined;
+    boardFailed = false;
+    boardFocusAfterResume = undefined;
+    return serviceView("workbench");
+  }
+
+  function resumeWorkbench() {
+    const placeholder = resetWorkbench();
+    queueMicrotask(() => {
+      if (current !== generation || !workbenchIsOpen() || !sheet.contains(placeholder)) return;
+      boardFocusAfterResume = sheet.querySelector("#sheet-title");
+      void refreshWorkbench();
+    });
+    return placeholder;
   }
 
   async function refreshWorkbench() {
-    if (!boardOpen || !state.joined) return;
-    if (role === "adjuster") return renderWorkbench();
-    if (!adjusterApi) return;
-    const version = ++boardVersion;
-    try {
-      const snapshot = await adjusterApi(endpoint);
-      if (current !== generation || version !== boardVersion) return;
-      boardState = snapshot.role === "adjuster" && snapshot.roomId === roomId ? snapshot : null;
-    } catch {
-      if (current !== generation || version !== boardVersion) return;
-      boardState = null;
+    if (!workbenchIsOpen() || !state?.joined || !adjusterApi) return;
+    if (role === "customer") {
+      const version = ++boardVersion;
+      const snapshot = await adjusterApi(endpoint).catch(() => null);
+      if (current !== generation || version !== boardVersion || !workbenchIsOpen()) return;
+      boardState = snapshot?.role === "adjuster" && snapshot.roomId === roomId ? snapshot : null;
+      boardFailed = !boardState;
     }
-    boardFailed = !boardState;
-    renderWorkbench();
+    overlay.replaceContent(serviceView("workbench"));
+    if (boardFocusAfterResume && document.activeElement === boardFocusAfterResume) {
+      sheet.querySelector('[data-overlay-focus="workbench-case"]')?.focus({ preventScroll: true });
+    }
+    boardFocusAfterResume = undefined;
   }
 
   function renderServices() {
     const entries = [more, button("进度与时间 ›", () => showProgress(state))];
-    if (!inDesk) {
-      overview.hidden = !state.joined;
-      if (state.joined && !boardOpen) overview.replaceChildren(caseInfo(state, role));
-    }
-    if (boardOpen) void refreshWorkbench();
+    if (workbenchIsOpen()) void refreshWorkbench();
     if (role === "customer" && state.joined) {
       const help = state.actions.find(action => action.id === "human");
       const label = state.assigned ? "已接手" : state.handover ? "等待接手" : "转人工";
@@ -860,10 +1188,13 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       }
     }
     if (state.packId) entries.push(button("合成资料", () => openSheet("本案体验资料", desk.dossier(state))));
-    if (inDesk && state.joined) {
+    if (state.joined) {
       const compose = button("发消息", () => showMessageComposer(compose));
       entries.unshift(compose);
-      for (const entry of entries) entry.dataset.overlayEntry = entry.textContent;
+    }
+    for (const entry of entries) {
+      entry.dataset.overlayEntry = entry.textContent;
+      decorateShortcut(entry);
     }
     const focused = shortcuts.contains(document.activeElement) ? document.activeElement.textContent : null;
     shortcuts.replaceChildren(...entries);
@@ -875,17 +1206,16 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         const expanded = [...sheet.querySelectorAll(".bill-row")].map(row => row.open);
         const next = serviceView(view);
         [...next.querySelectorAll(".bill-row")].forEach((row, index) => { row.open = expanded[index]; });
-        if (overlay) overlay.replaceContent(next);
-        else sheet.lastElementChild.replaceWith(next);
+        overlay.replaceContent(next);
       } else {
-        if (overlay) overlay.replaceContent(serviceView(view));
-        else sheet.lastElementChild.replaceWith(serviceView(view));
+        overlay.replaceContent(serviceView(view));
       }
     }
   }
 
   function showGroupInfo() {
     if (!state) return;
+    more.focus({ preventScroll: true });
     const content = el("div", "sheet-content");
     content.append(el("p", "", state.caseId + " · " + state.title), el("p", "muted", state.reportLine));
     const added = state.contactStatus === "confirmed";
@@ -897,12 +1227,9 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     const other = role === "customer" ? "adjuster" : "customer";
     const saved = inDesk ? null : load(roomId, other);
-    if (state.joined && adjusterApi) {
-      content.append(button("查看岗位预警", () => {
-        if (!inDesk) sheet.close();
-        showWorkbench();
-      }, "secondary"));
-    }
+    const warnings = state.joined && adjusterApi
+      ? button("查看岗位预警", () => showWorkbench(warnings), "secondary") : null;
+    if (warnings) content.append(warnings);
     if (role === "adjuster" && state.joined) {
       content.append(button("查看材料质检", () => openSheet("材料质检", serviceView("materials"), "materials"), "secondary"));
     }
@@ -923,6 +1250,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       content.append(link);
     }
     openSheet(state.joined ? "群详情" : "接待详情", content);
+    return warnings;
   }
 
   function openMessageFeedback(item, trigger) {
@@ -958,9 +1286,20 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       try {
         await api(endpoint + "/feedback", { method: "POST", json: { ...body, requestId: attempt.requestId } });
         if (current !== generation) return;
-        sheet.close();
-        await reload();
-        messages.querySelector(`[data-message-id="${CSS.escape(item.id)}"] .message-feedback`)?.focus({ preventScroll: true });
+        const closeRating = ownsOpenSheet(form);
+        if (closeRating) overlay.close();
+        let focusMoved = false;
+        const recordFocus = () => { focusMoved = true; };
+        if (closeRating) document.addEventListener("focusin", recordFocus, { once: true });
+        try {
+          await reload();
+        } finally {
+          document.removeEventListener("focusin", recordFocus);
+        }
+        if (current !== generation) return;
+        if (closeRating && !focusMoved && !sheet.open) {
+          messages.querySelector(`[data-message-id="${CSS.escape(item.id)}"] .message-feedback`)?.focus({ preventScroll: true });
+        }
         announce("逐条评价已保存");
       } catch (error) {
         if (current !== generation) return;
@@ -973,41 +1312,78 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     openSheet("评价这条回复", form);
   }
 
+  function messagePresets() {
+    if (role === "adjuster") return ["我已接手，下一步核对查勘安排。", "我会先核对材料，再在群里反馈进度。"];
+    const regular = inDesk ? ["我的案件到哪一步了？", "照片怎么拍？", "还需要补哪些材料？"]
+      : ["我的案件到哪一步了？", "照片要怎么拍？", "我还要补什么资料？"];
+    return state?.reportLine?.includes("事故方数待补充") ? ["单方事故", "多方事故", ...regular] : regular;
+  }
+
+  function messageChoice(text, presets = messagePresets()) {
+    return presets.find(option => option === text) ?? "";
+  }
+
+  function refreshSendControls() {
+    const awaitingClaim = role === "adjuster" && state?.handover && !state.assigned;
+    send.disabled = awaitingClaim || sending || proposalBusy || !input.value.trim();
+    const reply = sheet.querySelector("[data-first-message-send]");
+    if (reply) reply.disabled = send.disabled;
+  }
+
+  function refreshMessageDraft() {
+    recentSend = null;
+    if (!talkRequest) {
+      sendStatus.hidden = true;
+      delete sendStatus.dataset.messageId;
+    }
+    renderSuggestions();
+    refreshSendControls();
+  }
+
   function renderSuggestions() {
     suggestions.replaceChildren();
-    if (!state.joined || editingProposalId) return;
-    if (inDesk) {
-      const options = role === "customer"
-        ? state.reportLine.includes("事故方数待补充")
-          ? ["单方事故", "多方事故", "我的案件到哪一步了？", "照片怎么拍？", "还需要补哪些材料？"]
-          : ["我的案件到哪一步了？", "照片怎么拍？", "还需要补哪些材料？"]
-        : ["我已接手，下一步核对查勘安排。", "我会先核对材料，再在群里反馈进度。"];
-      options.forEach((text, index) => {
-        const selected = quickChoice?.choice === text;
-        const confirmed = recentSend?.choice === text && recentSend.id;
-        const option = button(`${index + 1}. ${text}` + (confirmed ? " ✅" : ""), () => sendQuick(text, text), "secondary");
-        option.setAttribute("aria-pressed", String(selected));
-        option.disabled = sending || proposalBusy;
-        if (confirmed) option.dataset.sentMessageId = recentSend.id;
-        suggestions.append(option);
-      });
-      if (quickChoice) {
-        const cancel = button("取消草稿", () => {
-          if (talkRequest) return announce("请先核对上次发送结果");
-          quickChoice = null;
-          input.value = "";
-          renderSuggestions();
-          input.focus();
-        }, "text");
-        cancel.disabled = sending;
-        suggestions.append(cancel);
+    const practiceFocus = practiceSuggestions?.contains(document.activeElement) && document.activeElement.textContent;
+    practiceSuggestions?.replaceChildren();
+    if (!state?.joined || editingProposalId) return;
+    const presets = messagePresets();
+    if (practiceSuggestions && role === "customer" && !state.handover && state.messages.length === 1) {
+      for (const text of presets.slice(0, 2)) {
+        const entry = button(text, () => sendQuick(text), "secondary");
+        entry.dataset.overlayEntry = text;
+        practiceSuggestions.append(entry);
+        if (practiceFocus === text) entry.focus({ preventScroll: true });
       }
-      return;
     }
-    if (role === "customer" && !state.handover && state.messages.length === 1) {
-      const choices = state.reportLine.includes("事故方数待补充")
-        ? ["单方事故", "多方事故"] : ["我的案件到哪一步了？", "照片要怎么拍？"];
-      for (const text of choices) suggestions.append(button(text, () => sendQuick(text), "secondary"));
+    // 提交事故方数后，原选项可能退出当前办理步骤，已确认的回执仍保留。
+    const completedPreset = recentSend?.choice;
+    const retired = completedPreset && !presets.includes(completedPreset) ? completedPreset : null;
+    const options = [...presets, ...(retired ? [retired] : []), ""];
+    const text = input.value.trim();
+    const choice = messageChoice(text, presets);
+    const draftOwnMessage = () => {
+      if (choice) input.value = "";
+      refreshMessageDraft();
+      input.focus();
+    };
+    options.forEach((value, index) => {
+      const selected = Boolean(text) && choice === value;
+      const confirmed = recentSend?.choice === value && recentSend.id;
+      const option = button(`${index + 1}. ${value || "自己输入"}` + (confirmed ? " ✅" : ""),
+        value ? () => sendQuick(value) : draftOwnMessage, "secondary");
+      option.setAttribute("aria-pressed", String(selected));
+      option.disabled = sending || proposalBusy || Boolean(talkRequest?.recoverable) || value === retired;
+      if (confirmed) option.dataset.sentMessageId = recentSend.id;
+      suggestions.append(option);
+    });
+    if (text) {
+      const cancel = button("取消草稿", () => {
+        if (talkRequest) return announce("请先核对上次发送结果");
+        input.value = "";
+        refreshMessageDraft();
+        input.focus();
+      }, "text");
+      cancel.disabled = sending;
+      suggestions.append(cancel);
     }
   }
 
@@ -1071,9 +1447,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     row.dataset.messageId = item.id;
     if (displayObserver && !mine && !item.recalledAt) row.dataset.experienceMessage = item.id;
     const sender = item.visibility === "internal" ? "理赔岗参考 · 客户不可见"
-      : state.v5Enabled && item.senderRole === "agent" ? "AI Agent 安安"
-        : state.v5Enabled && item.senderRole === "adjuster" ? "专属理赔管家"
-          : item.senderRole === "agent" && item.senderName !== "AI 知识答复" ? "AI 理赔管家" : item.senderName;
+      : item.senderRole === "agent" && item.senderName !== "AI 知识答复" ? "安安（AI 理赔管家）"
+        : item.senderRole === "adjuster" ? "专属理赔管家" : item.senderName;
     const name = el("span", "sender", sender);
     const at = el("time", "", clock.format(item.createdAt));
     at.dateTime = new Date(item.createdAt).toISOString();
@@ -1105,6 +1480,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           if (state.messages.at(-1)?.id !== item.id) return announce("已有新消息，请重新核实答复");
           if (input.value.trim()) return announce("请先处理正在编辑的草稿");
           input.value = item.card.subtitle;
+          refreshMessageDraft();
           input.focus();
         }, "text"));
       }
@@ -1119,6 +1495,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     const prior = state;
     state = next;
     rendered = request;
+    if (!sending && talkRequest?.recoverable) {
+      const receipt = state.messages.find(message => message.senderRole === role && message.clientTxnId === talkRequest.requestId);
+      if (receipt) confirmMessage(talkRequest, receipt.id);
+    }
     if (!prior && !inDesk) {
       const history = JSON.parse(store.getItem("journey:rooms") || "[]").filter(item => item.roomId !== roomId);
       history.unshift({ roomId, role, title: state.title, caseId: state.caseId });
@@ -1128,10 +1508,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     more.textContent = state.joined ? "群详情" : "接待详情";
     form.hidden = !state.joined;
     stage.replaceChildren();
-    const step = el("span", "stage-label", state.intakeMaterials?.confirmation
-      ? "收单确认（材料齐备待定损）" : stages[state.stage - 1]);
+    const step = el("span", "stage-label", state.singleCase?.stageLabel ??
+      (state.intakeMaterials?.confirmation ? "收单确认（材料齐备待定损）" : stages[state.stage - 1]));
     const roleCaption = heading.querySelector(".bar-title small");
-    if (state.v5Enabled && role === "adjuster") roleCaption.textContent = "企业微信 · 专属理赔管家";
+    if (role === "adjuster") roleCaption.textContent = "企业微信 · 专属理赔管家";
     const progress = el("div", "mini-progress");
     for (let index = 1; index <= stages.length; index++) {
       progress.append(el("i", index <= state.stage ? "filled" : ""));
@@ -1159,9 +1539,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (step && !state.events.some(e=>e.key==="humanReply")) {
         tasks.append(el("p","flag","演练升级 · 已提醒"+step.target+"（"+step.seconds+" 秒）"));
       }
-      const follow = desk.commitment(state,button,openSheet,async payload=>{
+      const follow = desk.commitment(state,button,openSheet,async (payload, form)=>{
         await mutate("actions",payload);
-        if (current === generation) { sheet.close(); announce("已发送至本群"); }
+        if (current !== generation) return;
+        if (ownsOpenSheet(form)) overlay.close();
+        announce("已发送至本群");
       });
       if (follow) tasks.append(follow);
       if (state.actions.some(a=>a.id==="good")) {
@@ -1170,7 +1552,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     if (!state.joined) {
       const ticket = el("div", "invitation glass");
-      const title = { contact: "添加专属理赔顾问", contacted: "等待工作人员发出邀请", invited: "企业微信入群邀请" };
+      const title = {
+        contact: state.singleCase ? "添加理赔管家" : "添加专属理赔顾问",
+        contacted: "等待工作人员发出邀请", invited: state.singleCase ? "专属演练群邀请" : "企业微信入群邀请",
+      };
       ticket.append(el("span", "tag", "报案已受理"), el("h2", "", title[state.intake] ?? title.invited),
         el("p", "", state.title), el("small", "", state.caseId));
       if (state.contactStatus === "offered") ticket.append(el("p", "muted", "理赔顾问已提供企业微信名片。"));
@@ -1185,7 +1570,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         ticket.append(el("p", "muted", "客户已确认添加。由理赔顾问建立专属群并邀请客户和数字客服。"));
       }
       if (!state.joined && state.intake === "invited") {
-        ticket.append(el("p", "muted", "邀请人：专属理赔顾问 · 群成员：客户、专属理赔顾问和理赔数字客服。"));
+        ticket.append(el("p", "muted", state.singleCase ? "邀请人：安心@华安保险 · 群成员：客户、理赔管家与安安 Agent。"
+          : "邀请人：专属理赔顾问 · 群成员：客户、专属理赔顾问和理赔数字客服。"));
         if (role === "adjuster") ticket.append(el("p", "muted", "等待客户接受邀请"));
       }
       tasks.append(ticket);
@@ -1209,6 +1595,15 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       tasks.append(card);
       if (state.billReview) tasks.append(el("p", "notice", "账单异议 · " + state.billReview));
     }
+    if (state.singleCase) {
+      const details = state.singleCase;
+      const stepDeck = renderSingleCaseStepDeck();
+      if (stepDeck) tasks.append(stepDeck);
+      if (details.stageLabel) tasks.append(el("p", "notice", "本案当前 · " + details.stageLabel));
+      if (details.repairEvidenceId) tasks.append(el("p", "notice", "本案合成维修凭证 · " + details.repairEvidenceId));
+      if (details.payment) tasks.append(el("p", "notice", "模拟付款流水 · " + details.payment.payoutId));
+      if (details.receipt) tasks.append(el("p", "notice", "匹配的合成到账回执 · " + details.receipt.receiptId));
+    }
 
     const direct = state.actions.filter(action => action.id !== "human");
     if (direct.length) {
@@ -1217,6 +1612,16 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       if (state.joined) panel.append(el("strong", "", label));
       const items = el("div", "action-grid");
       for (const item of direct) {
+        if (item.id === "selectRepairShop" && state.singleCase) {
+          const shops = [...state.singleCase.repairShops, { shopId: "independent", name: "自主选择维修机构" }];
+          for (const shop of shops) {
+            const task = button("确认：" + shop.name, () => takeAction(item, task, undefined, { shopId: shop.shopId }), "secondary");
+            task.dataset.action = item.id;
+            task.dataset.shopId = shop.shopId;
+            items.append(task);
+          }
+          continue;
+        }
         if (state.v5Enabled && ["submitIntakeDocs", "verifyIntakeDocs"].includes(item.id)) {
           for (const [kind, title] of [["driver_license", "驾驶证"], ["vehicle_license", "行驶证"]]) {
             const document = state.intakeMaterials?.documents?.[kind];
@@ -1246,6 +1651,11 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     renderServices();
     if (role === "adjuster" && state.joined) {
       const activeProposal = (state.proposals || []).find((p) => p.status === "pending" || p.status === "awaiting_callback") || null;
+      if (activeProposal) {
+        proposalSummaryText.textContent = activeProposal.status === "awaiting_callback"
+          ? "提案已回填 · 等待演练回执确认"
+          : `安安提案待批 · ${proposalCategoryLabel(activeProposal.category)} · ${activeProposal.intentSummary}`;
+      }
       if (editingProposalId && activeProposal?.id !== editingProposalId) archiveProposalDraft();
       renderProposalBar(proposalSlot, {
         proposal: activeProposal,
@@ -1254,10 +1664,20 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         allowPrefill: state.v5Enabled === true,
         allowSimulatedCallback: state.v5Enabled === true,
         onCopy: state.v5Enabled ? async text => announce(await copyText(text) ? "建议已复制" : "复制失败") : undefined,
+        onRewrite: async (proposal, style) => {
+          const result = await api(endpoint + "/actions", {
+            method: "POST",
+            json: { action: "rewriteDraft", text: proposal.suggestedBody, style },
+          });
+          if (!result?.ok || typeof result.rewritten !== "string") {
+            throw new Error(result?.error || "改写暂不可用");
+          }
+          return result.rewritten;
+        },
         onResolve: async (proposal, payload) => {
           if (proposalBusy || sending) return;
           proposalBusy = true;
-          send.disabled = true;
+          refreshSendControls();
           const request = ++sequence;
           try {
             const editIsCurrent = state.v5Enabled && editingProposalId === proposal.id;
@@ -1269,6 +1689,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
             else if (editIsCurrent) input.value = "";
             editingProposalId = null;
             if (state.v5Enabled && result?.sentMessageId) {
+              recentSend = null;
               sendStatus.hidden = false;
               sendStatus.textContent = "✅ 已发送";
               sendStatus.dataset.messageId = result.sentMessageId;
@@ -1288,16 +1709,17 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           } finally {
             proposalBusy = false;
             if (current === generation && state) {
-              const isWaiting = role === "adjuster" && state.handover && !state.assigned;
-              send.disabled = isWaiting || sending;
+              refreshSendControls();
             }
           }
         },
         onEditLoad: (proposal) => {
-          if (state.v5Enabled && (input.value.trim() || talkRequest)) return announce("请先处理当前草稿");
+          if (talkRequest?.recoverable || (state.v5Enabled && (input.value.trim() || talkRequest))) {
+            return announce("请先处理当前草稿");
+          }
           editingProposalId = proposal.id;
-          quickChoice = null;
           input.value = proposal.suggestedBody;
+          refreshMessageDraft();
           input.focus();
           render(state, sequence);
           announce("已载入提案正文，微调后点击发送将记录改写差异；也可点击“退出微调”恢复普通发言");
@@ -1332,7 +1754,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     if (proposalPanel.hidden) proposalPanel.open = false;
     stream.hidden = !state.joined;
     const waiting = role === "adjuster" && state.handover && !state.assigned;
-    send.disabled = waiting || sending || proposalBusy;
+    refreshSendControls();
     input.placeholder = waiting ? "请先接手群聊，可先输入草稿" :
       state.actions.some(item => item.id === "humanReply") ? "写明下一步后点上方记录，回车仅发消息" : "在专属群里留言";
     if (changed || prior?.stage !== state.stage) showLatest();
@@ -1375,6 +1797,235 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const retries = new Map();
   const inFlight = new Set();
 
+  async function executeSingleCaseStep(step, trigger) {
+    if (!state?.singleCase || inFlightSingleStep || sending || proposalBusy) return;
+    inFlightSingleStep = step.id;
+    trigger.disabled = true;
+    render(state, sequence);
+    const clearBusy = () => {
+      inFlightSingleStep = null;
+      if (current === generation && state) render(state, sequence);
+    };
+    try {
+      if (step.kind === "talk") {
+        if (input.value.trim()) {
+          announce("请先发送或清空输入框中的手写草稿");
+          return;
+        }
+        const key = "talk:" + step.id;
+        const requestId = singleStepRequests.get(key) ?? crypto.randomUUID();
+        singleStepRequests.set(key, requestId);
+        try {
+          await mutate("talk", { text: step.presetText, requestId });
+          singleStepRequests.delete(key);
+          showLatest();
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) {
+            singleStepRequests.delete(key);
+          }
+          announce(error.message);
+          if (error.status === 409) await reload();
+        }
+        return;
+      }
+      if (step.kind === "proposal_approve") {
+        const proposal = (state.proposals || []).find(p => p.category === "repair_referral" && p.status === "pending");
+        if (!proposal) {
+          announce("当前没有待审的推荐提案，请查看下方协同提案栏");
+          return;
+        }
+        const key = "proposal:" + proposal.id;
+        const requestId = singleStepRequests.get(key) ?? crypto.randomUUID();
+        singleStepRequests.set(key, requestId);
+        proposalBusy = true;
+        refreshSendControls();
+        const request = ++sequence;
+        try {
+          const result = await submitProposal(proposal.id, { action: "approve", requestId });
+          singleStepRequests.delete(key);
+          if (current !== generation) return;
+          if (result?.sentMessageId) {
+            recentSend = null;
+            sendStatus.hidden = false;
+            sendStatus.textContent = "✅ 已发送";
+            sendStatus.dataset.messageId = result.sentMessageId;
+          }
+          if (result?.snapshot) render(result.snapshot, request);
+          else await reload();
+          announce("提案已采纳并发送");
+          showLatest();
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) {
+            singleStepRequests.delete(key);
+          }
+          announce(error.message);
+          if (error.status === 409) await reload();
+        } finally {
+          proposalBusy = false;
+          if (current === generation && state) refreshSendControls();
+        }
+        return;
+      }
+      if (step.kind === "human") {
+        const key = "human";
+        const payload = retries.get(key) ?? { requestId: crypto.randomUUID(), action: key };
+        retries.set(key, payload);
+        try {
+          const snapshot = await mutate("actions", payload);
+          if (!snapshot.handover) throw new Error("求助结果待核对，请按原请求重试");
+          retries.delete(key);
+          announce("已请求人工协助，请等待理赔管家接手");
+          showLatest();
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) retries.delete(key);
+          announce(error.message);
+          if (error.status === 409) await reload();
+        }
+        return;
+      }
+      if (step.kind === "good_rating") {
+        const key = "good";
+        const payload = retries.get(key) ?? { requestId: crypto.randomUUID(), action: "good", ratings: [5, 5, 5, 5], note: "" };
+        retries.set(key, payload);
+        try {
+          await mutate("actions", payload);
+          retries.delete(key);
+          announce("谢谢您的反馈");
+          showLatest();
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) retries.delete(key);
+          announce(error.message);
+          if (error.status === 409) await reload();
+        }
+        return;
+      }
+      if (step.kind === "select_shop") {
+        const item = state.actions.find(action => action.id === "selectRepairShop");
+        if (!item) return announce("当前尚不可选店，请先等待推荐发送");
+        const shopId = state.singleCase?.repairShops?.[0]?.shopId ?? "SHOP-SYN-01";
+        await takeAction(item, trigger, undefined, { shopId });
+        return;
+      }
+      if (step.kind === "receipt") {
+        const item = state.actions.find(action => action.id === "receipt");
+        const receiptId = state.singleCase?.settlement?.receiptId;
+        if (!item || !receiptId) return announce("正在等待合成结算回执");
+        await takeAction(item, trigger, undefined, undefined, { presetReceiptId: receiptId });
+        return;
+      }
+      const item = state.actions.find(action => action.id === step.actionId);
+      if (!item) return announce("当前步骤尚未就绪，请等待前置动作完成");
+      await takeAction(item, trigger, step.documentKind, undefined,
+        step.presetText ? { presetNote: step.presetText } : undefined);
+    } finally {
+      clearBusy();
+    }
+  }
+
+  function renderSingleCaseStepDeck() {
+    const view = deriveSingleCaseStepView({
+      role,
+      awaitingReport: false,
+      state,
+      inFlightSubstep: inFlightSingleStep,
+    });
+    if (!view) return null;
+    const deckClasses = ["v4-step-deck"];
+    if (view.guard) deckClasses.push("v4-step-deck--guard");
+    if (stepDeckCompact) deckClasses.push("v4-step-deck--compact");
+    const deck = el("section", deckClasses.join(" "));
+    deck.dataset.v4StepDeck = "";
+    deck.dataset.currentStep = view.currentStepNumber;
+    deck.dataset.currentSubstep = view.currentSubstepId;
+    if (view.guard) deck.dataset.stepGuard = view.guard;
+    deck.setAttribute("aria-label", "单案同步步骤引导");
+
+    const toggleCompact = el("button", "v4-step-toggle", stepDeckCompact ? "展开提词" : "收起提词");
+    toggleCompact.type = "button";
+    toggleCompact.dataset.stepDeckToggle = "";
+    toggleCompact.setAttribute("aria-expanded", String(!stepDeckCompact));
+    toggleCompact.onclick = () => {
+      stepDeckCompact = !stepDeckCompact;
+      try { store.setItem(stepDeckCompactKey, stepDeckCompact ? "1" : "0"); } catch { /* ignore */ }
+      if (current === generation && state) render(state, sequence);
+    };
+
+    if (stepDeckCompact) {
+      deck.append(el("strong", "v4-step-title", `#${view.currentSubstepId}/26`));
+      if (view.activeSubstep) {
+        const step = view.activeSubstep;
+        const quickBtn = button(`#${step.id} ${step.label}`, () => void executeSingleCaseStep(step, quickBtn), "primary");
+        quickBtn.classList.add("v4-step-btn", "v4-step-btn--active");
+        quickBtn.dataset.singleStep = step.id;
+        quickBtn.disabled = Boolean(inFlightSingleStep);
+        deck.append(quickBtn);
+      } else {
+        deck.append(el("span", "v4-step-count", view.allCompleted ? "已完成" : "等待对方"));
+      }
+      deck.append(toggleCompact);
+      return deck;
+    }
+
+    const head = el("div", "v4-step-head");
+    head.append(
+      el("strong", "v4-step-title", `单案同步步骤 · #${view.currentSubstepId} / 26`),
+      el("span", "v4-step-count", `已完成 ${view.completedStepsCount} / 26`),
+      toggleCompact,
+    );
+    const bar = el("div", "v4-step-bar");
+    const fill = el("i", "v4-step-bar-fill");
+    fill.style.width = `${Math.round((view.completedStepsCount / view.totalStepsCount) * 100)}%`;
+    bar.append(fill);
+
+    const body = el("div", "v4-step-body");
+    if (view.previousItem) {
+      body.append(el("span", "v4-step-pill v4-step-item--done", `✓ #${view.previousItem.id} ${view.previousItem.label}`));
+    }
+    if (view.activeSubstep) {
+      const step = view.activeSubstep;
+      const actionBtn = button(`#${step.id} ${step.label}`, () => void executeSingleCaseStep(step, actionBtn), "primary");
+      actionBtn.classList.add("v4-step-btn", "v4-step-btn--active");
+      actionBtn.dataset.singleStep = step.id;
+      actionBtn.disabled = Boolean(inFlightSingleStep);
+      body.append(actionBtn);
+      if (step.presetText) {
+        body.append(el("p", "v4-step-preset", `预制${step.kind === "talk" ? "对话" : "备注"}：${step.presetText}`));
+      }
+      if (step.hint) {
+        body.append(el("p", "v4-step-hint", step.hint));
+      }
+    } else if (view.waitingReason) {
+      body.append(el("p", "v4-step-wait", view.waitingReason));
+      if (view.currentItem?.hint && view.currentItem.hint !== view.waitingReason) {
+        body.append(el("p", "v4-step-hint", view.currentItem.hint));
+      }
+    }
+    if (view.nextItem) {
+      body.append(el("span", "v4-step-pill v4-step-item--upcoming", `下一步 #${view.nextItem.id} ${view.nextItem.label}`));
+    }
+
+    const all = el("details", "v4-step-all");
+    all.open = stepDeckOpen;
+    all.addEventListener("toggle", () => { stepDeckOpen = all.open; });
+    all.append(el("summary", "", `展开全部 #01–#26 步骤清单（${view.completedStepsCount}/26）`));
+    const list = el("ol", "v4-step-list");
+    for (const item of view.items) {
+      const li = el("li");
+      const btn = el("button", `v4-step-item--${item.status}`,
+        `${item.status === "done" ? "✓ " : item.status === "active" ? "▶ " : ""}#${item.id} ${item.label}`);
+      btn.type = "button";
+      btn.disabled = true;
+      btn.dataset.stepItem = item.id;
+      btn.dataset.stepStatus = item.status;
+      li.append(btn);
+      list.append(li);
+    }
+    all.append(list);
+
+    deck.append(head, bar, body, all);
+    return deck;
+  }
+
   function confirmHandover(trigger) {
     const pane = el("div", "sheet-content");
     const confirm = button("确认请求理赔管家", async () => {
@@ -1387,7 +2038,10 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         const snapshot = await mutate("actions", payload);
         if (!snapshot.handover) throw new Error("求助结果待核对，请按原请求重试");
         retries.delete(key);
-        if (current === generation) { sheet.close(); showLatest(); }
+        if (current !== generation) return;
+        if (ownsOpenSheet(pane)) overlay.close();
+        announce("已请求人工协助，请等待理赔管家接手");
+        showLatest();
       } catch (error) {
         if (current !== generation) return;
         result.textContent = error.message;
@@ -1405,21 +2059,28 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     openSheet("请求人工协助", pane);
   }
 
-  async function takeAction(item, trigger, documentKind) {
-    const actionKey = documentKind ? item.id + ":" + documentKind : item.id;
-    async function sendAction(note, submit, status) {
+  async function takeAction(item, trigger, documentKind, fields, directOptions) {
+    const actionKey = [item.id, documentKind ?? fields?.shopId].filter(Boolean).join(":");
+    async function sendAction(note, submit, status, receiptId) {
       if (inFlight.has(actionKey)) return;
       inFlight.add(actionKey);
-      const fromMaterials = sheet.open && sheet.contains(submit) && sheet.dataset.view === "materials";
+      // A snapshot can replace material buttons without replacing the displayed layer.
+      const materialsHeading = sheet.dataset.view === "materials" && ownsOpenSheet(submit)
+        ? sheet.querySelector("#sheet-title") : null;
       submit.disabled = true;
       if (status) status.textContent = "";
       try {
         let payload = retries.get(actionKey);
-        if (!payload || payload.note !== note || payload.round !== item.round) {
-          payload = { requestId: crypto.randomUUID(), action: item.id, note, round: item.round };
+        if (!payload || payload.note !== note || payload.round !== item.round || payload.receiptId !== receiptId) {
+          payload = { requestId: crypto.randomUUID(), action: item.id, note, round: item.round, ...fields,
+            ...(receiptId && { receiptId }) };
           if (documentKind) {
             payload.documentKind = documentKind;
             if (item.id === "verifyIntakeDocs") payload.documentId = state.intakeMaterials?.documents?.[documentKind]?.id;
+          } else if (item.id === "verifyRepairEvidence") {
+            payload.repairEvidenceId = state.singleCase?.repairEvidenceId;
+          } else if (item.id === "confirmRecipient") {
+            Object.assign(payload, state.singleCase?.bill);
           } else if (state.v5Enabled && ["photo", "rephoto"].includes(item.id)) {
             payload.visionSample = item.id === "rephoto" || !state.needsRephoto ? "clear" : "glare";
           } else if (item.id === "photo" && state.visionDemo) {
@@ -1436,16 +2097,16 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         await mutate("actions", payload);
         retries.delete(actionKey);
         if (current !== generation) return;
-        if (item.note && sheet.contains(submit)) sheet.close();
-        if (fromMaterials && sheet.dataset.view === "materials") {
-          sheet.close();
+        if ((item.note || receiptId) && ownsOpenSheet(submit)) overlay.close();
+        if (materialsHeading) {
+          if (ownsOpenSheet(materialsHeading)) overlay.close();
           announce(role === "adjuster" ? "材料处理已记录，请查看群内进展"
             : item.id === "clientClaim" ? "已接收清单，可以补传现场照片" : "合成照片已提交，请查看群内进展");
         }
         showLatest();
       } catch (error) {
         if (current !== generation) return;
-        if (fromMaterials && sheet.dataset.view === "materials") sheet.close();
+        if (ownsOpenSheet(materialsHeading)) overlay.close();
         if (status) status.textContent = error.message;
         else announce(error.message);
         if (error.status === 409) void reload();
@@ -1453,6 +2114,41 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         inFlight.delete(actionKey);
         submit.disabled = false;
       }
+    }
+    if (directOptions?.presetReceiptId) {
+      return sendAction(undefined, trigger, undefined, directOptions.presetReceiptId);
+    }
+    if (directOptions?.presetNote !== undefined) {
+      return sendAction(directOptions.presetNote, trigger);
+    }
+    if (item.id === "receipt" && state.singleCase) {
+      const receipt = state.singleCase.settlement;
+      if (!receipt) return announce("正在等待合成结算回执");
+      const entry = el("form", "sheet-content entry-form");
+      const detail = el("dl", "metrics settlement-details");
+      for (const [label, value] of [
+        ["回执编号", receipt.receiptId], ["案号", receipt.caseId], ["付款流水", receipt.payoutId],
+        ["账单版本", receipt.billVersion], ["收款方", receipt.recipientId], ["到账金额", fmtMoney(receipt.amount)],
+      ]) {
+        detail.append(el("dt", "muted", label), el("dd", "", value));
+      }
+      const select = el("input");
+      select.type = "checkbox";
+      select.required = true;
+      const option = el("label", "choice-option");
+      option.append(select, " 1. 选择这份合成回执");
+      const submit = el("button", "btn btn--primary block", "核验并登记");
+      submit.disabled = true;
+      select.addEventListener("change", () => { submit.disabled = !select.checked; });
+      const status = el("p", "muted");
+      status.setAttribute("role", "status");
+      entry.append(el("p", "muted", "来源 · 合成结算模拟器"), detail, option, status, submit);
+      entry.onsubmit = event => {
+        event.preventDefault();
+        if (select.checked) void sendAction(undefined, submit, status, receipt.receiptId);
+      };
+      openSheet("核对合成到账回执", entry);
+      return;
     }
     if (!item.note) return sendAction(undefined, trigger);
     const entry = el("form", "sheet-content entry-form");
@@ -1473,6 +2169,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     openSheet(item.label, entry);
   }
 
+  input.addEventListener("input", () => {
+    refreshMessageDraft();
+    if (role === "adjuster" && mentionPalette) {
+      mentionPalette.hidden = input.value !== "@";
+    }
+  });
   input.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
@@ -1485,7 +2187,33 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   async function sendMessage(first) {
     const text = input.value.trim();
-    if (!text || send.disabled || proposalBusy) return;
+    if (!state || !text || send.disabled || proposalBusy) return;
+    const mentionMatch = role === "adjuster" && !first && !editingProposalId ? MENTION_RE.exec(text) : null;
+    if (mentionMatch) {
+      const [, agent, question] = mentionMatch;
+      sending = true;
+      hideMentionPalette();
+      refreshSendControls();
+      try {
+        const result = await api(endpoint + "/actions", {
+          method: "POST",
+          json: { action: "mentionAgent", agent, text: question.trim() },
+        });
+        if (current !== generation) return;
+        if (!result?.ok) throw new Error(result?.error || "内部协同失败");
+        input.value = "";
+        refreshMessageDraft();
+        await reload();
+        announce(`已仅内部协同 @${agent}`);
+        showLatest();
+      } catch (error) {
+        if (current === generation) announce(error.message || "内部协同失败");
+      } finally {
+        sending = false;
+        if (current === generation && state) refreshSendControls();
+      }
+      return;
+    }
     if (first && !talkRequest?.first && !state.actions.some(action => action.id === "humanReply")) {
       announce("当前已无待记录的首次有效回应");
       return;
@@ -1496,25 +2224,37 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       await reload();
       return;
     }
-    if (inDesk && talkRequest && talkRequest.text !== text) {
+    if (talkRequest && talkRequest.text !== text) {
       announce("请恢复上次未确认的草稿，并按原方式重试");
       return;
     }
-    if (talkRequest?.text !== text) talkRequest = { requestId: crypto.randomUUID(), text, first, choice: quickChoice?.choice };
-    if (inDesk || state.v5Enabled) {
-      recentSend = null;
-      sendStatus.hidden = false;
-      sendStatus.textContent = "正在等待消息回执…";
-      delete sendStatus.dataset.messageId;
+    if (talkRequest?.text !== text) talkRequest = {
+      requestId: crypto.randomUUID(), text, first, choice: messageChoice(text),
+      recoverable: !first && !editingProposalId,
+    };
+    recentSend = null;
+    sendStatus.hidden = false;
+    sendStatus.textContent = "正在等待消息回执…";
+    delete sendStatus.dataset.messageId;
+    const active = document.activeElement;
+    if (ownsOpenSheet(form) && (active === send || active?.hasAttribute("data-first-message-send"))) {
+      sheet.querySelector(".claim-overlay-controls button:last-child")?.focus({ preventScroll: true });
     }
-    sending = send.disabled = true;
-    input.readOnly = inDesk;
+    sending = true;
+    refreshSendControls();
+    input.readOnly = true;
     renderSuggestions();
+    const pending = talkRequest;
+    const definitelyRejected = error => error.status >= 400 && error.status < 500 &&
+      (!pending.recoverable || ![408, 425, 429].includes(error.status));
     const request = ++sequence;
+    let saved = false;
     try {
-      const { requestId, choice } = talkRequest;
+      if (pending.recoverable && draft) saved = await draft.save(pending);
+      if (current !== generation) return;
+      const { requestId } = pending;
       let messageId;
-      if (role === "adjuster" && editingProposalId && !talkRequest.first) {
+      if (role === "adjuster" && editingProposalId && !pending.first) {
         const pid = editingProposalId;
         const result = await submitProposal(pid, { action: "edit_send", editedBody: text, requestId });
         messageId = result?.sentMessageId;
@@ -1523,13 +2263,13 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         if (result?.snapshot) render(result.snapshot, request);
         else await reload();
       } else {
-        const action = talkRequest.first ? "actions" : "talk";
-        const payload = talkRequest.first ? { action: "humanReply", requestId, note: text } : { text, requestId };
+        const action = pending.first ? "actions" : "talk";
+        const payload = pending.first ? { action: "humanReply", requestId, note: text } : { text, requestId };
         let snapshot;
         try {
           snapshot = await mutate(action, payload);
         } catch (error) {
-          if ((!inDesk && !state.v5Enabled) || (error.status && error.status < 500)) throw error;
+          if (definitelyRejected(error)) throw error;
           snapshot = await api(endpoint + "?peek=1").catch(() => null);
           if (!snapshot?.messages?.some(message => message.clientTxnId === requestId && message.senderRole === role)) throw error;
           render(snapshot, ++sequence);
@@ -1537,32 +2277,29 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         messageId = snapshot.messages?.find(message => message.clientTxnId === requestId && message.senderRole === role)?.id;
       }
       if (current !== generation) return;
-      if (inDesk || state.v5Enabled) {
-        if (!messageId) throw new Error("发送结果待核对，请按原草稿重试");
-        recentSend = { choice, id: messageId };
-        sendStatus.textContent = "✅ 已发送";
-        sendStatus.dataset.messageId = messageId;
-      }
-      quickChoice = null;
-      if (input.value.trim() === text) input.value = "";
-      talkRequest = undefined;
+      if (!messageId) throw new Error("发送结果待核对，请按原草稿重试");
+      confirmMessage(pending, messageId);
       showLatest();
     } catch (error) {
       if (current !== generation) return;
       announce(error.message);
-      if (inDesk || state.v5Enabled) {
-        sendStatus.textContent = error.status >= 400 && error.status < 500 ? "发送未完成" : "发送结果待核对，请保留草稿";
-        delete sendStatus.dataset.messageId;
+      sendStatus.textContent = definitelyRejected(error) ? "发送未完成" : "发送结果待核对，请保留草稿";
+      if (pending.recoverable && !saved && !definitelyRejected(error)) {
+        sendStatus.textContent += "（当前浏览器未保存，请留在本页）";
       }
+      delete sendStatus.dataset.messageId;
       if (error.status === 404 || error.status === 409) archiveProposalDraft();
-      if (error.status >= 400 && error.status < 500) talkRequest = undefined;
+      if (definitelyRejected(error)) {
+        talkRequest = undefined;
+        if (pending.recoverable) draft?.clear();
+      }
       if (error.status === 409) await reload();
     } finally {
       sending = false;
-      input.readOnly = false;
+      input.readOnly = Boolean(talkRequest?.recoverable);
       if (current === generation && state) {
         renderSuggestions();
-        send.disabled = proposalBusy || (role === "adjuster" && state.handover && !state.assigned);
+        refreshSendControls();
       }
     }
   }
@@ -1574,9 +2311,25 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
   }
+  const restored = await draft?.load();
+  if (current !== generation) return;
+  if (restored?.recoverable) {
+    talkRequest = restored;
+    input.value = restored.text;
+    input.readOnly = true;
+    sendStatus.hidden = false;
+    sendStatus.textContent = "发送结果待核对，请保留草稿";
+  }
   await reload();
   if (current !== generation) return;
   if (state && role === "adjuster" && initialView === "orders") showOrders();
+  else if (!inDesk && adjusterApi) {
+    rememberWorkbenchView = () => {
+      if (workbenchIsOpen()) store.setItem(workbenchKey, "1");
+      else store.removeItem(workbenchKey);
+    };
+    if (state?.joined && store.getItem(workbenchKey) === "1") showWorkbench(showGroupInfo());
+  }
   workbenchTimer = setInterval(() => {
     for (const elapsed of document.querySelectorAll("[data-timing-start]")) {
       elapsed.textContent = duration(Date.now() - Number(elapsed.dataset.timingStart));
@@ -1604,6 +2357,7 @@ async function start() {
       open: (r, session, leave) => group(r.roomId, r.role, null, session, leave),
       close: () => { stop(); phone.replaceChildren(); },
       openSheet,
+      renderLedger: extras => renderQualityLedger(extras),
     });
     return;
   }
@@ -1629,6 +2383,7 @@ async function start() {
 }
 
 window.addEventListener("pagehide", () => {
+  rememberWorkbenchView?.();
   channel?.close();
   clearInterval(workbenchTimer);
 });

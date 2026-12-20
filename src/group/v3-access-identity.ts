@@ -1,5 +1,6 @@
 import http from "node:http";
 import { isAbsolute } from "node:path";
+import { createHmac } from "node:crypto";
 
 export interface PlatformSession { socketPath: string; path: string; cookie: string }
 
@@ -17,9 +18,20 @@ interface SessionIdentity {
   branchScope?: { defaultBranch?: unknown };
 }
 
-function platformIdentity(config: PlatformSession, cookies?: string): Promise<SessionIdentity | null> {
-  const session = cookies?.split(";").map((value) => value.trim())
+function sessionCookie(config: PlatformSession, cookies?: string) {
+  return cookies?.split(";").map((value) => value.trim())
     .find((value) => value.startsWith(config.cookie + "="));
+}
+
+// 仅从已核准的登录会话派生用途独立的草稿密钥。它不能用作平台或案件凭据。
+export function messageDraftKey(config: PlatformSession, cookies: string | undefined, actor: string, roomId: string, role: string) {
+  const session = sessionCookie(config, cookies);
+  return session && createHmac("sha256", session)
+    .update(JSON.stringify(["claimagent-message-draft-v1", actor, roomId, role])).digest("hex");
+}
+
+function platformIdentity(config: PlatformSession, cookies?: string): Promise<SessionIdentity | null> {
+  const session = sessionCookie(config, cookies);
   if (!session || session.length === config.cookie.length + 1) return Promise.resolve(null);
 
   return new Promise((resolve, reject) => {
@@ -32,7 +44,11 @@ function platformIdentity(config: PlatformSession, cookies?: string): Promise<Se
       if (response.statusCode !== 200) {
         response.resume();
         if (response.statusCode === 401 || response.statusCode === 403) resolve(null);
-        else reject(new Error("平台会话服务不可用"));
+        else if (response.statusCode === 404 && config.path === "/api/auth/claim-demo/identity") {
+          const err = new Error("当前账号未分配本批次演练席位") as Error & { code?: string };
+          err.code = "SEAT_ENDPOINT_NOT_FOUND";
+          reject(err);
+        } else reject(new Error("平台会话服务不可用"));
         return;
       }
       let body = "";

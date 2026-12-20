@@ -16,7 +16,7 @@ import type {
   ReadonlyCaseState,
   RepairShopCandidate,
 } from "../../core/ports";
-import { applyJourneyAction, getJourney, journeySnapshot, registerAdapterPromise } from "../../group/journey";
+import { applyJourneyAction, getJourney, journeySnapshot, registerAdapterPromise, singleCaseReferralPolicy } from "../../group/journey";
 import { lookup } from "../../group/knowledge";
 import { v3Packs } from "../../group/v3-packs";
 import { filterOutbound } from "../../group/outbound-filter";
@@ -29,6 +29,7 @@ import {
   inGroupTransaction,
 } from "../../group/store";
 import { resolveIdentity, type PlatformSession } from "../../group/v3-access-identity";
+import { singleCaseVehicleModel } from "../../group/v4-single-case";
 
 const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
 
@@ -185,6 +186,7 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
         ),
         payoutReceiptConfirmed: Boolean(journey?.events.some((e) => e.key === "receipt")),
         v5: journey?.stopAfterIntakeConfirmation !== undefined,
+        singleCaseReferral: singleCaseReferralPolicy(roomId),
         closed: Boolean(journey?.events.some(event => event.key === "closed")),
         pendingWorkOrders: (jSnap?.workOrders ?? [])
           .filter((item) => item.status === "active" || item.status === "waiting")
@@ -216,7 +218,8 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
     listPartnerRepairShops(roomId): RepairShopCandidate[] {
       const journey = getJourney(roomId);
       if (journey?.stopAfterIntakeConfirmation === undefined) return [...DEMO_PARTNER_SHOPS];
-      const model = journey.packId ? v3Packs[journey.packId]?.v5?.packFacts.vehicleModel : undefined;
+      const model = journey.singleCaseRehearsal ? singleCaseVehicleModel
+        : journey.packId ? v3Packs[journey.packId]?.v5?.packFacts.vehicleModel : undefined;
       return model ? DEMO_PARTNER_SHOPS.filter(shop => shop.brands.some(brand => model.includes(brand))) : [];
     },
 

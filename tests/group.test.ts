@@ -5,6 +5,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { attachGroupRealtime } from "../src/group/realtime";
 import http from "node:http";
+import { hasRepairChoiceNotice } from "../src/core/outbound-filter";
+import { validateProposalOutbound } from "../src/core/proposal-engine";
 import { filterOutbound } from "../src/group/outbound-filter";
 import { knowledgeCard } from "../src/group/knowledge";
 
@@ -83,6 +85,35 @@ describe("对客出站边界过滤器（filterOutbound）", () => {
     );
     expect(res.allowed).toBe(false);
     expect(res.ruleId).toBe("OB_INTERNAL_CARD");
+  });
+
+  it("推修须明确告知选择权和赔付保障，拒绝直接否定其中任一项", () => {
+    const recommendation = "您好，建议您前往邻近的合成钣喷中心。";
+    const context = { assessmentApproved: true, receiptReceived: false, category: "repair_referral" as const, enforceV5Referral: true };
+    const allowed = [
+      "您完全可以自主选择维修机构。\n无论是否选择合作厂，均不影响您的正常理赔赔付。",
+      "不影响正常理赔赔付。您如果不想去合作厂，仍可自行选择。",
+    ];
+    const rejected = [
+      "您不能自主选择维修机构。不影响正常理赔赔付。",
+      "您可自主选择维修机构，但这并非不影响正常理赔赔付。",
+      "您不 可自择维修机构，不影响赔付。",
+      "您可以自由选择，不影响赔付。您不得自行选择维修机构。",
+      "您可自主选择维修机构。",
+      "不影响正常理赔赔付。",
+    ];
+    for (const notice of allowed) {
+      const body = recommendation + notice;
+      expect(hasRepairChoiceNotice(body), notice).toBe(true);
+      expect(validateProposalOutbound(body, context).allowed, notice).toBe(true);
+    }
+    for (const notice of rejected) {
+      const body = recommendation + notice;
+      expect(hasRepairChoiceNotice(body), notice).toBe(false);
+      expect(validateProposalOutbound(body, context).ruleIds, notice).toContain("OB_REPAIR_CHOICE_NOTICE_REQUIRED");
+    }
+    expect(validateProposalOutbound("您好，目前不需要补交资料，我来核对查勘安排。",
+      { ...context, category: "progress" }).allowed).toBe(true);
   });
 });
 
@@ -440,5 +471,71 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
     expect(revokeRes.status).toBe(200);
     const cusAfterRevoke = await req(`api/rooms/${roomId}/snapshot`, { token: cusToken });
     expect(cusAfterRevoke.status).toBe(401);
+  });
+
+  it("主群聊消息入口复用统一接管语义：屏蔽否定与假设误接管，识别割伤与监管投诉", async () => {
+    const createRoom = async () => {
+      const createRes = await req("api/rooms", { method: "POST", json: { scenarioKey: "C-DAY-001" } });
+      expect(createRes.status).toBe(201);
+      const created = (await createRes.json()) as {
+        room: { id: string };
+        customer: { joinCode: string };
+      };
+      const joinRes = await req("api/join", { method: "POST", json: { joinCode: created.customer.joinCode } });
+      const joined = (await joinRes.json()) as { token: string };
+      return { roomId: created.room.id, cusToken: joined.token };
+    };
+
+    const first = await createRoom();
+    for (const safeMsg of [
+      "我不是要投诉，只想查一下案件进度",
+      "不用转人工，材料还差什么？",
+      "如果撞到人怎么办，能告诉我理赔流程吗？",
+      "请问12378电话是多少？",
+      "现在不用向监管部门投诉。",
+      "请问如何向监管部门投诉？",
+    ]) {
+      await req(`api/rooms/${first.roomId}/messages`, {
+        method: "POST",
+        token: first.cusToken,
+        json: { body: safeMsg },
+      });
+      const snap = (await (await req(`api/rooms/${first.roomId}/snapshot`, { token: first.cusToken })).json()) as {
+        agentMode: string;
+      };
+      expect(snap.agentMode, safeMsg).toBe("active");
+    }
+
+    await req(`api/rooms/${first.roomId}/messages`, {
+      method: "POST",
+      token: first.cusToken,
+      json: { body: "后排乘客手被碎玻璃割伤了" },
+    });
+    const afterCut = (await (await req(`api/rooms/${first.roomId}/snapshot`, { token: first.cusToken })).json()) as {
+      agentMode: string;
+    };
+    expect(afterCut.agentMode).toBe("human_takeover");
+
+    const second = await createRoom();
+    await req(`api/rooms/${second.roomId}/messages`, {
+      method: "POST",
+      token: second.cusToken,
+      json: { body: "我要打12378反映你们拖延" },
+    });
+    const afterComplaint = (await (await req(`api/rooms/${second.roomId}/snapshot`, { token: second.cusToken })).json()) as {
+      agentMode: string;
+    };
+    expect(afterComplaint.agentMode).toBe("human_takeover");
+
+    const third = await createRoom();
+    await req(`api/rooms/${third.roomId}/messages`, {
+      method: "POST",
+      token: third.cusToken,
+      json: { body: "我现在正式向监管部门投诉你们拖延处理这起事故。" },
+    });
+    const afterDirectComplaint = (await (await req(`api/rooms/${third.roomId}/snapshot`, { token: third.cusToken })).json()) as {
+      agentMode: string;
+    };
+    expect(afterDirectComplaint.agentMode).toBe("human_takeover");
   });
 });

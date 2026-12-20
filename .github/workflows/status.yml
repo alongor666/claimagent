@@ -31,9 +31,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPO: ${{ github.repository }}
         run: node scripts/update-status.mjs
+      - name: Generate lifecycle snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: node scripts/update-lifecycle.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: main-status
-          path: web/status/status.json
+          path: |
+            web/status/status.json
+            web/status/lifecycle-data.json
           if-no-files-found: error
           retention-days: 7
