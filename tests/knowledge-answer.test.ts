@@ -1,6 +1,9 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { lookup } from "../src/group/knowledge";
-import { generateAnswer, finishAnswer, prepareAnswer } from "../src/group/knowledge-answer";
+import { generateAnswer, finishAnswer, prepareAnswer, v5KnowledgeEvidence } from "../src/group/knowledge-answer";
 
 vi.hoisted(() => { process.env.DB_PATH = ":memory:"; });
 // 旧版测试加载器尚未登记 node:sqlite，仍使用 Node 的真实内存数据库。
@@ -241,5 +244,64 @@ describe("实时演练的异步问答（合成）", () => {
   it("关停配置不调用外网", () => {
     vi.stubEnv("CLAIM_KNOWLEDGE_KEY_FILE", "");
     expect(prepareAnswer("room", "ref", question, evidence)).toBeUndefined();
+  });
+  it("支持口语材料问法、受损部位前缀拍照及非生产五主题示范直答放行", () => {
+    vi.stubEnv("CLAIM_KNOWLEDGE_MODEL", config.model);
+    vi.stubEnv("CLAIM_KNOWLEDGE_BASE", config.baseUrl);
+    vi.stubEnv("CLAIM_KNOWLEDGE_KEY_FILE", "synthetic-key");
+    vi.stubEnv("CLAIM_KNOWLEDGE_AUTO_TOPICS", "示例拍照|材料清单|定损与核损|争议复核|赔款支付");
+    const docsEvidence = { topic: "材料清单", terms: ["材料"], ref: "H-docs",
+      summary: "合成材料说明。", approvedReply: "请准备合成材料清单。" };
+    const lossEvidence = { topic: "定损与核损", terms: ["定损单"], ref: "H-loss",
+      summary: "合成定损流程说明。", approvedReply: "定损单由顾问核对。" };
+    const disputeEvidence = { topic: "争议复核", terms: ["复核"], ref: "H-dispute",
+      summary: "合成争议复核说明。", approvedReply: "可在群内提出复核申请。" };
+    const payEvidence = { topic: "赔款支付", terms: ["赔款"], ref: "H-pay",
+      summary: "合成赔款支付说明。", approvedReply: "请核对合成收款账户信息。" };
+
+    expect(prepareAnswer("room", "ref", "尾灯被撞了，照片怎么拍？", evidence)?.automatic).toBe(true);
+    expect(prepareAnswer("room", "ref", "理赔需要准备什么材料？", docsEvidence)?.automatic).toBe(true);
+    expect(prepareAnswer("room", "ref", "要交哪些材料，能免审核吗？", docsEvidence)?.automatic).toBe(false);
+    expect(prepareAnswer("room", "ref", "定损单和核损流程是什么？", lossEvidence)?.automatic).toBe(false);
+
+    vi.stubEnv("CLAIM_KNOWLEDGE_DEMO_TOPICS_OPEN", "1");
+    expect(prepareAnswer("room", "ref", "定损单和核损流程是什么？", lossEvidence)?.automatic).toBe(true);
+    expect(prepareAnswer("room", "ref", "对维修和更换方案有争议怎么复核？", disputeEvidence)?.automatic).toBe(true);
+    expect(prepareAnswer("room", "ref", "赔款支付和收款怎么办理？", payEvidence)?.automatic).toBe(true);
+    for (const risky of ["4S 店喷漆能按原厂件全额报销吗？", "能赔多少钱，多久到账？", "对方全责怎么办？", "要交哪些材料，能免审核吗？"]) {
+      expect(prepareAnswer("room", "ref", risky, payEvidence)?.automatic).toBe(false);
+    }
+
+    vi.stubEnv("CLAIM_ENV", "prod");
+    expect(prepareAnswer("room", "ref", "定损单和核损流程是什么？", lossEvidence)?.automatic).toBe(false);
+    vi.stubEnv("CLAIM_ENV", "demo");
+
+    const scratch = mkdtempSync(joinPath(tmpdir(), "claim-kb-demo-"));
+    const prevCwd = process.cwd();
+    try {
+      mkdirSync(joinPath(scratch, "data"), { recursive: true });
+      writeFileSync(joinPath(scratch, "data/knowledge.local.json"), JSON.stringify({
+        version: "demo-test-1",
+        topics: [
+          { title: "材料清单", terms: ["材料"], refs: [{ kind: "handbook", ref: "H-1", summary: "合成材料说明。", approvedReply: "请准备合成材料清单。" }] },
+          { title: "定损与核损", terms: ["定损单"], refs: [{ kind: "handbook", ref: "H-2", summary: "合成定损流程说明。", approvedReply: "定损单由顾问核对。" }] },
+          { title: "争议复核", terms: ["复核"], refs: [{ kind: "handbook", ref: "H-3", summary: "合成争议复核说明。", approvedReply: "可在群内提出复核申请。" }] },
+          { title: "赔款支付", terms: ["赔款"], refs: [{ kind: "handbook", ref: "H-4", summary: "合成赔款支付说明。", approvedReply: "请核对合成收款账户信息。" }] },
+        ],
+      }));
+      process.chdir(scratch);
+      expect(v5KnowledgeEvidence("理赔需要准备什么材料？").reason).toBeNull();
+      expect(v5KnowledgeEvidence("定损单和核损流程是什么？").reason).toBeNull();
+      expect(v5KnowledgeEvidence("对维修和更换方案有争议怎么复核？").reason).toBeNull();
+      expect(v5KnowledgeEvidence("赔款支付和收款怎么办理？").reason).toBeNull();
+      expect(v5KnowledgeEvidence("4S 店喷漆能按原厂件全额报销吗？").reason).toBe("policy_restricted");
+      expect(v5KnowledgeEvidence("能赔多少钱，多久到账？").reason).toBe("policy_restricted");
+      expect(v5KnowledgeEvidence("对方全责怎么办？").reason).toBe("policy_restricted");
+      vi.stubEnv("CLAIM_ENV", "prod");
+      expect(v5KnowledgeEvidence("定损单和核损流程是什么？").reason).toBe("policy_restricted");
+    } finally {
+      process.chdir(prevCwd);
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });
