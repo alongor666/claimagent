@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Request, Response } from "express";
 import { getDb } from "../store";
 import { inGroupTransaction } from "./store";
-import { resolveCaseIdentity, resolveIdentity, type PlatformSession } from "./v3-access-identity";
+import { resolveCaseIdentity, resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { readPrivateV3Config } from "./v3-improvement-access";
 import { enforceScriptPolicy, readScriptPolicy, scriptAnnouncement, scriptHash } from "./v3-script-policy";
 import { changeScript, demoChangeScript, demoScriptWorklist, scriptWorklist } from "./v3-scripts";
@@ -10,16 +10,23 @@ import { changeScript, demoChangeScript, demoScriptWorklist, scriptWorklist } fr
 export const isDemoDirectScriptMode = () =>
   process.env.CLAIM_ENV !== "prod" && process.env.CLAIM_V3_SCRIPT_DEMO_DIRECT === "1" && !process.env.CLAIM_V3_SCRIPT_CONFIG;
 
-function isConfiguredManager(batch: string, actor: string): boolean {
+function readManagerConfig(batch: string): { session?: PlatformSession; managerHashes: string[] } | null {
   const bytes = readPrivateV3Config(process.env.CLAIM_V3_MANAGER_CONFIG);
-  if (!bytes) return false;
+  if (!bytes) return null;
   try {
-    const config = JSON.parse(bytes.toString("utf8")) as { batch?: unknown; managerHashes?: unknown };
-    return config.batch === batch && Array.isArray(config.managerHashes) && config.managerHashes.includes(actor);
+    const config = JSON.parse(bytes.toString("utf8")) as { batch?: unknown; managerHashes?: unknown; session?: Partial<PlatformSession> };
+    if (config.batch !== batch) return null;
+    return {
+      session: validPlatformSession(config.session) ? config.session : undefined,
+      managerHashes: Array.isArray(config.managerHashes) ? config.managerHashes : [],
+    };
   } catch {
-    return false;
+    return null;
   }
 }
+
+const sameSession = (a: PlatformSession, b: PlatformSession) =>
+  a.socketPath === b.socketPath && a.path === b.path && a.cookie === b.cookie;
 
 // 演练席位只返回同案导航。提报、审核及建议仍须在工作台核验普通平台会话。
 export function advisorScriptDesk(roomId: string, seat: string, batch: string | undefined) {
@@ -63,15 +70,24 @@ export async function scriptQuality(req: Request, res: Response, batch: string |
       (req.get("sec-fetch-site") && req.get("sec-fetch-site") !== "same-origin"))) return void unavailable();
 
   if (isDemoDirectScriptMode()) {
-    if (!session) return void unavailable();
+    const managerConfig = readManagerConfig(batch);
+    const primarySession = managerConfig?.session ?? session;
+    if (!primarySession) return void unavailable();
     try {
-      const username = await resolveIdentity(session, req.headers.cookie);
+      let username = await resolveIdentity(primarySession, req.headers.cookie);
+      if (!username && session && !sameSession(primarySession, session)) {
+        try {
+          username = await resolveIdentity(session, req.headers.cookie);
+        } catch {
+          username = null;
+        }
+      }
       if (!username) return void res.status(401).json({ error: "请使用可核验的普通平台会话" });
       const actor = createHash("sha256").update(username).digest("hex");
       const operation = inGroupTransaction(() => {
         const now = Date.now();
         const db = getDb();
-        const rooms = (isConfiguredManager(batch, actor)
+        const rooms = (managerConfig?.managerHashes.includes(actor)
           ? db.prepare("SELECT room_id, pack_id FROM group_v3_rooms WHERE batch=? AND active=1 ORDER BY pack_id").all(batch)
           : db.prepare(`SELECT v.room_id, v.pack_id FROM group_v3_rooms v
               WHERE v.batch=? AND v.active=1 AND (v.adjuster=?
