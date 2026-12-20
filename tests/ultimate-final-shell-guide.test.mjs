@@ -273,8 +273,8 @@ describe("ultimate-rail · 路径解析、暗场持久化、幂等挂载与零 C
     expect(railJs).not.toMatch(/\bfetch\s*\(/);
     expect(railJs).not.toMatch(/\.style\./);
     expect(railJs).not.toContain('style="');
-    expect(railCss).toContain("@view-transition");
-    expect(railCss).toContain("navigation: auto;");
+    expect(railCss).not.toContain("@view-transition");
+    expect(railCss).toContain("transition:");
     expect(railCss).toContain("top: 3px;");
     expect(railCss).toContain("height: 24px;");
     expect(railCss).toContain("padding-top: 34px;");

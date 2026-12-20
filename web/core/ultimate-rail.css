@@ -1,8 +1,4 @@
-/* 终极版统一 24px 悬浮总控轨（ADR 0036 扩展 · 零遮挡、跨端平滑过渡、暗场同步） */
-@view-transition {
-  navigation: auto;
-}
-
+/* 终极版统一 24px 悬浮总控轨（ADR 0036 扩展 · 零遮挡、跨端统一导航、暗场同步） */
 .ultimate-rail {
   position: fixed;
   top: 3px;
@@ -184,9 +180,6 @@ body.theme-dark.has-ultimate-rail:not(.claim-stage-page)::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  @view-transition {
-    navigation: none;
-  }
   .ultimate-rail__link,
   .ultimate-rail__btn {
     transition: none;
