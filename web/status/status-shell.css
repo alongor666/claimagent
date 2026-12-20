@@ -200,3 +200,44 @@ a[aria-disabled="true"] {
   font-size: 12.5px;
   display: block;
 }
+
+/* 投影暗场皮肤 */
+.theme-dark {
+  color-scheme: dark;
+  --bg: #0E1014;
+  --surface: #171A21;
+  --surface-subtle: #222630;
+  --surface-hover: #1E222B;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --ink: #F5F5F7;
+  --ink-soft: #E5E5EA;
+  --text: #D1D1D6;
+  --muted: #A1A1A6;
+  --faint: #8E8E93;
+  --accent: #3B9EFF;
+  --ok: #30B97F;
+  --ok-dot: #30B97F;
+  --ok-text: #8BE0B5;
+  --ok-bg: rgba(48, 185, 127, 0.16);
+  --ok-border: rgba(48, 185, 127, 0.34);
+  --warn-dot: #FFB340;
+  --warn-text: #FFD180;
+  --warn-bg: rgba(255, 179, 64, 0.14);
+  --warn-border: rgba(255, 179, 64, 0.34);
+  --bad-dot: #FF6961;
+  --bad-text: #FFABA6;
+  --bad-bg: rgba(255, 105, 97, 0.16);
+  --bad-border: rgba(255, 105, 97, 0.34);
+  --shadow-xs: 0 1px 4px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.42);
+}
+.theme-dark .topbar,
+.theme-dark .footbar {
+  background: rgba(23, 26, 33, 0.9);
+  border-color: var(--border);
+}
+.theme-dark .brand-mark {
+  background: #F5F5F7;
+  color: #111318;
+}

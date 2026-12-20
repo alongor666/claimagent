@@ -1,0 +1,256 @@
+// 终极版统一 24px 悬浮总控轨（零 fetch、幂等挂载、双挂载与 file:// 离线路径自适应、暗场持久化）
+
+export const THEME_STORAGE_KEY = "claimagent-theme";
+
+export function inferUltimateView(pathname = "", explicitView = "") {
+  const cleanExplicit = String(explicitView ?? "").trim().toLowerCase();
+  if (["stage", "hub", "manager", "guide"].includes(cleanExplicit)) {
+    return cleanExplicit;
+  }
+  const p = String(pathname ?? "").toLowerCase();
+  if (p.includes("v4-live-stage")) return "stage";
+  if (p.includes("manager")) return "manager";
+  if (p.includes("lifecycle") || /\/status(?:\/|$)/.test(p)) return "guide";
+  return "hub";
+}
+
+export function resolveRailTargets({ pathname = "/", protocol = "https:", offlineBundle = false } = {}) {
+  const isOffline = protocol === "file:" || Boolean(offlineBundle);
+  if (isOffline) {
+    return {
+      offline: true,
+      stage: null,
+      hub: null,
+      manager: null,
+      guide: "#overview",
+      showDirector: false,
+    };
+  }
+
+  const p = String(pathname || "/");
+  // /demos/chat/ 或 /demos/chat-v4-single/ 独立群挂载：兄弟静态目录在 ../claimagent/ 下（对齐 home.js）
+  if (/^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(p)) {
+    return {
+      offline: false,
+      stage: "v4-live-stage.html",
+      hub: "./",
+      manager: "manager-workspace.html",
+      guide: "../claimagent/status/lifecycle.html",
+      showDirector: true,
+    };
+  }
+  // /demos/claimagent/chat/ 或 /demos/claimagent-v4-single/chat/ 或 /chat/
+  if (/^\/(?:demos\/claimagent(?:-v4-single)?\/)?chat(?:\/|$)/.test(p)) {
+    return {
+      offline: false,
+      stage: "v4-live-stage.html",
+      hub: "./",
+      manager: "manager-workspace.html",
+      guide: "../status/lifecycle.html",
+      showDirector: true,
+    };
+  }
+  // /demos/claimagent/status/ 或 /demos/claimagent-v4-single/status/ 或 /status/
+  if (/^\/(?:demos\/claimagent(?:-v4-single)?\/)?status(?:\/|$)/.test(p)) {
+    return {
+      offline: false,
+      stage: "../chat/v4-live-stage.html",
+      hub: "../chat/",
+      manager: "../chat/manager-workspace.html",
+      guide: "lifecycle.html",
+      showDirector: true,
+    };
+  }
+  // /demos/claimagent/nav/ 或其他单层子目录（如 workbuddy/、plan/）
+  if (/^\/(?:demos\/claimagent(?:-v4-single)?\/)?(?:nav|workbuddy|plan)(?:\/|$)/.test(p)) {
+    return {
+      offline: false,
+      stage: "../chat/v4-live-stage.html",
+      hub: "../chat/",
+      manager: "../chat/manager-workspace.html",
+      guide: "../status/lifecycle.html",
+      showDirector: true,
+    };
+  }
+  // 根路径或 /demos/claimagent/ 顶层
+  return {
+    offline: false,
+    stage: "chat/v4-live-stage.html",
+    hub: "chat/",
+    manager: "chat/manager-workspace.html",
+    guide: "status/lifecycle.html",
+    showDirector: true,
+  };
+}
+
+export function readSavedTheme(storage) {
+  try {
+    const val = storage?.getItem?.(THEME_STORAGE_KEY);
+    return val === "dark" ? "dark" : val === "light" ? "light" : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveTheme(theme, storage) {
+  try {
+    storage?.setItem?.(THEME_STORAGE_KEY, theme === "dark" ? "dark" : "light");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function applyThemeClasses(theme, doc = document) {
+  const isDark = theme === "dark";
+  doc?.documentElement?.classList?.toggle("theme-dark", isDark);
+  doc?.body?.classList?.toggle("theme-dark", isDark);
+  return isDark;
+}
+
+function getSafeStorage(win) {
+  try {
+    return win?.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function makeEl(doc, tag, className, text) {
+  const node = doc.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+export function mountUltimateRail(options = {}) {
+  const doc = options.document ?? (typeof document !== "undefined" ? document : null);
+  const win = options.window ?? (typeof window !== "undefined" ? window : null);
+  if (!doc?.body || !win?.location) return null;
+
+  const existing = doc.querySelector(".ultimate-rail");
+  if (existing) return existing;
+
+  const storage = options.storage !== undefined ? options.storage : getSafeStorage(win);
+  const saved = readSavedTheme(storage);
+  if (saved) {
+    applyThemeClasses(saved, doc);
+  } else if (doc.documentElement.classList.contains("theme-dark")) {
+    applyThemeClasses("dark", doc);
+  }
+
+  const view = inferUltimateView(win.location.pathname, doc.body.dataset?.ultimateView);
+  const offlineBundle = doc.documentElement?.dataset?.offlineBundle === "true";
+  const targets = resolveRailTargets({
+    pathname: win.location.pathname,
+    protocol: win.location.protocol,
+    offlineBundle,
+  });
+
+  const rail = makeEl(doc, "header", "ultimate-rail");
+  rail.setAttribute("aria-label", "终极版快捷总控");
+  rail.dataset.ultimateRail = "";
+  rail.dataset.activeView = view;
+
+  const nav = makeEl(doc, "nav", "ultimate-rail__nav");
+  nav.setAttribute("aria-label", "核心视图切换");
+
+  const items = [
+    { id: "stage", label: "三端同屏", href: targets.stage },
+    { id: "hub", label: "演练中心", href: targets.hub },
+    { id: "manager", label: "管理总控", href: targets.manager },
+    { id: "guide", label: "30 秒导览", href: targets.guide },
+  ];
+
+  for (const item of items) {
+    if (!item.href) continue;
+    const link = makeEl(doc, "a", "ultimate-rail__link", item.label);
+    link.href = item.href;
+    link.dataset.railView = item.id;
+    if (item.id === view) {
+      link.classList.add("is-active");
+      link.setAttribute("aria-current", "page");
+    }
+    nav.append(link);
+  }
+
+  rail.append(nav);
+
+  const sep = makeEl(doc, "span", "ultimate-rail__sep");
+  sep.setAttribute("aria-hidden", "true");
+  rail.append(sep);
+
+  const themeBtn = makeEl(doc, "button", "ultimate-rail__btn", "投影暗场");
+  themeBtn.type = "button";
+  themeBtn.dataset.railThemeToggle = "";
+  const syncThemeUi = () => {
+    const isDark = doc.documentElement.classList.contains("theme-dark");
+    doc.body.classList.toggle("theme-dark", isDark);
+    themeBtn.setAttribute("aria-pressed", String(isDark));
+  };
+  syncThemeUi();
+  themeBtn.addEventListener("click", () => {
+    const nextDark = !doc.documentElement.classList.contains("theme-dark");
+    const nextTheme = nextDark ? "dark" : "light";
+    applyThemeClasses(nextTheme, doc);
+    saveTheme(nextTheme, storage);
+    syncThemeUi();
+  });
+  rail.append(themeBtn);
+
+  if (targets.showDirector) {
+    const directorBtn = makeEl(doc, "button", "ultimate-rail__btn", "⌘K 导演台");
+    directorBtn.type = "button";
+    directorBtn.dataset.railDirectorBtn = "";
+    directorBtn.addEventListener("click", () => {
+      const hasDirector = Boolean(doc.querySelector("[data-director-trigger], dialog.director-console"));
+      if (hasDirector) {
+        const KeyEvent = win.KeyboardEvent ?? (typeof KeyboardEvent !== "undefined" ? KeyboardEvent : null);
+        if (KeyEvent) {
+          doc.dispatchEvent(new KeyEvent("keydown", {
+            key: "k",
+            metaKey: true,
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }));
+        }
+      } else if (targets.stage) {
+        win.location.assign(targets.stage);
+      }
+    });
+    rail.append(directorBtn);
+  }
+
+  // 与导演台内部的暗场切换保持双向同步
+  const Observer = win.MutationObserver ?? (typeof MutationObserver !== "undefined" ? MutationObserver : null);
+  if (Observer) {
+    let syncing = false;
+    const mo = new Observer(() => {
+      if (syncing) return;
+      syncing = true;
+      const isDark = doc.documentElement.classList.contains("theme-dark");
+      if (doc.body.classList.contains("theme-dark") !== isDark) {
+        doc.body.classList.toggle("theme-dark", isDark);
+      }
+      if (themeBtn.getAttribute("aria-pressed") !== String(isDark)) {
+        themeBtn.setAttribute("aria-pressed", String(isDark));
+        saveTheme(isDark ? "dark" : "light", storage);
+      }
+      syncing = false;
+    });
+    mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  doc.body.classList.add("has-ultimate-rail");
+  doc.body.prepend(rail);
+  return rail;
+}
+
+if (typeof document !== "undefined" && typeof window !== "undefined") {
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => mountUltimateRail(), { once: true });
+  } else {
+    mountUltimateRail();
+  }
+}
