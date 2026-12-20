@@ -14,7 +14,9 @@ async function withMockSessionServer(
   run: (socketPath: string) => Promise<void>,
 ) {
   const dir = mkdtempSync(join(tmpdir(), "claimagent-audit-sock-"));
-  const socketPath = join(dir, "auth.sock");
+  const socketPath = process.platform === "win32"
+    ? `\\\\.\\pipe\\claimagent-audit-${process.pid}-${Date.now()}`
+    : join(dir, "auth.sock");
   const server = http.createServer(handler);
   server.listen(socketPath);
   await once(server, "listening");
