@@ -8,17 +8,23 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const read = rel => fs.readFileSync(path.join(rootDir, rel), "utf8");
 
 describe("Stage 3 · 三端镜像决策透视、管理总控合四为一与 ⌘K 导演控制台（纯单测）", () => {
-  test("evaluateDryRunRule 精确覆盖 4999 / 5000 / 10000 阈值与 R4/R8/三级熔断", () => {
-    expect(evaluateDryRunRule({ amount: 4999 })).toMatchObject({ track: "self_service", ruleId: "R2_SELF_THRESHOLD", simulatedWatermark: false });
-    expect(evaluateDryRunRule({ amount: 5000 })).toMatchObject({ track: "onsite", ruleId: "R2_ONSITE_THRESHOLD" });
+  test("evaluateDryRunRule 精确覆盖 4999 / 5000 / 5001 / 10000 阈值与 R4/R8/R3/三级熔断（对齐 frozen 引擎）", () => {
+    expect(evaluateDryRunRule({ amount: 4999 })).toMatchObject({ track: "self_service", ruleId: "D9_SELF_SERVICE", simulatedWatermark: false });
+    expect(evaluateDryRunRule({ amount: 5000 })).toMatchObject({ track: "self_service", ruleId: "D9_SELF_SERVICE" });
+    expect(evaluateDryRunRule({ amount: 5001 })).toMatchObject({ track: "onsite", ruleId: "D9_FORCED_ONSITE" });
     expect(evaluateDryRunRule({ amount: 10000 })).toMatchObject({ track: "major", ruleId: "R5_MAJOR_CASE" });
+    expect(evaluateDryRunRule({ approved: true }).assessment).toMatchObject({ effect: "allow", ruleId: "R4_ASSESSMENT_LOCK" });
     expect(evaluateDryRunRule({ approved: false }).assessment).toMatchObject({ effect: "deny", ruleId: "R4_ASSESSMENT_LOCK" });
-    expect(evaluateDryRunRule({ photoAuthentic: false }).photo).toMatchObject({ effect: "deny", ruleId: "R8_REPHOTO_REQUIRED" });
+    expect(evaluateDryRunRule({ photoAuthentic: true }).photo).toMatchObject({ effect: "allow", ruleId: "R8_IMAGE_SOURCE" });
+    expect(evaluateDryRunRule({ photoAuthentic: false }).photo).toMatchObject({ effect: "deny", ruleId: "R8_IMAGE_SOURCE" });
+    expect(evaluateDryRunRule({ samePerson: false }).acceptance).toMatchObject({ effect: "allow", ruleId: "R3_ACCEPTANCE_SEPARATION" });
+    expect(evaluateDryRunRule({ samePerson: true }).acceptance).toMatchObject({ effect: "deny", ruleId: "R3_ACCEPTANCE_SEPARATION" });
 
-    expect(evaluateDryRunRule({ hours: 0 })).toMatchObject({ fuseLevel: "L0", simulatedWatermark: false });
+    expect(evaluateDryRunRule({ hours: 0 })).toMatchObject({ fuseLevel: "none", simulatedWatermark: false });
     expect(evaluateDryRunRule({ hours: 3 })).toMatchObject({ fuseLevel: "L1", simulatedWatermark: true });
     expect(evaluateDryRunRule({ hours: 18 })).toMatchObject({ fuseLevel: "L2", simulatedWatermark: true });
-    expect(evaluateDryRunRule({ hours: 24 })).toMatchObject({ fuseLevel: "L3", simulatedWatermark: true });
+    expect(evaluateDryRunRule({ hours: 24 })).toMatchObject({ fuseLevel: "L2", simulatedWatermark: true });
+    expect(evaluateDryRunRule({ hours: 25 })).toMatchObject({ fuseLevel: "L3", simulatedWatermark: true });
     expect(evaluateDryRunRule({ hours: 30 })).toMatchObject({ fuseLevel: "L3", hours: 30, simulatedWatermark: true });
   });
 

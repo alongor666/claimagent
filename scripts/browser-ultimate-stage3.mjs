@@ -51,15 +51,25 @@ try {
       return { inputWidth: ib.width, yDiff: Math.abs((lb.top + lb.bottom) / 2 - (ib.top + ib.bottom) / 2) };
     }),
   );
-  assert.equal(checkAlign.length, 2, "导演台应含 2 个规则勾选框");
+  assert.equal(checkAlign.length, 3, "导演台应含 3 个规则勾选框（R4/R8/R3）");
   assert.ok(checkAlign.every(c => c.inputWidth <= 24 && c.yDiff <= 8), `勾选框对齐异常: ${JSON.stringify(checkAlign)}`);
+  await consoleDialog.locator('[data-rule-amount="5000"]').click();
+  assert.ok((await consoleDialog.locator("[data-director-rule-result]").textContent()).includes("D9_SELF_SERVICE"));
+  await consoleDialog.locator('[data-rule-amount="5001"]').click();
+  assert.ok((await consoleDialog.locator("[data-director-rule-result]").textContent()).includes("D9_FORCED_ONSITE"));
   await consoleDialog.locator('[data-rule-amount="10000"]').click();
   assert.ok((await consoleDialog.locator("[data-director-rule-result]").textContent()).includes("R5_MAJOR_CASE"));
+  await consoleDialog.locator('[data-rule-toggle="r3"]').check();
+  assert.ok((await consoleDialog.locator("[data-director-rule-result]").textContent()).includes("R3_ACCEPTANCE_SEPARATION"));
   await consoleDialog.locator("[data-director-clock]").fill("24");
   await consoleDialog.locator("[data-director-clock]").dispatchEvent("input");
   const watermark = stage.locator("[data-sim-watermark]");
   await watermark.waitFor({ state: "visible" });
   assert.ok((await watermark.textContent()).includes("[模拟推进 +24h"));
+  assert.ok((await watermark.textContent()).includes("L2"));
+  await consoleDialog.locator("[data-director-clock]").fill("25");
+  await consoleDialog.locator("[data-director-clock]").dispatchEvent("input");
+  assert.ok((await watermark.textContent()).includes("[模拟推进 +25h"));
   assert.ok((await watermark.textContent()).includes("L3"));
   await consoleDialog.locator("[data-director-dark-toggle]").click();
   assert.equal(await stage.evaluate(() => document.documentElement.classList.contains("theme-dark")), true);

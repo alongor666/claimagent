@@ -1,26 +1,30 @@
 // ⌘K 导演控制台（ADR 0036）：零写库规则实验舱 + 0–30h 模拟时钟与不可隐藏水印 + 双服预探测 + 投影暗场切换。
 
 /** 纯确定性规则对照（与 src/rules/engine.ts 阈值严格一致，零写库）。 */
-export function evaluateDryRunRule({ amount = 4999, approved = true, photoAuthentic = true, hours = 0 } = {}) {
+export function evaluateDryRunRule({ amount = 4999, approved = true, photoAuthentic = true, samePerson = false, hours = 0 } = {}) {
   const numAmount = Math.max(0, Number(amount) || 0);
   const numHours = Math.max(0, Math.min(30, Number(hours) || 0));
 
   const routing = numAmount >= 10000
     ? { track: "major", trackLabel: "重案处理", ruleId: "R5_MAJOR_CASE" }
-    : numAmount >= 5000
-      ? { track: "onsite", trackLabel: "现场查勘", ruleId: "R2_ONSITE_THRESHOLD" }
-      : { track: "self_service", trackLabel: "自助查勘", ruleId: "R2_SELF_THRESHOLD" };
+    : numAmount > 5000
+      ? { track: "onsite", trackLabel: "现场查勘", ruleId: "D9_FORCED_ONSITE" }
+      : { track: "self_service", trackLabel: "自助查勘", ruleId: "D9_SELF_SERVICE" };
 
   const assessment = approved
-    ? { effect: "allow", label: "允许出单", ruleId: "R4_ASSESSMENT_PASSED" }
+    ? { effect: "allow", label: "允许出单", ruleId: "R4_ASSESSMENT_LOCK" }
     : { effect: "deny", label: "拦截出单（须核损通过）", ruleId: "R4_ASSESSMENT_LOCK" };
 
   const photo = photoAuthentic
-    ? { effect: "allow", label: "影像真实有效", ruleId: "R8_PHOTO_OK" }
-    : { effect: "deny", label: "拦截并要求重拍", ruleId: "R8_REPHOTO_REQUIRED" };
+    ? { effect: "allow", label: "影像真实有效", ruleId: "R8_IMAGE_SOURCE" }
+    : { effect: "deny", label: "拦截并要求重拍", ruleId: "R8_IMAGE_SOURCE" };
 
-  const fuseLevel = numHours >= 24 ? "L3" : numHours >= 18 ? "L2" : numHours >= 3 ? "L1" : "L0";
-  const fuseLabel = { L0: "正常时效", L1: "一级预警（3h）", L2: "二级升级（18h）", L3: "三级熔断（24h）" }[fuseLevel];
+  const acceptance = samePerson
+    ? { effect: "deny", label: "拦截（验收人不得与定损人相同）", ruleId: "R3_ACCEPTANCE_SEPARATION" }
+    : { effect: "allow", label: "回避校验通过", ruleId: "R3_ACCEPTANCE_SEPARATION" };
+
+  const fuseLevel = numHours > 24 ? "L3" : numHours >= 18 ? "L2" : numHours >= 3 ? "L1" : "none";
+  const fuseLabel = { none: "正常时效", L1: "一级预警（3h）", L2: "二级升级（18h）", L3: "三级熔断（>24h）" }[fuseLevel];
 
   return {
     amount: numAmount,
@@ -28,6 +32,7 @@ export function evaluateDryRunRule({ amount = 4999, approved = true, photoAuthen
     ...routing,
     assessment,
     photo,
+    acceptance,
     fuseLevel,
     fuseLabel,
     simulatedWatermark: numHours > 0,
@@ -41,7 +46,26 @@ function make(tag, className, text) {
   return el;
 }
 
-const WORKBUDDY_CMD = "node scripts/demo-v4-single-case.mjs --mode=auto";
+export const WORKBUDDY_CMD = "node scripts/demo-v4-single-case.mjs --target local --mode both --pace demo";
+
+function resolveProbeTargets(pathname = location.pathname) {
+  if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
+    return [
+      ["十组多案（8790）", "api/health"],
+      ["单案 26 步（8791）", "../../claimagent-v4-single/api/health"],
+    ];
+  }
+  if (/^\/demos\/chat(?:\/|$)/.test(pathname)) {
+    return [
+      ["十组多案（8790）", "/demos/chat/api/health"],
+      ["单案 26 步（8791）", "/demos/claimagent-v4-single/api/health"],
+    ];
+  }
+  return [
+    ["十组多案（8790）", "api/health"],
+    ["单案 26 步（8791）", "/demos/claimagent-v4-single/api/health"],
+  ];
+}
 
 export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer } = {}) {
   const trigger = make("button", "director-trigger", "⌘K 导演台");
@@ -64,8 +88,8 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   const ruleCard = make("section", "director-card");
   ruleCard.append(make("h3", "", "规则实验舱（Dry-run 零写库）"));
   const amountRow = make("div", "director-row");
-  let state = { amount: 4999, approved: true, photoAuthentic: true, hours: 0 };
-  const amountButtons = [4999, 5000, 10000].map(value => {
+  let state = { amount: 4999, approved: true, photoAuthentic: true, samePerson: false, hours: 0 };
+  const amountButtons = [4999, 5000, 5001, 10000].map(value => {
     const btn = make("button", "director-btn", `${value.toLocaleString("zh-CN")} 元`);
     btn.type = "button";
     btn.dataset.ruleAmount = String(value);
@@ -94,7 +118,15 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   r8Check.onchange = () => { state.photoAuthentic = r8Check.checked; refreshDryRun(); };
   const r8Label = make("label", "director-check");
   r8Label.append(r8Check, "R8 影像真实有效");
-  toggleRow.append(r4Label, r8Label);
+
+  const r3Check = make("input");
+  r3Check.type = "checkbox";
+  r3Check.checked = false;
+  r3Check.dataset.ruleToggle = "r3";
+  r3Check.onchange = () => { state.samePerson = r3Check.checked; refreshDryRun(); };
+  const r3Label = make("label", "director-check");
+  r3Label.append(r3Check, "R3 同人自验（违背回避）");
+  toggleRow.append(r4Label, r8Label, r3Label);
 
   const resultBox = make("div", "director-result");
   resultBox.dataset.directorRuleResult = "";
@@ -134,6 +166,7 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
       make("div", "", `路径：${out.trackLabel}（${out.ruleId}）`),
       make("div", "", `出单：${out.assessment.label}（${out.assessment.ruleId}）`),
       make("div", "", `影像：${out.photo.label}（${out.photo.ruleId}）`),
+      make("div", "", `回避：${out.acceptance.label}（${out.acceptance.ruleId}）`),
     );
     const badge = make("span", `director-fuse director-fuse--${out.fuseLevel}`, `${out.fuseLevel} · ${out.fuseLabel}`);
     fuseLine.replaceChildren(`模拟推进 +${out.hours} 小时 · `, badge);
@@ -153,10 +186,7 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   probeBtn.onclick = async () => {
     probeBtn.disabled = true;
     probeList.replaceChildren();
-    const targets = [
-      ["十组多案（8790）", "/demos/chat/api/health"],
-      ["单案 26 步（8791）", "/demos/claimagent-v4-single/api/health"],
-    ];
+    const targets = resolveProbeTargets();
     for (const [label, url] of targets) {
       try {
         const res = await fetch(url, { cache: "no-store", credentials: "same-origin", redirect: "manual", signal: AbortSignal.timeout(2500) });

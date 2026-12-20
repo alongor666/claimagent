@@ -119,16 +119,30 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     const carStep = el("div");
     carStep.hidden = !safetyConfirmedDraft;
     carStep.append(el("p", "muted", "第二步（车辆）：合成轿车前保险杠受损，柱体无损，可正常行驶。"));
+    const submit = el("button", "btn btn--primary", "提交合成报案");
+    submit.type = "submit";
+    submit.disabled = reporting || !safetyConfirmedDraft;
+    const quickSubmit = el("button", "btn", "一键填入示例并提交");
+    quickSubmit.type = "button";
+    quickSubmit.dataset.quickReport = "1";
+    quickSubmit.disabled = reporting;
+    quickSubmit.addEventListener("click", () => {
+      if (reporting || singleCase?.role !== "customer" || !singleCase.awaitingReport) return;
+      confirm.checked = true;
+      safetyConfirmedDraft = true;
+      carStep.hidden = false;
+      submit.disabled = false;
+      renderPrecheck();
+      form.requestSubmit();
+    });
     confirm.addEventListener("change", () => {
       safetyConfirmedDraft = confirm.checked;
       carStep.hidden = !safetyConfirmedDraft;
+      submit.disabled = reporting || !safetyConfirmedDraft;
       renderPrecheck();
     });
     const facts = el("label");
     facts.append(confirm, " 确认现场安全、无人伤、车辆可行驶且无需救援");
-    const submit = el("button", "btn btn--primary", "提交合成报案");
-    submit.type = "submit";
-    submit.disabled = reporting;
     reportCheckbox = confirm;
     reportFormEl = form;
     reportSubmit = submit;
@@ -138,6 +152,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       facts,
       carStep,
       submit,
+      quickSubmit,
     );
     form.onsubmit = async event => {
       event.preventDefault();
@@ -146,6 +161,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       const stillWaiting = () => openedAt === revision && singleCase?.role === "customer" && singleCase.awaitingReport;
       reporting = true;
       submit.disabled = true;
+      quickSubmit.disabled = true;
       renderPrecheck();
       reportRequestId ??= crypto.randomUUID();
       status.textContent = "正在提交合成报案…";
@@ -176,7 +192,8 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         }
       } finally {
         reporting = false;
-        if (reportSubmit) reportSubmit.disabled = false;
+        if (reportSubmit) reportSubmit.disabled = !safetyConfirmedDraft;
+        quickSubmit.disabled = false;
         renderPrecheck();
       }
     };
