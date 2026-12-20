@@ -99,7 +99,7 @@ export function improvementPanel(container, refresh) {
       const row = el("article", "improvement-record");
       row.append(el("h3", "", definition.label + " · " + stateLabel[record.state]),
         el("p", "", definition.action),
-        el("p", "", "问题证据 " + record.evidenceId.slice(0, 12) + " · 责任岗 理赔顾问 · 到期 " + time.format(record.dueAt)));
+        el("p", "", "问题证据 " + record.evidenceId.slice(0, 12) + " · 责任岗 专属理赔管家 · 到期 " + time.format(record.dueAt)));
       if (record.assessment) {
         row.append(el("p", "", "跟进反馈复验 · " + record.assessment.outcome),
           el("p", "", sample("基线", record.assessment.baseline)),

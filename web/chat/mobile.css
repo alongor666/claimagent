@@ -230,6 +230,7 @@ p { line-height: var(--ca-body-leading); }
 .mini-progress .filled { background: var(--ca-accent-customer, #0A8754); }
 .phone--adjuster .mini-progress .filled { background: var(--ca-accent-adjuster, #0071E3); }
 .stream { padding: 12px 13px 10px; overflow-anchor: none; background: var(--ca-bg-canvas, #F5F5F7); }
+.stream:not([hidden]) { min-height: clamp(180px, 32dvh, 280px); }
 .messages { display: grid; gap: 10px; }
 .message { display: grid; justify-items: start; }
 .message.mine { justify-items: end; }
@@ -265,7 +266,8 @@ p { line-height: var(--ca-body-leading); }
 .photo img { display: block; width: 152px; max-width: 100%; border-radius: 10px; }
 .preview-photo { display: block; max-width: 100%; margin: 0 auto; border-radius: 12px; }
 .tasks {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
   padding: 6px 12px;
   display: grid;
   gap: 5px;
@@ -274,6 +276,7 @@ p { line-height: var(--ca-body-leading); }
   background: var(--ca-bg-canvas, #F5F5F7);
   border-top: 1px solid var(--ca-line, rgba(0, 0, 0, 0.06));
 }
+.tasks:empty { display: none; }
 .stream[hidden] + .tasks { max-height: none; flex: 1; align-content: center; border-top: 0; }
 .stage-bar .btn { padding-inline: 5px; }
 @media(max-width: 380px) { .stage-bar .mini-progress { display: none; } }
@@ -344,7 +347,8 @@ p { line-height: var(--ca-body-leading); }
   border: 0;
   background: transparent;
 }
-.mention-palette__item:hover { background: var(--ca-accent-adjuster-soft, #EBF4FF); }
+.mention-palette__item:hover,
+.mention-palette__item.is-active { background: var(--ca-accent-adjuster-soft, #EBF4FF); }
 .mention-palette__item small { color: var(--muted); font-weight: var(--ca-regular); font-size: var(--ca-meta); }
 .composer-input { resize: none; min-height: 44px; }
 .send { padding-inline: 16px; min-height: 44px; }
@@ -463,6 +467,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.24); backdrop-filter: blur(4px); 
   scrollbar-gutter: stable;
   background: var(--ca-bg-canvas, #F5F5F7);
 }
+.proposal-panel[open] {
+  flex: 0 1 auto;
+  min-height: 54px;
+}
 .proposal-panel > summary {
   list-style: none;
   display: flex;
@@ -532,8 +540,40 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.24); backdrop-filter: blur(4px); 
 .v5-expired-draft p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-feedback { display: block; margin-top: 4px; }
 
+/* 提词器隐身恢复开关与动作组 */
+.v4-step-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.v4-step-restore {
+  flex: none;
+  min-height: 28px;
+  padding: 2px 9px;
+  border: 1px solid var(--ca-line-strong, rgba(0, 0, 0, 0.14));
+  border-radius: 999px;
+  background: var(--ca-bg-chip, #F2F2F7);
+  color: var(--ca-ink-secondary, #6E6E73);
+  font-size: var(--ca-meta);
+  font-weight: var(--ca-medium);
+  white-space: nowrap;
+}
+.v4-step-restore:hover { background: var(--ca-bg-subtle, #ECECF0); color: var(--ca-ink-primary, #1D1D1F); }
+
+/* 视觉隐藏但保留无障碍与自动化选择契约（覆盖 v3.css .desk .kit select 宽度与内边距） */
+.sr-only,
+.rating-field .rating-select.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
 /* 四维可点五星评价 */
-.rating-field { display: grid; gap: 4px; }
+.rating-field { position: relative; display: grid; gap: 4px; }
+.rating-field label { font-weight: var(--ca-semibold); font-size: var(--ca-compact); }
 .rating-stars { display: flex; align-items: center; gap: 2px; }
 .rating-star {
   min-width: 44px;

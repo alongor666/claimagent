@@ -6,6 +6,8 @@ const formatter = new Intl.DateTimeFormat("zh-CN", {
 const roles = { customer: "客户", adjuster: "顾问", agent: "AI 理赔管家", system: "系统" };
 const orderStatus = { completed: "已完成", pending: "待启动", active: "办理中", waiting: "等待确认" };
 const intakeMaterialLabels = { panorama: "现场全景", closeup: "清晰受损近照", driverLicense: "驾驶证", vehicleLicense: "行驶证" };
+const materialProgressStates = { confirmed: "已核验", submitted: "已提交", rephoto_needed: "待补拍", missing: "待提交" };
+const visionResultLabels = { clear: "清晰通过", glare: "存在反光需补拍", manual: "转人工复核" };
 export const evidenceViews = {
   summary: "案件总览", customer: "客户留痕", staff: "岗位留痕", full: "查看完整证据",
 };
@@ -109,6 +111,40 @@ function highestFuseLevel(workOrders = []) {
   return { level: label, score: top };
 }
 
+function materialProgressCard(data) {
+  const progress = data.mirror?.customerPane?.progress ?? data.mirror?.staffPane?.progress;
+  if (!progress) return null;
+  const rows = [
+    row(
+      "收单核验",
+      data.mirror?.intakeConfirmedAt ?? undefined,
+      progress.intakeConfirmed ? "收单已确认" : "待确认收单",
+    ),
+    ...Object.entries(intakeMaterialLabels).map(([key, label]) => {
+      const item = progress[key];
+      return row(
+        label,
+        item?.confirmedAt ?? undefined,
+        materialProgressStates[item?.status] ?? "待提交",
+      );
+    }),
+  ];
+  return card("材料与双证核验进度", rows, "");
+}
+
+function pendingProposalsCard(data) {
+  const proposals = data.mirror?.staffPane?.proposals;
+  if (!Array.isArray(proposals)) return null;
+  const rows = proposals
+    .filter(item => item && item.intentSummary)
+    .slice(0, 3)
+    .map(item => {
+      const count = Array.isArray(item.evidence) ? item.evidence.length : 0;
+      return row(item.intentSummary, item.createdAt, `依据 ${count} 条`);
+    });
+  return card("待办协同提案摘要", rows, "暂无待办协同提案");
+}
+
 function insightsCard(data, compact = true) {
   const insights = data.insights;
   if (!insights) return null;
@@ -118,7 +154,8 @@ function insightsCard(data, compact = true) {
     : "暂无样本";
   const intercepts = Array.isArray(insights.auditIntercepts) ? insights.auditIntercepts : [];
   const fuse = highestFuseLevel(data.evidence?.workOrders ?? []);
-  const highRisk = insights.qualityReview?.highRiskCount ?? 0;
+  const qualityReview = insights.qualityReview;
+  const highRisk = qualityReview?.highRiskCount ?? 0;
 
   const section = el("section", "claim-evidence-card claim-ai-insights");
   section.dataset.aiInsights = "";
@@ -143,20 +180,51 @@ function insightsCard(data, compact = true) {
       highRisk > 0 ? `质检高风险 ${highRisk} 项` : "质检无高风险",
     ));
   }
+  if (qualityReview) {
+    const checked = Number.isFinite(qualityReview.checkedMessages) ? qualityReview.checkedMessages : 0;
+    const warnCount = Number.isFinite(qualityReview.warnCount) ? qualityReview.warnCount : 0;
+    const qrHighRisk = Number.isFinite(qualityReview.highRiskCount) ? qualityReview.highRiskCount : 0;
+    lines.push(row(
+      `实时质检 · 已检 ${checked} 条`,
+      undefined,
+      `高风险 ${qrHighRisk} 项 · 提醒 ${warnCount} 项`,
+    ));
+    if (!compact && Array.isArray(qualityReview.findings) && qualityReview.findings.length) {
+      for (const finding of qualityReview.findings.slice(0, 5)) {
+        lines.push(row(
+          finding.label || finding.checkId || "质检发现",
+          undefined,
+          [finding.status, finding.suggestion].filter(Boolean).join(" · "),
+          finding.messageId,
+        ));
+      }
+    }
+  }
   if (insights.visionMeta) {
     const vm = insights.visionMeta;
-    lines.push(row(
-      `视觉预检 · ${vm.model || vm.source || "预检模型"}`,
-      undefined,
+    const resultText = vm.result
+      ? (visionResultLabels[vm.result] ? `${visionResultLabels[vm.result]}（${vm.result}）` : String(vm.result))
+      : "";
+    const sourceText = vm.source || vm.model || "预检模型";
+    const metaText = [
+      sourceText,
       Number.isFinite(vm.elapsedMs) ? `${vm.elapsedMs} ms` : (vm.status || ""),
+    ].filter(Boolean).join(" · ");
+    lines.push(row(
+      resultText ? `视觉预检 · ${resultText}` : `视觉预检 · ${sourceText}`,
+      undefined,
+      metaText,
     ));
   }
-  if (!compact && intercepts.length) {
-    for (const item of intercepts.slice(-5).reverse()) {
+  if (intercepts.length) {
+    const recentIntercepts = [...intercepts]
+      .sort((a, b) => ((b?.createdAt ?? b?.at ?? 0) - (a?.createdAt ?? a?.at ?? 0)))
+      .slice(0, compact ? 2 : 5);
+    for (const item of recentIntercepts) {
       lines.push(row(
         item.ruleId || item.reason || "出站门禁拦截",
-        item.at,
-        item.source || "规则门禁",
+        item.createdAt ?? item.at,
+        [item.category, item.effect].filter(Boolean).join(" · ") || item.source || "规则门禁",
       ));
     }
   }
@@ -178,6 +246,10 @@ export function evidenceSummary(data) {
   box.append(head);
   const insights = insightsCard(data, true);
   if (insights) box.append(insights);
+  const materialProgress = materialProgressCard(data);
+  if (materialProgress) box.append(materialProgress);
+  const pendingProposals = pendingProposalsCard(data);
+  if (pendingProposals) box.append(pendingProposals);
   const receipts = singleCaseReceipts(data);
   if (receipts) box.append(receipts);
   box.append(promisesCard(evidence.promises, asOf, 1),
