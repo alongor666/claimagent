@@ -5,85 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <title>ClaimAgent · 项目总导航</title>
+  <link rel="stylesheet" href="../status/status-shell.css">
   <style>
-    :root {
-      --bg: #F7F8FA;
-      --surface: #FFFFFF;
-      --surface-subtle: #F3F4F6;
-      --surface-hover: #F9FAFB;
-      --border: #E5E7EB;
-      --border-strong: #D1D5DB;
-      --ink: #111827;
-      --ink-soft: #1F2937;
-      --text: #374151;
-      --muted: #6B7280;
-      --faint: #9CA3AF;
-      --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
-      --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.05), 0 4px 12px rgba(17, 24, 39, 0.04);
-      --radius-md: 10px;
-      --radius-lg: 14px;
-      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-      --topbar-h: 56px;
-    }
-
-    * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font);
-      font-size: 14px;
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
-    }
-    a { color: inherit; text-decoration: none; }
-    button { font-family: inherit; cursor: pointer; }
-    button:focus-visible, a:focus-visible {
-      outline: 2px solid var(--ink);
-      outline-offset: 2px;
-    }
-
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 40;
-      min-height: var(--topbar-h);
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      border-bottom: 1px solid var(--border);
-    }
-    .topbar-inner {
-      max-width: 1260px;
-      height: var(--topbar-h);
-      margin: 0 auto;
-      padding: 0 20px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      flex: none;
-      white-space: nowrap;
-    }
-    .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: 7px;
-      background: var(--ink);
-      color: #FFFFFF;
-      display: grid;
-      place-items: center;
-    }
-    .brand strong { font-size: 14px; font-weight: 700; color: var(--ink); }
-    .brand span { font-size: 12.5px; color: var(--muted); }
+    :root { --shell-max: 1260px; }
+    .topbar { position: sticky; }
 
     .filter-nav {
       display: flex;
@@ -106,13 +31,6 @@
     .filter-tab:hover { background: var(--surface-subtle); color: var(--ink); }
     .filter-tab.active { background: var(--ink); color: #FFFFFF; }
 
-    .topbar-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex: none;
-      white-space: nowrap;
-    }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -126,8 +44,6 @@
       white-space: nowrap;
     }
     .pill.ink { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
-    .nav-link { font-size: 12px; color: var(--muted); padding: 5px 8px; border-radius: 6px; }
-    .nav-link:hover { background: var(--surface-subtle); color: var(--ink); }
 
     .shell {
       max-width: 1260px;
@@ -400,7 +316,7 @@
               <span class="pill">5 屏引导导览</span>
             </div>
             <h3>业务全貌：三个角色如何协同办案</h3>
-            <p>一句话看懂项目目标与客户、专属顾问、管理员的整体分工，再按「整体 → 局部 → 体验」逐屏推进。</p>
+            <p>一句话看懂项目目标与客户、专属理赔管家、管理员的整体分工，再按「整体 → 局部 → 体验」逐屏推进。</p>
           </div>
           <div class="feat-actions">
             <a class="btn btn-primary" href="../status/lifecycle.html#screen=overview" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=overview">从整体全貌开始 →</a>
@@ -492,7 +408,7 @@
           <div>
             <span class="pill">客户 / 顾问</span>
             <h3>我的服务群（唯一办理端）</h3>
-            <p>客户手机端与专属顾问共用办理入口，支持报案、补拍与核验。</p>
+            <p>客户手机端与专属理赔管家共用办理入口，支持报案、补拍与核验。</p>
           </div>
           <div class="entry-links">
             <a class="entry-main" href="../chat/v3.html" data-online-only="true"><span>进入办理端</span><span>→</span></a>
@@ -588,6 +504,12 @@
       document.getElementById("footer-auth").textContent = "当前为离线包预览 · 需联网登录的演练系统请访问线上地址";
       document.querySelectorAll("[data-offline-href]").forEach(a => {
         a.setAttribute("href", a.dataset.offlineHref);
+      });
+      document.querySelectorAll("[data-portal]").forEach(a => {
+        a.hidden = true;
+        a.setAttribute("aria-disabled", "true");
+        a.setAttribute("tabindex", "-1");
+        a.removeAttribute("href");
       });
       document.querySelectorAll("[data-online-only]").forEach(a => {
         a.setAttribute("aria-disabled", "true");

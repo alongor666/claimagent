@@ -162,7 +162,7 @@ async function mountLobby(initialError = "") {
   const joinPanel = el("div", "panel-box");
   joinPanel.append(
     el("h3", "", "凭 6 位加入口令进入专项群"),
-    el("p", "", "理赔岗建群后会生成限时可吊销的 6 位客户/理赔岗口令，外部体验者无需平台账号即可扫码或输口令扮演客户进群。"),
+    el("p", "", "理赔岗建群后会生成限时可吊销的 6 位客户/理赔岗口令，受邀体验者登录既有平台会话后，可扫码或凭限时口令进入对应演练群。"),
   );
   const joinForm = el("form", "join-row");
   const codeInput = el("input", "text-input");
@@ -438,7 +438,7 @@ function mountCustomerView(roomId, session) {
     const cancel = el("button", "btn btn--sm", "取消");
     cancel.type = "button";
     cancel.onclick = () => setReply(null);
-    replyBar.replaceChildren(el("span", "", `引用 ${msg.senderName}：${msg.body.slice(0, 32)}`), cancel);
+    replyBar.replaceChildren(el("span", "", `引用 ${msg.senderName}：${String(msg.body ?? "").slice(0, 32) || "[非文本消息]"}`), cancel);
     replyBar.hidden = false;
   }
 
@@ -847,7 +847,7 @@ function mountAdjusterView(roomId, session) {
     const cancel = el("button", "btn btn--sm", "取消");
     cancel.type = "button";
     cancel.onclick = () => setReply(null);
-    replyBar.replaceChildren(el("span", "", `引用 ${msg.senderName}：${msg.body.slice(0, 32)}`), cancel);
+    replyBar.replaceChildren(el("span", "", `引用 ${msg.senderName}：${String(msg.body ?? "").slice(0, 32) || "[非文本消息]"}`), cancel);
     replyBar.hidden = false;
   }
 
@@ -1077,14 +1077,18 @@ function mountAdjusterView(roomId, session) {
       const rejectBtn = el("button", "btn btn--sm", "驳回");
       rejectBtn.type = "button";
       rejectBtn.onclick = async () => {
-        await api(`api/rooms/${encodeURIComponent(roomId)}/drafts/${encodeURIComponent(draft.id)}/reject`, {
-          method: "POST",
-        });
-        draftEditMap.delete(draft.id);
-        draftRewriteRequests.delete(draft.id);
-        draftRewritePreview.delete(draft.id);
-        toast("草稿已驳回");
-        await refresh();
+        try {
+          await api(`api/rooms/${encodeURIComponent(roomId)}/drafts/${encodeURIComponent(draft.id)}/reject`, {
+            method: "POST",
+          });
+          draftEditMap.delete(draft.id);
+          draftRewriteRequests.delete(draft.id);
+          draftRewritePreview.delete(draft.id);
+          toast("草稿已驳回");
+          await refresh();
+        } catch (err) {
+          toast(err?.message || "操作失败，请重试");
+        }
       };
       const approveSendBtn = el("button", "btn btn--primary btn--sm", "确认发给客户");
       approveSendBtn.type = "button";
@@ -1146,11 +1150,15 @@ function mountAdjusterView(roomId, session) {
     );
     toggleHitl.type = "button";
     toggleHitl.onclick = async () => {
-      await api(`api/rooms/${encodeURIComponent(roomId)}/agent-mode`, {
-        method: "POST",
-        json: { mode: snap.agentMode === "human_takeover" ? "active" : "human_takeover" },
-      });
-      await refresh();
+      try {
+        await api(`api/rooms/${encodeURIComponent(roomId)}/agent-mode`, {
+          method: "POST",
+          json: { mode: snap.agentMode === "human_takeover" ? "active" : "human_takeover" },
+        });
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
     hitlRow.append(toggleHitl);
     routeCard.append(routeHead, kv, stepsOl, hitlRow);
@@ -1165,69 +1173,93 @@ function mountAdjusterView(roomId, session) {
     r9Btn.type = "button";
     r9Btn.dataset.cockpitAction = "r9";
     r9Btn.onclick = async () => {
-      await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/low-carbon`, { method: "POST" });
-      toast("已执行 R9 低碳核价并生成 L2 解释草稿");
-      await refresh();
+      try {
+        await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/low-carbon`, { method: "POST" });
+        toast("已执行 R9 低碳核价并生成 L2 解释草稿");
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
 
     const r4TryBtn = el("button", "btn btn--danger btn--sm", "测试未核损发定损单 (R4)");
     r4TryBtn.type = "button";
     r4TryBtn.dataset.cockpitAction = "r4-try";
     r4TryBtn.onclick = async () => {
-      const res = await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/assessment`, {
-        method: "POST",
-        json: { action: "try_send_formal" },
-      });
-      toast(res.decision.effect === "deny" ? "R4 核损锁已拦截未通过定损单" : "核损已通过并下发");
-      await refresh();
+      try {
+        const res = await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/assessment`, {
+          method: "POST",
+          json: { action: "try_send_formal" },
+        });
+        toast(res.decision.effect === "deny" ? "R4 核损锁已拦截未通过定损单" : "核损已通过并下发");
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
 
     const r4ApproveBtn = el("button", "btn btn--primary btn--sm", "核损终审通过并推定损单");
     r4ApproveBtn.type = "button";
     r4ApproveBtn.dataset.cockpitAction = "r4-approve";
     r4ApproveBtn.onclick = async () => {
-      await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/assessment`, {
-        method: "POST",
-        json: { action: "approve_and_send" },
-      });
-      toast("正式电子定损单已推送至客户微信群");
-      await refresh();
+      try {
+        await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/assessment`, {
+          method: "POST",
+          json: { action: "approve_and_send" },
+        });
+        toast("正式电子定损单已推送至客户微信群");
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
 
     const payoutBtn = el("button", "btn btn--wx btn--sm", "L1 赔款到账播报（结案）");
     payoutBtn.type = "button";
     payoutBtn.dataset.cockpitAction = "payout";
     payoutBtn.onclick = async () => {
-      const res = await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/assessment`, {
-        method: "POST",
-        json: { action: "send_payout" },
-      });
-      toast(res.decision.effect === "deny" ? "请先完成核损终审通过" : "赔款到账播报已发出，案件结案");
-      await refresh();
+      try {
+        const res = await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/assessment`, {
+          method: "POST",
+          json: { action: "send_payout" },
+        });
+        toast(res.decision.effect === "deny" ? "请先完成核损终审通过" : "赔款到账播报已发出，案件结案");
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
 
     const r3SameBtn = el("button", "btn btn--danger btn--sm", "R3 同人验收拦截测试");
     r3SameBtn.type = "button";
     r3SameBtn.dataset.cockpitAction = "r3-same";
     r3SameBtn.onclick = async () => {
-      await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/acceptance`, {
-        method: "POST",
-        json: { lossAssessorId: "ASSESSOR-01", acceptorId: "ASSESSOR-01", onsite: false },
-      });
-      toast("R3 回避校验已拦截同人验收");
-      await refresh();
+      try {
+        await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/acceptance`, {
+          method: "POST",
+          json: { lossAssessorId: "ASSESSOR-01", acceptorId: "ASSESSOR-01", onsite: false },
+        });
+        toast("R3 回避校验已拦截同人验收");
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
 
     const r3DiffBtn = el("button", "btn btn--sm", "R3 异人验收放行");
     r3DiffBtn.type = "button";
     r3DiffBtn.dataset.cockpitAction = "r3-diff";
     r3DiffBtn.onclick = async () => {
-      await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/acceptance`, {
-        method: "POST",
-        json: { lossAssessorId: "ASSESSOR-01", acceptorId: "ACCEPTOR-02", onsite: true },
-      });
-      toast("R3 回避校验通过");
-      await refresh();
+      try {
+        await api(`api/rooms/${encodeURIComponent(roomId)}/guardrails/acceptance`, {
+          method: "POST",
+          json: { lossAssessorId: "ASSESSOR-01", acceptorId: "ACCEPTOR-02", onsite: true },
+        });
+        toast("R3 回避校验通过");
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
 
     if (snap.facts.demoLowCarbon) gBtns.append(r9Btn);
@@ -1252,11 +1284,15 @@ function mountAdjusterView(roomId, session) {
     slider.value = String(snap.fuseHours);
     slider.setAttribute("aria-label", "在途停滞小时数");
     slider.onchange = async () => {
-      await api(`api/rooms/${encodeURIComponent(roomId)}/fuse`, {
-        method: "POST",
-        json: { hours: Number(slider.value) },
-      });
-      await refresh();
+      try {
+        await api(`api/rooms/${encodeURIComponent(roomId)}/fuse`, {
+          method: "POST",
+          json: { hours: Number(slider.value) },
+        });
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
     const quickFuse = el("div", "cockpit-btn-grid");
     for (const [h, lbl] of [
@@ -1267,11 +1303,15 @@ function mountAdjusterView(roomId, session) {
       const b = el("button", "btn btn--sm", lbl);
       b.type = "button";
       b.onclick = async () => {
-        await api(`api/rooms/${encodeURIComponent(roomId)}/fuse`, {
-          method: "POST",
-          json: { hours: h },
-        });
-        await refresh();
+        try {
+          await api(`api/rooms/${encodeURIComponent(roomId)}/fuse`, {
+            method: "POST",
+            json: { hours: h },
+          });
+          await refresh();
+        } catch (err) {
+          toast(err?.message || "操作失败，请重试");
+        }
       };
       quickFuse.append(b);
     }
@@ -1304,22 +1344,30 @@ function mountAdjusterView(roomId, session) {
     const rotateBtn = el("button", "btn btn--sm", "轮换客户口令");
     rotateBtn.type = "button";
     rotateBtn.onclick = async () => {
-      const res = await api(`api/rooms/${encodeURIComponent(roomId)}/tokens/rotate`, {
-        method: "POST",
-        json: { role: "customer" },
-      });
-      toast(`已签发新客户口令 ${res.joinCode}，旧口令已立即失效`);
-      await refresh();
+      try {
+        const res = await api(`api/rooms/${encodeURIComponent(roomId)}/tokens/rotate`, {
+          method: "POST",
+          json: { role: "customer" },
+        });
+        toast(`已签发新客户口令 ${res.joinCode}，旧口令已立即失效`);
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
     const revokeBtn = el("button", "btn btn--danger btn--sm", "立即吊销客户权限");
     revokeBtn.type = "button";
     revokeBtn.onclick = async () => {
-      await api(`api/rooms/${encodeURIComponent(roomId)}/tokens/revoke`, {
-        method: "POST",
-        json: { role: "customer" },
-      });
-      toast("已吊销本案所有客户口令并断开其连接");
-      await refresh();
+      try {
+        await api(`api/rooms/${encodeURIComponent(roomId)}/tokens/revoke`, {
+          method: "POST",
+          json: { role: "customer" },
+        });
+        toast("已吊销本案所有客户口令并断开其连接");
+        await refresh();
+      } catch (err) {
+        toast(err?.message || "操作失败，请重试");
+      }
     };
     tkBtns.append(showQrBtn, rotateBtn, revokeBtn);
     tokenCard.append(tkInfo, tkBtns);
@@ -1329,6 +1377,7 @@ function mountAdjusterView(roomId, session) {
     const finCard = el("section", "cockpit-card");
     const finHead = el("h3", "", "财务硬账与规则审计日志");
     finHead.append(el("span", "pill-badge pill-badge--ok", `累计 ${fmtMoney(snap.preventedLoss)}`));
+    finCard.append(finHead);
     if (snap.financeItems?.length) {
       for (const f of snap.financeItems) {
         finCard.append(el("div", "cockpit-kv", `+${fmtMoney(f.amount)} · ${f.label}（${f.ruleId}）`));
@@ -1345,7 +1394,7 @@ function mountAdjusterView(roomId, session) {
       li.append(h, el("div", "", log.summary));
       ul.append(li);
     }
-    finCard.append(finHead, ul);
+    finCard.append(ul);
     frag.append(finCard);
 
     cockpit.replaceChildren(frag);
