@@ -612,7 +612,7 @@ describe("实时管理视图", () => {
       const store = appStore.getDb();
       const firstObservation = store.prepare(`SELECT event_id, payload_json FROM domain_events
         WHERE room_id = ? AND type = 'v3-experience.observation'`).get(room.roomId) as { event_id: string; payload_json: string };
-      expect(JSON.parse(firstObservation.payload_json)).toEqual({ labels: ["progress", "materials"], ruleVersion: 6 });
+      expect(JSON.parse(firstObservation.payload_json)).toEqual({ labels: ["progress", "materials"], ruleVersion: 7 });
       store.prepare("UPDATE domain_events SET payload_json = json_remove(payload_json, '$.ruleVersion') WHERE event_id = ?")
         .run(firstObservation.event_id);
       await call("c01", journey + "/talk", { token: customer, body });

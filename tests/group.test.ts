@@ -492,6 +492,8 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
       "不用转人工，材料还差什么？",
       "如果撞到人怎么办，能告诉我理赔流程吗？",
       "请问12378电话是多少？",
+      "现在不用向监管部门投诉。",
+      "请问如何向监管部门投诉？",
     ]) {
       await req(`api/rooms/${first.roomId}/messages`, {
         method: "POST",
@@ -524,5 +526,16 @@ describe("理赔专项群 HTTP + WebSocket 全流程与权限边界", () => {
       agentMode: string;
     };
     expect(afterComplaint.agentMode).toBe("human_takeover");
+
+    const third = await createRoom();
+    await req(`api/rooms/${third.roomId}/messages`, {
+      method: "POST",
+      token: third.cusToken,
+      json: { body: "我现在正式向监管部门投诉你们拖延处理这起事故。" },
+    });
+    const afterDirectComplaint = (await (await req(`api/rooms/${third.roomId}/snapshot`, { token: third.cusToken })).json()) as {
+      agentMode: string;
+    };
+    expect(afterDirectComplaint.agentMode).toBe("human_takeover");
   });
 });
