@@ -48,13 +48,35 @@ try {
     const stream = document.querySelector(".stream").getBoundingClientRect().height;
     return stream / shell;
   });
-  assert.ok(streamRatio >= 0.55, `streamRatio=${streamRatio} 应 >= 0.55`);
+  assert.ok(streamRatio >= 0.58, `streamRatio=${streamRatio} 应 >= 0.58`);
 
-  // 2. 底部快捷栏单色 SVG 图标无重复
-  const svgCountPerBtn = await customer.evaluate(() =>
-    [...document.querySelectorAll(".shortcuts .btn")].map(btn => btn.querySelectorAll("svg").length),
-  );
-  assert.ok(svgCountPerBtn.every(c => c === 1), `SVG 数量应均为 1: ${JSON.stringify(svgCountPerBtn)}`);
+  // 2. 极简 TabBar：客户 3 枚图标、管家 4 枚图标，单色 SVG 无重复且点按热区 >=44px，客户 7 段圆点存在
+  const tabbarCheck = await customer.evaluate(() => {
+    const btns = [...document.querySelectorAll(".shortcuts .btn")];
+    return {
+      count: btns.length,
+      svgs: btns.map(btn => btn.querySelectorAll("svg").length),
+      heights: btns.map(btn => btn.getBoundingClientRect().height),
+      dots: document.querySelectorAll("#cust-dots i").length,
+    };
+  });
+  assert.equal(tabbarCheck.count, 3, `客户 TabBar 应为 3 图标: ${JSON.stringify(tabbarCheck)}`);
+  assert.ok(tabbarCheck.svgs.every(c => c === 1), `SVG 数量应均为 1: ${JSON.stringify(tabbarCheck.svgs)}`);
+  assert.ok(tabbarCheck.heights.every(h => h >= 44), `TabBar 按钮高度应 >=44px: ${JSON.stringify(tabbarCheck.heights)}`);
+  assert.equal(tabbarCheck.dots, 7, "客户副栏应保留 7 段圆点进度指示器");
+
+  const staffTabCount = await staff.locator(".shortcuts .btn").count();
+  assert.equal(staffTabCount, 4, `管家 TabBar 应为 4 图标，实得 ${staffTabCount}`);
+
+  // 2b. 管家端内嵌「本案 / 待办」分段切换与单栏 NBA 队列
+  await staff.locator('[data-column-mode="inbox"]').click();
+  await staff.locator(".inline-inbox").waitFor({ state: "visible" });
+  assert.ok(await staff.locator(".inline-inbox__list button").count() >= 1, "待办列表应至少显示 1 个案件");
+  await staff.locator('[data-column-mode="case"]').click();
+  await staff.locator(".stream").waitFor({ state: "visible" });
+
+  // 2c. 提案空态胶囊严格为 hidden (0px)
+  assert.equal(await staff.locator(".proposal-panel").isVisible(), false, "无待批提案时胶囊必须隐藏(0px)");
 
   // 3. @ 四助手内部命令面板：发出仅内部可见消息，客户快照零泄漏
   await staff.locator("[data-mention-trigger]").click();
@@ -72,16 +94,21 @@ try {
   await customer.locator("#mobile .send").click();
   await staff.locator('[data-action="humanClaim"]').waitFor();
   await staff.locator('[data-action="humanClaim"]').click();
-  const summary = staff.locator(".proposal-panel > summary");
+  const summary = staff.locator(".proposal-panel .proposal-panel__summary");
   await summary.waitFor({ state: "visible" });
-  assert.ok((await summary.textContent()).includes("安安提案待批"));
+  assert.ok((await summary.textContent()).includes("待批"));
+  assert.ok(await staff.locator('.shortcuts [data-tab="proposal"] .tabbar__badge').isVisible(), "管家 TabBar 提案按钮应显示待批红点计数");
   await summary.click();
+  const proposalDialog = staff.getByRole("dialog", { name: "协同建议提案" });
+  await proposalDialog.waitFor({ state: "visible" });
+  assert.equal(await proposalDialog.getByRole("button", { name: "采纳并发送给客户" }).isVisible(), true);
   await staff.locator('[data-rewrite-style="warmer"]').click();
-  await staff.getByText(/已生成「更温和」改写|已切换至「更温和」草稿/).waitFor();
+  await staff.getByText(/已生成「温暖安抚」改写|已切换至「温暖安抚」草稿/).waitFor();
   const rejectBtn = staff.locator('[data-proposal-action="reject"]');
   await rejectBtn.click();
   assert.equal(await rejectBtn.textContent(), "确认驳回");
   await rejectBtn.click();
+  await proposalDialog.waitFor({ state: "hidden" });
   await staff.locator(".proposal-panel").waitFor({ state: "hidden" });
 
   // 5. 超管无席位请求 GET api/v3/rooms 精确返回 403；403 空态链接独立可达、带主色下划线、单行居中且停止后台轮询

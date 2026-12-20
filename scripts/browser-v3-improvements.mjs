@@ -98,7 +98,8 @@ try {
     assert.equal(requests.length, 2);
     assert.deepEqual(requests[1], requests[0], "结果未知的回填使用原请求与证据");
     await advisor.getByRole("dialog", { name: "案件工单" }).getByRole("button", { name: "关闭" }).click();
-    await advisor.getByRole("button", { name: "群详情" }).click();
+    await advisor.getByRole("button", { name: "更多", exact: true }).click();
+    await advisor.getByRole("dialog", { name: "更多功能" }).getByRole("button", { name: "群详情" }).click();
     await advisor.getByRole("dialog", { name: "群详情" }).waitFor();
   } finally {
     releaseResponse.resolve();

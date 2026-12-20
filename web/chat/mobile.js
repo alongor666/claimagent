@@ -6,6 +6,7 @@ import { caseInfo, stages } from "./case-info.js";
 import { isReference, renderEvidence } from "./evidence.js";
 import { proposalCategoryLabel, renderProposalBar } from "./core/proposal-bar.js";
 import { renderQualityLedger } from "./core/quality-ledger.js";
+import { renderNbaInboxItem, sortByNbaPriority } from "./core/nba-inbox.js";
 import { materials } from "./support.js";
 import { workOrders } from "./work-orders.js";
 import { createClaimOverlay } from "./claim-overlay.js";
@@ -37,6 +38,7 @@ let activeExperienceObserver;
 let onExperienceSheetClose;
 let onVisible;
 let rememberWorkbenchView;
+let unsubscribeInbox;
 let generation = 0;
 let pendingRefresh = false;
 let announceTimer;
@@ -150,6 +152,8 @@ function stop() {
   }
   onVisible = undefined;
   rememberWorkbenchView = undefined;
+  unsubscribeInbox?.();
+  unsubscribeInbox = undefined;
   channel?.close();
   channel = null;
   if (sheet.open) overlay.close();
@@ -412,20 +416,36 @@ function makeSvgIcon(pathD) {
   return svg;
 }
 
-function decorateShortcut(btn) {
-  btn.querySelector("svg")?.remove();
-  const text = btn.textContent.trim();
-  const iconD = text.startsWith("发消息") ? "M4 5h16v11H8l-4 4V5z"
-    : text.startsWith("案件工单") ? "M6 4h12v16H6zM9 9h6M9 13h6M9 17h3"
-      : text.startsWith("查看我的案件") || text.startsWith("合成资料") ? "M5 4h10l4 4v12H5zM14 4v5h5"
-        : text.startsWith("补传资料") ? "M12 16V6m0 0l-4 4m4-4l4 4M5 18h14"
-          : text.startsWith("知识参考") ? "M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2V5zm16 0a2 2 0 0 0-2-2h-6v18h6a2 2 0 0 0 2-2V5z"
-            : text.startsWith("话术质检") ? "M12 3l8 4v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V7l8-4zm-3 9l2 2 4-4"
-              : text.startsWith("四层事实") ? "M4 7l8-4 8 4-8 4-8-4zm0 5l8 4 8-4m-16 5l8 4 8-4"
-                : text.startsWith("进度与时间") ? "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"
-                  : text.startsWith("转人工") || text.startsWith("等待接手") || text.startsWith("已接手") ? "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0"
-                    : "M12 12h.01M6 12h.01M18 12h.01";
-  btn.prepend(makeSvgIcon(iconD));
+const TAB_ICONS = {
+  chat: "M4 5h16v11H8l-4 4V5z",
+  bill: "M6 3h12v18l-3-2-3 2-3-2-3 2V3zm3 5h6m-6 4h6m-6 4h4",
+  human: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0",
+  proposal: "M12 3l2.2 4.8L19 10l-4.8 2.2L12 17l-2.2-4.8L5 10l4.8-2.2L12 3zM5 19h14",
+  orders: "M6 4h12v16H6zM9 9h6M9 13h6M9 17h3",
+  quality: "M12 3l8 4v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V7l8-4zm-3 9l2 2 4-4",
+  more: "M12 12h.01M6 12h.01M18 12h.01",
+};
+
+function makeTabButton({ tab, label, ariaLabel, iconD, onClick, disabled = false, badgeCount = 0, showDot = false }) {
+  const btn = el("button", "btn");
+  btn.type = "button";
+  btn.dataset.tab = tab;
+  btn.dataset.overlayEntry = ariaLabel;
+  btn.setAttribute("aria-label", ariaLabel);
+  btn.disabled = disabled;
+  btn.append(makeSvgIcon(iconD), el("span", "tabbar__label", label));
+  if (badgeCount > 0) {
+    btn.classList.add("has-badge");
+    const badge = el("span", "tabbar__badge", badgeCount > 99 ? "99+" : String(badgeCount));
+    badge.setAttribute("aria-hidden", "true");
+    btn.append(badge);
+  } else if (showDot) {
+    btn.classList.add("has-badge");
+    const dot = el("span", "tabbar__dot");
+    dot.setAttribute("aria-hidden", "true");
+    btn.append(dot);
+  }
+  btn.addEventListener("click", onClick);
   return btn;
 }
 
@@ -562,7 +582,7 @@ function workbench(state, retry) {
   return panel;
 }
 
-async function group(roomId, role, initialView, assigned, leave = lobby) {
+async function group(roomId, role, initialView, assigned, leave = lobby, inboxApi = null) {
   const current = stop();
   const ownsOpenSheet = element => Boolean(element && current === generation && sheet.open && sheet.contains(element));
   const session = assigned ?? load(roomId, role);
@@ -586,23 +606,25 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const messages = el("div", "messages");
   messages.setAttribute("aria-label", "群消息");
   const tasks = el("section", "tasks");
-  const shortcuts = el("nav", "shortcuts");
+  const shortcuts = el("nav", `shortcuts tabbar tabbar--${role}`);
   shortcuts.setAttribute("aria-label", role === "adjuster" ? "员工快捷操作" : "客户快捷服务");
   shortcuts.hidden = true;
   const proposalSlot = el("section", "proposal-slot");
   proposalSlot.hidden = true;
-  const proposalPanel = el("details", "proposal-panel");
+  const proposalPanel = el("section", "proposal-panel proposal-capsule");
   proposalPanel.hidden = true;
+  proposalPanel.setAttribute("aria-label", "待批提案胶囊");
+  const proposalTrigger = el("button", "proposal-panel__summary");
+  proposalTrigger.type = "button";
   const proposalDot = el("span", "proposal-panel__dot");
   proposalDot.setAttribute("aria-hidden", "true");
+  const proposalCount = el("span", "proposal-panel__count", "0 待批");
   const proposalSummaryText = el("span", "proposal-panel__text", "安安提案待批");
-  const proposalSummaryCta = el("span", "proposal-panel__cta", "展开秒批 ▾");
-  const proposalSummary = el("summary", "proposal-panel__summary");
-  proposalSummary.append(proposalDot, proposalSummaryText, proposalSummaryCta);
-  proposalPanel.append(proposalSummary, proposalSlot);
-  proposalPanel.addEventListener("toggle", () => {
-    proposalSummaryCta.textContent = proposalPanel.open ? "收起 ▴" : "展开秒批 ▾";
-  });
+  const proposalSummaryCta = el("span", "proposal-panel__cta", "查看秒批 ›");
+  proposalTrigger.append(proposalDot, proposalCount, proposalSummaryText, proposalSummaryCta);
+  proposalPanel.append(proposalTrigger);
+  let activeProposalCount = 0;
+  let hasActiveProposal = false;
   let editingProposalId = null;
   let expiredDraft = "";
   let recentSend = null;
@@ -659,9 +681,8 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     mentionPalette.setAttribute("role", "menu");
     mentionPalette.setAttribute("aria-label", "内部协同助手");
     const palHead = el("div", "mention-palette__head");
-    const palClose = el("button", "btn btn--text", "收起");
+    const palClose = el("button", "btn btn--text mention-palette__close", "收起");
     palClose.type = "button";
-    palClose.style.minHeight = "28px";
     palClose.onclick = () => {
       hideMentionPalette();
       input.focus();
@@ -728,7 +749,84 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const singleStepRequests = new Map();
   const back = button(inDesk ? "‹ 服务群" : "‹ 案件", leave, "text");
   const more = button("接待详情", () => showGroupInfo(), "text");
-  const heading = top(back, "理赔联系");
+  let headerRight = null;
+  let headerMore = null;
+  let modeCaseBtn = null;
+  let modeInboxBtn = null;
+  let columnMode = "case";
+  const inlineInbox = el("section", "inline-inbox scroll");
+  inlineInbox.setAttribute("aria-label", "待办案件队列");
+  inlineInbox.hidden = true;
+  function renderInlineInbox() {
+    if (!inboxApi || role !== "adjuster") return;
+    const rooms = sortByNbaPriority(inboxApi.getRooms() || []);
+    const urgentCount = rooms.filter(r => Boolean(r.urgent) || [1, 2, 3, 4].includes(Number(r?.nba?.priorityRank))).length;
+    const head = el("div", "inline-inbox__head");
+    head.append(
+      el("h2", "", "待办队列"),
+      el("small", "", `${rooms.length} 个案件 · ${urgentCount} 需优先处理`),
+    );
+    const list = el("div", "inline-inbox__list");
+    if (!rooms.length) {
+      list.append(el("p", "notice", "当前暂无已分配的待办案件。"));
+    } else {
+      for (const row of rooms) {
+        list.append(renderNbaInboxItem(row, {
+          activeRoomId: roomId,
+          phaseLabel: inboxApi.phaseLabel ? inboxApi.phaseLabel(row) : "",
+          onSelect: target => {
+            if (target.roomId === roomId) {
+              setColumnMode("case");
+              return;
+            }
+            void inboxApi.selectRoom(target.roomId);
+          },
+        }));
+      }
+    }
+    inlineInbox.replaceChildren(head, list);
+  }
+  function setColumnMode(mode) {
+    columnMode = mode === "inbox" && role === "adjuster" && inboxApi ? "inbox" : "case";
+    const showInbox = columnMode === "inbox";
+    modeCaseBtn?.setAttribute("aria-pressed", String(!showInbox));
+    modeInboxBtn?.setAttribute("aria-pressed", String(showInbox));
+    inlineInbox.hidden = !showInbox;
+    stage.hidden = showInbox;
+    stream.hidden = showInbox || !state?.joined;
+    tasks.hidden = showInbox;
+    proposalPanel.hidden = showInbox || !hasActiveProposal;
+    sendStatus.hidden = showInbox || !sendStatus.textContent;
+    form.hidden = showInbox || !state?.joined;
+    shortcuts.hidden = showInbox || !state;
+    if (showInbox) renderInlineInbox();
+    else showLatest();
+  }
+  if (role === "adjuster" && inDesk && inboxApi) {
+    headerRight = el("div", "case-inbox-switch");
+    headerRight.setAttribute("role", "group");
+    headerRight.setAttribute("aria-label", "切换本案或待办");
+    modeCaseBtn = el("button", "case-inbox-switch__btn", "本案");
+    modeCaseBtn.type = "button";
+    modeCaseBtn.dataset.columnMode = "case";
+    modeCaseBtn.setAttribute("aria-pressed", "true");
+    modeCaseBtn.onclick = () => setColumnMode("case");
+    modeInboxBtn = el("button", "case-inbox-switch__btn", "待办");
+    modeInboxBtn.type = "button";
+    modeInboxBtn.dataset.columnMode = "inbox";
+    modeInboxBtn.setAttribute("aria-pressed", "false");
+    modeInboxBtn.onclick = () => setColumnMode("inbox");
+    headerRight.append(modeCaseBtn, modeInboxBtn);
+    unsubscribeInbox = inboxApi.onRoomsChange(() => {
+      if (current === generation && columnMode === "inbox") renderInlineInbox();
+    });
+  } else if (role === "customer") {
+    headerMore = button("更多", () => showMoreSheet(headerMore), "text");
+    headerMore.setAttribute("aria-label", "更多");
+    headerMore.dataset.overlayEntry = "更多";
+    headerRight = headerMore;
+  }
+  const heading = top(back, "理赔联系", headerRight);
   const headingLabel = heading.querySelector(".bar-title").firstChild;
   heading.querySelector(".bar-title").append(el("small", "", roleName[role]));
   const suggestions = el("div", "action-grid suggestions");
@@ -739,7 +837,21 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
   const sendStatusSlot = document.createComment("发送状态原位置");
   stream.append(messages);
   if (practiceSuggestions) stream.append(practiceSuggestions);
-  phone.replaceChildren(heading, stage, stream, tasks, proposalPanel, sendStatusSlot, sendStatus, form, shortcuts);
+  phone.replaceChildren(heading, inlineInbox, stage, stream, tasks, proposalPanel, sendStatusSlot, sendStatus, form, shortcuts);
+
+  function openProposalSheet(opener) {
+    if (role !== "adjuster" || !state?.joined) return;
+    if (!hasActiveProposal) {
+      const empty = el("div", "sheet-content");
+      empty.append(el("p", "notice", "当前暂无待批提案。客户触发需人工拍板的场景后，提案胶囊会自动浮现。"));
+      overlay.open({ title: "协同建议提案", content: empty, view: "proposal", opener });
+      return;
+    }
+    const content = el("div", "sheet-content");
+    content.append(proposalSlot);
+    overlay.open({ title: "协同建议提案", content, view: "proposal", opener });
+  }
+  proposalTrigger.addEventListener("click", () => openProposalSheet(proposalTrigger));
 
   function confirmMessage({ text, choice }, messageId) {
     // 旧版待核对草稿可能保存了改写前的选项。
@@ -1211,53 +1323,158 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     boardFocusAfterResume = undefined;
   }
 
-  function renderServices() {
-    const entries = [more, button("进度与时间 ›", () => showProgress(state))];
-    if (workbenchIsOpen()) void refreshWorkbench();
-    if (role === "customer" && state.joined) {
-      const help = state.actions.find(action => action.id === "human");
-      const label = state.assigned ? "已接手" : state.handover ? "等待接手" : "转人工";
-      const ask = button(label, () => state.v5Enabled ? confirmHandover(ask) : takeAction(help, ask));
-      ask.disabled = !help;
-      if (help) ask.dataset.action = "human";
-      entries.unshift(
-        button("查看我的案件", () => openSheet("我的案件", serviceView("case"), "case")),
-        button("补传资料", () => openSheet("补传资料", serviceView("materials"), "materials")), ask);
+  function showBillSheetOrEmpty() {
+    if (state?.bill) {
+      showBill();
+      return;
     }
-    if (role === "adjuster") {
-      const attention = state.workOrders?.filter(item => item.level !== "none").length ?? 0;
-      entries.unshift(button(attention ? "案件工单 · " + attention + " 项督办" : "案件工单", showOrders));
+    const empty = el("div", "sheet-content");
+    empty.append(
+      el("p", "notice", "账单尚未生成。完成查勘与定损核定后，可在此查看白话明细与 AI 验真 JSON。"),
+      button("查看我的案件", () => openSheet("我的案件", serviceView("case"), "case"), "secondary"),
+    );
+    openSheet("账单明细", empty, "bill-empty");
+  }
+
+  function showQualitySheetOrEmpty() {
+    if (!state?.qualityReview) {
+      const empty = el("div", "sheet-content");
+      empty.append(el("p", "notice", "当前暂无话术质检记录，产生协同回复与提案后会自动汇总。"));
+      openSheet("协同提案与话术质检", empty, "quality-empty");
+      return;
+    }
+    openSheet("协同提案与话术质检", renderQualityLedger({
+      proposalStats: state.proposalStats,
+      qualityReview: state.qualityReview,
+      onJumpMessage: jumpToMessage,
+    }));
+  }
+
+  function showMoreSheet(opener) {
+    if (!state) return;
+    const content = el("div", "sheet-content more-sheet-list");
+    const addAction = (label, handler, variant = "secondary") => {
+      const item = button(label, handler, variant);
+      content.append(item);
+      return item;
+    };
+    if (role === "customer") {
+      addAction("查看我的案件", () => openSheet("我的案件", serviceView("case"), "case"));
+      if (state.joined) addAction("补传资料", () => openSheet("补传资料", serviceView("materials"), "materials"));
+      addAction(state.joined ? "群详情" : "接待详情", () => showGroupInfo());
+      addAction("进度与时间 ›", () => showProgress(state));
+      if (state.packId) addAction("合成资料", () => openSheet("本案体验资料", desk.dossier(state)));
+      if (state.actions.some(a => a.id === "good")) {
+        addAction("评价本次服务", () => openExperienceRating());
+      }
+      if (!state.joined || state.contactStatus !== "confirmed") {
+        addAction("联系专属管家", () => showContact());
+      }
+    } else {
       if (state.joined) {
-        entries.push(button("知识参考与规则", () => openSheet("知识参考与规则", serviceView("references"), "references")));
-        if (state.v5Enabled) entries.push(button("四层事实与推修备料",
-          () => openSheet("四层事实与推修备料", serviceView("profile"), "profile")));
-        if (state.qualityReview) {
-          const badge = state.qualityReview.highRiskCount
-            ? `话术质检 · ${state.qualityReview.highRiskCount} 高风险`
-            : "话术质检";
-          entries.push(button(badge, () => openSheet("协同提案与话术质检", renderQualityLedger({
-            proposalStats: state.proposalStats,
-            qualityReview: state.qualityReview,
-            onJumpMessage: jumpToMessage,
-          }))));
+        const composeBtn = addAction("发消息", () => {
+          showMessageComposer(opener ?? shortcuts.querySelector('[data-tab="more"]'));
+        });
+        composeBtn.dataset.overlayEntry = "发消息";
+      }
+      addAction(state.joined ? "群详情" : "接待详情", () => showGroupInfo());
+      if (state.joined) {
+        addAction("知识参考与规则", () => openSheet("知识参考与规则", serviceView("references"), "references"));
+        if (state.v5Enabled) {
+          addAction("四层事实与推修备料", () => openSheet("四层事实与推修备料", serviceView("profile"), "profile"));
+        }
+        addAction("材料质检", () => openSheet("材料质检", serviceView("materials"), "materials"));
+        if (adjusterApi) {
+          const warnBtn = addAction("岗位预警", () => showWorkbench(warnBtn));
         }
       }
+      addAction("进度与时间 ›", () => showProgress(state));
+      if (state.packId) addAction("合成资料", () => openSheet("本案体验资料", desk.dossier(state)));
+      if (state.contactStatus !== "confirmed") {
+        addAction("企微名片与添加话术", () => showContact());
+      }
     }
-    if (state.packId) entries.push(button("合成资料", () => openSheet("本案体验资料", desk.dossier(state))));
-    if (state.joined) {
-      const compose = button("发消息", () => showMessageComposer(compose));
-      entries.unshift(compose);
+    addAction("刷新本案", async () => {
+      const ok = await reload();
+      if (current === generation) announce(ok ? "已刷新本案状态" : "刷新失败，请重试");
+    }, "quiet");
+    overlay.open({ title: "更多功能", content, view: "more", opener });
+  }
+
+  function renderServices() {
+    if (workbenchIsOpen()) void refreshWorkbench();
+    const entries = [];
+    if (role === "customer") {
+      const help = state.actions.find(action => action.id === "human");
+      const humanLabel = state.assigned ? "已接手" : state.handover ? "等待接手" : "转人工";
+      const chatBtn = makeTabButton({
+        tab: "chat",
+        label: "会话",
+        ariaLabel: "发消息",
+        iconD: TAB_ICONS.chat,
+        disabled: !state.joined,
+        onClick: () => showMessageComposer(chatBtn),
+      });
+      const billBtn = makeTabButton({
+        tab: "bill",
+        label: "账单",
+        ariaLabel: state.bill ? "账单明细" : "账单明细",
+        iconD: TAB_ICONS.bill,
+        onClick: () => showBillSheetOrEmpty(),
+      });
+      const humanBtn = makeTabButton({
+        tab: "human",
+        label: "找人工",
+        ariaLabel: humanLabel,
+        iconD: TAB_ICONS.human,
+        disabled: !state.joined || !help,
+        onClick: () => state.v5Enabled ? confirmHandover(humanBtn) : takeAction(help, humanBtn),
+      });
+      if (help) humanBtn.dataset.action = "human";
+      entries.push(chatBtn, billBtn, humanBtn);
+    } else {
+      const attention = state.workOrders?.filter(item => item.level !== "none").length ?? 0;
+      const highRiskCount = state.qualityReview?.highRiskCount ?? 0;
+      const proposalBtn = makeTabButton({
+        tab: "proposal",
+        label: "提案",
+        ariaLabel: activeProposalCount ? `待批提案 · ${activeProposalCount} 条` : "待批提案",
+        iconD: TAB_ICONS.proposal,
+        badgeCount: activeProposalCount,
+        onClick: () => openProposalSheet(proposalBtn),
+      });
+      const ordersBtn = makeTabButton({
+        tab: "orders",
+        label: "工单",
+        ariaLabel: attention ? `案件工单 · ${attention} 项督办` : "案件工单",
+        iconD: TAB_ICONS.orders,
+        badgeCount: attention,
+        onClick: () => showOrders(),
+      });
+      const qualityBtn = makeTabButton({
+        tab: "quality",
+        label: "质检",
+        ariaLabel: highRiskCount ? `话术质检 · ${highRiskCount} 高风险` : "话术质检",
+        iconD: TAB_ICONS.quality,
+        showDot: highRiskCount > 0,
+        onClick: () => showQualitySheetOrEmpty(),
+      });
+      const moreBtn = makeTabButton({
+        tab: "more",
+        label: "更多",
+        ariaLabel: "更多",
+        iconD: TAB_ICONS.more,
+        onClick: () => showMoreSheet(moreBtn),
+      });
+      entries.push(proposalBtn, ordersBtn, qualityBtn, moreBtn);
     }
-    for (const entry of entries) {
-      entry.dataset.overlayEntry = entry.textContent;
-      decorateShortcut(entry);
-    }
-    const focused = shortcuts.contains(document.activeElement) ? document.activeElement.textContent : null;
+    const focusedTab = shortcuts.contains(document.activeElement) ? document.activeElement.dataset.tab : null;
+    shortcuts.className = `shortcuts tabbar tabbar--${role}`;
     shortcuts.replaceChildren(...entries);
-    shortcuts.hidden = false;
-    if (focused) entries.find(entry => entry.textContent === focused)?.focus({ preventScroll: true });
+    shortcuts.hidden = columnMode === "inbox";
+    if (focusedTab) entries.find(entry => entry.dataset.tab === focusedTab)?.focus({ preventScroll: true });
     const view = sheet.dataset.view;
-    if (sheet.open && view && view !== "workbench" && view !== "message") {
+    if (sheet.open && view && !["workbench", "message", "more", "proposal", "bill-empty", "quality-empty"].includes(view)) {
       if (view === "bill") {
         const expanded = [...sheet.querySelectorAll("details.bill-row")].map(row => row.open);
         const jsonSelected = sheet.querySelectorAll(".bill-tab")[1]?.getAttribute("aria-selected") === "true";
@@ -1273,7 +1490,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
 
   function showGroupInfo() {
     if (!state) return;
-    more.focus({ preventScroll: true });
+    if (more.isConnected) more.focus({ preventScroll: true });
     const content = el("div", "sheet-content");
     content.append(el("p", "", state.caseId + " · " + state.title), el("p", "muted", state.reportLine));
     const added = state.contactStatus === "confirmed";
@@ -1564,11 +1781,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     }
     headingLabel.nodeValue = (state.packId ? state.packId+" · " : "") + (state.joined ? "专属理赔群" : "理赔联系");
     more.textContent = state.joined ? "群详情" : "接待详情";
-    form.hidden = !state.joined;
+    form.hidden = columnMode === "inbox" || !state.joined;
     stage.replaceChildren();
     const stageLabel = state.singleCase?.stageLabel ??
       (state.intakeMaterials?.confirmation ? "收单确认（材料齐备待定损）" : stages[state.stage - 1]);
-    const step = el("span", "stage-label", stageLabel);
+    const step = el("span", "stage-label");
+    step.append(el("span", "stage-label__text", stageLabel));
     const stageLabelChanged = stageLabel !== lastStageLabel;
     stage.classList.toggle("stage-bar--single", Boolean(state.singleCase));
     if (stageLabelChanged) {
@@ -1580,11 +1798,14 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
     const roleCaption = heading.querySelector(".bar-title small");
     if (role === "adjuster") roleCaption.textContent = "企业微信 · 专属理赔管家";
     const progress = el("div", "mini-progress");
+    if (role === "customer") progress.id = "cust-dots";
+    progress.setAttribute("role", "img");
+    progress.setAttribute("aria-label", `办理进度 ${state.stage} / ${stages.length}`);
     for (let index = 1; index <= stages.length; index++) {
-      progress.append(el("i", index <= state.stage ? "filled" : ""));
+      const classes = [index <= state.stage ? "filled" : "", index === state.stage ? "current" : ""].filter(Boolean).join(" ");
+      progress.append(el("i", classes));
     }
-    step.append(progress);
-    stage.append(step);
+    stage.append(step, progress);
     if (state.singleCase && stepDeckHidden) {
       const restoreDeck = el("button", "v4-step-restore", "显示提词");
       restoreDeck.type = "button";
@@ -1727,13 +1948,22 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
       panel.append(items);
       tasks.append(panel);
     }
+    const activeProposals = role === "adjuster" && state.joined
+      ? (state.proposals || []).filter((p) => p.status === "pending" || p.status === "awaiting_callback")
+      : [];
+    const activeProposal = activeProposals[0] || null;
+    activeProposalCount = activeProposals.length;
+    hasActiveProposal = Boolean(activeProposal);
     renderServices();
     if (role === "adjuster" && state.joined) {
-      const activeProposal = (state.proposals || []).find((p) => p.status === "pending" || p.status === "awaiting_callback") || null;
       if (activeProposal) {
+        proposalCount.textContent = `${activeProposalCount} 待批`;
+        proposalPanel.dataset.pendingCount = String(activeProposalCount);
         proposalSummaryText.textContent = activeProposal.status === "awaiting_callback"
           ? "提案已回填 · 等待演练回执确认"
-          : `安安提案待批 · ${proposalCategoryLabel(activeProposal.category)} · ${activeProposal.intentSummary}`;
+          : `${proposalCategoryLabel(activeProposal.category)} · ${activeProposal.intentSummary}`;
+      } else {
+        delete proposalPanel.dataset.pendingCount;
       }
       if (editingProposalId && activeProposal?.id !== editingProposalId) archiveProposalDraft();
       renderProposalBar(proposalSlot, {
@@ -1798,6 +2028,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
           }
           editingProposalId = proposal.id;
           input.value = proposal.suggestedBody;
+          if (sheet.open && sheet.dataset.view === "proposal") overlay.close();
           refreshMessageDraft();
           input.focus();
           render(state, sequence);
@@ -1829,13 +2060,15 @@ async function group(roomId, role, initialView, assigned, leave = lobby) {
         button("关闭草稿", () => { expiredDraft = ""; render(state, sequence); }, "text"));
       tasks.append(draft);
     }
-    proposalPanel.hidden = proposalSlot.hidden;
-    if (proposalPanel.hidden) proposalPanel.open = false;
-    stream.hidden = !state.joined;
+    proposalPanel.hidden = columnMode === "inbox" || !hasActiveProposal;
+    if (!hasActiveProposal && sheet.open && sheet.dataset.view === "proposal") {
+      overlay.close();
+    }
+    stream.hidden = columnMode === "inbox" || !state.joined;
     const waiting = role === "adjuster" && state.handover && !state.assigned;
     refreshSendControls();
     input.placeholder = waiting ? "请先接手群聊，可先输入草稿" :
-      state.actions.some(item => item.id === "humanReply") ? "写明下一步后点上方记录，回车仅发消息" : "在专属群里留言";
+      state.actions.some(item => item.id === "humanReply") ? "写明下一步后点上方记录" : "在专属群里留言";
     const currentSubstep = tasks.querySelector("[data-v4-step-deck]")?.dataset.currentSubstep ?? null;
     const stepDeckChanged = currentSubstep !== lastCurrentSubstep;
     if (stepDeckChanged) tasks.querySelector(".v4-step-btn--active")?.classList.add("v4-step-pulse");
@@ -2488,7 +2721,7 @@ async function start() {
   if (inDesk) {
     desk = await import("./v3-desk.js");
     desk.startDesk({
-      open: (r, session, leave) => group(r.roomId, r.role, null, session, leave),
+      open: (r, session, leave, inboxApi) => group(r.roomId, r.role, null, session, leave, inboxApi),
       close: () => { stop(); phone.replaceChildren(); },
       openSheet,
       renderLedger: extras => renderQualityLedger(extras),

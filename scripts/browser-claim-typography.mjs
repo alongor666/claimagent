@@ -82,14 +82,19 @@ try {
   }
 
   const panels = [
-    [customer, "查看我的案件"],
-    [customer, "补传资料"],
-    [employee, "案件工单"],
-    [employee, "知识参考与规则"],
+    [customer, "查看我的案件", true],
+    [customer, "补传资料", true],
+    [employee, "案件工单", false],
+    [employee, "知识参考与规则", true],
   ];
-  for (const [page, title] of panels) {
+  for (const [page, title, viaMore] of panels) {
     await page.setViewportSize(widths[0]);
-    await page.getByRole("button", { name: title, exact: true }).click();
+    if (viaMore) {
+      await page.getByRole("button", { name: "更多", exact: true }).click();
+      await page.getByRole("dialog", { name: "更多功能" }).getByRole("button", { name: title, exact: true }).click();
+    } else {
+      await page.getByRole("button", { name: title, exact: true }).click();
+    }
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     assert.equal(await size(dialog.locator("#sheet-title")), 16, title);
