@@ -227,6 +227,30 @@ describe("ultimate-rail · 路径解析、暗场持久化、幂等挂载与零 C
       showDirector: false,
     });
     expect(resolveRailTargets({ pathname: "/demos/claimagent/status/lifecycle.html", protocol: "https:", offlineBundle: true }).offline).toBe(true);
+    expect(resolveRailTargets({ pathname: "/demos/chat-v4-single/v4-live-stage.html", protocol: "https:" })).toEqual({
+      offline: false,
+      stage: "v4-live-stage.html",
+      hub: "./",
+      manager: "../claimagent/chat/manager-workspace.html",
+      guide: "../claimagent/status/lifecycle.html",
+      showDirector: true,
+    });
+    expect(resolveRailTargets({ pathname: "/demos/claimagent-v4-single/chat/v4-live-stage.html", protocol: "https:" })).toEqual({
+      offline: false,
+      stage: "v4-live-stage.html",
+      hub: "./",
+      manager: "../../claimagent/chat/manager-workspace.html",
+      guide: "../../claimagent/status/lifecycle.html",
+      showDirector: true,
+    });
+    expect(resolveRailTargets({ pathname: "/demos/claimagent-v4-single/status/lifecycle.html", protocol: "https:" })).toEqual({
+      offline: false,
+      stage: "../chat/v4-live-stage.html",
+      hub: "../chat/",
+      manager: "../../claimagent/chat/manager-workspace.html",
+      guide: "lifecycle.html",
+      showDirector: true,
+    });
   });
 
   it("mountUltimateRail 幂等挂载、恢复并持久化暗场、支持 Storage 抛错回退", () => {

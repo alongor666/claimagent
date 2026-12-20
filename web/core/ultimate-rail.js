@@ -28,8 +28,59 @@ export function resolveRailTargets({ pathname = "/", protocol = "https:", offlin
   }
 
   const p = String(pathname || "/");
-  // /demos/chat/ 或 /demos/chat-v4-single/ 独立群挂载：兄弟静态目录在 ../claimagent/ 下（对齐 home.js）
-  if (/^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(p)) {
+  // 8791 单案专服不启用 CLAIM_V3_MANAGER_CONFIG（ADR 0035），管理总控与导览跨服指向 8790 常驻入口
+  if (/^\/demos\/chat-v4-single(?:\/|$)/.test(p)) {
+    return {
+      offline: false,
+      stage: "v4-live-stage.html",
+      hub: "./",
+      manager: "../claimagent/chat/manager-workspace.html",
+      guide: "../claimagent/status/lifecycle.html",
+      showDirector: true,
+    };
+  }
+  if (/^\/demos\/claimagent-v4-single\/chat(?:\/|$)/.test(p)) {
+    return {
+      offline: false,
+      stage: "v4-live-stage.html",
+      hub: "./",
+      manager: "../../claimagent/chat/manager-workspace.html",
+      guide: "../../claimagent/status/lifecycle.html",
+      showDirector: true,
+    };
+  }
+  if (/^\/demos\/claimagent-v4-single\/status(?:\/|$)/.test(p)) {
+    return {
+      offline: false,
+      stage: "../chat/v4-live-stage.html",
+      hub: "../chat/",
+      manager: "../../claimagent/chat/manager-workspace.html",
+      guide: "lifecycle.html",
+      showDirector: true,
+    };
+  }
+  if (/^\/demos\/claimagent-v4-single\/(?:nav|workbuddy|plan)(?:\/|$)/.test(p)) {
+    return {
+      offline: false,
+      stage: "../chat/v4-live-stage.html",
+      hub: "../chat/",
+      manager: "../../claimagent/chat/manager-workspace.html",
+      guide: "../../claimagent/status/lifecycle.html",
+      showDirector: true,
+    };
+  }
+  if (/^\/demos\/claimagent-v4-single(?:\/|$)/.test(p)) {
+    return {
+      offline: false,
+      stage: "chat/v4-live-stage.html",
+      hub: "chat/",
+      manager: "../claimagent/chat/manager-workspace.html",
+      guide: "../claimagent/status/lifecycle.html",
+      showDirector: true,
+    };
+  }
+  // /demos/chat/ 独立群挂载：兄弟静态目录在 ../claimagent/ 下（对齐 home.js）
+  if (/^\/demos\/chat(?:\/|$)/.test(p)) {
     return {
       offline: false,
       stage: "v4-live-stage.html",
@@ -39,8 +90,8 @@ export function resolveRailTargets({ pathname = "/", protocol = "https:", offlin
       showDirector: true,
     };
   }
-  // /demos/claimagent/chat/ 或 /demos/claimagent-v4-single/chat/ 或 /chat/
-  if (/^\/(?:demos\/claimagent(?:-v4-single)?\/)?chat(?:\/|$)/.test(p)) {
+  // /demos/claimagent/chat/ 或 /chat/
+  if (/^\/(?:demos\/claimagent\/)?chat(?:\/|$)/.test(p)) {
     return {
       offline: false,
       stage: "v4-live-stage.html",
@@ -50,8 +101,8 @@ export function resolveRailTargets({ pathname = "/", protocol = "https:", offlin
       showDirector: true,
     };
   }
-  // /demos/claimagent/status/ 或 /demos/claimagent-v4-single/status/ 或 /status/
-  if (/^\/(?:demos\/claimagent(?:-v4-single)?\/)?status(?:\/|$)/.test(p)) {
+  // /demos/claimagent/status/ 或 /status/
+  if (/^\/(?:demos\/claimagent\/)?status(?:\/|$)/.test(p)) {
     return {
       offline: false,
       stage: "../chat/v4-live-stage.html",
@@ -62,7 +113,7 @@ export function resolveRailTargets({ pathname = "/", protocol = "https:", offlin
     };
   }
   // /demos/claimagent/nav/ 或其他单层子目录（如 workbuddy/、plan/）
-  if (/^\/(?:demos\/claimagent(?:-v4-single)?\/)?(?:nav|workbuddy|plan)(?:\/|$)/.test(p)) {
+  if (/^\/(?:demos\/claimagent\/)?(?:nav|workbuddy|plan)(?:\/|$)/.test(p)) {
     return {
       offline: false,
       stage: "../chat/v4-live-stage.html",
