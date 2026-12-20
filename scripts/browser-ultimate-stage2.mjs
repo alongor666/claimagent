@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { fixture } from "./v3-fixture.mjs";
 
-const app = await fixture({ v5: true, experience: true });
+const app = await fixture({ v5: true, experience: true, liveStage: true });
 let browser;
 try {
   browser = await chromium.launch({ headless: true, ...(process.env.CI ? {} : { channel: "chrome" }) });
@@ -84,19 +84,58 @@ try {
   await rejectBtn.click();
   await staff.locator(".proposal-panel").waitFor({ state: "hidden" });
 
-  // 5. 401/403 后停止后台轮询
-  const blocked = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  let roomHits = 0;
-  await blocked.route("**/api/v3/rooms", async route => {
-    roomHits++;
-    await route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "无权限" }) });
-  });
-  await blocked.goto(app.base + "v3.html");
-  await blocked.getByText("当前平台账号尚未分配体验席位。").waitFor();
-  const afterBlock = roomHits;
-  await blocked.waitForTimeout(5200);
-  assert.equal(roomHits, afterBlock);
-  await blocked.close();
+  // 5. 超管无席位请求 GET api/v3/rooms 精确返回 403；403 空态链接独立可达、带主色下划线、单行居中且停止后台轮询
+  const adminCheck = await browser.newPage({ viewport: { width: 900, height: 720 } });
+  await adminCheck.context().addCookies([{ name: "demoSeat", value: app.liveStageLogin, url: app.base }]);
+  const adminRoomsRes = await adminCheck.request.get(app.base + "api/v3/rooms");
+  assert.equal(adminRoomsRes.status(), 403, `超管无席位 GET api/v3/rooms 应返回 403，实得 ${adminRoomsRes.status()}`);
+  await adminCheck.close();
+
+  const check403Viewport = async (viewport, verifyPollStop = false) => {
+    const blocked = await browser.newPage({ viewport });
+    let roomHits = 0;
+    await blocked.route("**/api/v3/rooms", async route => {
+      roomHits++;
+      await route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "无权限" }) });
+    });
+    await blocked.goto(app.base + "v3.html");
+    await blocked.getByText("当前账号未分配本批次演练席位，请使用演练专席账号或前往管理看板。").waitFor();
+    assert.equal(await blocked.locator("#connection a").count(), 0, "链接不得嵌套在 #connection(role=status) 内");
+    const backLink = blocked.locator("#connection-actions").getByRole("link", { name: "返回演练中心" });
+    const mgrLink = blocked.locator("#connection-actions").getByRole("link", { name: "打开管理工作台" });
+    assert.equal(await backLink.isVisible(), true);
+    assert.equal(await mgrLink.isVisible(), true);
+    for (const [label, loc] of [["返回演练中心", backLink], ["打开管理工作台", mgrLink]]) {
+      const box = await loc.boundingBox();
+      assert.ok(box && box.height <= 44, `${viewport.width}x${viewport.height} ${label} 不应换行，height=${box?.height}`);
+      const style = await loc.evaluate(el => {
+        const s = getComputedStyle(el);
+        return { color: s.color, decoration: s.textDecorationLine, whiteSpace: s.whiteSpace };
+      });
+      assert.equal(style.color, "rgb(0, 113, 227)", `${label} 应使用主色`);
+      assert.ok(style.decoration.includes("underline"), `${label} 应带下划线`);
+      assert.equal(style.whiteSpace, "nowrap", `${label} 应禁止断行`);
+    }
+    const layout = await blocked.evaluate(() => {
+      const inbox = document.querySelector("#inbox").getBoundingClientRect();
+      const conn = document.querySelector("#connection").getBoundingClientRect();
+      return {
+        inboxCenterY: (inbox.top + inbox.bottom) / 2,
+        connCenterY: (conn.top + conn.bottom) / 2,
+        inboxHeight: inbox.height,
+        connBottomGap: inbox.bottom - conn.bottom,
+      };
+    });
+    assert.ok(layout.connBottomGap > 80, `403 空态不应贴在卡片底部: ${JSON.stringify(layout)}`);
+    if (verifyPollStop) {
+      const afterBlock = roomHits;
+      await blocked.waitForTimeout(5200);
+      assert.equal(roomHits, afterBlock);
+    }
+    await blocked.close();
+  };
+  await check403Viewport({ width: 900, height: 720 }, false);
+  await check403Viewport({ width: 1440, height: 900 }, true);
 
   await customer.close();
   await staff.close();

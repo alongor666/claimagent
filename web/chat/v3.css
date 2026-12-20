@@ -77,6 +77,42 @@
 #rooms button.nba-high span { color: var(--ca-warn, #B25000); background: var(--ca-warn-soft, #FFF4E5); }
 #rooms b { font-size: var(--ca-body); line-height: var(--ca-label-leading); }
 #connection:empty { display: none; }
+.v3-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding: 4px 0 8px;
+}
+.v3-status-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 113, 227, 0.28);
+  background: var(--ca-accent-adjuster-soft, #EBF4FF);
+  color: var(--ca-accent-adjuster, #0071E3);
+  font-size: var(--ca-compact);
+  font-weight: var(--ca-semibold, 600);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.v3-status-link:hover {
+  background: #DCEBFF;
+  border-color: var(--ca-accent-adjuster, #0071E3);
+}
+#inbox:has(#connection[data-empty-state="403"]) #rooms { flex: 0 0 auto; min-height: 0; }
+#connection[data-empty-state="403"] {
+  margin: auto 0 0;
+  padding: 16px 12px 6px;
+  text-align: center;
+  color: var(--ca-ink-primary, #1D1D1F);
+  line-height: 1.6;
+}
+#inbox:has(#connection[data-empty-state="403"]) #connection-actions:not([hidden]) { margin: 8px 0 auto; }
 .desk .phone { margin: 0; height: 100%; border: 0; border-radius: 0; width: 100%; min-width: 0; }
 .desk .stage-bar { flex-wrap: wrap; }
 /* Layer 0 强制聊天流常驻 ≥55% 栏高 */

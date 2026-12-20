@@ -107,4 +107,51 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     });
     expect(typeof app).toBe("function");
   });
+
+  it("v3.html / v3-desk.js / v3.css: 403 空态操作链接独立于 role=status 且带主色防断行样式", () => {
+    const v3Html = read("web/chat/v3.html");
+    const v3Desk = read("web/chat/v3-desk.js");
+    const v3Css = read("web/chat/v3.css");
+    expect(v3Html).toContain('id="connection-actions" class="v3-status-actions" hidden');
+    expect(v3Desk).toContain('byId("connection-actions")');
+    expect(v3Desk).toContain('el("a", "v3-status-link", "返回演练中心")');
+    expect(v3Desk).toContain('el("a", "v3-status-link", "打开管理工作台")');
+    expect(v3Desk).toContain('status.dataset.emptyState = "403"');
+    expect(v3Desk).toContain("statusActions.append(backHub, goManager)");
+    expect(v3Css).toContain(".v3-status-link");
+    expect(v3Css).toContain("white-space: nowrap;");
+    expect(v3Css).toContain('#connection[data-empty-state="403"]');
+  });
+
+  it("PR 2 静态契约：导演台安全区与勾选框、场次下拉宽度、v3-show 超时、管理端激活态与短片口径", () => {
+    const v4ShowHtml = read("web/chat/v4-show.html");
+    expect(v4ShowHtml.indexOf("core/director-console.css")).toBeGreaterThan(v4ShowHtml.indexOf("v4-show.css"));
+    expect(read("web/chat/v4-show.css")).toContain("padding-inline-end: 138px;");
+    const directorCss = read("web/core/director-console.css");
+    expect(directorCss).toContain("z-index: 60;");
+    expect(directorCss).toContain(".director-check");
+    const directorJs = read("web/core/director-console.js");
+    expect(directorJs).toContain('make("label", "director-check")');
+    expect(directorJs).toContain("event.stopPropagation();");
+
+    const liveStageCss = read("web/chat/v4-live-stage.css");
+    expect(liveStageCss).toContain("min-width: 12.5rem;");
+    expect(liveStageCss).toContain('.claim-frame-actions button[aria-pressed="true"]');
+
+    const v3ShowJs = read("web/chat/v3-show.js");
+    expect(v3ShowJs).toContain("正在缓冲录制配音");
+    expect(v3ShowJs).toContain("录制配音加载超时 · 已切换字幕演示");
+    expect(v3ShowJs).toContain("new AbortController()");
+
+    expect(read("web/chat/manager-board.js")).toContain("setActiveAction(view)");
+    expect(read("web/chat/manager.css")).toContain(".manager-topnav");
+    expect(read("web/chat/manager-workspace.html")).toContain('class="manager-topnav"');
+    expect(read("web/chat/manager-replay.html")).toContain('class="manager-topnav"');
+
+    expect(read("scripts/build-series.mjs")).toContain("Math.floor(secondsAt(frames))");
+    expect(read("roadshow/series.html")).toContain('id="total-duration"');
+    expect(read("web/chat/series.js")).toContain("video.onloadedmetadata");
+    expect(read("web/chat/series.css")).toContain("padding-bottom: 44px;");
+    expect(read("roadshow/index.html")).toContain('class="back-link" href="./"');
+  });
 });

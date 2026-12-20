@@ -2,8 +2,9 @@
 .director-trigger {
   position: fixed;
   right: 12px;
-  bottom: 12px;
-  z-index: 40;
+  bottom: 10px;
+  z-index: 60;
+  pointer-events: auto;
   min-height: 36px;
   padding: 6px 12px;
   border-radius: 999px;
@@ -77,6 +78,20 @@ dialog.director-console::backdrop {
 }
 .director-card h3 { margin: 0; font-size: 14px; }
 .director-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.director-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+dialog.director-console input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--ca-accent-adjuster, #0071E3);
+}
 .director-btn {
   min-height: 36px;
   padding: 6px 12px;
