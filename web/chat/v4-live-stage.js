@@ -163,11 +163,24 @@ function updateTimeline(stream, stage, data, pane, side, media, onImage) {
   if (previousMedia) findMediaButton(stream, previousMedia)?.focus({ preventScroll: true });
 }
 
-function formatAnanClock(timer, now) {
-  if (!timer || !Number.isFinite(timer.sinceAt)) return "安安待命";
-  const sec = Math.max(0, (now - timer.sinceAt) / 1000).toFixed(1);
-  if (timer.mode === "thinking") return `安安思考 · ${sec}s`;
-  if (timer.mode === "waiting") return timer.claimed ? `已认领处理 · ${sec}s` : `等待人工 · ${sec}s`;
+export function formatAnanClock(timer, now, ananStatus) {
+  const hasClock = Boolean(timer && Number.isFinite(timer.sinceAt));
+  const sec = hasClock ? Math.max(0, (now - timer.sinceAt) / 1000).toFixed(1) : null;
+  if (ananStatus === "takeover") {
+    return sec !== null && timer.mode === "waiting"
+      ? `人工接管 · ${sec}s`
+      : "人工接管 · 安安静默";
+  }
+  const effectiveMode = timer?.mode && timer.mode !== "idle"
+    ? timer.mode
+    : ananStatus;
+  if (effectiveMode === "thinking") {
+    return sec !== null ? `安安思考 · ${sec}s` : "安安思考中";
+  }
+  if (effectiveMode === "waiting") {
+    if (sec !== null) return timer.claimed ? `已认领处理 · ${sec}s` : `等待人工 · ${sec}s`;
+    return timer?.claimed ? "已认领处理" : "等待人工";
+  }
   return "安安待命";
 }
 
@@ -404,15 +417,18 @@ export function mountLiveMirror(container, options = {}) {
         updateTimeline(pane.stream, pane.stage, data, projection, side, media,
           (id, opener) => showImage(pane, id, opener));
       }
+      const prevTop = management.stream.scrollTop;
       management.stream.replaceChildren(evidenceSummary(current));
+      management.stream.scrollTop = prevTop;
       const insightsSig = JSON.stringify(current.insights ?? null);
       const pulseInsights = lastInsightsSig && insightsSig !== lastInsightsSig;
       lastInsightsSig = insightsSig;
+      const ananStatus = current?.mirror?.staffPane?.ananStatus ?? data.staffPane?.ananStatus;
       const updateClock = now => {
         const activeTimer = data.staffPane?.timer?.mode === "waiting" || data.staffPane?.timer?.mode === "thinking"
           ? data.staffPane.timer
           : data.customerPane?.timer;
-        const label = formatAnanClock(activeTimer, now);
+        const label = formatAnanClock(activeTimer, now, ananStatus);
         for (const clockEl of root.querySelectorAll("[data-anan-clock]")) {
           clockEl.textContent = label;
         }
@@ -548,7 +564,7 @@ function createOptions(select, rows, preferred, key, label) {
   select.disabled = rows.length === 0;
 }
 
-const standalone = document.querySelector("#v4-live-stage-standalone");
+const standalone = typeof document !== "undefined" ? document.querySelector("#v4-live-stage-standalone") : null;
 if (standalone) {
   const query = new URLSearchParams(location.search);
   mountLiveMirror(standalone, { session: query.get("session"), pack: query.get("pack") }).enter();

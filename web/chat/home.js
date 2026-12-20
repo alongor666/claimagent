@@ -54,6 +54,16 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     }
   }
 
+  function resolveSingleHealthUrl(pathname = location.pathname) {
+    if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
+      return "../../claimagent-v4-single/api/health";
+    }
+    if (/^\/demos\/chat(?:\/|$)/.test(pathname)) {
+      return "../claimagent-v4-single/api/health";
+    }
+    return "../claimagent-v4-single/api/health";
+  }
+
   async function probeRoleAndServices() {
     const statusPill = document.querySelector("#hub-status");
     const banner = document.querySelector("#role-banner");
@@ -62,12 +72,12 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     const bannerCta = document.querySelector("#role-banner-cta");
     if (!statusPill) return;
 
-    const [currentHealth, singleHealth, roomsRes, scopeRes, qualityRes] = await Promise.all([
+    const [currentHealth, singleHealth, roomsRes, scopeRes, managerRes] = await Promise.all([
       probeJson("api/health"),
-      probeJson("../claimagent-v4-single/api/health"),
+      probeJson(resolveSingleHealthUrl()),
       probeJson("api/v3/rooms"),
       probeJson("api/v3/quality?view=scope"),
-      probeJson("api/v3/quality"),
+      probeJson("api/v3/quality?view=manager"),
     ]);
 
     const parts = [];
@@ -76,20 +86,26 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     if (singleHealth.ok) parts.push("单案服在线");
     else parts.push("单案服按需启停");
 
-    if (scopeRes.ok || qualityRes.ok) {
-      parts.push("管理/观察席");
+    if (scopeRes.ok || managerRes.ok) {
+      parts.push(scopeRes.ok ? "管理/观察席" : "管理席");
       statusPill.classList.add("is-ready");
-      document.querySelector('[data-role-card="manager"]')?.classList.add("is-recommended");
+      if (managerRes.ok) {
+        document.querySelector('[data-role-card="manager"]')?.classList.add("is-recommended");
+      }
       if (scopeRes.ok) {
         document.querySelector('[data-role-card="mirror"]')?.classList.add("is-recommended");
       }
       if (banner && bannerTitle && bannerDesc && bannerCta) {
-        bannerTitle.textContent = "已识别为管理 / 只读观察席";
-        bannerDesc.textContent = scopeRes.ok
+        bannerTitle.textContent = scopeRes.ok
+          ? "已识别为管理 / 只读观察席"
+          : "已识别为管理席";
+        bannerDesc.textContent = scopeRes.ok && managerRes.ok
           ? "可直接打开三端同案镜像或管理总控工作台，办理席与观察席物理隔离。"
-          : "可直接进入实时管理看板或管理总控工作台，办理席与管理席物理隔离。";
-        bannerCta.textContent = "打开管理总控工作台 →";
-        bannerCta.href = "manager-workspace.html";
+          : scopeRes.ok
+            ? "可直接打开 V5 同案观察或三端同案镜像，办理席与观察席物理隔离。"
+            : "可直接进入实时管理看板或管理总控工作台，办理席与管理席物理隔离。";
+        bannerCta.textContent = managerRes.ok ? "打开管理总控工作台 →" : "打开 V5 同案观察 →";
+        bannerCta.href = managerRes.ok ? "manager-workspace.html" : "v5-show.html";
         banner.hidden = false;
       }
     } else if (roomsRes.ok) {
