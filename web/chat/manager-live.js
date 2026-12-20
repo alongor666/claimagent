@@ -27,6 +27,7 @@ let expiry;
 let pending;
 let authStopped = false;
 let activeManagerTab = "live";
+let scriptPanelVisible = false;
 const renderImprovement = improvementPanel(byId("improvement-panel"), () => { clearTimeout(timer); refresh(); });
 
 function state(label) {
@@ -50,6 +51,10 @@ function clearSnapshot(label) {
   setText("customer-needs-basis", "");
   renderImprovement();
   for (const id of ["groups", "detail", "queue", "measures", "ratings", "needs", "customer-needs-rates"]) byId(id).replaceChildren();
+  const recapBody = byId("recap-tab-body");
+  if (recapBody) recapBody.replaceChildren();
+  const recapStatus = byId("recap-tab-status");
+  if (recapStatus) recapStatus.textContent = "已暂停读取，回到本页后重新核验。";
 }
 
 function selectGroup(id, reveal = false) {
@@ -320,7 +325,25 @@ function mountTabsAndDirector() {
         el("li", "", `知识缺口：${data.knowledgeGaps?.count ?? 0} 项`),
         el("li", "", `提案处置总计：${data.proposals?.total ?? 0} 条`),
       );
-      recapBody.replaceChildren(ul);
+      const split = el("div", "recap-split");
+      const feedbackItems = (data.feedbackCounts?.latestComments ?? []).map(item => item.commentText ?? "评论原话已屏蔽");
+      const gapItems = (data.knowledgeGaps?.samples ?? []).map(item => item.questionExcerpt ?? "问题原话已屏蔽");
+      for (const [label, items, emptyText] of [
+        ["近期客户评论", feedbackItems, "暂无样本"],
+        ["知识缺口样本", gapItems, "暂无样本"],
+      ]) {
+        const group = el("div", "recap-group");
+        group.append(el("strong", "", label));
+        if (items.length) {
+          const list = el("ul");
+          for (const item of items) list.append(el("li", "", item));
+          group.append(list);
+        } else {
+          group.append(el("p", "recap-empty", emptyText));
+        }
+        split.append(group);
+      }
+      recapBody.replaceChildren(ul, split);
     } catch {
       recapStatus.textContent = "当前会话暂无 V5 只读复盘权限或数据暂不可用。";
       recapBody.replaceChildren();
@@ -335,6 +358,8 @@ function mountTabsAndDirector() {
       if (recapPanel) recapPanel.hidden = target !== "recap";
       if (replayPanel) replayPanel.hidden = target !== "replay";
       if (livePanel) livePanel.hidden = target !== "live" || !snapshot;
+      const scriptBox = byId("script-panel");
+      if (scriptBox) scriptBox.hidden = target !== "live" || !scriptPanelVisible;
       if (target === "recap") void loadRecapSummary();
     });
   }
@@ -388,6 +413,7 @@ function scriptPanel() {
     cases = [];
     adopted = undefined;
     viewKey = undefined;
+    scriptPanelVisible = false;
     panel.hidden = true;
     casePicker.replaceChildren();
     detail.replaceChildren();
@@ -571,7 +597,8 @@ function scriptPanel() {
     }
     if (adopted && !nextCases.some(item => item.id === adopted.caseId &&
       item.suggestion?.version === adopted.version)) adopted = undefined;
-    panel.hidden = false;
+    scriptPanelVisible = true;
+    panel.hidden = activeManagerTab !== "live";
     if (key !== viewKey) showDetail(previous === casePicker.value);
     viewKey = key;
     syncButtons();
