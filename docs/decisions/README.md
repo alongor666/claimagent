@@ -8,16 +8,16 @@
 | :--- | :--- | :--- |
 | [0001](0001-adopt-governance-baseline.md) | 采纳治理基线：AGENTS.md + 规则集 + PR 模板 + 变更闸门 | accepted |
 | [0002](0002-internal-access-gate.md) | 内部项目访问控制：复用平台登录闸 | accepted |
-| [0003](0003-pr-evidence.md) | 按现行治理基线核验 PR 证据 | proposed |
+| [0003](0003-pr-evidence.md) | 按现行治理基线核验 PR 证据 | proposed（已被 0004 取代） |
 | [0004](0004-optional-pr-review.md) | PR 独立评审按需发起，取代 0001、0003 中相应条款 | accepted |
 | [0005](0005-injury-estimate.md) | 人伤与车物估损如何区分，待业务裁定 | proposed |
 | [0006](0006-production-drift-pr-gates.md) | 创建 PR 与合并前校验网页、规则、代码和知识漂移 | accepted |
 | [0007](0007-claim-group-demo.md) | 三方理赔专项群全流程体验路由与轻量角色加入口令 | accepted |
 | [0008](0008-mobile-claim-journey.md) | 手机端理赔演练与时效留痕 | accepted |
-| [0009](0009-journey-grounded-answers.md) | 实时演练的知识问答与人工交接 | proposed |
+| [0009](0009-journey-grounded-answers.md) | 实时演练的知识问答与人工交接 | proposed（已被 0016、0017 取代） |
 | [0010](0010-platform-login-evidence.md) | 演示页面按平台会话验证 | accepted |
 | [0011](0011-node-timing-adoption.md) | 时限节点接入与条款校准，待业务签核 | proposed |
-| [0012](0012-journey-work-orders.md) | 企业微信联系与生命周期工单督办 | proposed |
+| [0012](0012-journey-work-orders.md) | 企业微信联系与生命周期工单督办 | proposed（已被 0016 承接） |
 | [0013](0013-v3-experience.md) | 双角色十群体验与演练时限 | accepted |
 | [0014](0014-live-rehearsal-manager.md) | 合成演练实时管理看板 | accepted |
 | [0015](0015-agent-pr-merge.md) | Agent 按门禁合并 PR，取代 0004 与 0006 的逐单授权条款 | accepted |
@@ -42,6 +42,7 @@
 | [0033](0033-per-demand-material-resolution-and-reopen.md) | 逐条需求办结与重开（首期：确认指定材料齐备） | accepted |
 | [0034](0034-worktree-branch-session-isolation.md) | 工作树、分支与会话隔离：不介入其他工作单元的工作实施 | accepted |
 | [0035](0035-v4-single-case-isolated-service-and-demo-engine.md) | V4 单案隔离演练服务与双端同号步骤引导引擎 | accepted |
+| [0036](0036-demo-direct-script-workflow.md) | Demo 环境话术免审批直发简化流程（非生产开关下有限取代 0022 审批与公告条款） | accepted |
 
 ## 规则
 
