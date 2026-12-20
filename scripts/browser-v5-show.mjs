@@ -417,33 +417,40 @@ async function verifyMount(base, pack, full) {
       await customer.locator("#mobile .send").click();
       await shown(customer, "知识不足");
       await act(advisor, "humanClaim");
-      await advisor.locator(".proposal-panel > summary").click();
+      const proposalPanel = advisor.locator(".proposal-panel");
+      const head = proposalPanel.locator(".proposal-panel__summary");
+      const proposalDialog = advisor.getByRole("dialog", { name: "协同建议提案" });
+      await head.click();
+      await proposalDialog.waitFor({ state: "visible" });
       const writes = [];
       advisor.on("request", req => { if (req.method() === "POST") writes.push(req.url()); });
       const copy = button(advisor, "复制建议");
       await copy.click();
       assert.equal(writes.length, 0);
-      const activeProposal = advisor.locator(".proposal-panel [data-proposal-id]");
+      const activeProposal = proposalDialog.locator("[data-proposal-id]");
       const proposalId = await activeProposal.getAttribute("data-proposal-id");
       const proposal = advisor.locator(`[data-proposal-id="${proposalId}"]`);
       const edited = "我已接手，下一步核对维修范围与办理材料。";
       await button(proposal, "载入微调").click();
+      await proposalDialog.waitFor({ state: "hidden" });
       await advisor.locator("#mobile .composer-input").fill(edited);
       await verifyProposalReceipt(advisor, customer, proposalId, "edit_send", edited, advisor.locator("#mobile .send"));
 
       // 接管后的新提案从同一个办案页编辑、回填和核对实际回调回执。
       await customer.locator("#mobile .composer-input").fill("接下来怎么核对材料？");
       await customer.locator("#mobile .send").click();
-      const proposalPanel = advisor.locator(".proposal-panel");
-      const head = proposalPanel.locator(":scope > summary");
-      await head.waitFor();
-      if (!await proposalPanel.evaluate(panel => panel.open)) await head.click();
-      const nextId = await advisor.locator(`.proposal-panel [data-proposal-id]:not([data-proposal-id="${proposalId}"])`)
+      await head.waitFor({ state: "visible" });
+      if (!await proposalDialog.isVisible()) await head.click();
+      await proposalDialog.waitFor({ state: "visible" });
+      const nextId = await proposalDialog.locator(`[data-proposal-id]:not([data-proposal-id="${proposalId}"])`)
         .getAttribute("data-proposal-id");
-      const nextProposal = advisor.locator(`[data-proposal-id="${nextId}"]`);
+      const nextProposal = proposalDialog.locator(`[data-proposal-id="${nextId}"]`);
       const prefilled = "我会核对本案材料清单，再向您反馈需要补交的资料。";
       await button(nextProposal, "载入微调").click();
+      await proposalDialog.waitFor({ state: "hidden" });
       await advisor.locator("#mobile .composer-input").fill(prefilled);
+      await head.click();
+      await proposalDialog.waitFor({ state: "visible" });
       await button(nextProposal, "回填并等待回执").click();
       const confirm = button(nextProposal, "确认演练回执");
       await confirm.waitFor();
@@ -532,7 +539,8 @@ async function verifyRepairPreparation() {
 
         const writes = [];
         staff.on("request", req => { if (req.method() !== "GET") writes.push(req.method()); });
-        await button(staff, title).click();
+        await button(staff, "更多").click();
+        await button(staff.getByRole("dialog", { name: "更多功能" }), title).click();
         const sheet = staff.getByRole("dialog", { name: title });
         await sheet.getByText(/目录版本 synthetic-shops-1/).waitFor();
         await sheet.getByText(/自主选择维修机构不影响正常理赔赔付/).waitFor();
