@@ -43,7 +43,7 @@
 - 版本：按目录名字典序倒序试读，取第一个存在且通过结构校验的版本；损坏或半写坏的版本跳过并告警，不拼凑其它版本。需要日期顺序时版本名使用零填充，如 `20261218-1`。
 - 索引由 `scripts/kb/rag_build.py --index <目录>/index-v2.json` 产出；字段沿用该脚本的 `n_chunks`、`avgdl`、`chunks`、`df`、`lengths`、`postings`。
 - 别名表是 JSON 数组，每条 `{"query", "expand"?, "source"?, "heading"?, "boost"?}`：`query` 为正则，`expand` 为追加的检索词，`source` 为命中的相对路径前缀，`heading` 为须出现的章节名，`boost` 为命中加分。正则方言是 JavaScript `RegExp`，忽略大小写写在开头的 `(?i)`；加载时编译校验，非法规则丢弃并告警。
-- 接口：`GET <BASE>/api/knowledge/search?q=<问句>[&top=1..10][&kind=handbook|survey|image_ocr]`。`q` 去空白后 2–80 字，不接受控制字符、`..` 与斜杠；只收这三个参数，重复或越界返 400。非 GET 返 405 并带 `Allow: GET`。
+- 接口：`GET <CHAT_BASE>/api/knowledge/search?q=<问句>[&top=1..10][&kind=handbook|survey|image_ocr]`。组路由挂在群体验路径上，`CHAT_BASE` 默认 `/demos/chat`，同时也在 `<BASE_PATH>/chat`（默认 `/demos/claimagent/chat`）可达；不是 `<BASE_PATH>/api/...`。`q` 去空白后 2–80 字，不接受控制字符、`..` 与斜杠；只收这三个参数，重复或越界返 400。非 GET 返 405 并带 `Allow: GET`。
 - 授权：挂平台既有登录态，仅理赔岗可查。未登录 401，非理赔岗 403，索引不可用 503；错误分支只回固定文案，不带路径或文件名。响应沿用组路由的 `Cache-Control: private, no-store`。
 - 响应：`{"version", "query", "hits": [...]}`，每条命中只有 `ref`、`kind`、`layer`、`title`、`heading`、`score`。`title` 是材料名（文件名主干），`heading` 是章节路径，均属内部定位信息，只用于岗位回查材料，不进对客内容，不返回原文正文。
 - 打分：与 `scripts/kb/rag_query.py` 同口径（CJK 二元组加单字、英文数字按词、BM25 K1=1.2 B=0.75、别名加分只作用于 `source` 层）。
