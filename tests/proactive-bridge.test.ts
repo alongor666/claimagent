@@ -192,11 +192,15 @@ describe("主动协同调度接线（#89 / ADR 0016）", () => {
     expect(drainAt(roomId, overdueAt)).toBeUndefined();
     expect(drainAt(roomId, overdueAt + 60_000)).toBeUndefined();
     expect(triggers().filter((row) => row.roomId === roomId && row.kind === "sla_overdue"))
-      .toMatchObject([{ status: "leased" }]);
+      .toMatchObject([
+        { status: "completed" },
+        { status: "completed", dueAt: overdueAt + 60_000 },
+        { status: "pending", dueAt: overdueAt + 120_000 },
+      ]);
     expect(resolveJourneyProposal({
       roomId, proposalId: gap.proposal.id, action: "reject", operatorId: "合成顾问",
     }).ok).toBe(true);
-    const overdue = drainAt(roomId, overdueAt + 90_000)!;
+    const overdue = drainAt(roomId, overdueAt + 120_000)!;
     expect(overdue.trigger.kind).toBe("sla_overdue");
     expect(overdue.proposal.suggestedBody).toContain("首次有效响应");
     expect(overdue.proposal.bundledActions[0]).toMatchObject({ type: "urge_work_order", params: { key: "first" } });

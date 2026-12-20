@@ -1,0 +1,187 @@
+/* 终极版统一 24px 悬浮总控轨（ADR 0036 扩展 · 零遮挡、跨端统一导航、暗场同步） */
+.ultimate-rail {
+  position: fixed;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  max-width: calc(100vw - 16px);
+  padding: 2px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--ca-line-strong, rgba(0, 0, 0, 0.14));
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: saturate(160%) blur(16px);
+  -webkit-backdrop-filter: saturate(160%) blur(16px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  color: var(--ca-ink-primary, #1D1D1F);
+  font-family: var(--ca-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ultimate-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.ultimate-rail [hidden] {
+  display: none !important;
+}
+
+.ultimate-rail__nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ultimate-rail__link,
+.ultimate-rail__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--ca-ink-secondary, #55555A);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ultimate-rail__link:hover,
+.ultimate-rail__btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ca-ink-primary, #1D1D1F);
+}
+
+.ultimate-rail__link.is-active,
+.ultimate-rail__link[aria-current="page"] {
+  background: var(--ca-ink-primary, #1D1D1F);
+  color: #FFFFFF;
+}
+
+.ultimate-rail__btn[aria-pressed="true"] {
+  background: var(--ca-accent-adjuster, #0071E3);
+  color: #FFFFFF;
+}
+
+.ultimate-rail__sep {
+  width: 1px;
+  height: 12px;
+  margin: 0 2px;
+  background: var(--ca-line-strong, rgba(0, 0, 0, 0.14));
+  flex: 0 0 auto;
+}
+
+.ultimate-rail__link:focus-visible,
+.ultimate-rail__btn:focus-visible {
+  outline: 2px solid var(--ca-accent-adjuster, #0071E3);
+  outline-offset: 1px;
+}
+
+/* 零遮挡布局补偿：非三端舞台宽屏页顶留 34px 呼吸带；三端舞台页严格停在既有 30px 呼吸带内 */
+body.has-ultimate-rail:not(.claim-stage-page) {
+  padding-top: 34px;
+}
+
+body.has-ultimate-rail:not(.claim-stage-page)::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 34px;
+  z-index: 65;
+  pointer-events: none;
+  background: rgba(245, 245, 247, 0.86);
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+body.has-ultimate-rail.claim-stage-page .ultimate-rail {
+  top: 3px;
+  height: 24px;
+}
+
+/* 导览与状态页既有 fixed .topbar 必须保持 top === 0，通过内边距承接 30px 顶部轨带 */
+body.has-ultimate-rail:not(.claim-stage-page):has(> .topbar)::before {
+  display: none;
+}
+
+body.has-ultimate-rail:not(.claim-stage-page) .topbar {
+  top: 0;
+  padding-top: 30px;
+}
+
+/* 演练中心 sticky 顶栏避开顶部悬浮轨 */
+body.has-ultimate-rail .hub-topbar {
+  top: 34px;
+}
+
+@media (max-width: 960px), (max-height: 540px) {
+  body.has-ultimate-rail.claim-stage-page .ultimate-rail {
+    display: none;
+  }
+}
+
+/* 投影暗场皮肤 */
+.theme-dark .ultimate-rail {
+  background: rgba(28, 31, 39, 0.9);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  color: #F5F5F7;
+}
+
+.theme-dark .ultimate-rail__link,
+.theme-dark .ultimate-rail__btn {
+  color: #C7C7CC;
+}
+
+.theme-dark .ultimate-rail__link:hover,
+.theme-dark .ultimate-rail__btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+}
+
+.theme-dark .ultimate-rail__link.is-active,
+.theme-dark .ultimate-rail__link[aria-current="page"] {
+  background: #F5F5F7;
+  color: #111318;
+}
+
+.theme-dark .ultimate-rail__btn[aria-pressed="true"] {
+  background: #3B9EFF;
+  color: #0B121D;
+}
+
+.theme-dark .ultimate-rail__sep {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.theme-dark body.has-ultimate-rail:not(.claim-stage-page)::before,
+body.theme-dark.has-ultimate-rail:not(.claim-stage-page)::before {
+  background: rgba(14, 16, 20, 0.88);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ultimate-rail__link,
+  .ultimate-rail__btn {
+    transition: none;
+  }
+}

@@ -48,19 +48,29 @@ function deterministicTriggerId(dedupeKey: string): string {
 export const SUPPRESSED_RETRY_MS = 60_000;
 
 /**
- * 静默抑制后自动改期一次：
- * - 仅当去重键尚无 `:deferred` 后缀时改期，同一触发链最多自动重试一次，避免无限兜圈；
- * - 改期后的触发器使用 `trigger.dedupeKey + ":deferred"` 独立去重键，不覆写原触发器记录。
+ * 静默抑制后的自动改期：
+ * - 普通触发器仅当去重键尚无 `:deferred` 后缀时改期一次，避免无限兜圈；
+ * - 三级熔断（`allowRepeat: true`）使用递增 `:deferred:<n>` 确定性去重键持续改期，
+ *   每次均立即释放原租约防止同案其他触发器饥饿，且在长接管或长待批期间绝不永久丢失。
  */
 function scheduleDeferredRetry(
   stores: ReturnType<typeof openCoreStores>,
   lease: ScheduledTrigger,
   clockNow: number,
   delayMs = SUPPRESSED_RETRY_MS,
-): { deferred: boolean; dueAt: number | null } {
-  if (lease.dedupeKey.includes(":deferred")) return { deferred: false, dueAt: null };
-  const dedupeKey = `${lease.dedupeKey}:deferred`;
+  allowRepeat = false,
+): { deferred: boolean; dueAt: number | null; dedupeKey: string | null } {
   const dueAt = clockNow + Math.max(0, Math.floor(delayMs));
+  let dedupeKey: string;
+  if (allowRepeat) {
+    const rootKey = lease.dedupeKey.replace(/:deferred(?::\d+)?$/, "");
+    const match = /:deferred:(\d+)$/.exec(lease.dedupeKey);
+    const nextAttempt = match ? Number(match[1]) + 1 : 1;
+    dedupeKey = `${rootKey}:deferred:${nextAttempt}`;
+  } else {
+    if (lease.dedupeKey.includes(":deferred")) return { deferred: false, dueAt: null, dedupeKey: null };
+    dedupeKey = `${lease.dedupeKey}:deferred`;
+  }
   const status = stores.scheduledTriggers.schedule({
     triggerId: deterministicTriggerId(dedupeKey),
     caseId: lease.caseId,
@@ -70,7 +80,7 @@ function scheduleDeferredRetry(
     dueAt,
     dedupeKey,
   });
-  return { deferred: status === "scheduled", dueAt };
+  return { deferred: status === "scheduled", dueAt, dedupeKey };
 }
 
 /**
@@ -290,10 +300,9 @@ export function drainDueProactiveTriggers(
       if (!lease) break;
 
       let committedOutcome: { trigger: ScheduledTrigger; proposal: ProposalView } | null = null;
-      let waitingForAdvisor = false;
       try {
         committedOutcome = stores.withTransaction(() => {
-          const rootKey = lease.dedupeKey.replace(/:deferred$/, "");
+          const rootKey = lease.dedupeKey.replace(/:deferred(?::\d+)?$/, "");
           const rootId = deterministicTriggerId(rootKey);
           const workOrderId = input.slaWorkOrderIds?.get(rootId);
           const source = { roomId: lease.roomId, kind: lease.kind, dedupeKey: rootKey, workOrderId };
@@ -302,11 +311,6 @@ export function drainDueProactiveTriggers(
           const pendingProposal = active ? db
             .prepare("SELECT proposal_id AS proposalId FROM agent_proposals WHERE room_id = ? AND status = 'pending' LIMIT 1")
             .get(lease.roomId) as { proposalId: string } | undefined : undefined;
-          if (active && lease.kind === "sla_overdue" && (caseState?.handoverActive || pendingProposal)) {
-            // 保留原租约，由到期回收重试，避免待批提案或人工接管耗尽三级熔断的执行机会。
-            waitingForAdvisor = true;
-            return null;
-          }
 
           const completed = stores.scheduledTriggers.complete(lease, wallNow);
           if (!completed) return null;
@@ -336,7 +340,7 @@ export function drainDueProactiveTriggers(
 
           // 人工接管静默红线：处于人工接管时严禁主动生成推返修/跟进提案，也不得作废既有 L3 接管提案
           if (caseState?.handoverActive) {
-            const retry = scheduleDeferredRetry(stores, lease, dueNow);
+            const retry = scheduleDeferredRetry(stores, lease, dueNow, SUPPRESSED_RETRY_MS, lease.kind === "sla_overdue");
             stores.domainEvents.append({
               eventId,
               caseId: lease.caseId,
@@ -382,7 +386,7 @@ export function drainDueProactiveTriggers(
 
           // 既有待批提案保护红线：主动巡检只补新提案，绝不作废同群顾问已看到、正在审批的待批提案
           if (pendingProposal) {
-            const retry = scheduleDeferredRetry(stores, lease, dueNow);
+            const retry = scheduleDeferredRetry(stores, lease, dueNow, SUPPRESSED_RETRY_MS, lease.kind === "sla_overdue");
             stores.domainEvents.append({
               eventId,
               caseId: lease.caseId,
@@ -453,7 +457,6 @@ export function drainDueProactiveTriggers(
         break;
       }
 
-      if (waitingForAdvisor) break;
       // 只在事务成功提交（触发器确实被消费）时计配额，失败 scope 不吃掉健康案件的配额
       processed += 1;
 
