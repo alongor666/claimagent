@@ -63,8 +63,8 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     const homeJs = read("web/chat/home.js");
     expect(homeJs).toContain("function resolveClaimagentBase()");
     expect(homeJs).toContain("function checkPlanLinks()");
-    expect(homeJs).toContain('probeJson("api/v3/quality")');
-    expect(homeJs).toContain("scopeRes.ok || qualityRes.ok");
+    expect(homeJs).toContain('probeJson("api/v3/quality?view=manager")');
+    expect(homeJs).toContain("scopeRes.ok || managerRes.ok");
 
     const v4ShowJs = read("web/chat/v4-show.js");
     expect(v4ShowJs).toContain('import { mountDirectorConsole } from "./core/director-console.js";');
