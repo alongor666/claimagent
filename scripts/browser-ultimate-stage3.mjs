@@ -20,6 +20,12 @@ try {
   });
   await stage.goto(app.base + "v4-live-stage.html?session=fixture&pack=02");
   await stage.waitForFunction(() => !document.querySelector(".claim-live-toolbar button").disabled);
+  // 场次 <select> 宽度足以完整容纳 roadshow-20261218 不截断（在确认同案收起工具栏前测量）
+  const selectWidth = await stage.evaluate(() => {
+    const sel = document.querySelector(".claim-live-toolbar select");
+    return sel ? sel.getBoundingClientRect().width : 0;
+  });
+  assert.ok(selectWidth >= 195, `场次 select 宽度过窄可能截断批次号: ${selectWidth}`);
   await stage.getByRole("button", { name: "确认同案并展示" }).click();
   await stage.locator(".claim-live-grid").waitFor();
 
@@ -33,10 +39,20 @@ try {
   await stage.evaluate(() => window.dispatchEvent(new Event("focus")));
   assert.equal(await stage.locator(".claim-live-grid").isVisible(), true);
 
-  // ⌘K 导演控制台：4999→10000 规则对照、0–30h 水印强制挂起、暗场切换
+  // ⌘K 导演控制台：4999→10000 规则对照、R4/R8 勾选框同行左对齐、0–30h 水印强制挂起、暗场切换
   await stage.locator("[data-director-trigger]").click();
   const consoleDialog = stage.locator("dialog.director-console");
   await consoleDialog.waitFor({ state: "visible" });
+  const checkAlign = await consoleDialog.evaluate(() =>
+    [...document.querySelectorAll(".director-check")].map(label => {
+      const input = label.querySelector('input[type="checkbox"]');
+      const lb = label.getBoundingClientRect();
+      const ib = input.getBoundingClientRect();
+      return { inputWidth: ib.width, yDiff: Math.abs((lb.top + lb.bottom) / 2 - (ib.top + ib.bottom) / 2) };
+    }),
+  );
+  assert.equal(checkAlign.length, 2, "导演台应含 2 个规则勾选框");
+  assert.ok(checkAlign.every(c => c.inputWidth <= 24 && c.yDiff <= 8), `勾选框对齐异常: ${JSON.stringify(checkAlign)}`);
   await consoleDialog.locator('[data-rule-amount="10000"]').click();
   assert.ok((await consoleDialog.locator("[data-director-rule-result]").textContent()).includes("R5_MAJOR_CASE"));
   await consoleDialog.locator("[data-director-clock]").fill("24");
@@ -52,7 +68,25 @@ try {
   assert.ok(stageMethods.length > 0 && stageMethods.every(m => m === "GET"), `镜像只能 GET，实测 ${stageMethods}`);
   await stage.close();
 
-  // 2. 管理总控：6 格等宽 KPI、三视图 Tab 切换、统一四维评分、403 停轮询
+  // 1b. v4-show.html：920×720 与 1440×900 下导演台触发胶囊与底栏 #status 不重叠，且直接点击可稳定展开
+  for (const vp of [{ width: 1440, height: 900 }, { width: 920, height: 720 }]) {
+    const show = await browser.newPage({ viewport: vp });
+    await show.goto(app.base + "v4-show.html");
+    const trigger = show.locator("[data-director-trigger]");
+    await trigger.waitFor({ state: "visible" });
+    const overlap = await show.evaluate(() => {
+      const t = document.querySelector("[data-director-trigger]").getBoundingClientRect();
+      const s = document.querySelector("#status").getBoundingClientRect();
+      return !(t.right <= s.left || t.left >= s.right || t.bottom <= s.top || t.top >= s.bottom);
+    });
+    assert.equal(overlap, false, `v4-show (${vp.width}x${vp.height}) 导演台胶囊不应遮挡底栏状态文字`);
+    await trigger.click();
+    await show.locator("dialog.director-console").waitFor({ state: "visible" });
+    await show.locator("dialog.director-console").getByRole("button", { name: "关闭" }).click();
+    await show.close();
+  }
+
+  // 2. 管理总控：6 格等宽 KPI、顶栏导航 gap >= 12px、激活 Tab 主色描边、三视图 Tab 切换、统一四维评分、403 停轮询
   const manager = await browser.newPage({
     viewport: { width: 1440, height: 900 },
     extraHTTPHeaders: { "x-claim-platform-mode": "regular" },
@@ -61,6 +95,10 @@ try {
   await manager.context().addCookies([{ name: "demoSeat", value: "manager", url: app.base }]);
   await manager.goto(app.base + "manager-workspace.html");
   await manager.locator("#measures article").first().waitFor();
+  const topnavGap = await manager.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".manager-topnav")).columnGap || getComputedStyle(document.querySelector(".manager-topnav")).gap || "0"));
+  assert.ok(topnavGap >= 12, `管理总控顶栏导航 gap 应 >= 12px，实测 ${topnavGap}`);
+  const tabBorderColor = await manager.evaluate(() => getComputedStyle(document.querySelector('.manager-tabs button[aria-selected="true"]')).borderTopColor);
+  assert.equal(tabBorderColor, "rgb(0, 113, 227)", `激活 Tab 应带主色描边，实测 ${tabBorderColor}`);
   const kpiCount = await manager.locator("#measures article").count();
   assert.equal(kpiCount, 6, `管理总控 KPI 应为整齐 6 格等宽，实测 ${kpiCount}`);
   const ratingText = await manager.locator("#ratings").textContent();

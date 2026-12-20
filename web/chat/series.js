@@ -170,6 +170,13 @@ video.onpause = () => {
     resume.hidden = false;
   }
 };
+video.onloadedmetadata = () => {
+  const totalEl = document.querySelector("#total-duration");
+  if (totalEl && auto.checked && Number.isFinite(video.duration)) {
+    const t = Math.floor(video.duration);
+    totalEl.textContent = Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+  }
+};
 video.onerror = () => { if (video.error) failed(); };
 video.onended = () => {
   if (!video.ended) return;

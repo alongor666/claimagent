@@ -3,8 +3,10 @@
 #playback { padding-block: .3rem .5rem }
 .copy .v4-mission { font-size: clamp(15px,1.25vw,22px); color: var(--mint); border-left: 2px solid #3b8d86; padding-left: .75em; margin-top: 1em }
 #seek { flex: 1; min-width: 0 }
+.tools { padding-inline-end: 138px; }
 .tools #status { display: inline; margin-left: auto }
 @media (max-width: 680px) {
+  .tools { padding-inline-end: 0; padding-bottom: 44px; }
   .tools #status { flex-basis: 100%; margin: 0; font-size: var(--ca-meta) }
   .presenter-tip {
     position: static; width: auto; margin-top: .4rem; padding: .45rem .65rem;
