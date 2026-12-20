@@ -31,13 +31,25 @@ function mountBoard() {
   let authStopped = false;
   const choose = () => cases.find(item => item.id === selected);
 
+  function setActiveAction(activeView) {
+    for (const btn of actions.querySelectorAll("button[data-evidence-view]")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.evidenceView === activeView));
+    }
+  }
+
   evidenceButtons(actions, (view, opener) => {
     const current = choose();
-    if (current) overlay.open({ title: evidenceViews[view], content: evidenceDetails(current, view), opener, view });
+    if (current) {
+      setActiveAction(view);
+      overlay.open({ title: evidenceViews[view], content: evidenceDetails(current, view), opener, view });
+    }
   });
+  setActiveAction(null);
+  dialog.addEventListener("close", () => setActiveAction(null));
 
   function clear(label) {
     overlay.close();
+    setActiveAction(null);
     cases = [];
     selected = undefined;
     asOf = undefined;

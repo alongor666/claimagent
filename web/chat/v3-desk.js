@@ -16,6 +16,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
   const nav = byId("rooms");
   const precheck = byId("single-case-precheck");
   const status = byId("connection");
+  const statusActions = byId("connection-actions");
   const query = byId("find");
   const filter = byId("filter");
   let rows = [], active, signature, revision = 0, refreshing, pollTimer;
@@ -246,6 +247,11 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         status.textContent = "";
         delete status.dataset.offline;
       }
+      delete status.dataset.emptyState;
+      if (statusActions) {
+        statusActions.replaceChildren();
+        statusActions.hidden = true;
+      }
       render();
       if (first || reportArrived) {
         first = false;
@@ -264,18 +270,27 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       }
       if (error.status || error instanceof SyntaxError) clear();
       status.dataset.offline = "1";
+      delete status.dataset.emptyState;
       status.replaceChildren();
+      if (statusActions) {
+        statusActions.replaceChildren();
+        statusActions.hidden = true;
+      }
       const message = error.status === 503 && waitingReportRole ? "暂时无法核对报案，请刷新。" :
         error.status === 503 || error.status === 404 ? "本环境尚未启用体验席位。可返回演练中心参加双人实时对练。" :
         error.status === 403 ? "当前账号未分配本批次演练席位，请使用演练专席账号或前往管理看板。" :
         error.status === 401 || error instanceof SyntaxError ? "请重新登录平台。" : "分配刷新失败，请重试。";
-      status.append(document.createTextNode(message));
+      status.textContent = message;
       if (error.status === 403) {
-        const backHub = el("a", "", "返回演练中心");
+        status.dataset.emptyState = "403";
+        const backHub = el("a", "v3-status-link", "返回演练中心");
         backHub.href = "./";
-        const goManager = el("a", "", "打开管理工作台");
+        const goManager = el("a", "v3-status-link", "打开管理工作台");
         goManager.href = "manager-workspace.html";
-        status.append(document.createTextNode(" "), backHub, document.createTextNode(" · "), goManager);
+        if (statusActions) {
+          statusActions.append(backHub, goManager);
+          statusActions.hidden = false;
+        }
       }
     }
   }
