@@ -159,7 +159,13 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
     for (const [label, url] of targets) {
       try {
         const res = await fetch(url, { cache: "no-store", credentials: "same-origin", redirect: "manual", signal: AbortSignal.timeout(2500) });
-        const status = res.ok ? "在线可用" : res.status === 401 || res.status === 403 ? "需授权/无权限" : `状态 ${res.status}`;
+        const status = res.ok
+          ? "在线可用"
+          : res.status === 401 || res.status === 403
+            ? "需授权/无权限"
+            : url.includes("claimagent-v4-single") && [404, 502, 503].includes(res.status)
+              ? "按需启停（当前未开启）"
+              : `状态 ${res.status}`;
         probeList.append(make("li", "", `${label}：${status}`));
       } catch {
         probeList.append(make("li", "", `${label}：离线或未挂载`));

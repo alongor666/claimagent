@@ -264,9 +264,19 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       }
       if (error.status || error instanceof SyntaxError) clear();
       status.dataset.offline = "1";
-      status.textContent = error.status === 503 && waitingReportRole ? "暂时无法核对报案，请刷新。" :
+      status.replaceChildren();
+      const message = error.status === 503 && waitingReportRole ? "暂时无法核对报案，请刷新。" :
         error.status === 503 || error.status === 404 ? "本环境尚未启用体验席位。可返回演练中心参加双人实时对练。" :
-        error.status === 403 ? "当前平台账号尚未分配体验席位。" : error.status === 401 || error instanceof SyntaxError ? "请重新登录平台。" : "分配刷新失败，请重试。";
+        error.status === 403 ? "当前账号未分配本批次演练席位，请使用演练专席账号或前往管理看板。" :
+        error.status === 401 || error instanceof SyntaxError ? "请重新登录平台。" : "分配刷新失败，请重试。";
+      status.append(document.createTextNode(message));
+      if (error.status === 403) {
+        const backHub = el("a", "", "返回演练中心");
+        backHub.href = "./";
+        const goManager = el("a", "", "打开管理工作台");
+        goManager.href = "manager-workspace.html";
+        status.append(document.createTextNode(" "), backHub, document.createTextNode(" · "), goManager);
+      }
     }
   }
   byId("quality").onclick = async () => {

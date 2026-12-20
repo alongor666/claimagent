@@ -37,6 +37,23 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     }
   }
 
+  function resolveClaimagentBase() {
+    // 生产主挂载在 /demos/chat/ 时，兄弟目录位于 ../claimagent/ 下，而非 ../。
+    const isStandaloneChat = /^\/demos\/chat(?:\/|$)/.test(location.pathname);
+    if (!isStandaloneChat) return;
+    for (const anchor of document.querySelectorAll("a[data-claimagent-path]")) {
+      anchor.setAttribute("href", "../claimagent/" + (anchor.dataset.claimagentPath || ""));
+    }
+  }
+
+  function checkPlanLinks() {
+    for (const anchor of document.querySelectorAll("a[data-plan-link]")) {
+      fetch(anchor.href, { method: "HEAD", redirect: "error", cache: "no-store" })
+        .then(response => { anchor.hidden = response.status !== 200; })
+        .catch(() => { anchor.hidden = true; });
+    }
+  }
+
   async function probeRoleAndServices() {
     const statusPill = document.querySelector("#hub-status");
     const banner = document.querySelector("#role-banner");
@@ -45,11 +62,12 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     const bannerCta = document.querySelector("#role-banner-cta");
     if (!statusPill) return;
 
-    const [currentHealth, singleHealth, roomsRes, scopeRes] = await Promise.all([
+    const [currentHealth, singleHealth, roomsRes, scopeRes, qualityRes] = await Promise.all([
       probeJson("api/health"),
       probeJson("../claimagent-v4-single/api/health"),
       probeJson("api/v3/rooms"),
       probeJson("api/v3/quality?view=scope"),
+      probeJson("api/v3/quality"),
     ]);
 
     const parts = [];
@@ -58,14 +76,18 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     if (singleHealth.ok) parts.push("单案服在线");
     else parts.push("单案服按需启停");
 
-    if (scopeRes.ok) {
+    if (scopeRes.ok || qualityRes.ok) {
       parts.push("管理/观察席");
       statusPill.classList.add("is-ready");
       document.querySelector('[data-role-card="manager"]')?.classList.add("is-recommended");
-      document.querySelector('[data-role-card="mirror"]')?.classList.add("is-recommended");
+      if (scopeRes.ok) {
+        document.querySelector('[data-role-card="mirror"]')?.classList.add("is-recommended");
+      }
       if (banner && bannerTitle && bannerDesc && bannerCta) {
         bannerTitle.textContent = "已识别为管理 / 只读观察席";
-        bannerDesc.textContent = "可直接打开三端同案镜像或管理总控工作台，办理席与观察席物理隔离。";
+        bannerDesc.textContent = scopeRes.ok
+          ? "可直接打开三端同案镜像或管理总控工作台，办理席与观察席物理隔离。"
+          : "可直接进入实时管理看板或管理总控工作台，办理席与管理席物理隔离。";
         bannerCta.textContent = "打开管理总控工作台 →";
         bannerCta.href = "manager-workspace.html";
         banner.hidden = false;
@@ -87,6 +109,8 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     statusPill.textContent = parts.join(" · ");
   }
 
+  resolveClaimagentBase();
+  checkPlanLinks();
   void checkMovie();
   void probeRoleAndServices();
 }
