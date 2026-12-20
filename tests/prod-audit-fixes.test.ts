@@ -107,4 +107,19 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     });
     expect(typeof app).toBe("function");
   });
+
+  it("v3.html / v3-desk.js / v3.css: 403 空态操作链接独立于 role=status 且带主色防断行样式", () => {
+    const v3Html = read("web/chat/v3.html");
+    const v3Desk = read("web/chat/v3-desk.js");
+    const v3Css = read("web/chat/v3.css");
+    expect(v3Html).toContain('id="connection-actions" class="v3-status-actions" hidden');
+    expect(v3Desk).toContain('byId("connection-actions")');
+    expect(v3Desk).toContain('el("a", "v3-status-link", "返回演练中心")');
+    expect(v3Desk).toContain('el("a", "v3-status-link", "打开管理工作台")');
+    expect(v3Desk).toContain('status.dataset.emptyState = "403"');
+    expect(v3Desk).toContain("statusActions.append(backHub, goManager)");
+    expect(v3Css).toContain(".v3-status-link");
+    expect(v3Css).toContain("white-space: nowrap;");
+    expect(v3Css).toContain('#connection[data-empty-state="403"]');
+  });
 });
