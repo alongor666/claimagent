@@ -4,14 +4,14 @@
 id: 0038
 date: 2026-12-20
 owner: alongor666
-status: proposed
+status: accepted
 ```
 
 ## 背景
 
-岗位知识参考与知识问答依赖部署端单独提供的 `data/knowledge.local.json`。该文件不在公开仓，字段约束只体现在 `src/group/knowledge.ts` 的 `parseLibrary()` 中，协作者缺少可查的说明。文件任一条不满足约束时整份校验失败，V5 链路会回退到合成样例，而健康检查仍可能返回 200，故障不易发现。
+岗位知识参考与知识问答依赖部署端单独提供的 `data/knowledge.local.json`。该文件不在公开仓，字段约束体现在 `src/group/knowledge.ts` 的 `parseLibrary()` 与 [知识主题表说明](../18-knowledge-topic-table.md) 中。任一条目不满足约束时整份表校验失败，本地表存在但损坏会被隔离为 `broken_local`，记受控审计告警并转人工，**不降级合成样例**（[15 · 分层知识包与自动直答](../15-v5-roadshow-and-rehearsal.md#分层知识包与自动直答)）；此时健康检查仍可能返回 200，须另跑 `loadV5Library()` 核对来源，故障不易从健康检查发现。
 
-同时，主题表的 `approvedReply` 是对客短句，属机构口径。现有 [0009](0009-journey-grounded-answers.md) 已规定自动答复需主题获准、条目带已核准短句且为固定句式，但未规定主题表本身由谁维护、按什么流程改、以及 `approvedReply` 的填写责任。
+同时，主题表的 `approvedReply` 是对客短句，属机构口径。自动答复须主题获准、条目带已核准短句且为固定句式，边界见 [0016](0016-unified-event-and-proposal-contract.md)、[0017](0017-proactive-worker-and-llm-boundary.md)（已取代 [0009](0009-journey-grounded-answers.md) 的相应条款）与 [15 · 分层知识包与自动直答](../15-v5-roadshow-and-rehearsal.md#分层知识包与自动直答)，但未规定主题表本身由谁维护、按什么流程改、以及 `approvedReply` 的填写责任。
 
 ## 选项
 
@@ -28,7 +28,7 @@ status: proposed
 - 改动流程：备份带时间戳副本 → 修改 → 按 `parseLibrary()` 同规则校验全部字段 → 重启服务 → 确认健康检查 200 → **确认 `loadV5Library()` 返回的 `kind` 为 `local`**。只凭健康检查不足以判断主题表已生效。
 - 新增主题须回归既有主题问句。`terms` 重叠会使既有主题落入 `tie_score` 而不再给出证据，属静默退化。
 - `summary` 必须是可在对应 `ref` 行号区间内核对的摘要；材料未规定的写「手册未规定，待业务确认」，不推断、不补全。
-- **`approvedReply` 须由业务核准后填写，开发与 Agent 不得代写。** 自动答复仍按 [0009](0009-journey-grounded-answers.md) 的白名单与固定句式执行，默认关闭。
+- **`approvedReply` 须由业务核准后填写，开发与 Agent 不得代写。** 自动答复按 [0017](0017-proactive-worker-and-llm-boundary.md) 与 [15 · 分层知识包与自动直答](../15-v5-roadshow-and-rehearsal.md#分层知识包与自动直答) 的白名单与固定句式执行；本地表还须 `CLAIM_KNOWLEDGE_AUTO_TOPICS` 显式批准主题才开自动答复，未列入的主题只出岗位知识卡。
 - 合成样例与测试数据一律标注「示例/合成」，不得复制真实主题内容。
 
 ## 后果
