@@ -40,6 +40,10 @@
 | [0031](0031-decouple-production-drift-from-pr-gate.md) | 将生产漂移检查从 PR 合并必需门禁解耦至运维与发布侧（取代 0006、0028 主干 PR 门禁条款） | accepted |
 | [0032](0032-v3-multi-seat-membership.md) | 分组演练多席位成员模型与跨包权限边界 | accepted |
 | [0033](0033-per-demand-material-resolution-and-reopen.md) | 逐条需求办结与重开（首期：确认指定材料齐备） | accepted |
+| [0034](0034-worktree-branch-session-isolation.md) | 工作树、分支与会话隔离：不介入其他工作单元的工作实施 | accepted |
+| [0035](0035-v4-single-case-isolated-service-and-demo-engine.md) | V4 单案隔离演练服务与双端同号步骤引导引擎 | accepted |
+| [0036](0036-ultimate-unified-surface-and-caliber-consolidation.md) | 终极整合版统一界面契约、口径大一统与只读透视扩展 | accepted |
+| [0037](0037-demo-direct-script-workflow.md) | Demo 环境话术免审批直发简化流程（非生产开关下有限取代 0022 审批与公告条款；并说明 0003 已被 0004 取代、0009 已被 0016/0017 取代、0012 已被 0016 承接） | accepted |
 
 ## 规则
 

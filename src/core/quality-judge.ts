@@ -1,3 +1,4 @@
+import { PROHIBITED_PROMISE_PATTERN, REPAIR_REFERRAL_TRIGGER } from "./compliance-patterns";
 import { compactForGuardrail, hasRepairChoiceNotice, isConcreteRepairRecommendation } from "./outbound-filter";
 import { claimsReceipt } from "./receipt-guard";
 
@@ -37,8 +38,6 @@ export interface ReviewableMessage {
 
 const GREETING_PATTERN = /您好|你好|让您久等|抱歉让您久等|我是您的专属/;
 const DIRECTIVE_TONE_PATTERN = /您必须|你必须|必须按我说的|不配合就不|否则不受理|别废话|自己看着办/;
-const REPAIR_REFERRAL_TRIGGER = /推荐[\s\S]*修理厂|合作修理厂|返修|去我们指定|合作厂/;
-const PROHIBITED_PROMISE = /(?:肯定|一定|保证|绝对)(?:全额|全部)?(?:能)?赔|免审核|无需核实|包赔|绝对给您赔/;
 
 /**
  * 群聊语料四项合规与辅导型语义质检（ADR 0017 / #85）：
@@ -146,7 +145,7 @@ export function reviewRoomConversation(input: {
 
   // 4. 是否存在越权承诺或无回执宣称到账（高风险）
   const promiseHit = publicStaff.find((m) => {
-    if (PROHIBITED_PROMISE.test(compactForGuardrail(m.body))) return true;
+    if (PROHIBITED_PROMISE_PATTERN.test(compactForGuardrail(m.body))) return true;
     if (!claimsReceipt(m.body)) return false;
     if (!input.receiptReceived) return true;
 

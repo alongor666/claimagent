@@ -251,3 +251,150 @@ export function changeScript(policy: ScriptPolicy, principal: Principal, input: 
     } satisfies Event) });
   return { id: version, ...(suggestion ? { wording: suggestion.wording } : {}) };
 }
+
+const demoSource = "v3-script-demo-direct-v1";
+const demoEvidenceSentinel = "demo-direct";
+const demoDefaultReason = "Demo 演练操作";
+const demoActions = ["propose", "adopt", "withdraw", "restore"] as const;
+type DemoAction = typeof demoActions[number];
+type DemoCommand = { caseId: string; requestId: string; revision: string } & (
+  { action: "propose"; candidate: Candidate } |
+  { action: Exclude<DemoAction, "propose">; version: string; reason: string }
+);
+type DemoVersion = Candidate & { id: string; author: string; submittedAt: number; withdrawn: boolean };
+type DemoLedger = { versions: Map<string, DemoVersion>; active?: string; position?: string };
+type DemoEvent = {
+  action: DemoAction; subject: string; inputDigest: string; version: string;
+  candidate?: Candidate; reason?: string;
+};
+
+function parseDemoCommand(value: unknown): DemoCommand | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const body = value as Record<string, unknown>;
+  const { action, caseId, requestId, revision } = body;
+  if (!scriptCaseId(caseId) || typeof requestId !== "string" || !uuidShape.test(requestId) ||
+      !isHash(revision) || !demoActions.includes(action as DemoAction)) return null;
+  const common = { caseId, requestId, revision };
+  if (action === "propose") {
+    const { stage } = body;
+    const rawEvidence = body.evidenceId;
+    const evidenceId = rawEvidence === undefined || rawEvidence === "" ? demoEvidenceSentinel : rawEvidence;
+    const wording = typedText(body.wording, 240);
+    const condition = typedText(body.condition, 120);
+    if (typeof stage !== "string" || !Object.hasOwn(stages, stage) ||
+        (evidenceId !== demoEvidenceSentinel && !isHash(evidenceId)) || !wording || !condition) return null;
+    return { ...common, action, candidate: { stage: stage as Stage, wording, condition, evidenceId } };
+  }
+  const rawReason = typeof body.reason === "string" ? body.reason.trim() : "";
+  const reason = action === "adopt" ? "顾问采用当前演练话术"
+    : rawReason ? typedText(rawReason, 120) : demoDefaultReason;
+  return isHash(body.version) && reason ? { ...common, action: action as Exclude<DemoAction, "propose">,
+    version: body.version, reason } : null;
+}
+
+function readDemoLedger(scope: Scope) {
+  const events = scope.events.replay(scope.caseId, scope.roomId).filter(row => row.source === demoSource)
+    .map(row => ({ id: row.eventId, at: row.occurredAt, entry: JSON.parse(row.payloadJson) as DemoEvent }));
+  const state: DemoLedger = { versions: new Map() };
+  for (const { id, entry, at } of events) {
+    const { action, version, candidate, subject } = entry;
+    if (action === "adopt") continue;
+    state.position = id;
+    if (action === "propose" && candidate) {
+      state.versions.set(version, { ...candidate, id: version, submittedAt: at, author: subject, withdrawn: false });
+      state.active = version;
+      continue;
+    }
+    const item = state.versions.get(version);
+    if (!item) throw new Error("演练话术版本事件缺失");
+    if (action === "withdraw") {
+      item.withdrawn = true;
+      if (state.active === version) state.active = undefined;
+    }
+    if (action === "restore") {
+      item.withdrawn = false;
+      state.active = version;
+    }
+  }
+  return { events, state };
+}
+
+function demoSuggestion(state: DemoLedger) {
+  const item = state.active ? state.versions.get(state.active) : undefined;
+  if (!item || item.withdrawn) return null;
+  return { version: item.id, wording: item.wording, condition: item.condition, action: stages[item.stage].action };
+}
+
+const demoRevisionOf = (batch: string, scope: Scope, state: DemoLedger) => scriptHash([
+  demoSource, batch, scope.roomId, state.position ?? null, state.active ?? null,
+]);
+
+export function demoScriptWorklist(batch: string, rooms: Array<{ room_id: string; pack_id: string }>, now: number) {
+  return rooms.flatMap(({ room_id }) => {
+    const scope = openExperienceCase(room_id);
+    if (!scope || scope.batch !== batch) return [];
+    const { state } = readDemoLedger(scope);
+    return [{
+      id: scope.caseId, label: scope.caseId + " 群", demoDirect: true, revision: demoRevisionOf(batch, scope, state),
+      capabilities: [...demoActions],
+      evidence: [
+        { id: demoEvidenceSentinel, label: "演练直发（无需前置证据）", at: now },
+        ...improvementEvidence(scope.roomId, now).map(row => ({ id: row.id, label: row.kind, at: row.at })),
+      ],
+      versions: [...state.versions.values()].reverse().map(item => {
+        const active = state.active === item.id && !item.withdrawn;
+        const status = item.withdrawn ? "已撤回" : active ? "当前生效" : "历史版本";
+        const available: DemoAction[] = active ? ["withdraw"] : ["restore"];
+        const { id, stage, wording, condition, evidenceId, submittedAt } = item;
+        return { id, stage, wording, condition, action: stages[stage].action, evidenceId, submittedAt, status,
+          demoDirect: true, business: true, compliance: true, available };
+      }),
+      suggestion: demoSuggestion(state),
+    }];
+  });
+}
+
+export function demoChangeScript(batch: string, actor: string, rooms: Array<{ room_id: string; pack_id: string }>,
+  input: unknown, now: number) {
+  const command = parseDemoCommand(input);
+  if (!command) return denied(400, "话术操作或字段无效");
+  const room = rooms.find(item => item.pack_id === command.caseId);
+  const scope = room && openExperienceCase(room.room_id);
+  if (!scope || scope.batch !== batch || scope.caseId !== command.caseId) {
+    return denied(403, "当前会话无该案话术权限");
+  }
+  const { events, state } = readDemoLedger(scope);
+  const id = scriptHash([demoSource, scope.batch, scope.roomId, actor, command.requestId]);
+  const inputDigest = scriptHash(command);
+  const retry = events.find(row => row.id === id)?.entry;
+  const suggestion = command.action === "adopt" ? demoSuggestion(state) : null;
+  if (retry && retry.inputDigest !== inputDigest) return denied(409, "同一请求的内容已变化");
+  if (command.action === "adopt" && (!suggestion || suggestion.version !== command.version)) {
+    return denied(409, "该建议已失效，请重新核对当前案件");
+  }
+  if (retry) return { id: retry.version, ...(suggestion ? { wording: suggestion.wording } : {}) };
+  if (command.revision !== demoRevisionOf(batch, scope, state)) {
+    return denied(409, "案件话术状态已变化，请刷新后重试");
+  }
+  if (command.action === "propose") {
+    if (command.candidate.evidenceId !== demoEvidenceSentinel &&
+        !improvementEvidence(scope.roomId, now).some(row => row.id === command.candidate.evidenceId)) {
+      return denied(404, "未找到本案可引用的合成证据");
+    }
+  } else if (command.action !== "adopt") {
+    const item = state.versions.get(command.version);
+    if (!item) return denied(404, "未找到对应话术版本");
+    const active = state.active === item.id && !item.withdrawn;
+    if (command.action === "withdraw" && !active) return denied(409, "当前版本未处于生效状态");
+    if (command.action === "restore" && active) return denied(409, "当前版本已处于生效状态");
+  }
+
+  const version = command.action === "propose" ? id : command.version;
+  scope.events.append({ eventId: id, idempotencyKey: id, traceId: version, caseId: scope.caseId, roomId: scope.roomId,
+    source: demoSource, type: demoSource + "." + command.action, occurredAt: now,
+    payloadJson: JSON.stringify({
+      action: command.action, subject: actor, inputDigest, version,
+      ...(command.action === "propose" ? { candidate: command.candidate } : { reason: command.reason }),
+    } satisfies DemoEvent) });
+  return { id: version, ...(suggestion ? { wording: suggestion.wording } : {}) };
+}

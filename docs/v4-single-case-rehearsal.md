@@ -35,3 +35,41 @@ node scripts/browser-v5-show.mjs
 浏览器脚本使用三个独立的合成会话，先从独立镜像走完 26 步，再在第二处挂载的 V4 路演内点击「进入现场互动」复跑全程。从提交报案到同页管理栏显示回访，以墙钟核对 300 秒。第二轮模拟音轨不可用，检查现场入口仍能使用。持续集成将这两轮的入口、挂载、用时、步骤和七项能力回执保存为 `v4-single-case-evidence`。样本和模型响应由隔离测试环境提供，后台模拟动作保留来源。复验时核对固定步骤、顺序、提交后的墙钟用时和实际挂载。内嵌入口限时 300 秒，独立镜像不限时。旧产物按原步骤说明复验，记录为空的首步按计时零点处理。七项能力另查各自的消息、媒体、提案及事件回执。自动化记录用于候选验收，现场两部手机、投影和授权平台会话另行签收。
 
 使用 `V4_SINGLE_CASE_PREVIEW=1 node scripts/browser-v4-single-case.mjs` 打开路演内的只读三端页面。Chrome 以实际可用的窗口宽高呈现，便于静音核对本案回执和阶段记录。结束预览时关闭本次 Chrome 展示窗口。
+
+## 电脑端三窗准备与分级降级清单
+
+自 [ADR 0035](decisions/0035-v4-single-case-isolated-service-and-demo-engine.md) 起，单案模式（`singleCaseRehearsal: true`）内置 `#01–#26` 双端同编号同步步骤引擎（`web/chat/v4-single-case-steps.js`），与既有十组常驻演练完全隔离：
+
+- **步骤锁与点即提交**：客户端与理赔管家端顶部均呈现同一套 `#01–#26` 编号；未到步骤灰显不可点、当前轮到本端步骤唯一高亮且点即提交（含 8 处连贯预制对话）、已过步骤打勾锁死，同时完整保留底部「发消息」自由输入与下方任务卡自定义改写备注。若在 `#22` 出具理算账单前误发未知问题触发人工接管，面板将暂停高亮后续查勘动作并引导先行接手回应或复位单案。
+- **隔离运行入口**：单案推荐运行于独立服务与独立数据库（模板见 `deploy/`，占位符路径 `/demos/claimagent-v4-single/` 与 `/demos/chat-v4-single/`），避免与十组常驻进程共享目录或触发漂移告警。
+
+### 操控模式三档优先级（Who / How to Drive）
+
+| 优先级 | 操控方式 | 适用场景与说明 |
+| --- | --- | --- |
+| 1（首选主控） | 主持人在本人电脑开启 3 个独立浏览器个人资料（客户席 / 理赔管家席 / 项目超管席），按唯一高亮 `#01–#26` 点选 | 节奏完全随问答收放自如，全程点即提交零打字，投影仪直接镜像超管大屏 |
+| 2（AI 自动演练） | 本机 WorkBuddy 调用 `v4-single-case-demo` 技能驱动真实 Chrome 三窗自动移鼠点击并双出静音 MP4 | 展示自动化演示能力；支持 `--pause-after 08,15,24` 停靠讲解（提醒：`#13` 核准后须 5 分钟内推进 `#14`） |
+| 3（多设备接力） | 两位同事用手机或笔记本分别登录客户席与管家席，主持人电脑只投超管只读镜像 `v4-live-stage.html` | 多角色互动演练；手机上同样呈现唯一高亮编号，按序交替点击 |
+
+### 技术运行载体四级降级（Where to Run · 与操控模式正交）
+
+| 等级 | 运行环境载体 | 触发条件与恢复方式 |
+| --- | --- | --- |
+| L0（首选在线） | 独立单案生产服务（`https://<production-host>/demos/chat-v4-single/`） | 外网与平台网关正常；赛前复位为「等待客户提交合成报案」 |
+| L1（10 秒离线全真） | 本机离线单案服务（`--target local`）+ 真实 Chrome 三窗 | 现场弱网、断网或远端模型抖动；支持优先级 1 与 2 完整实操 |
+| L2（秒开实录视频） | 预录静音成品片 `desktop-3win.mp4`（1920×1080）/ `stage-only.mp4`（1440×900） | 浏览器或投屏环境异常；播放静音成品片配合现场口播 |
+| L3（静态分镜兜底） | `v4-show.html` 静态路演章节分镜 | 极端单页离线展示兜底 |
+
+### 双模式真实 Chrome 自动演示与合屏录屏命令
+
+```bash
+# 本机离线一键拉起 + 讲解节奏（2.5–4 分钟）双出静音 MP4（不入库，默认落于私有录屏目录）
+node scripts/demo-v4-single-case.mjs --target local --mode both --pace demo
+
+# 复验单轮录制回执
+node scripts/audit-v4-single-case-evidence.mjs --single-run <recordings-dir>/v4-single-case-evidence.json
+
+# 直连独立单案远程服务（需先由本人通过 --login-setup 登录三席专属浏览器资料，且场次处于待报案态）
+node scripts/demo-v4-single-case.mjs --target remote --login-setup
+node scripts/demo-v4-single-case.mjs --target remote --mode both --pace demo
+```

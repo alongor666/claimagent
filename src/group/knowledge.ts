@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ClaimCard, KnowledgeSourceKind } from "./types";
 
@@ -49,18 +49,41 @@ export function readLibrary(file: string): Library | null {
   }
 }
 
+const libraryCache = new Map<string, { mtimeMs: number; size: number; value: { kind: KnowledgeSourceKind; library: Library | null } }>();
+
+function readCachedLibrary(file: string, kind: "local" | "synthetic"): {
+  found: boolean;
+  value: { kind: KnowledgeSourceKind; library: Library | null };
+} {
+  try {
+    const st = statSync(file);
+    const cached = libraryCache.get(file);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      return { found: true, value: cached.value };
+    }
+    const parsed = parseLibrary(readFileSync(file, "utf8"));
+    const value: { kind: KnowledgeSourceKind; library: Library | null } =
+      kind === "local"
+        ? { kind: parsed ? "local" : "broken_local", library: parsed }
+        : { kind: parsed ? "synthetic" : "none", library: parsed };
+    libraryCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, value });
+    return { found: true, value };
+  } catch (error) {
+    libraryCache.delete(file);
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { found: false, value: { kind: "none", library: null } };
+    }
+    return { found: true, value: { kind: kind === "local" ? "broken_local" : "none", library: null } };
+  }
+}
+
 export function loadV5Library(root = join(process.cwd(), "data")): {
   kind: KnowledgeSourceKind;
   library: Library | null;
 } {
-  try {
-    const local = parseLibrary(readFileSync(join(root, "knowledge.local.json"), "utf8"));
-    return { kind: local ? "local" : "broken_local", library: local };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return { kind: "broken_local", library: null };
-  }
-  const synthetic = readLibrary(join(root, "knowledge.synthetic.json"));
-  return { kind: synthetic ? "synthetic" : "none", library: synthetic };
+  const local = readCachedLibrary(join(root, "knowledge.local.json"), "local");
+  if (local.found) return local.value;
+  return readCachedLibrary(join(root, "knowledge.synthetic.json"), "synthetic").value;
 }
 
 const library = readLibrary(join(process.cwd(), "data", "knowledge.local.json"));

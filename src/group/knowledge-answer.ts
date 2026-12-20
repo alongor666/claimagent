@@ -32,8 +32,11 @@ export interface AnswerJob {
   showReviewHint?: boolean;
 }
 
-export const photoQuestion = /^(?:请问)?(?:现场|查勘|理赔|报案)?(?:照片(?:需要|要)?怎么拍|怎么拍照|如何拍照|拍照有(?:什么|哪些)?要求)(?:吗|呢)?$/;
-const simpleMaterialsQuestion = /^(?:请问)?(?:现场|查勘|理赔|报案)?(?:需要(?:哪些|什么)材料|材料(?:清单|有哪些))(?:吗|呢)?$/;
+const damageLeadPrefix = /^(?:请问)?(?:车尾灯|尾灯|前灯|大灯|保险杠|车门|车身)(?:被撞了?|撞坏了?|划伤了?|刮擦了?|坏了?)/;
+export const photoQuestion = /^(?:请问)?(?:我|本案|事故)?(?:现场|查勘|理赔|报案)?(?:照片(?:需要|要)?怎么拍|怎么拍(?:照|照片)?|如何拍(?:照|照片)?|拍照有(?:什么|哪些)?要求)(?:吗|呢)?$/;
+const simpleMaterialsQuestion = /^(?:请问)?(?:我|本案|事故)?(?:现场|查勘|理赔|报案)?(?:(?:还)?(?:需要|要)?(?:准备|带|提交|补交|提供|交|上传)?(?:哪些|什么)(?:材料|资料)|(?:材料|资料)(?:清单|有哪些))(?:吗|呢)?$/;
+const demoHardMixed = /责任|金额|多少钱|报销|4s|价格|投诉|时限|多久|什么时候|保证|一定赔|全责|人伤|受伤|住院|免审核|免核实/i;
+const isDemoTopicsOpen = () => process.env.CLAIM_ENV !== "prod" && process.env.CLAIM_KNOWLEDGE_DEMO_TOPICS_OPEN === "1";
 
 export const mentionsPhoto = /拍照|照片|拍摄|影像|车损照|现场照|近照|补拍/;
 // 保留既有手册格式，只接受摘要中明确给出的拍摄顺序、取景或清晰度要求。
@@ -42,7 +45,8 @@ const photoMethodEvidence = /由远及近|先.{0,6}(?:全景|整体).{0,16}(?:�
 export function prepareAnswer(roomId: string, referenceId: string, text: string, evidence?: AnswerEvidence): AnswerJob | undefined {
   if (!evidence) return;
   const question = text.normalize("NFKC").replace(/[\s\p{Cf}\p{P}]/gu, "");
-  const asksPhotoMethod = photoQuestion.test(question);
+  const compact = question.replace(damageLeadPrefix, "");
+  const asksPhotoMethod = photoQuestion.test(compact);
   if (asksPhotoMethod || mentionsPhoto.test(question) || mentionsPhoto.test(evidence.topic)) {
     const summary = evidence.summary.normalize("NFKC").replace(/\s/g, "");
     if (!asksPhotoMethod || !photoMethodEvidence.test(summary)) return;
@@ -50,8 +54,9 @@ export function prepareAnswer(roomId: string, referenceId: string, text: string,
   if (!knowledgeChannel()) return;
   // 除部署端明确批准的主题外，一律由理赔岗复核。多意图问题从严处理。
   const allow = process.env.CLAIM_KNOWLEDGE_AUTO_TOPICS?.split("|") ?? [];
+  const demoAllowedTopic = isDemoTopicsOpen() && !demoHardMixed.test(question) && !mentionsPhoto.test(evidence.topic);
   const automatic = !!evidence.approvedReply && allow.includes(evidence.topic)
-    && (asksPhotoMethod || simpleMaterialsQuestion.test(question));
+    && (asksPhotoMethod || simpleMaterialsQuestion.test(compact) || demoAllowedTopic);
   return { roomId, referenceId, evidence, automatic };
 }
 
@@ -90,14 +95,16 @@ const scheduleV5 = createAnswerQueue<{ answer?: string; reason: string }>(kind =
 export function v5KnowledgeEvidence(question: string) {
   const { kind, library } = loadV5Library();
   const normalized = question.normalize("NFKC").replace(/[\s\p{Cf}\p{P}]/gu, "");
-  const compact = normalized.replace(/^(?:请问)?(?:车尾灯|尾灯|前灯|大灯|保险杠|车门|车身)(?:被撞了?|撞坏了?|划伤了?|刮擦了?|坏了?)/, "");
+  const compact = normalized.replace(damageLeadPrefix, "");
   const result = lookup(compact, library);
-  const mixed = /责任|金额|赔付|报销|4s|定损|价格|投诉|时限|多久|什么时候/i.test(normalized);
+  const demoTopicsOpen = isDemoTopicsOpen() && kind === "local";
+  const mixed = (demoTopicsOpen ? demoHardMixed : /责任|金额|赔付|报销|4s|定损|价格|投诉|时限|多久|什么时候/i).test(normalized);
   const allowedTopics = kind === "synthetic" ? ["现场拍照规范", "理赔所需材料"]
     : process.env.CLAIM_KNOWLEDGE_AUTO_TOPICS?.split("|") ?? [];
+  const demoAllowedTopic = demoTopicsOpen && !mentionsPhoto.test(result.evidence?.topic ?? "");
   const reason = kind === "broken_local" ? "broken_local" : mixed ? "policy_restricted"
     : result.reason ?? (!result.evidence?.approvedReply || !allowedTopics.includes(result.evidence.topic)
-      || !(photoQuestion.test(compact) || simpleMaterialsQuestion.test(compact)) ? "policy_restricted" : null);
+      || !(photoQuestion.test(compact) || simpleMaterialsQuestion.test(compact) || demoAllowedTopic) ? "policy_restricted" : null);
   return { ...result, kind, version: library?.version, reason };
 }
 

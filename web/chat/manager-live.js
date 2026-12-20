@@ -294,6 +294,7 @@ function scriptPanel() {
   let wallDeadline = 0;
   let expiry, poll, reading, writing;
   let waitingForView = false;
+  let denied = false;
   let adopted;
 
   function clearAccess() {
@@ -360,10 +361,10 @@ function scriptPanel() {
     form.append(el("h3", "", "提报话术"),
       field("适用节点", "stage", "proposal:stage", select(Object.entries(stages))),
       field("合成证据", "evidenceId", "proposal:evidence",
-        select(item.evidence.map(row => [row.id, row.label]), "选择本案证据")),
+        select(item.evidence.map(row => [row.id, row.label]), item.demoDirect ? undefined : "选择本案证据")),
       field("适用条件", "condition", "proposal:condition", input(120)),
       field("候选话术", "wording", "proposal:wording", input(240)),
-      actionButton("propose", "提交候选", "proposal:submit"));
+      actionButton("propose", item.demoDirect ? "直发并立即生效" : "提交候选", "proposal:submit"));
     form.onsubmit = event => {
       event.preventDefault();
       const data = new FormData(form);
@@ -411,8 +412,9 @@ function scriptPanel() {
     card.append(title,
       el("p", "script-details", (stages[version.stage] ?? version.stage) + " · " + version.condition + " · " + version.action),
       el("p", "script-details", evidence?.label ?? "证据 " + String(version.evidenceId ?? "").slice(0, 8)),
-      el("p", "script-details", "业务审核：" + (version.business ? "通过" : "待通过") +
-        " · 合规审核：" + (version.compliance ? "通过" : "待通过")),
+      el("p", "script-details", version.demoDirect ? "演练直发模式（免双审 · 免公告）"
+        : "业务审核：" + (version.business ? "通过" : "待通过") +
+          " · 合规审核：" + (version.compliance ? "通过" : "待通过")),
       el("blockquote", "", version.wording));
     const available = version.available.filter(action => Object.hasOwn(actions, action));
     if (!available.length) return card;
@@ -422,13 +424,18 @@ function scriptPanel() {
       const button = actionButton(action, actions[action], version.id + ":" + action);
       button.type = "button";
       button.onclick = () => {
-        const reason = String(new FormData(form).get("reason")).trim();
+        const rawReason = String(new FormData(form).get("reason") ?? "").trim();
+        const reason = rawReason || (item.demoDirect ? "Demo 演练操作" : "");
         if (reason) submit(item, { action, version: version.id, reason }, form);
         else status.textContent = "请填写操作理由。";
       };
       controls.append(button);
     }
-    form.append(field("操作理由", "reason", version.id + ":reason", input(120)), controls);
+    const reasonInput = input(120);
+    if (item.demoDirect) reasonInput.placeholder = "可选，留空默认记录「Demo 演练操作」";
+    const reasonField = field("操作理由", "reason", version.id + ":reason", reasonInput);
+    if (item.demoDirect) reasonInput.required = false;
+    form.append(reasonField, controls);
     form.onsubmit = event => event.preventDefault();
     card.append(form);
     return card;
@@ -496,6 +503,12 @@ function scriptPanel() {
     const timeout = setTimeout(() => controller.abort(), 4000);
     try {
       const response = await fetch(endpoint, { ...options, signal: controller.signal });
+      if (reading !== controller || document.hidden) return;
+      if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") {
+        denied = true;
+        clearAccess();
+        return;
+      }
       const data = response.ok ? await response.json() : null;
       if (reading !== controller || document.hidden) return;
       waitingForView = false;
@@ -520,7 +533,7 @@ function scriptPanel() {
       clearTimeout(timeout);
       if (reading === controller) {
         reading = undefined;
-        if (!document.hidden) poll = setTimeout(read, panel.hidden ? 5000 : 2500);
+        if (!document.hidden && !denied) poll = setTimeout(read, panel.hidden ? 5000 : 2500);
       }
     }
   }
@@ -591,9 +604,13 @@ function scriptPanel() {
     adopted = undefined;
     showDetail(false);
   };
-  document.addEventListener("visibilitychange", () => document.hidden ? pause() : read());
+  function resume() {
+    denied = false;
+    read();
+  }
+  document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume());
   window.addEventListener("pagehide", pause);
-  window.addEventListener("pageshow", event => { if (event.persisted) read(); });
+  window.addEventListener("pageshow", event => { if (event.persisted) resume(); });
   read();
 }
 
