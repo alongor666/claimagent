@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { createDemoCoreClaimPort } from "../adapters/demo/demo-ports";
 import { openCoreStores } from "../core/ports";
 import {
+  findProposalResolutionReceipt,
   formatRepairReferralBody,
   generateProposal,
   getActiveRoomProposal,
@@ -9,6 +10,7 @@ import {
   getRoomProposal,
   listRoomProposals,
   markProposalPrefilled,
+  recordProposalResolutionReceipt,
   validateProposalOutbound,
   type ProposalStatsSummary,
   type ProposalView,
@@ -51,6 +53,7 @@ export interface ResolveProposalInput {
   editedBody?: string;
   rejectReason?: string;
   externalMessageId?: string;
+  requestId?: string;
 }
 
 export interface ResolveProposalOutcome {
@@ -58,6 +61,7 @@ export interface ResolveProposalOutcome {
   status: number;
   code?: string;
   message?: string;
+  idempotent?: boolean;
   proposal?: ProposalView;
   sentMessageId?: string;
   executedBundledActions?: string[];
@@ -178,6 +182,11 @@ function checkJourneyPreconditions(roomId: string): { ok: true } | { ok: false; 
  * - 企微回调采用 `cb:${roomId}:${proposalId}:${externalMessageId}` 精确幂等键，防止重复回调 409、跨提案谎报或跨群冲突。
  */
 export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProposalOutcome {
+  const rawRequestId = input.requestId;
+  const requestId = typeof rawRequestId === "string" ? rawRequestId.trim() : undefined;
+  if (rawRequestId !== undefined && (!requestId || requestId.length > 128 || /[\p{Cc}\p{Cf}]/u.test(requestId))) {
+    return { ok: false, status: 400, code: "INVALID_REQUEST_ID", message: "请求编号无效" };
+  }
   const db = getDb();
   const stores = openCoreStores(db);
   const now = Date.now();
@@ -235,6 +244,34 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       if (!referral || !policy?.allowed || referral.version !== policy.version || sent ||
           existing.expiresOnMessageId !== currentMessageId) {
         return { ok: false, status: 409, code: "PROPOSAL_STALE", message: "核准、网点选择或最近消息已变化，正式推修已失效" };
+      }
+    }
+
+    const priorReceipt = requestId
+      ? findProposalResolutionReceipt(db, input.roomId, existing.id, input.action, requestId)
+      : null;
+    if (priorReceipt) {
+      const samePayload =
+        (input.action === "approve" && existing.status === "approved") ||
+        (input.action === "edit_send" &&
+          (existing.status === "edited_and_sent" || existing.status === "approved") &&
+          priorReceipt.editedBody === (input.editedBody ?? "").trim()) ||
+        (input.action === "reject" &&
+          existing.status === "rejected" &&
+          priorReceipt.rejectReason === ((input.rejectReason ?? "顾问驳回").trim() || "顾问驳回")) ||
+        (input.action === "confirm_callback" &&
+          (existing.status === "approved" || existing.status === "edited_and_sent") &&
+          priorReceipt.externalMessageId === (input.externalMessageId ?? "").trim());
+      if (samePayload) {
+        return {
+          ok: true,
+          status: 200,
+          idempotent: true,
+          proposal: existing,
+          ...(priorReceipt.sentMessageId ? { sentMessageId: priorReceipt.sentMessageId } : {}),
+          ...(priorReceipt.executedBundledActions ? { executedBundledActions: priorReceipt.executedBundledActions } : {}),
+          ...(priorReceipt.skippedBundledActions ? { skippedBundledActions: priorReceipt.skippedBundledActions } : {}),
+        };
       }
     }
     if (v5 && existing.category === "repair_referral" && (!room.assessmentApproved || closed) &&
@@ -302,6 +339,15 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       }
       if (status !== "rejected") {
         return { ok: false, status: 409, code: "INVALID_STATE", message: "提案状态已变更，请刷新" };
+      }
+      if (requestId) {
+        recordProposalResolutionReceipt(stores, {
+          caseId: existing.caseId,
+          roomId: existing.roomId,
+          occurredAt: now,
+          traceId: existing.traceId || requestId,
+          receipt: { proposalId: existing.id, action: "reject", requestId, rejectReason: reason },
+        });
       }
       appendAuditLog({
         roomId: input.roomId,
@@ -391,7 +437,16 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
           proposal: getRoomProposal(db, input.roomId, existing.id) ?? undefined,
         };
       }
-      return { ok: true, status: 200, proposal: res.proposal };
+      if (requestId && !priorReceipt) {
+        recordProposalResolutionReceipt(stores, {
+          caseId: existing.caseId,
+          roomId: existing.roomId,
+          occurredAt: now,
+          traceId: existing.traceId || requestId,
+          receipt: { proposalId: existing.id, action: "prefill", requestId, editedBody: bodyToPrefill },
+        });
+      }
+      return { ok: true, status: 200, ...(priorReceipt ? { idempotent: true } : {}), proposal: res.proposal };
     }
 
     // 3. 企微入群回调确认（强幂等 + 跨提案防碰撞 + 强制复验出站硬门禁）
@@ -534,6 +589,23 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
         recordSingleCaseReferral(input.roomId, { ...referral, proposalId: existing.id, messageId: synced.id,
           shopIds: makeCorePort().listPartnerRepairShops(input.roomId).slice(0, 2).map(shop => shop.shopId) });
       }
+      if (requestId) {
+        recordProposalResolutionReceipt(stores, {
+          caseId: existing.caseId,
+          roomId: existing.roomId,
+          occurredAt: now,
+          traceId: existing.traceId || requestId,
+          receipt: {
+            proposalId: existing.id,
+            action: "confirm_callback",
+            requestId,
+            externalMessageId: extId,
+            sentMessageId: synced.id,
+            executedBundledActions: executed,
+            skippedBundledActions: skipped,
+          },
+        });
+      }
       appendAuditLog({
         roomId: input.roomId,
         category: "hitl",
@@ -636,6 +708,24 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       if (skipped.length) throw Object.assign(new Error("合成网点跟进登记失败，推荐未发送"), { status: 409 });
       recordSingleCaseReferral(input.roomId, { ...referral, proposalId: existing.id, messageId: sent.id,
         shopIds: makeCorePort().listPartnerRepairShops(input.roomId).slice(0, 2).map(shop => shop.shopId) });
+    }
+
+    if (requestId) {
+      recordProposalResolutionReceipt(stores, {
+        caseId: existing.caseId,
+        roomId: existing.roomId,
+        occurredAt: now,
+        traceId: existing.traceId || requestId,
+        receipt: {
+          proposalId: existing.id,
+          action: input.action,
+          requestId,
+          ...(input.action === "edit_send" ? { editedBody: finalBody } : {}),
+          sentMessageId: sent.id,
+          executedBundledActions: executed,
+          skippedBundledActions: skipped,
+        },
+      });
     }
 
     const edited = finalBody !== existing.suggestedBody;

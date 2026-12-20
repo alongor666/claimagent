@@ -12,7 +12,8 @@ import { isMessageVisible, verifyStoredMediaSyntheticIntegrity } from "./store";
 const labels = {
   progress: "案件进度", materials: "补传材料", payment: "赔款与账单",
   inspection: "查勘与定损", repair: "维修安排", follow_up: "联系与跟进",
-} as const satisfies Partial<Record<CustomerNeed, string>>;
+  complaint: "投诉", injury: "人伤", handoff: "转人工",
+} as const satisfies Record<CustomerNeed, string>;
 type Label = keyof typeof labels;
 type Kind =
   | "observation"
