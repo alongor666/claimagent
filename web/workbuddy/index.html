@@ -41,7 +41,9 @@
       flex-wrap: wrap;
     }
     nav strong { color: var(--ink); font-size: 15px; letter-spacing: -0.01em; }
-    .nav-links { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+    .nav-links { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .nav-links li:has(> [hidden]) { display: none; }
+    .nav-links a { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 8px; white-space: nowrap; }
     a { color: var(--accent); text-decoration: none; text-underline-offset: .18em; font-size: 13.5px; font-weight: 500; }
     a:hover { text-decoration: underline; }
     main { padding-block: clamp(1.75rem, 4vw, 3rem); display: grid; gap: 1rem; }
@@ -85,7 +87,23 @@
       color: var(--ink);
     }
     code { font-size: .92em; overflow-wrap: anywhere; background: var(--subtle); padding: 1px 5px; border-radius: 5px; }
-    #copy-status { font-size: 13px; color: var(--muted); }
+    #copy-status:empty { display: none; }
+    #copy-status {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 113, 227, 0.25);
+      background: #EBF4FF;
+      font-size: 13px;
+      font-weight: 600;
+      color: #0051A8;
+    }
+    #copy-status.is-fallback {
+      border-color: rgba(178, 80, 0, 0.35);
+      background: #FFF4E5;
+      color: #8A3D00;
+    }
     footer { color: var(--muted); padding: .5rem .25rem 2rem; font-size: 13px; }
   </style>
   <script src="./copy.js" defer></script>
@@ -94,11 +112,11 @@
   <header>
     <nav class="wrap" aria-label="项目导航">
       <strong>ClaimAgent</strong>
-      <div class="nav-links">
-        <a href="../nav/">返回项目总导航</a>
-        <a href="../chat/">演练中心</a>
-        <a href="../portal/" data-portal hidden>协作门户</a>
-      </div>
+      <ul class="nav-links" role="list">
+        <li><a href="../nav/">返回项目总导航</a></li>
+        <li><a href="../chat/">演练中心</a></li>
+        <li><a href="../portal/" data-portal hidden>协作门户</a></li>
+      </ul>
     </nav>
   </header>
   <main class="wrap">
