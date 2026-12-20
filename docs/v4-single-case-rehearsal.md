@@ -73,3 +73,16 @@ node scripts/audit-v4-single-case-evidence.mjs --single-run <recordings-dir>/v4-
 node scripts/demo-v4-single-case.mjs --target remote --login-setup
 node scripts/demo-v4-single-case.mjs --target remote --mode both --pace demo
 ```
+
+## 每步客户可见进展与双端可见硬约束
+
+单案 `#01–#26` 每一步结束后，客户席消息流都应至少新增一条客户可见消息，让客户清楚知道当前进展。消息的产生与可见性遵守以下硬约束，后续改动不得放宽：
+
+- **可见性恒为 `all`**：任务新增的每一条进展消息（`src/group/journey.ts` 的 `postSingleCaseProgress` 写入）必须为 `visibility: "all"`，不得使用 `internal`。`post()` 经 `sendCustomerSafeMessage` 落库，天然满足该约束。
+- **双端共用同一 timeline**：#01–#03 在建案时（`startJourney`）一并落三条 system 消息——安全勾选与观察席核对没有独立服务端写入点，故用 `reportId` 派生的 txnId 保证重放幂等；#14 在 `requestSingleCaseReferral` 受理后落一条 system 消息，用 `requestId` 派生的 txnId 幂等。镜像投影 `src/group/v5-observation.ts` 的 `customerPane` 与 `staffPane` 共用同一 `timeline`，不得拆成两份。
+- **客户端只按可见性过滤**：客户席渲染（`web/chat/mobile.js`）仅按 `visibility` 过滤消息，双端呈现同一消息集合；除各端专属卡片外，两端消息 id 集合应一致。
+- **双端可见验收**：重放 26 步时比较客户席与员工席各自的消息 id 集合，新增消息不得出现在「仅一端可见」里；本演示案情下最终消息不得含 `internal`。
+
+配套的置底行为：客户席/员工席在消息签名、阶段标签或步骤条当前步变化时自动滚到消息流底部（`web/chat/mobile.js` 的 `showLatest` 触发条件）；演示脚本在点击步骤按钮后主动再置底一次，抵消 `scrollIntoViewIfNeeded` 把视图滚到步骤区的影响。
+
+三处顶部状态采用同一套配色语言（深靛蓝渐变底 + 琥珀高亮 + 青紫点缀，均与页面内容形成明显区分，切步有脉冲反馈）：演示 HUD 条（`scripts/demo-v4-single-case.mjs`）、办理页 `stage-bar`（`web/chat/mobile.js` / `mobile.css`）、步骤条 `v4-step-deck`（`web/chat/mobile.js` / `v3.css`）。

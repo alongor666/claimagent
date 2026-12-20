@@ -498,6 +498,16 @@ export function startJourney(input: Record<string, unknown>, stopAfterIntakeConf
       adjusterName: policy ? "安心@华安保险" : "专属理赔顾问", customerName: "客户" });
     getDb().prepare("INSERT INTO group_journeys (room_id, report_id, state_json) VALUES (?, ?, ?)")
       .run(room.id, reportId, JSON.stringify(run));
+    if (policy?.singleCaseRehearsal) {
+      // 单案演练 #01–#03 的客户可见进展播报：安全勾选与观察席核对均无独立服务端写入点，
+      // 在建案时一并落三条 system 消息（visibility=all，双端共用同一 timeline）。
+      // txnId 由 reportId 派生，重放/复用报案时由 appendMessage 幂等去重。
+      [
+        "已确认现场安全与单方案情，正在为您提交合成报案。",
+        `已收到您的合成报案，案号 ${room.caseId}，正在为您接入理赔管家。`,
+        "报案回执已由项目超管核对上屏，正在为您安排理赔管家。",
+      ].forEach((body, index) => post(room, "system", body, `single-case-report-progress:${reportId}:${index + 1}`));
+    }
     return { roomId: room.id, customer: issueRoleToken(room.id, "customer", room.customerName),
       adjuster: issueRoleToken(room.id, "adjuster", room.adjusterName) };
   });
@@ -559,6 +569,17 @@ function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: stri
       : source === "顾问代演" ? "adjuster_stand_in" : source === "后台模拟" ? "backend_sim" : "real" });
   if (!sent.ok && role !== "agent") reject(422, sent.reason);
   return sent.ok ? { ok: true, messageId: sent.message.id } : { ok: false };
+}
+
+/**
+ * 单案演练：向客户可见消息流补一条 system 进展播报。
+ * 走 post() 同一路径，visibility 恒为 all（双端共用同一 timeline），txnId 保证重放幂等。
+ * 非单案演练或无 room 时静默跳过。
+ */
+export function postSingleCaseProgress(roomId: string, body: string, txnId: string): boolean {
+  const room = getRoom(roomId);
+  if (!room || !getJourney(roomId)?.singleCaseRehearsal) return false;
+  return post(room, "system", body, txnId).ok;
 }
 
 function recordRule(roomId: string, rule: string, reason: string, action: string) {
