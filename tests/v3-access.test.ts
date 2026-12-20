@@ -1043,6 +1043,29 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
     }, true, true);
   });
 
+  it("顾问抽查合成画像时可核对缺证状态和同案客户选择的来源", async () => {
+    await verify("synthetic-v5-profile-review", [demo[1]], async call => {
+      const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "02");
+      const { getJourney } = await import("../src/group/journey");
+      await act("adjuster", "firstReply", { note: "我来核对本案查勘安排。" });
+      const readPreference = async () => (await call(staff, endpoint, { token: adjusterToken }))
+        .v5Profile.find((item: { label: string }) => item.label === "本案查勘偏好");
+      expect(await readPreference()).toMatchObject({
+        layer: 2, value: "未提供", source: "本案客户办理记录", status: "unprovided",
+      });
+      await act("adjuster", "requestOnsite", {}, 403);
+      expect(await readPreference()).toMatchObject({ value: "未提供", status: "unprovided" });
+      await act("customer", "requestOnsite");
+      const proof = getJourney(roomId)?.events.find(event => event.key === "requestOnsite");
+      expect(proof).toMatchObject({ role: "customer", at: expect.any(Number) });
+      expect(proof?.simulatedBy).toBeUndefined();
+      expect(await readPreference()).toMatchObject({
+        value: "已选择现场查勘", source: "本案客户办理记录", observedAt: proof!.at, status: "verified",
+      });
+      expect(await call(client, endpoint, { token: customerToken })).not.toHaveProperty("v5Profile");
+    }, true, true);
+  });
+
   it("真实客户问句唯一裁定，交接后只回填本次顾问接管提案，并返回实际发送编号", async () => {
     await verify("synthetic-v5-questions", [demo[2]], async call => {
       const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "03");
@@ -1103,7 +1126,7 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
 
   it("V5 中疑似伤情触发接管并暂停后续自动知识与事实答复，明确否定与假设伤情不误入 explicit_handover", async () => {
     await verify("synthetic-v5-injury-handover", [demo[2], demo[1]], async call => {
-      const { endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "03");
+      const { act, endpoint, client, staff, customerToken, adjusterToken, roomId } = await enter(call, "03");
       const talk = (text: string, requestId = crypto.randomUUID()) => call(client, endpoint + "/talk", {
         token: customerToken, body: { text, requestId },
       });
@@ -1137,8 +1160,27 @@ describe("V5 合成业务裁定、收单和提案回执", () => {
       await vi.waitFor(() => expect(records().at(-1)?.resolutionType).toBe("takeover_assist"));
       const afterFollowup = await call(client, endpoint, { token: customerToken });
       expect(afterFollowup.messages.filter((m: { senderRole: string }) => m.senderRole === "agent")).toHaveLength(agentCountAtHandover);
+      expect(afterFollowup).not.toHaveProperty("v5Profile");
+      const risk = staffView.v5Profile.find((item: { label: string }) => item.label === "责任核查");
+      expect(risk).toMatchObject({ layer: 4, source: "授权理赔岗位复核", status: "pending_verify" });
+      expect(risk.value).toContain("不构成反欺诈认定");
 
       const second = await enter(call, "02");
+      const proposalId = records().at(-1)?.proposalId;
+      expect(proposalId).toEqual(expect.any(String));
+      await call(client, endpoint + `/proposals/${proposalId}/resolve`, {
+        token: customerToken, body: { action: "approve" }, status: 403,
+      });
+      await call(second.staff, second.endpoint + `/proposals/${proposalId}/resolve`, {
+        token: second.adjusterToken, body: { action: "approve" }, status: 404,
+      });
+      await act("adjuster", "humanClaim");
+      await act("adjuster", "humanReply", { note: "我已接手本案，先核对现场情况，再向您反馈。" });
+      const { getJourney } = await import("../src/group/journey");
+      expect(getJourney(roomId)?.events.filter(event => event.key === "humanClaim" || event.key === "humanReply"))
+        .toMatchObject([{ key: "humanClaim", role: "adjuster" }, { key: "humanReply", role: "adjuster" }]);
+      const reviewed = await call(staff, endpoint, { token: adjusterToken });
+      expect(reviewed.v5Profile.find((item: { label: string }) => item.label === "责任核查")).toEqual(risk);
       await call(second.client, second.endpoint + "/talk", {
         token: second.customerToken,
         body: { text: "不用转人工，尾灯被撞了，照片怎么拍？", requestId: crypto.randomUUID() },
