@@ -154,4 +154,20 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     expect(read("web/chat/series.css")).toContain("padding-bottom: 44px;");
     expect(read("roadshow/index.html")).toContain('class="back-link" href="./"');
   });
+
+  it("PR 3 静态契约：status/lifecycle 900px 顶栏不隐藏、workbuddy 语义导航与兜底提示、骨架站内导航", () => {
+    const shellCss = read("web/status/status-shell.css");
+    expect(shellCss).toContain("overflow-x: clip;");
+    expect(shellCss).toContain("min-height: var(--topbar-h);");
+    for (const file of ["web/status/index.html", "web/status/lifecycle.html"]) {
+      const content = read(file);
+      expect(content).not.toContain(".nav-link:not(.nav-home) { display: none; }");
+    }
+    const wbHtml = read("web/workbuddy/index.html");
+    expect(wbHtml).toContain('<ul class="nav-links" role="list">');
+    expect(wbHtml).toContain("#copy-status.is-fallback");
+    expect(read("web/workbuddy/copy.js")).toContain('status.classList.add("is-fallback")');
+    expect(read("web/index.html")).toContain('<nav class="top-links" aria-label="站内导航">');
+    expect(read("web/styles.css")).toContain(".top-links");
+  });
 });

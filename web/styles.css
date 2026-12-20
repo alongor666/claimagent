@@ -22,8 +22,10 @@ body {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px 14px;
   padding: 12px 20px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
@@ -32,8 +34,9 @@ body {
 .brand { display: flex; align-items: center; gap: 8px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 .muted { color: var(--muted); font-weight: 400; }
-.metrics { display: flex; align-items: center; gap: 16px; color: var(--muted); }
+.metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: var(--muted); }
 .metrics b { color: var(--text); }
+.top-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .badge {
   padding: 2px 8px;
@@ -43,11 +46,15 @@ body {
   font-size: 12px;
 }
 .top-link {
+  display: inline-flex;
+  align-items: center;
   color: var(--accent);
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 2px 9px;
+  padding: 4px 10px;
   font-size: 12px;
+  white-space: nowrap;
+  text-decoration: none;
 }
 .top-link:hover { border-color: var(--accent); }
 .badge.ok { color: var(--ok); border-color: #2a6b52; }
