@@ -1,16 +1,16 @@
 :root {
   color-scheme: light;
   font-family: "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
-  color: #182839;
-  background: #f2f5f8;
+  color: var(--ca-ink-primary, #1D1D1F);
+  background: var(--ca-bg-canvas, #F5F5F7);
   line-height: 1.55;
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
-a { color: #126153; }
-.top { display: flex; justify-content: space-between; gap: 12px; padding: 14px max(20px, calc((100vw - 1440px) / 2)); background: #102c37; color: #d0e5e9; }
-.top a { color: #fff; font-weight: 750; text-decoration: none; letter-spacing: .035em; }
+a { color: var(--ca-accent-adjuster, #0071E3); }
+.top { display: flex; justify-content: space-between; gap: 12px; padding: 12px max(20px, calc((100vw - 1440px) / 2)); background: var(--ca-bg-elevated, rgba(255, 255, 255, 0.9)); color: var(--ca-ink-secondary, #6E6E73); border-bottom: 1px solid var(--ca-line, rgba(0, 0, 0, 0.08)); backdrop-filter: blur(18px); }
+.top a { color: var(--ca-ink-primary, #1D1D1F); font-weight: 700; text-decoration: none; letter-spacing: .02em; }
 main { max-width: 1480px; margin: auto; padding: clamp(14px, 2.2vw, 34px); }
 .intro, .toolbar, .case-heading { display: flex; gap: 12px 18px; align-items: center; flex-wrap: wrap; }
 .intro { justify-content: space-between; margin-bottom: 18px; }
@@ -48,8 +48,11 @@ button[aria-pressed="true"] { background: #126153; color: #fff; border-color: #1
 .side ul, .recap ul { margin: 6px 0 0; padding-left: 19px; }
 .side li + li, .recap li + li { margin-top: 5px; }
 .recap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.recap .value { font-size: 23px; font-weight: 730; color: #126153; }
+.recap .value { font-size: 23px; font-weight: 730; color: var(--ca-accent-customer, #0A8754); }
 .recap .wide { grid-column: 1 / -1; }
+.recap-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ca-line, rgba(0, 0, 0, 0.08)); }
+.recap-group strong { font-size: 13px; color: var(--ca-ink-secondary, #6E6E73); }
+.recap-empty { margin: 4px 0 0; font-size: 13px; color: var(--ca-ink-tertiary, #86868B); }
 @media (max-width: 950px) {
   .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .side { grid-column: 1 / -1; }

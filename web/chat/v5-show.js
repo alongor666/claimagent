@@ -9,7 +9,7 @@ const recap = document.querySelector("#recap");
 const stop = document.querySelector("#stop");
 // 范围列表只需低频核对，单案内容继续由镜像按各自租期读取。
 const SCOPE_CHECK_INTERVAL_MS = 3600;
-const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const clock = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const sourceLabels = { real: "真人", customer_stand_in: "客户代演", adjuster_stand_in: "顾问代演", backend_sim: "后台模拟", unknown: "未知" };
 const materialLabels = { panorama: "现场全景", closeup: "受损近照", driverLicense: "驾驶证", vehicleLicense: "行驶证" };
 const materialStates = { confirmed: "已核验", submitted: "已提交", rephoto_needed: "待补拍", missing: "待提交" };
@@ -131,6 +131,25 @@ function renderRecap(data) {
     item.children[0].after(el("p", "value", value));
     return item;
   };
+  const feedbackItems = (data.feedbackCounts.latestComments ?? []).map(item => item.commentText ?? "评论原话已屏蔽");
+  const gapItems = (data.knowledgeGaps.samples ?? []).map(item => item.questionExcerpt ?? "问题原话已屏蔽");
+  const commentGapPanel = el("section", "panel recap-split");
+  commentGapPanel.append(el("h3", "", "近期评论与知识缺口"));
+  for (const [label, items, emptyText] of [
+    ["近期客户评论", feedbackItems, "暂无客户评论"],
+    ["知识缺口样本", gapItems, "暂无知识缺口"],
+  ]) {
+    const group = el("div", "recap-group");
+    group.append(el("strong", "", label));
+    if (items.length) {
+      const ul = el("ul");
+      for (const item of items) ul.append(el("li", "", item));
+      group.append(ul);
+    } else {
+      group.append(el("p", "recap-empty", emptyText));
+    }
+    commentGapPanel.append(group);
+  }
   grid.append(
     metric("逐条评价覆盖率", ratioText(data.feedbackCoverage), [count(data.feedbackCoverage)]),
     metric("赞、踩与评论", `${data.feedbackCounts.up} / ${data.feedbackCounts.down} / ${data.feedbackCounts.comments}`),
@@ -152,10 +171,7 @@ function renderRecap(data) {
       ...countLabel(data.sources.feedbackTargets, sourceLabels).map(item => "被评价回复 · " + item),
       ...countLabel(data.sources.questions, sourceLabels).map(item => "提问者 · " + item),
     ]),
-    panel("近期评论与知识缺口", [
-      ...(data.feedbackCounts.latestComments ?? []).map(item => item.commentText ?? "评论原话已屏蔽"),
-      ...(data.knowledgeGaps.samples ?? []).map(item => item.questionExcerpt ?? "问题原话已屏蔽"),
-    ]),
+    commentGapPanel,
   );
   content.replaceChildren(heading, grid);
 }
@@ -236,8 +252,8 @@ async function verifyScope({ clear = false, background = false } = {}) {
   else updateScopeControls();
   if (!view) notice.textContent = "正在核验观察范围";
   try {
-    // 批次复盘由服务端取活动授权的交集，本页只用其资料组列表。
-    const result = await fetch(apiUrl("api/v3/quality?view=recap"), {
+    // 仅探测轻量授权范围接口，不再高频拉取重型复盘聚合。
+    const result = await fetch(apiUrl("api/v3/quality?view=scope"), {
       credentials: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal,
     });
     if (!result.ok || result.redirected || result.headers.get("content-type")?.split(";", 1)[0] !== "application/json") {
@@ -245,7 +261,7 @@ async function verifyScope({ clear = false, background = false } = {}) {
     }
     const data = await result.json();
     if (scopeRequest !== controller || !scopeAvailable()) return;
-    if (controller.signal.aborted || data?.scope !== "batch" || !validPacks(data.packs)) throw new Error("观察范围无效");
+    if (controller.signal.aborted || typeof data?.batch !== "string" || !validPacks(data.packs)) throw new Error("观察范围无效");
     acceptScope(data.packs);
     if (!view) notice.textContent = "选择获准资料包开始同屏演练，或查看批次复盘。";
   } catch {

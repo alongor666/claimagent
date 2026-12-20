@@ -95,6 +95,79 @@ function singleCaseReceipts(data) {
   return rows.length ? card("同案关键回执", rows, "") : null;
 }
 
+function highestFuseLevel(workOrders = []) {
+  const rank = { L3: 3, L2: 2, L1: 1 };
+  let top = 0;
+  let label = "正常";
+  for (const item of workOrders) {
+    const score = rank[item?.level] ?? 0;
+    if (score > top) {
+      top = score;
+      label = item.level;
+    }
+  }
+  return { level: label, score: top };
+}
+
+function insightsCard(data, compact = true) {
+  const insights = data.insights;
+  if (!insights) return null;
+  const stats = insights.proposalStats;
+  const rate = stats && Number.isFinite(stats.adoptionRate)
+    ? (stats.adoptionRate * 100).toFixed(0) + "%"
+    : "暂无样本";
+  const intercepts = Array.isArray(insights.auditIntercepts) ? insights.auditIntercepts : [];
+  const fuse = highestFuseLevel(data.evidence?.workOrders ?? []);
+  const highRisk = insights.qualityReview?.highRiskCount ?? 0;
+
+  const section = el("section", "claim-evidence-card claim-ai-insights");
+  section.dataset.aiInsights = "";
+  section.append(el("h3", "", "AI 决策透视（只读）"));
+
+  const pills = el("div", "claim-insight-pills");
+  const clockPill = el("span", "claim-insight-pill");
+  const clockVal = el("span", "", "安安待命");
+  clockVal.dataset.ananClock = "";
+  clockPill.append(clockVal);
+  const adoptPill = el("span", "claim-insight-pill", `提案采纳 ${rate}`);
+  const guardPill = el("span", "claim-insight-pill" + (intercepts.length ? " is-warn" : ""), `门禁拦截 ${intercepts.length} 次`);
+  const fusePill = el("span", "claim-insight-pill" + (fuse.score >= 2 ? " is-danger" : fuse.score === 1 ? " is-warn" : ""), `熔断 ${fuse.level}`);
+  pills.append(clockPill, adoptPill, guardPill, fusePill);
+  section.append(pills);
+
+  const lines = [];
+  if (stats) {
+    lines.push(row(
+      `提案总计 ${stats.total} · 待批 ${stats.pending} · 已采纳 ${stats.approved} · 改写 ${stats.editedAndSent} · 驳回 ${stats.rejected}`,
+      undefined,
+      highRisk > 0 ? `质检高风险 ${highRisk} 项` : "质检无高风险",
+    ));
+  }
+  if (insights.visionMeta) {
+    const vm = insights.visionMeta;
+    lines.push(row(
+      `视觉预检 · ${vm.model || vm.source || "预检模型"}`,
+      undefined,
+      Number.isFinite(vm.elapsedMs) ? `${vm.elapsedMs} ms` : (vm.status || ""),
+    ));
+  }
+  if (!compact && intercepts.length) {
+    for (const item of intercepts.slice(-5).reverse()) {
+      lines.push(row(
+        item.ruleId || item.reason || "出站门禁拦截",
+        item.at,
+        item.source || "规则门禁",
+      ));
+    }
+  }
+  if (lines.length) {
+    const list = el("ol");
+    list.append(...lines);
+    section.append(list);
+  }
+  return section;
+}
+
 export function evidenceSummary(data) {
   const { pack, title, caseId, stageLabel, evidence, asOf } = data;
   const box = el("div", "claim-caseboard");
@@ -103,6 +176,8 @@ export function evidenceSummary(data) {
     el("h2", "", stageLabel ?? evidence.events.at(-1)?.label ?? "等待办理记录"));
   if (title) head.append(el("p", "", title));
   box.append(head);
+  const insights = insightsCard(data, true);
+  if (insights) box.append(insights);
   const receipts = singleCaseReceipts(data);
   if (receipts) box.append(receipts);
   box.append(promisesCard(evidence.promises, asOf, 1),
@@ -119,6 +194,8 @@ export function evidenceDetails(data, view) {
     box.append(staffCard(evidence.events, Infinity));
   } else if (view === "full") {
     if (data.caseId) box.append(el("p", "claim-evidence-reference", "合成案件 " + data.caseId));
+    const insights = insightsCard(data, false);
+    if (insights) box.append(insights);
     if (evidence.intakeReceipt) box.append(intakeReceiptCard(evidence.intakeReceipt));
     const receipts = singleCaseReceipts(data);
     if (receipts) box.append(receipts);
