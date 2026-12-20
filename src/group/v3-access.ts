@@ -17,6 +17,7 @@ import { initV3Experience } from "./v3-experience-evidence";
 import { managerQuality } from "./v3-manager";
 import { scriptQuality } from "./v3-script-route";
 import { mirrorMediaRoute, observationQuality } from "./v5-observation-route";
+import { knowledgeSearchRoute } from "./knowledge-search-route";
 import { mountLiveStage } from "./v4-live-stage";
 
 interface Seat {
@@ -432,6 +433,12 @@ export function mountV3Access(router: express.Router, bearer: (req: express.Requ
     });
   });
   router.all("/api/v3/quality", (_req, res) => res.status(405).set("Allow", "GET, POST").json({ error: "请求方法无效" }));
+  // 受控知识检索（ADR 0039）：平台登录态由 identify 校验，岗位限理赔岗。
+  router.all("/api/knowledge/search", identify, (req, res) => {
+    const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
+    const adjuster = res.locals.v3.singleRole === "adjuster" || memberships(res).some(m => m.role === "adjuster");
+    knowledgeSearchRoute(req, res, query, adjuster);
+  });
   router.post("/api/v3/rooms/:roomId/session", identify, (req, res) => {
     if (!req.is("application/json")) return void res.status(415).json({ error: "请使用 JSON 请求" });
     const member = memberships(res).find(m => m.room_id === req.params.roomId);
