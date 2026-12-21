@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,10 +38,29 @@ function makeDir(prefix) {
   return dir;
 }
 
-afterAll(() => {
+async function closeTestResources({ server, getDb }) {
+  if (server) {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  try {
+    const db = getDb();
+    try {
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } catch {
+      // ignore readonly / non-WAL / already closed
+    }
+    db.close();
+  } catch {
+    // ignore already closed or uninitialized
+  }
+}
+
+afterAll(async () => {
   vi.unstubAllEnvs();
   for (const dir of tempDirs) {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    await rm(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 150 });
   }
 });
 
@@ -280,11 +300,7 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       );
       expect(() => createGroupRouter(hub)).toThrow("单案实操须使用独立合成场次");
     } finally {
-      try {
-        appStore.getDb().close();
-      } catch {
-        // ignore already closed
-      }
+      await closeTestResources({ getDb: () => appStore.getDb() });
       vi.unstubAllEnvs();
     }
   });
@@ -789,13 +805,7 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       expect(recapView.packs).toEqual(["11"]);
     } finally {
       nowSpy.mockRestore();
-      server.closeAllConnections?.();
-      await new Promise((resolve) => server.close(resolve));
-      try {
-        appStore.getDb().close();
-      } catch {
-        // ignore already closed
-      }
+      await closeTestResources({ server, getDb: () => appStore.getDb() });
       vi.unstubAllEnvs();
     }
   }, 20_000);
@@ -912,13 +922,7 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       const dispatched = await perform(staff, "dispatchOnsiteAndInjury");
       expect(dispatched.singleCase.injuryCase.dispatch.dispatchId).toMatch(/^DISP-SYN-/);
     } finally {
-      server.closeAllConnections?.();
-      await new Promise((resolve) => server.close(resolve));
-      try {
-        appStore.getDb().close();
-      } catch {
-        // ignore already closed
-      }
+      await closeTestResources({ server, getDb: () => appStore.getDb() });
       vi.unstubAllEnvs();
     }
   });
