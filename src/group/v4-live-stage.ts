@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Request, Response, Router } from "express";
 import { readProposalStatsForRoom } from "../core/proposal-engine";
+import { asyncHandler } from "../http-hardening";
 import { getDb } from "../store";
 import { buildJourneyQualityReview } from "./core-bridge";
 import { getJourney, journeyManagerSnapshot } from "./journey";
@@ -97,7 +98,7 @@ function listSessions(activeBatch: string | undefined, singleCasePack?: string) 
 export function mountLiveStage(router: Router, getBatch: () => string | undefined,
   isDedicatedSeat?: (subject: string) => boolean, getSingleCasePack?: () => string | undefined) {
   router.all(["/api/v4/live-stage/sessions", "/api/v4/live-stage/snapshot", "/api/v4/live-stage/media/:mediaId"],
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (req.method !== "GET") {
         res.set("Allow", "GET").status(405).json({ error: "镜像仅支持读取" });
         return;
@@ -174,5 +175,5 @@ export function mountLiveStage(router: Router, getBatch: () => string | undefine
       } catch {
         res.status(503).json({ error: "合成演练镜像暂不可用" });
       }
-    });
+    }));
 }

@@ -1,0 +1,853 @@
+import http, { createServer, type Server } from "node:http";
+import { once } from "node:events";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import express from "express";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { InputError } from "../src/api-input";
+
+vi.mock("node:sqlite", () => (process as NodeJS.Process & { getBuiltinModule(name: string): unknown }).getBuiltinModule("node:sqlite"));
+import {
+  ALLOWED_CLIENT_ERROR_STATUSES,
+  HttpClientError,
+  asyncHandler,
+  classifyErrorCategory,
+  createGlobalErrorHandler,
+  createRequestIdMiddleware,
+  getExpressBodyParserError,
+  isExpressBodyParserError,
+  isHttpClientError,
+  isManagedStaticPath,
+  isMirrorGatePath,
+} from "../src/http-hardening";
+
+const sqlite: typeof import("node:sqlite") = createRequire(import.meta.url)("node:sqlite");
+
+const tempDirs: string[] = [];
+const openServers: Server[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function startApp(app: express.Express): Promise<{ server: Server; origin: string }> {
+  const server = createServer(app);
+  openServers.push(server);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  return { server, origin: `http://127.0.0.1:${port}` };
+}
+
+async function httpGetRaw(url: string, headers: Record<string, string> = {}) {
+  const parsed = new URL(url);
+  return new Promise<{ status: number; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
+    const req = http.get(
+      {
+        hostname: parsed.hostname,
+        port: Number(parsed.port),
+        path: `${parsed.pathname}${parsed.search}`,
+        headers,
+      },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers }));
+      },
+    );
+    req.on("error", reject);
+  });
+}
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.doUnmock("../src/group/store");
+  vi.doUnmock("../src/group/core-bridge");
+  vi.doUnmock("../src/group/journey");
+  vi.doUnmock("../src/group/v3-access");
+  vi.doUnmock("../src/group/v3-access-identity");
+  vi.doUnmock("../src/group/v3-manager");
+  vi.doUnmock("../src/group/v4-live-stage");
+  vi.doUnmock("../src/group/v5-observation-route");
+  vi.doUnmock("../src/group/v3-script-route");
+  while (openServers.length > 0) {
+    const server = openServers.pop()!;
+    if (server.listening) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("http-hardening 基础原语", () => {
+  it("HttpClientError 仅接受白名单状态码且拒绝伪造对象", () => {
+    for (const status of ALLOWED_CLIENT_ERROR_STATUSES) {
+      const err = new HttpClientError(status, `msg-${status}`);
+      expect(isHttpClientError(err)).toBe(true);
+      expect(err.status).toBe(status);
+      expect(err.message).toBe(`msg-${status}`);
+    }
+    expect(() => new HttpClientError(500 as never, "boom")).toThrow(RangeError);
+    expect(() => new HttpClientError(418 as never, "teapot")).toThrow(RangeError);
+    expect(isHttpClientError(Object.assign(new Error("fake"), { status: 400 }))).toBe(false);
+    expect(isHttpClientError({ status: 409, message: "fake" })).toBe(false);
+  });
+
+  it("Express body-parser 错误映射为固定中文提示且拒绝原型键与非 Error", () => {
+    const cases = [
+      ["entity.parse.failed", 400, "JSON"],
+      ["entity.too.large", 413, "过大"],
+      ["encoding.unsupported", 415, "编码"],
+      ["charset.unsupported", 415, "字符集"],
+      ["request.aborted", 400, "中断"],
+    ] as const;
+    for (const [type, status, keyword] of cases) {
+      const err = Object.assign(new SyntaxError("SECRET_PARSER_DETAIL"), { type });
+      expect(isExpressBodyParserError(err)).toBe(true);
+      const info = getExpressBodyParserError(err);
+      expect(info?.status).toBe(status);
+      expect(info?.message).toContain(keyword);
+      expect(info?.message).not.toContain("SECRET_PARSER_DETAIL");
+    }
+    expect(isExpressBodyParserError(Object.assign(new Error("x"), { type: "toString" }))).toBe(false);
+    expect(isExpressBodyParserError({ type: "entity.parse.failed" })).toBe(false);
+  });
+
+  it("classifyErrorCategory 仅返回封闭六枚举值", () => {
+    expect(classifyErrorCategory(new InputError("bad"))).toBe("input");
+    expect(classifyErrorCategory(new HttpClientError(409, "conflict"))).toBe("input");
+    expect(classifyErrorCategory(Object.assign(new SyntaxError("bad"), { type: "entity.parse.failed" }))).toBe("body_parser");
+    expect(classifyErrorCategory(Object.assign(new Error("busy"), { code: "SQLITE_BUSY" }))).toBe("sqlite");
+    expect(classifyErrorCategory(Object.assign(new Error("err"), { code: "ERR_SQLITE_ERROR" }))).toBe("sqlite");
+    expect(classifyErrorCategory(Object.assign(new Error("err"), { errcode: 5 }))).toBe("sqlite");
+    expect(classifyErrorCategory(Object.assign(new Error("missing"), { code: "ENOENT" }))).toBe("filesystem");
+    expect(classifyErrorCategory(Object.assign(new Error("reset"), { code: "ECONNRESET" }))).toBe("network");
+    expect(classifyErrorCategory(new Error("weird"))).toBe("unknown");
+    expect(classifyErrorCategory("raw-string")).toBe("unknown");
+  });
+
+  it("isManagedStaticPath 精确覆盖受管路径并显式排除 /portal 与 /portal/**", () => {
+    const managed = [
+      "/",
+      "/index.html",
+      "/nav",
+      "/nav/",
+      "/nav/index.html",
+      "/core/nav-app.js",
+      "/status",
+      "/status/",
+      "/status/status-shell.css",
+      "/workbuddy",
+      "/workbuddy/",
+      "/app.js",
+      "/styles.css",
+      "/portal-link.js",
+      "/portal/../nav/index.html",
+    ];
+    for (const p of managed) {
+      expect(isManagedStaticPath(p, ""), p).toBe(true);
+    }
+    expect(isManagedStaticPath("/demos/claimagent/nav/", "/demos/claimagent")).toBe(true);
+    expect(isManagedStaticPath("/demos/chat/core/nav-app.js", "/demos/chat")).toBe(true);
+    expect(isManagedStaticPath("/demos/claimagent", "/demos/claimagent")).toBe(true);
+
+    const excluded = [
+      "/portal",
+      "/portal/",
+      "/portal/index.html",
+      "/portal/assets/app.js",
+      "/nav/../portal/index.html",
+      "/chat/index.html",
+      "/api/health",
+      "/%E0%A4%A",
+      "/nav/%00index.html",
+    ];
+    for (const p of excluded) {
+      expect(isManagedStaticPath(p, ""), p).toBe(false);
+    }
+    expect(isManagedStaticPath("/demos/claimagent/portal/index.html", "/demos/claimagent")).toBe(false);
+  });
+
+  it("isMirrorGatePath 覆盖双挂载及编码变形镜像页面与镜像接口", () => {
+    const mounts = ["/demos/chat", "/demos/claimagent/chat"];
+    expect(isMirrorGatePath("/demos/chat/v4-live-stage.html", mounts)).toBe(true);
+    expect(isMirrorGatePath("/demos/claimagent/chat/v5-show.html", mounts)).toBe(true);
+    expect(isMirrorGatePath("/demos/chat/%765-show.html", mounts)).toBe(true);
+    expect(isMirrorGatePath("/demos/chat\\v4-live-stage.html", mounts)).toBe(true);
+    expect(isMirrorGatePath("/demos/chat/api/v4/live-stage/sessions", mounts)).toBe(true);
+    expect(isMirrorGatePath("/demos/claimagent/chat/api/v3/mirror/media/MED-1", mounts)).toBe(true);
+    expect(isMirrorGatePath("/demos/chat/api/v3/rooms", mounts)).toBe(false);
+    expect(isMirrorGatePath("/demos/claimagent/nav/", mounts)).toBe(false);
+  });
+});
+
+describe("全局错误处理器与 headersSent 行为", () => {
+  it("保留 InputError 400 中文提示，脱敏带任意数字 .status 的未知异常", async () => {
+    const logs: string[] = [];
+    const app = express();
+    app.disable("x-powered-by");
+    app.use(createRequestIdMiddleware(["/demos/chat"]));
+    app.get("/input-error", () => {
+      throw new InputError("estimatedAmount 必须是非负有限数");
+    });
+    app.get("/spoofed/:status", (req) => {
+      throw Object.assign(new Error("SECRET_INTERNAL_STACK_VALUE"), { status: Number(req.params.status) });
+    });
+    app.get("/body-large", (_req, _res, next) => {
+      next(Object.assign(new Error("SECRET_BODY_BYTES"), { type: "entity.too.large" }));
+    });
+    app.get("/sqlite-fail", () => {
+      throw Object.assign(new Error("SQLITE_SECRET_PATH=/opt/secret.db"), { code: "SQLITE_BUSY" });
+    });
+    app.get("/async-reject", asyncHandler(async () => {
+      await Promise.resolve();
+      throw Object.assign(new Error("ASYNC_SECRET_ERR"), { status: 403 });
+    }));
+    app.use(createGlobalErrorHandler({ log: (line) => logs.push(line) }));
+
+    const { origin } = await startApp(app);
+
+    const inputRes = await fetch(`${origin}/input-error`, {
+      headers: { "x-request-id": "client-spoofed-id" },
+    });
+    expect(inputRes.status).toBe(400);
+    expect(inputRes.headers.get("x-powered-by")).toBeNull();
+    expect(inputRes.headers.get("x-request-id")).not.toBe("client-spoofed-id");
+    expect(inputRes.headers.get("x-request-id")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await inputRes.json()).toEqual({ error: "estimatedAmount 必须是非负有限数" });
+
+    for (const status of [400, 403, 404, 409, 418, 503]) {
+      const res = await fetch(`${origin}/spoofed/${status}`);
+      expect(res.status).toBe(500);
+      const body = await res.json();
+      expect(body.error).toBe("服务内部处理异常，请稍后重试");
+      expect(body.code).toBe("INTERNAL_ERROR");
+      expect(body.requestId).toBe(res.headers.get("x-request-id"));
+      expect(JSON.stringify(body)).not.toContain("SECRET_INTERNAL_STACK_VALUE");
+    }
+
+    const largeRes = await fetch(`${origin}/body-large`);
+    expect(largeRes.status).toBe(413);
+    const largeBody = await largeRes.json();
+    expect(largeBody).toEqual({ error: "请求体过大，请精简后重试" });
+
+    const sqliteRes = await fetch(`${origin}/sqlite-fail`);
+    expect(sqliteRes.status).toBe(500);
+    expect(JSON.stringify(await sqliteRes.json())).not.toContain("SQLITE_SECRET_PATH");
+
+    const asyncRes = await fetch(`${origin}/async-reject`);
+    expect(asyncRes.status).toBe(500);
+    expect(JSON.stringify(await asyncRes.json())).not.toContain("ASYNC_SECRET_ERR");
+
+    const joinedLogs = logs.join("\n");
+    expect(joinedLogs).toContain("category=sqlite");
+    expect(joinedLogs).toContain("category=unknown");
+    expect(joinedLogs).not.toContain("SECRET_INTERNAL_STACK_VALUE");
+    expect(joinedLogs).not.toContain("SQLITE_SECRET_PATH");
+    expect(joinedLogs).not.toContain("ASYNC_SECRET_ERR");
+    expect(joinedLogs).not.toContain("at ");
+  });
+
+  it("headersSent 两态（已写完与未写完）均零栈打印且绝不调用 next", () => {
+    const logs: string[] = [];
+    const handler = createGlobalErrorHandler({ log: (line) => logs.push(line) });
+    const next = vi.fn();
+    const secretError = Object.assign(new Error("SENSITIVE_HEADERS_SENT_MSG"), { code: "ECONNRESET" });
+
+    const endedRes = {
+      headersSent: true,
+      writableEnded: true,
+      locals: { requestId: "req-ended" },
+      destroy: vi.fn(),
+    } as unknown as express.Response;
+    handler(secretError, { method: "GET" } as express.Request, endedRes, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(endedRes.destroy).not.toHaveBeenCalled();
+    expect(logs[0]).toContain("requestId=req-ended");
+    expect(logs[0]).toContain("category=network");
+    expect(logs[0]).toContain("phase=headers_sent_ended");
+    expect(logs[0]).not.toContain("SENSITIVE_HEADERS_SENT_MSG");
+    expect(logs[0]).not.toContain("\n");
+
+    const abortedRes = {
+      headersSent: true,
+      writableEnded: false,
+      locals: { requestId: "req-aborted" },
+      destroy: vi.fn(),
+    } as unknown as express.Response;
+    handler(secretError, { method: "POST" } as express.Request, abortedRes, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(abortedRes.destroy).toHaveBeenCalledTimes(1);
+    expect(logs[1]).toContain("requestId=req-aborted");
+    expect(logs[1]).toContain("category=network");
+    expect(logs[1]).toContain("phase=headers_sent_aborted");
+    expect(logs[1]).not.toContain("SENSITIVE_HEADERS_SENT_MSG");
+    expect(logs[1]).not.toContain("\n");
+  });
+
+  it("镜像路径跳过 X-Request-Id 响应头", async () => {
+    const app = express();
+    app.disable("x-powered-by");
+    app.use(createRequestIdMiddleware(["/demos/chat", "/demos/claimagent/chat"]));
+    app.all("*", (_req, res) => res.status(200).json({ ok: true }));
+    const { origin } = await startApp(app);
+
+    for (const p of [
+      "/demos/chat/v4-live-stage.html",
+      "/demos/claimagent/chat/v5-show.html",
+      "/demos/chat/api/v4/live-stage/sessions",
+      "/demos/chat/api/v3/mirror/media/MED-1",
+    ]) {
+      const res = await fetch(`${origin}${p}`);
+      expect(res.headers.get("x-request-id"), p).toBeNull();
+    }
+    const normal = await fetch(`${origin}/demos/claimagent/nav/`);
+    expect(normal.headers.get("x-request-id")).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("受管静态缓存头与 /portal/ 回归", () => {
+  it("受管非门户带旧条件头返回 200 private, no-store；/portal/ 保留 ETag/304；${mount}/core 无条件缓存", async () => {
+    const root = makeTempDir("claimagent-static-");
+    const origCwd = process.cwd();
+    const origDbPath = process.env.DB_PATH;
+    const tmpWeb = path.join(root, "web");
+    mkdirSync(path.join(tmpWeb, "nav"), { recursive: true });
+    mkdirSync(path.join(tmpWeb, "core"), { recursive: true });
+    mkdirSync(path.join(tmpWeb, "portal"), { recursive: true });
+    mkdirSync(path.join(tmpWeb, "chat"), { recursive: true });
+    writeFileSync(path.join(tmpWeb, "index.html"), "<html>home</html>");
+    writeFileSync(path.join(tmpWeb, "portal-link.js"), "export const ok = true;");
+    writeFileSync(path.join(tmpWeb, "nav", "index.html"), "<html>nav</html>");
+    writeFileSync(path.join(tmpWeb, "core", "nav-app.js"), "export const nav = 1;");
+    writeFileSync(path.join(tmpWeb, "portal", "index.html"), "<html>portal</html>");
+    mkdirSync(path.join(root, "data"), { recursive: true });
+    copyFileSync(path.join(origCwd, "data", "seed.json"), path.join(root, "data", "seed.json"));
+
+    process.chdir(root);
+    process.env.DB_PATH = ":memory:";
+    try {
+      vi.resetModules();
+      const { mountDemoHttp, mountDemoStatic } = await import("../src/adapters/demo/http");
+      const app = express();
+      app.disable("x-powered-by");
+      app.use(createRequestIdMiddleware(["/demos/chat", "/demos/claimagent/chat"]));
+      const server = createServer(app);
+      openServers.push(server);
+      const router = express.Router();
+      mountDemoHttp(app, server, router, "/demos/claimagent", "/demos/chat");
+      app.use("/demos/claimagent", router);
+      mountDemoStatic(app, "/demos/claimagent");
+      app.use(createGlobalErrorHandler({ log: () => {} }));
+
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const { port } = server.address() as AddressInfo;
+      const origin = `http://127.0.0.1:${port}`;
+
+      for (const managedPath of [
+        "/demos/claimagent/",
+        "/demos/claimagent/nav/",
+        "/demos/claimagent/portal-link.js",
+        "/demos/claimagent/core/nav-app.js",
+        "/demos/chat/core/nav-app.js",
+      ]) {
+        const res = await httpGetRaw(`${origin}${managedPath}`, {
+          "If-None-Match": '"stale-etag"',
+          "If-Modified-Since": "Wed, 21 Oct 2015 07:28:00 GMT",
+        });
+        expect(res.status, managedPath).toBe(200);
+        expect(res.headers["cache-control"], managedPath).toBe("private, no-store");
+        expect(res.headers["x-content-type-options"], managedPath).toBe("nosniff");
+        expect(res.headers.etag, managedPath).toBeUndefined();
+        expect(res.headers["last-modified"], managedPath).toBeUndefined();
+      }
+
+      const portalFirst = await httpGetRaw(`${origin}/demos/claimagent/portal/`);
+      expect(portalFirst.status).toBe(200);
+      const portalEtag = portalFirst.headers.etag;
+      expect(portalEtag).toBeTruthy();
+      expect(portalFirst.headers["last-modified"]).toBeTruthy();
+      const portalSecond = await httpGetRaw(`${origin}/demos/claimagent/portal/`, {
+        "If-None-Match": String(portalEtag),
+      });
+      expect(portalSecond.status).toBe(304);
+
+      const mirrorGet = await fetch(`${origin}/demos/chat/v4-live-stage.html`, { redirect: "manual" });
+      expect(mirrorGet.headers.get("x-request-id")).toBeNull();
+      const mirrorPost = await fetch(`${origin}/demos/chat/v5-show.html`, { method: "POST" });
+      expect(mirrorPost.status).toBe(405);
+      expect(mirrorPost.headers.get("allow")).toBe("GET, HEAD");
+      expect(mirrorPost.headers.get("x-request-id")).toBeNull();
+    } finally {
+      process.chdir(origCwd);
+      if (origDbPath === undefined) delete process.env.DB_PATH;
+      else process.env.DB_PATH = origDbPath;
+    }
+  });
+});
+
+describe("端点级错误处理与日志脱敏", () => {
+  it("reopen_pack 移出外层 503 catch，仅 HttpClientError 返业务 JSON，未知异常上抛", async () => {
+    const tmp = makeTempDir("claimagent-reopen-");
+    const socketPath = path.join(tmp, "platform.sock");
+    const authServer = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ success: true, data: { tokenType: "session", mustChangePassword: false, username: "mgr1" } }));
+    });
+    openServers.push(authServer);
+    authServer.listen(socketPath);
+    await once(authServer, "listening");
+
+    const mgrHash = crypto.createHash("sha256").update("mgr1").digest("hex");
+    const cfgPath = path.join(tmp, "manager.json");
+    writeFileSync(cfgPath, JSON.stringify({
+      batch: "batch-test",
+      managerHashes: [mgrHash],
+      session: { socketPath, path: "/api/auth/me", cookie: "sid" },
+    }), { mode: 0o600 });
+
+    const prevCfg = process.env.CLAIM_V3_MANAGER_CONFIG;
+    const prevHost = process.env.HOST;
+    process.env.CLAIM_V3_MANAGER_CONFIG = cfgPath;
+    process.env.HOST = "127.0.0.1";
+    process.env.DB_PATH = ":memory:";
+
+    const reopenMock = vi.fn();
+    try {
+      vi.resetModules();
+      const storeMod = await import("../src/store");
+      storeMod.initStore();
+      const groupStoreMod = await import("../src/group/store");
+      groupStoreMod.initGroupStore();
+      vi.doMock("../src/group/v3-access", () => ({
+        isPackReopenEnabled: () => true,
+        isSingleCaseV3Batch: () => false,
+        reopenV3PackRoom: reopenMock,
+      }));
+      const { managerQuality } = await import("../src/group/v3-manager");
+      const hardeningMod = await import("../src/http-hardening");
+      const logs: string[] = [];
+      const app = express();
+      app.use(express.json());
+      app.use(hardeningMod.createRequestIdMiddleware(["/demos/chat"]));
+      app.post("/api/v3/quality", hardeningMod.asyncHandler((req, res) => managerQuality(req, res, () => "batch-test")));
+      app.use(hardeningMod.createGlobalErrorHandler({ log: (line) => logs.push(line) }));
+      const { origin } = await startApp(app);
+
+      const postReopen = () => fetch(`${origin}/api/v3/quality`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: "sid=valid-cookie",
+          "x-claim-platform-mode": "regular",
+          "x-claim-reopen-pack": "1",
+          "sec-fetch-site": "same-origin",
+        },
+        body: JSON.stringify({ action: "reopen_pack", packId: "02", confirmPackId: "02", requestId: crypto.randomUUID() }),
+      });
+
+      reopenMock.mockImplementationOnce(() => {
+        throw new hardeningMod.HttpClientError(409, "重开请求编号已用于其他场次或群组");
+      });
+      const bizRes = await postReopen();
+      expect(bizRes.status).toBe(409);
+      expect(await bizRes.json()).toEqual({ error: "重开请求编号已用于其他场次或群组" });
+
+      reopenMock.mockImplementationOnce(() => {
+        throw Object.assign(new Error("REOPEN_INTERNAL_DB_SECRET"), { status: 400 });
+      });
+      const unknownRes = await postReopen();
+      expect(unknownRes.status).toBe(500);
+      const unknownBody = await unknownRes.json();
+      expect(unknownBody.code).toBe("INTERNAL_ERROR");
+      expect(JSON.stringify(unknownBody)).not.toContain("REOPEN_INTERNAL_DB_SECRET");
+      expect(logs.join("\n")).not.toContain("REOPEN_INTERNAL_DB_SECRET");
+    } finally {
+      if (prevCfg === undefined) delete process.env.CLAIM_V3_MANAGER_CONFIG;
+      else process.env.CLAIM_V3_MANAGER_CONFIG = prevCfg;
+      if (prevHost === undefined) delete process.env.HOST;
+      else process.env.HOST = prevHost;
+    }
+  });
+
+  it("ws-ticket / 图片上传 / /talk 日志脱敏 / async 拒绝转发", async () => {
+    process.env.DB_PATH = ":memory:";
+    vi.resetModules();
+    let saveMediaOverride: (() => never) | null = null;
+    vi.doMock("../src/group/store", async () => {
+      const actual = await vi.importActual<typeof import("../src/group/store")>("../src/group/store");
+      return {
+        ...actual,
+        saveMedia: (input: Parameters<typeof actual.saveMedia>[0]) => {
+          if (saveMediaOverride) return saveMediaOverride();
+          return actual.saveMedia(input);
+        },
+      };
+    });
+    vi.doMock("../src/group/core-bridge", async () => {
+      const actual = await vi.importActual<typeof import("../src/group/core-bridge")>("../src/group/core-bridge");
+      return {
+        ...actual,
+        onCustomerMessageGenerateProposal: () => {
+          throw Object.assign(new Error("TALK_SECRET_PII_12345"), { code: "SQLITE_BUSY" });
+        },
+      };
+    });
+
+    const storeMod = await import("../src/store");
+    storeMod.initStore();
+    const groupStoreActual = await import("../src/group/store");
+    groupStoreActual.initGroupStore();
+
+    const { createGroupRouter } = await import("../src/group/router");
+    const hardeningMod = await import("../src/http-hardening");
+    const { bootstrapDemoRoom } = await import("../src/group/agent");
+    const created = bootstrapDemoRoom({ scenarioKey: "C-DAY-001", title: "加固合成测试群", aiMode: "offline" });
+    const room = created.room;
+    const customerToken = created.customerToken.token;
+    const adjusterToken = created.adjusterToken.token;
+    const issueTicketMock = vi.fn();
+    const realtime = {
+      issueTicket: issueTicketMock,
+      notifyRoom: vi.fn(),
+      disconnectRole: vi.fn(),
+      close: vi.fn(),
+    };
+    const router = createGroupRouter(realtime);
+
+    const logs: string[] = [];
+    const app = express();
+    app.use(hardeningMod.createRequestIdMiddleware(["/demos/chat"]));
+    app.use("/demos/chat", router);
+    app.use(hardeningMod.createGlobalErrorHandler({ log: (line) => logs.push(line) }));
+    const { origin } = await startApp(app);
+
+    // ws-ticket: HttpClientError(429) 保留；伪造 { status: 409 } 上抛脱敏 500
+    issueTicketMock.mockImplementationOnce(() => {
+      throw new hardeningMod.HttpClientError(429, "实时通道暂不可用，请稍后重试");
+    });
+    const ticket429 = await fetch(`${origin}/demos/chat/api/ws-ticket`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${adjusterToken}` },
+    });
+    expect(ticket429.status).toBe(429);
+    expect(await ticket429.json()).toEqual({ error: "实时通道暂不可用，请稍后重试" });
+
+    issueTicketMock.mockImplementationOnce(() => {
+      throw Object.assign(new Error("WS_SECRET_TOKEN"), { status: 409 });
+    });
+    const ticket500 = await fetch(`${origin}/demos/chat/api/ws-ticket`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${adjusterToken}` },
+    });
+    expect(ticket500.status).toBe(500);
+    expect(JSON.stringify(await ticket500.json())).not.toContain("WS_SECRET_TOKEN");
+
+    // 图片上传：非图片 415，超限 413，伪造 { status: 400 } 上抛脱敏 500
+    const badImg = await fetch(`${origin}/demos/chat/api/rooms/${room.id}/media`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${customerToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ dataBase64: Buffer.from("not-an-image").toString("base64") }),
+    });
+    expect(badImg.status).toBe(415);
+
+    const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const bigBuf = Buffer.concat([pngHeader, Buffer.alloc(5 * 1024 * 1024 + 1)]);
+    const bigImg = await fetch(`${origin}/demos/chat/api/rooms/${room.id}/media`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${customerToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ dataBase64: bigBuf.toString("base64") }),
+    });
+    expect(bigImg.status).toBe(413);
+
+    saveMediaOverride = () => {
+      throw Object.assign(new Error("MEDIA_INTERNAL_SECRET"), { status: 400 });
+    };
+    const fakeErrImg = await fetch(`${origin}/demos/chat/api/rooms/${room.id}/media`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${customerToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ dataBase64: pngHeader.toString("base64") }),
+    });
+    saveMediaOverride = null;
+    expect(fakeErrImg.status).toBe(500);
+    expect(JSON.stringify(await fakeErrImg.json())).not.toContain("MEDIA_INTERNAL_SECRET");
+
+    // /talk 日志脱敏：仅输出 category=...，保留原执行顺序
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { startJourney, applyJourneyHttpAction } = await import("../src/group/journey");
+    const started = startJourney({
+      scenario: "quick",
+      requestId: crypto.randomUUID(),
+      safe: true,
+      injury: false,
+      drivable: true,
+      rescue: false,
+      collision: "single",
+    });
+    await applyJourneyHttpAction(started.roomId, "customer", {
+      action: "contacted",
+      requestId: crypto.randomUUID(),
+    });
+    await applyJourneyHttpAction(started.roomId, "adjuster", {
+      action: "groupCreated",
+      requestId: crypto.randomUUID(),
+    });
+    await applyJourneyHttpAction(started.roomId, "customer", {
+      action: "joined",
+      requestId: crypto.randomUUID(),
+    });
+    const talkRes = await fetch(`${origin}/demos/chat/api/journeys/${started.roomId}/talk`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${started.customer.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ text: "合成测试消息", requestId: crypto.randomUUID() }),
+    });
+    expect(talkRes.status).toBe(200);
+    const logged = errSpy.mock.calls.flat().map(String).join("\n");
+    expect(logged).toContain("[core-bridge] 生成协同提案失败: category=sqlite");
+    expect(logged).not.toContain("TALK_SECRET_PII_12345");
+    expect(logs.join("\n")).not.toContain("WS_SECRET_TOKEN");
+    expect(logs.join("\n")).not.toContain("MEDIA_INTERNAL_SECRET");
+  });
+
+  it("demo-ports 409 仅透出 HttpClientError，未知异常零泄露（响应/回执/审计）", async () => {
+    process.env.DB_PATH = ":memory:";
+    vi.resetModules();
+    let promiseErr: unknown = null;
+    vi.doMock("../src/group/journey", async () => {
+      const actual = await vi.importActual<typeof import("../src/group/journey")>("../src/group/journey");
+      return {
+        ...actual,
+        getJourney: () => ({ packId: "02" }),
+        registerAdapterPromise: () => {
+          throw promiseErr;
+        },
+      };
+    });
+
+    const storeMod = await import("../src/store");
+    storeMod.initStore();
+    const groupStoreMod = await import("../src/group/store");
+    groupStoreMod.initGroupStore();
+
+    const { createDemoCoreClaimPort } = await import("../src/adapters/demo/demo-ports");
+    const { HttpClientError: FreshHttpClientError } = await import("../src/http-hardening");
+    const { bootstrapDemoRoom } = await import("../src/group/agent");
+    const port = createDemoCoreClaimPort();
+    const room = bootstrapDemoRoom({ scenarioKey: "C-DAY-001", title: "端口脱敏测试群", aiMode: "offline" }).room;
+
+    promiseErr = new FreshHttpClientError(409, "请求编号已用于其他操作");
+    const known = port.executeAction({
+      roomId: room.id,
+      caseId: room.caseId,
+      operatorId: "adj-1",
+      kind: "set_promise",
+      params: { seconds: 120, requestId: crypto.randomUUID() },
+    });
+    expect(known).toEqual({ ok: false, skipped: true, detail: "请求编号已用于其他操作" });
+
+    promiseErr = Object.assign(new Error("DEMO_PORT_SECRET_LEAK"), { status: 409 });
+    const unknown = port.executeAction({
+      roomId: room.id,
+      caseId: room.caseId,
+      operatorId: "adj-1",
+      kind: "set_promise",
+      params: { seconds: 120, requestId: crypto.randomUUID() },
+    });
+    expect(unknown).toEqual({ ok: false, detail: "主动反馈约定登记失败" });
+    expect(JSON.stringify(unknown)).not.toContain("DEMO_PORT_SECRET_LEAK");
+    const auditRows = storeMod.getDb().prepare("SELECT * FROM group_audit_logs WHERE room_id = ?").all(room.id);
+    expect(JSON.stringify(auditRows)).not.toContain("DEMO_PORT_SECRET_LEAK");
+  });
+
+  it("令牌桥接、qualityManager、mirrorMediaRoute、v4-live-stage 与 plan 异步拒绝转发至全局错误处理器", async () => {
+    const tmp = makeTempDir("claimagent-async-");
+    const socketPath = path.join(tmp, "platform.sock");
+    const authServer = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ success: true, data: { tokenType: "session", mustChangePassword: false, username: "u01", id: "sub-01" } }));
+    });
+    openServers.push(authServer);
+    authServer.listen(socketPath);
+    await once(authServer, "listening");
+
+    const v3CfgPath = path.join(tmp, "v3.json");
+    writeFileSync(v3CfgPath, JSON.stringify({
+      batch: "b-async",
+      session: { socketPath, path: "/api/auth/me", cookie: "sid" },
+      seats: [{ packId: "02", customer: "u01", adjuster: "u02" }],
+    }), { mode: 0o600 });
+
+    const prevV3 = process.env.CLAIM_V3_CONFIG;
+    process.env.CLAIM_V3_CONFIG = v3CfgPath;
+    process.env.DB_PATH = ":memory:";
+
+    try {
+      vi.resetModules();
+      const storeMod = await import("../src/store");
+      storeMod.initStore();
+      const groupStoreActual = await import("../src/group/store");
+      groupStoreActual.initGroupStore();
+
+      vi.doMock("../src/group/v3-manager", () => ({
+        managerQuality: async () => {
+          await Promise.resolve();
+          throw new Error("MANAGER_ASYNC_SECRET");
+        },
+        authenticateManagerRequest: async () => null,
+      }));
+      vi.doMock("../src/group/v5-observation-route", () => ({
+        observationQuality: async () => {
+          await Promise.resolve();
+          throw new Error("OBS_ASYNC_SECRET");
+        },
+        mirrorMediaRoute: async () => {
+          await Promise.resolve();
+          throw new Error("MIRROR_MEDIA_SECRET");
+        },
+      }));
+      vi.doMock("../src/group/v3-script-route", () => ({
+        scriptQuality: async () => {
+          await Promise.resolve();
+          throw new Error("SCRIPT_ASYNC_SECRET");
+        },
+        advisorScriptDesk: () => undefined,
+      }));
+      vi.doMock("../src/group/v4-live-stage", () => ({
+        mountLiveStage: (r: express.Router) => {
+          r.all("/api/v4/live-stage/sessions", asyncHandler(async () => {
+            await Promise.resolve();
+            throw new Error("STAGE_ASYNC_SECRET");
+          }));
+        },
+        authenticateLiveStage: async () => {
+          await Promise.resolve();
+          throw new Error("STAGE_GATE_SECRET");
+        },
+      }));
+
+      const { mountV3Access } = await import("../src/group/v3-access");
+      const { createPlanRouter } = await import("../src/plan");
+
+      const app = express();
+      app.use(createRequestIdMiddleware(["/demos/chat"]));
+      const v3Router = express.Router();
+      mountV3Access(v3Router, (req) => {
+        const auth = req.header("authorization") ?? "";
+        return auth.startsWith("Bearer ") ? auth.slice(7) : "";
+      });
+      const roomRow = storeMod.getDb().prepare("SELECT room_id FROM group_v3_rooms WHERE batch='b-async' LIMIT 1").get() as { room_id: string };
+      const v3Token = groupStoreActual.issueRoleToken(roomRow.room_id, "customer", "合成客户").token;
+      v3Router.get("/api/bridge-probe", (_req, res) => res.json({ ok: true }));
+      app.use("/demos/chat", v3Router);
+
+      const planDb = new sqlite.DatabaseSync(":memory:");
+      const planRouter = createPlanRouter({
+        db: planDb,
+        config: {
+          tableUrl: "https://doc.weixin.qq.com/smartsheet/test",
+          webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=dummy",
+          fieldIds: {},
+          nameOptions: ["自拟名字"],
+          session: { socketPath, path: "/api/auth/me", cookie: "sid" },
+        },
+        identity: async () => "plan-user",
+      });
+      app.use("/plan", planRouter);
+
+      const logs: string[] = [];
+      app.use(createGlobalErrorHandler({ log: (line) => logs.push(line) }));
+      const { origin } = await startApp(app);
+
+      // qualityManager / mirrorMediaRoute / v4-live-stage 异步拒绝均返回脱敏 500
+      for (const [url, secret] of [
+        [`${origin}/demos/chat/api/v3/quality?view=manager`, "MANAGER_ASYNC_SECRET"],
+        [`${origin}/demos/chat/api/v3/quality?view=scope`, "OBS_ASYNC_SECRET"],
+        [`${origin}/demos/chat/api/v3/quality?view=script`, "SCRIPT_ASYNC_SECRET"],
+        [`${origin}/demos/chat/api/v3/mirror/media/MED-1?pack=02`, "MIRROR_MEDIA_SECRET"],
+        [`${origin}/demos/chat/api/v4/live-stage/sessions`, "STAGE_ASYNC_SECRET"],
+      ] as const) {
+        const res = await fetch(url);
+        expect(res.status, url).toBe(500);
+        expect(JSON.stringify(await res.json()), url).not.toContain(secret);
+      }
+
+      // 令牌桥接：identify 经由 v3-access bridge 正常转发，遇到异常时返回脱敏 500
+      const bridgeRes = await fetch(`${origin}/demos/chat/api/bridge-probe`, {
+        headers: { authorization: `Bearer ${v3Token}`, cookie: "sid=ok" },
+      });
+      expect(bridgeRes.status).toBe(200);
+
+      // 强制令牌桥接后的 DB 断言触发异常，确认经 asyncHandler 转发
+      vi.spyOn(storeMod.getDb(), "prepare").mockImplementationOnce(() => {
+        throw new Error("BRIDGE_DB_SECRET");
+      });
+      const bridgeErr = await fetch(`${origin}/demos/chat/api/bridge-probe`, {
+        headers: { authorization: `Bearer ${v3Token}`, cookie: "sid=ok" },
+      });
+      expect(bridgeErr.status).toBe(500);
+      expect(JSON.stringify(await bridgeErr.json())).not.toContain("BRIDGE_DB_SECRET");
+
+      // plan.ts：非法 JSON 走 body-parser 400，且 router.use / submit 经 asyncHandler 转发异常
+      const planRes = await fetch(`${origin}/plan/api/submit`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: "sid=ok" },
+        body: "{bad",
+      });
+      expect(planRes.status).toBe(400);
+
+      // router.use 中 next 抛错或 res.locals.actor 异常时由 asyncHandler 接住，无未捕获拒绝
+      const planErrApp = express();
+      planErrApp.use(createRequestIdMiddleware(["/demos/chat"]));
+      const brokenPlanDb = new sqlite.DatabaseSync(":memory:");
+      const brokenPlanRouter = createPlanRouter({
+        db: brokenPlanDb,
+        config: {
+          tableUrl: "https://doc.weixin.qq.com/smartsheet/test",
+          webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=dummy",
+          fieldIds: {},
+          nameOptions: ["自拟名字"],
+          session: { socketPath, path: "/api/auth/me", cookie: "sid" },
+        },
+        identity: async () => {
+          return "plan-user";
+        },
+      });
+      planErrApp.use((req, res, next) => {
+        if (req.path === "/plan/api/contract") {
+          Object.defineProperty(res.locals, "actor", {
+            get() { throw new Error("PLAN_ASYNC_SECRET"); },
+            set() {},
+            configurable: true,
+          });
+        }
+        next();
+      });
+      planErrApp.use("/plan", brokenPlanRouter);
+      planErrApp.use(createGlobalErrorHandler({ log: (line) => logs.push(line) }));
+      const planErrServer = await startApp(planErrApp);
+      const planErrRes = await fetch(`${planErrServer.origin}/plan/api/contract`, {
+        headers: { cookie: "sid=ok" },
+      });
+      expect(planErrRes.status).toBe(500);
+      expect(JSON.stringify(await planErrRes.json())).not.toContain("PLAN_ASYNC_SECRET");
+      brokenPlanDb.close();
+
+      expect(logs.join("\n")).not.toContain("MANAGER_ASYNC_SECRET");
+      expect(logs.join("\n")).not.toContain("BRIDGE_DB_SECRET");
+      expect(logs.join("\n")).not.toContain("PLAN_ASYNC_SECRET");
+      planDb.close();
+    } finally {
+      if (prevV3 === undefined) delete process.env.CLAIM_V3_CONFIG;
+      else process.env.CLAIM_V3_CONFIG = prevV3;
+    }
+  });
+});

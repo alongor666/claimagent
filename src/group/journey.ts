@@ -14,6 +14,7 @@ import { PROHIBITED_PROMISE_PATTERN } from "../core/compliance-patterns";
 import { compactForGuardrail, filterOutboundText, isConcreteRepairRecommendation } from "../core/outbound-filter";
 import { reviewRoomConversation } from "../core/quality-judge";
 import { classifyCustomerInjury } from "../core/customer-injury";
+import { ALLOWED_CLIENT_ERROR_STATUSES, HttpClientError, type HttpClientErrorStatus } from "../http-hardening";
 import { getCase, getDb } from "../store";
 import { sendCustomerSafeMessage, triggerHumanTakeover } from "./agent";
 import { lookup } from "./knowledge";
@@ -287,8 +288,13 @@ const ROUND_EVENTS = new Set<EventKey>([
 const INTERNAL_EVENTS: EventKey[] = ["contacted", "reviewClaim", "staffClaim", "staffSupply"];
 const DEFAULT_OFFSET = 2 * 60 * 60 * 1000;
 
+const ALLOWED_REJECT_STATUS_SET = new Set<number>(ALLOWED_CLIENT_ERROR_STATUSES);
+
 function reject(status: number, message: string): never {
-  throw Object.assign(new Error(message), { status });
+  if (!ALLOWED_REJECT_STATUS_SET.has(status)) {
+    throw new Error(message);
+  }
+  throw new HttpClientError(status as HttpClientErrorStatus, message);
 }
 
 function has(run: Journey, key: EventKey): boolean {

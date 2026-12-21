@@ -16,6 +16,7 @@ import {
   type ProposalView,
 } from "../core/proposal-engine";
 import type { QualityReviewSummary } from "../core/quality-judge";
+import { HttpClientError } from "../http-hardening";
 import { getDb } from "../store";
 import {
   currentV5Adjuster, getJourney, isV5AdjusterMember, postSingleCaseProgress, recordProposalReplyInTx, recordSingleCaseReferral,
@@ -606,7 +607,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       const skipped: string[] = [];
       runBundledActions(existing, input.operatorId, executed, skipped);
       if (dedicatedReferral && referral) {
-        if (skipped.length) throw Object.assign(new Error("合成网点跟进登记失败，推荐未发送"), { status: 409 });
+        if (skipped.length) throw new HttpClientError(409, "合成网点跟进登记失败，推荐未发送");
         recordSingleCaseReferral(input.roomId, { ...referral, proposalId: existing.id, messageId: synced.id,
           shopIds: makeCorePort().listPartnerRepairShops(input.roomId).slice(0, 2).map(shop => shop.shopId) });
       }
@@ -730,7 +731,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
     const skipped: string[] = [];
     runBundledActions(existing, input.operatorId, executed, skipped);
     if (dedicatedReferral && referral) {
-      if (skipped.length) throw Object.assign(new Error("合成网点跟进登记失败，推荐未发送"), { status: 409 });
+      if (skipped.length) throw new HttpClientError(409, "合成网点跟进登记失败，推荐未发送");
       recordSingleCaseReferral(input.roomId, { ...referral, proposalId: existing.id, messageId: sent.id,
         shopIds: makeCorePort().listPartnerRepairShops(input.roomId).slice(0, 2).map(shop => shop.shopId) });
     }
