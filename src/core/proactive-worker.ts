@@ -50,8 +50,7 @@ export const SUPPRESSED_RETRY_MS = 60_000;
 /**
  * 静默抑制后的自动改期：
  * - 普通触发器仅当去重键尚无 `:deferred` 后缀时改期一次，避免无限兜圈；
- * - 三级熔断（`allowRepeat: true`）使用递增 `:deferred:<n>` 确定性去重键持续改期，
- *   每次均立即释放原租约防止同案其他触发器饥饿，且在长接管或长待批期间绝不永久丢失。
+ * - 三级熔断首次创建后继任务；后续在巡检事务中原位顺延，避免无限增加记录。
  */
 function scheduleDeferredRetry(
   stores: ReturnType<typeof openCoreStores>,
@@ -311,6 +310,16 @@ export function drainDueProactiveTriggers(
           const pendingProposal = active ? db
             .prepare("SELECT proposal_id AS proposalId FROM agent_proposals WHERE room_id = ? AND status = 'pending' LIMIT 1")
             .get(lease.roomId) as { proposalId: string } | undefined : undefined;
+
+          // 已延期的三级熔断复用同一行；保留原任务的首次审计和去重键。
+          // 租约校验及顺延在同一事务内，失败时不能丢失任务。
+          if (active && lease.kind === "sla_overdue" && /:deferred(?::\d+)?$/.test(lease.dedupeKey)
+              && (caseState?.handoverActive || pendingProposal)) {
+            if (!stores.scheduledTriggers.defer(lease, wallNow, dueNow + SUPPRESSED_RETRY_MS)) {
+              throw new Error("延期触发器租约已失效");
+            }
+            return null;
+          }
 
           const completed = stores.scheduledTriggers.complete(lease, wallNow);
           if (!completed) return null;

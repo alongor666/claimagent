@@ -194,7 +194,6 @@ describe("主动协同调度接线（#89 / ADR 0016）", () => {
     expect(triggers().filter((row) => row.roomId === roomId && row.kind === "sla_overdue"))
       .toMatchObject([
         { status: "completed" },
-        { status: "completed", dueAt: overdueAt + 60_000 },
         { status: "pending", dueAt: overdueAt + 120_000 },
       ]);
     expect(resolveJourneyProposal({

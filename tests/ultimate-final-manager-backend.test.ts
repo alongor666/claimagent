@@ -143,8 +143,11 @@ describe("终极版收口 · 管理总控教学回放、严格响应头与 sla_o
       const retryRows = db
         .prepare("SELECT dedupe_key AS dedupeKey, status FROM scheduled_triggers WHERE room_id = ? AND kind = 'sla_overdue' ORDER BY due_at")
         .all("room-starve") as Array<{ dedupeKey: string; status: string }>;
-      expect(retryRows.map((r) => r.status)).toEqual(["completed", "completed", "completed", "pending"]);
-      expect(retryRows.at(-1)!.dedupeKey).toMatch(/:deferred:3$/);
+      expect(retryRows.map((r) => r.status)).toEqual(["completed", "pending"]);
+      expect(retryRows.at(-1)!.dedupeKey).toMatch(/:deferred:1$/);
+      const suppressed = db.prepare("SELECT COUNT(*) AS n FROM domain_events WHERE room_id = ? AND type = ?")
+        .get("room-starve", "trigger.sla_overdue.suppressed_by_handover") as { n: number };
+      expect(suppressed.n).toBe(1);
 
       // 接管解除且兄弟提案已处置后，第 3 次重试到期即正常触发 sla_overdue
       handoverActive = false;
@@ -220,6 +223,18 @@ describe("终极版收口 · 管理总控教学回放、严格响应头与 sla_o
         .get("room-pend-sla") as { n: number };
       expect(leased.n).toBe(0);
 
+      drainDueProactiveTriggers(db, {
+        clockType: "work_order",
+        wallNow: t0 + SUPPRESSED_RETRY_MS,
+        workOrderNow: t0 + SUPPRESSED_RETRY_MS,
+        corePort: port,
+      });
+      const counts = db.prepare(`SELECT
+        (SELECT COUNT(*) FROM scheduled_triggers WHERE room_id = ? AND kind = 'sla_overdue') AS triggers,
+        (SELECT COUNT(*) FROM domain_events WHERE room_id = ? AND type = 'trigger.sla_overdue.deferred_pending_proposal') AS events`)
+        .get("room-pend-sla", "room-pend-sla") as { triggers: number; events: number };
+      expect(counts).toEqual({ triggers: 2, events: 1 });
+
       const stores = openCoreStores(db);
       expect(
         stores.agentProposals.review(
@@ -228,7 +243,7 @@ describe("终极版收口 · 管理总控教学回放、严格响应头与 sla_o
             currentMessageId: "msg-1",
             manualTakeover: false,
             reviewerId: "advisor-1",
-            reviewedAt: t0 + 1_000,
+            reviewedAt: t0 + SUPPRESSED_RETRY_MS + 1_000,
             decision: { status: "rejected", rejectReason: "合成测试：顾问已驳回" },
           },
         ),
@@ -236,8 +251,8 @@ describe("终极版收口 · 管理总控教学回放、严格响应头与 sla_o
 
       const fired = drainDueProactiveTriggers(db, {
         clockType: "work_order",
-        wallNow: t0 + SUPPRESSED_RETRY_MS,
-        workOrderNow: t0 + SUPPRESSED_RETRY_MS,
+        wallNow: t0 + SUPPRESSED_RETRY_MS * 2,
+        workOrderNow: t0 + SUPPRESSED_RETRY_MS * 2,
         corePort: port,
       });
       expect(fired.map((item) => item.trigger.kind)).toEqual(["sla_overdue"]);
