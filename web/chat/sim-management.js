@@ -1,5 +1,6 @@
 // SIM-02 使用固定合成回执，所有动作只更新当前页面内存。
-const transcript = "刚才点错了，我希望工作人员到现场查勘。";
+const spokenSource = "刚才点错了，我希望工作人员到现场查勘。";
+const offlineTranscript = "刚才点错了,我希望工作人员到现场查看。";
 const stages = [
   {
     id: "inspect",
@@ -20,7 +21,7 @@ const stages = [
   {
     id: "audio-consent",
     title: "确认报案录音使用范围",
-    detail: "模拟征求客户同意，仅供顾问核对本案查勘偏好。使用预置合成文字，不采集声音，不外发。",
+    detail: "同意后可核对离线合成音频的实测结果，仅供顾问核对本案查勘偏好。此页不录音、不上传，也不运行转写。",
     next: "可拒绝使用录音，改由顾问直接核对客户确认回执。",
     facts: [["使用字段", "本案查勘意向摘录"], ["留存", "仅在核对时展示，退出后不保留摘录"], ["授权", "尚未同意"]],
     label: "客户同意本次模拟核对",
@@ -28,19 +29,25 @@ const stages = [
   },
   {
     id: "check",
-    title: "核对预置合成转写",
-    detail: "转写只能提示可能的偏好差异，不能直接修改画像。可随时撤回授权。",
+    title: "核对合成音频的离线转写",
+    detail: "对照离线首验的原句和转写结果。试听仅在浏览器本机朗读预置原句。可随时撤回授权。",
     next: "结束转写核对后，由顾问独立核对客户确认回执。",
-    facts: [["授权", "仅限本次合成核对"], ["转写摘录", transcript], ["当前画像", "线上自助，待复核"]],
+    facts: [
+      ["授权", "仅限本次合成核对"],
+      ["合成原句", spokenSource],
+      ["离线实测转写", offlineTranscript],
+      ["待人工核对", "「查勘」被识别为「查看」，须以客户确认回执为准"],
+      ["当前画像", "线上自助，待复核"],
+    ],
     label: "结束转写核对，转人工复核",
     record: "已结束本次转写核对，不保留摘录。画像仍待顾问复核。",
     failures: [{
       id: "audio-timeout",
-      label: "模拟录音接口超时",
-      reason: "合成录音接口超时，转写未返回。查勘偏好更正暂停。",
+      label: "模拟转写超时",
+      reason: "模拟转写超时，当前无可核对的摘录。查勘偏好更正暂停。",
       facts: [["转写", "未返回"], ["当前画像", "线上自助，待复核"]],
-      recoverLabel: "重试合成录音接口",
-      recovered: "合成录音接口重试返回预置转写，现在可以核对客户确认。",
+      recoverLabel: "模拟重试转写",
+      recovered: "模拟重试完成，恢复离线结果供核对。顾问仍须确认客户意向。",
     }],
   },
   {
@@ -187,7 +194,7 @@ export function createManagement() {
     }
     if (stage.id === "check") actions.push({ id: "audio-revoke", label: "撤回授权，改人工核对", kind: "secondary" });
     return {
-      ...(stage.id === "check" && !interrupted ? { audio: transcript } : {}),
+      ...(stage.id === "check" && !interrupted ? { audio: spokenSource } : {}),
       title: stage.title,
       detail: interrupted ? "办理记录已保留，当前步骤暂停。" : stage.detail,
       blocked: interrupted?.reason ?? stage.blocked ?? "",

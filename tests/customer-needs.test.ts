@@ -276,6 +276,27 @@ describe("合成客户需求", () => {
     expect(output).not.toContain("给我接个活人");
   });
 
+  it("留出从第三日开始，重复事件只计一次，整案排除跨窗消息，不输出原话", () => {
+    const output = execFileSync(process.execPath, ["--import", "tsx", "scripts/evaluate-customer-needs.ts", "--holdout"], { encoding: "utf8" });
+    expect(JSON.parse(output)).toMatchObject({
+      samples: 9, riskRecall: { numerator: 5, denominator: 5 }, riskMisses: [],
+      holdout: {
+        cutoffDay: 3, earlier: ["A"], crossing: ["B"], duplicates: 1,
+        sha256: "426f1406881ea24399c60a03d67f4633fa0fee9d89aceec27e984f648493adc2",
+        ruleVersion: customerNeedsRuleVersion,
+        cases: [
+          { caseId: "C", ids: ["D01", "D11"] },
+          { caseId: "D", ids: ["D02"] },
+          { caseId: "E", ids: ["D03", "D06"], riskRecall: { numerator: 3, denominator: 3 } },
+          { caseId: "F", ids: ["D07"], riskRecall: { ratio: null } },
+          { caseId: "G", ids: ["D08", "D09", "D10"] },
+        ],
+      },
+    });
+    expect(output).not.toContain("给我接个活人");
+    expect(output).not.toContain('"text"');
+  });
+
   it("规则版本已升至 7", () => {
     expect(customerNeedsRuleVersion).toBe(7);
   });

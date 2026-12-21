@@ -40,7 +40,56 @@ const mountedRuns = new Map([
 const hasReference = value => typeof value === "string" && value.trim().length > 0;
 const eventKeys = records => records?.map(event => event?.key);
 
-export function verifySingleCaseEvidence(run) {
+const isTimestamp = value => Number.isSafeInteger(value) && value > 0;
+const isOrdered = times => times.every((time, index) => index === 0 || time >= times[index - 1]);
+
+function verifyTrace(run) {
+  const { caseId, reportId, evidence, trace } = run;
+  assert.ok(trace && trace.caseId === caseId, "管理席回执与报案不是同案");
+  assert.ok(trace.report?.key === "reported" && trace.report.role === "customer" &&
+    trace.report.eventId === reportId, "管理席报案事件与客户报案回执不匹配");
+  assert.ok(trace.close?.key === "closed" && trace.close.role === "adjuster", "缺少顾问结案事件");
+  // 自动事件没有办理请求编号时，按同案的节点和记录时间回查。
+  const [approved, billPublished, payout, receiptVerified] = evidence.notifications;
+  const handlingEvents = [trace.report, ...evidence.takeover, receiptVerified, trace.close, evidence.feedback];
+  const boundEvents = [...handlingEvents, approved, billPublished, payout];
+  const automaticEvents = [evidence.vision, evidence.intake];
+  assert.ok([...boundEvents, ...automaticEvents].every(event => isTimestamp(event.at) &&
+    event.at >= trace.report.at && event.at <= evidence.feedback.at) &&
+    boundEvents.every(event => hasReference(event.eventId)) &&
+    automaticEvents.every(event => !Object.hasOwn(event, "eventId") || hasReference(event.eventId)),
+    "事件缺少有效时间或编号，无法在同案时间线回查");
+  assert.ok(handlingEvents.every(event => event.simulatedBy === undefined), "办理席事件不得以代演签收");
+  assert.ok(receiptVerified.role === "adjuster" && evidence.vision.role === "agent" && evidence.intake.role === "system",
+    "到账核验、影像预检或收单的事件来源不匹配");
+
+  const { repairEvidenceId, bill, payment, receipt, handling } = trace;
+  assert.ok(hasReference(repairEvidenceId) && hasReference(payment?.payoutId) && hasReference(receipt?.receiptId),
+    "缺少维修凭证、模拟付款流水或合成到账回执编号");
+  assert.ok(bill?.caseId === caseId && payment.caseId === caseId && receipt.caseId === caseId &&
+    handling?.repairCaseId === caseId && handling.settlementCaseId === caseId, "账单、维修、模拟付款或合成到账回执串案");
+  assert.ok(hasReference(payment.billVersion) && Number.isFinite(payment.amount) && payment.amount >= 0 &&
+    receipt.payoutId === payment.payoutId && receipt.billVersion === payment.billVersion && receipt.amount === payment.amount,
+    "合成到账回执与模拟付款流水、账单版本或金额不匹配");
+  assert.ok(hasReference(bill.recipientId) && billPublished.eventId === bill.billVersion &&
+    payment.billVersion === bill.billVersion && payment.amount === bill.amount &&
+    payment.recipientId === bill.recipientId && receipt.recipientId === bill.recipientId,
+    "管理席账单事件编号、金额或收款方不匹配");
+  assert.equal(repairEvidenceId, handling.repairEvidenceId, "管理席维修凭证与客户提交回执不匹配");
+  assert.equal(receipt.receiptId, handling.selectedReceiptId, "管理席到账回执与顾问所选编号不匹配");
+  assert.equal(receiptVerified.eventId, handling.receiptRequestId, "管理席到账核验事件与顾问请求编号不匹配");
+  assert.deepEqual(bill, handling.bill, "管理席账单与办理端账单不匹配");
+  assert.deepEqual(payment, handling.payment, "管理席付款流水与办理端回执不匹配");
+  assert.ok(receipt.source === "synthetic_settlement" && isTimestamp(receipt.settledAt) &&
+    receipt.settledAt - payout.at >= 4_000,
+    "合成到账回执缺少独立结算来源或有效到账时间");
+  assert.ok(isOrdered([trace.report.at, evidence.vision.at, evidence.intake.at, approved.at, billPublished.at,
+    payout.at, receipt.settledAt, receiptVerified.at, trace.close.at, evidence.feedback.at]) &&
+    isOrdered([...evidence.takeover, payout].map(event => event.at)), "单案事件时序与办理流程不符");
+  assert.deepEqual(receipt, handling.receipt, "管理席到账回执与办理端回执不匹配");
+}
+
+export function verifySingleCaseEvidence(run, { requireTraceable = false } = {}) {
   const { caseId, steps, evidence, reportId } = run;
   assert.ok(hasReference(caseId) && hasReference(reportId), "缺少同案报案回执");
   assert.ok(Array.isArray(steps) && steps.length === expectedSteps.length,
@@ -82,27 +131,37 @@ export function verifySingleCaseEvidence(run) {
   assert.deepEqual(evidence.takeover.map(event => event.role), ["customer", "adjuster", "adjuster"], "人工交接岗位不匹配");
   assert.ok(evidence.takeover.every(event => event.simulatedBy === undefined), "办理席人工交接不得以后台代演签收");
   assert.ok(evidence.feedback?.key === "good" && evidence.feedback.role === "customer", "缺少客户回访事件");
-  return legacy ? "按原步骤说明复验" : "按步骤标识复验";
+
+  const stepsBasis = legacy ? "按原步骤说明复验" : "按步骤标识复验";
+  const oldTrace = run.evidenceVersion === 2 && !Object.hasOwn(run.trace ?? {}, "handling");
+  if (requireTraceable || (!oldTrace && (Object.hasOwn(run, "evidenceVersion") || Object.hasOwn(run, "trace")))) {
+    assert.equal(run.evidenceVersion, 3, "缺少可追溯回执版本或版本无效");
+    verifyTrace(run);
+    return stepsBasis + "，同案回执可追溯";
+  }
+  return stepsBasis + "，旧产物缺少完整同案回执";
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
+    const requireTraceable = args[0] === "--require-traceable";
+    if (requireTraceable) args.shift();
     const singleRun = args[0] === "--single-run";
     const path = singleRun ? args[1] : args[0];
     assert.ok(path && args.length === (singleRun ? 2 : 1),
-      singleRun ? "用法：node scripts/audit-v4-single-case-evidence.mjs --single-run <file.json>" : "请指定一份合成浏览器产物");
+      "用法：node scripts/audit-v4-single-case-evidence.mjs [--require-traceable] [--single-run] <file.json>");
     const parsed = JSON.parse(await readFile(path, "utf8"));
     if (singleRun) {
       const runs = Array.isArray(parsed) ? parsed : [parsed];
       assert.equal(runs.length, 1, "单轮模式须恰好包含 1 条同案回执");
-      const basis = verifySingleCaseEvidence(runs[0]);
+      const basis = verifySingleCaseEvidence(runs[0], { requireTraceable });
       console.log(`${runs[0].entry} · ${runs[0].mount} · ${runs[0].steps.length} 步 · ${basis}`);
     } else {
       assert.ok(Array.isArray(parsed), "须包含独立镜像和路演内嵌两轮回执");
       assert.deepEqual(parsed.map(run => run.entry), [...mountedRuns.keys()], "须包含独立镜像和路演内嵌两轮回执");
       const summaries = parsed.map(run => {
-        const basis = verifySingleCaseEvidence(run);
+        const basis = verifySingleCaseEvidence(run, { requireTraceable });
         return `${run.entry} · ${run.steps.length} 步 · ${basis}`;
       });
       console.log(summaries.join("\n"));
