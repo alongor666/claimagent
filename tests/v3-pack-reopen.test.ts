@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { once } from "node:events";
-import { createServer } from "node:http";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import express from "express";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GroupRealtimeHub } from "../src/group/realtime";
 
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
@@ -57,6 +57,64 @@ function writeConfigs(batch = batchConfig.batch, extra?: { singleCase?: boolean 
   }), { mode: 0o600 });
 }
 
+const trackedServers = new Set<Server>();
+const closingServers = new Map<Server, Promise<void>>();
+const trackedDbs = new Set<DatabaseSync>();
+const closedDbs = new WeakSet<DatabaseSync>();
+
+function trackDb<T extends DatabaseSync>(db: T): T {
+  trackedDbs.add(db);
+  return db;
+}
+
+function closeDbSafely(db: DatabaseSync): void {
+  const isOpen = (db as { isOpen?: boolean }).isOpen;
+  if (!closedDbs.has(db) && isOpen !== false) {
+    closedDbs.add(db);
+    db.close();
+  }
+  trackedDbs.delete(db);
+}
+
+function closeServerSafely(server: Server): Promise<void> {
+  const inflight = closingServers.get(server);
+  if (inflight) return inflight;
+  const task = new Promise<void>((resolve, reject) => {
+    if (!server.listening) {
+      trackedServers.delete(server);
+      resolve();
+      return;
+    }
+    server.closeAllConnections?.();
+    if (!server.listening) {
+      trackedServers.delete(server);
+      resolve();
+      return;
+    }
+    server.close((err) => {
+      trackedServers.delete(server);
+      if (err && (err as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") {
+        reject(err);
+        return;
+      }
+      resolve();
+    });
+  }).finally(() => {
+    closingServers.delete(server);
+  });
+  closingServers.set(server, task);
+  return task;
+}
+
+async function cleanupTrackedResources(): Promise<void> {
+  for (const server of [...trackedServers]) {
+    await closeServerSafely(server);
+  }
+  for (const db of [...trackedDbs]) {
+    closeDbSafely(db);
+  }
+}
+
 async function bootServer(dbPath: string, notified: string[] = []) {
   vi.resetModules();
   vi.stubEnv("DB_PATH", dbPath);
@@ -72,31 +130,32 @@ async function bootServer(dbPath: string, notified: string[] = []) {
   const { createGroupRouter } = await import("../src/group/router");
 
   initStore();
+  const db = trackDb(getDb());
   initGroupStore();
-  openCoreStores(getDb());
+  openCoreStores(db);
 
   const realtime = { notifyRoom: (roomId: string) => notified.push(roomId) } as unknown as GroupRealtimeHub;
   const app = express();
   app.use(createGroupRouter(realtime));
   const server = createServer(app);
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  trackedServers.add(server);
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
   const port = (server.address() as AddressInfo).port;
   const baseUrl = `http://127.0.0.1:${port}`;
-  let closed = false;
-  const db = getDb();
   return {
     baseUrl,
     db,
     close: async () => {
-      if (closed) return;
-      closed = true;
       try {
-        server.close();
-        server.closeAllConnections?.();
-        await once(server, "close");
+        await closeServerSafely(server);
       } finally {
-        db.close();
+        closeDbSafely(db);
       }
     },
   };
@@ -109,15 +168,22 @@ describe("ADR 0040 · 常驻十组按组归档旧案并同组新开一轮", () =
     writeConfigs();
   });
 
-  afterAll(() => {
+  afterEach(async () => {
+    await cleanupTrackedResources();
+  }, 30_000);
+
+  afterAll(async () => {
+    await cleanupTrackedResources();
     vi.unstubAllEnvs();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  });
+    if (existsSync(dir)) {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  }, 30_000);
 
   it("老库含表级 UNIQUE(batch, pack_id) 可幂等无损迁移为部分唯一索引", async () => {
     const dbPath = join(dir, `legacy-${randomUUID()}.db`);
-    const sqlite = process.getBuiltinModule("node:sqlite") as { DatabaseSync: new (p: string) => any };
-    const legacy = new sqlite.DatabaseSync(dbPath);
+    const sqlite = process.getBuiltinModule("node:sqlite") as { DatabaseSync: new (p: string) => DatabaseSync };
+    const legacy = trackDb(new sqlite.DatabaseSync(dbPath));
     try {
       legacy.exec("PRAGMA foreign_keys = ON;");
       legacy.exec(`
@@ -160,7 +226,7 @@ describe("ADR 0040 · 常驻十组按组归档旧案并同组新开一轮", () =
         INSERT INTO group_v3_room_members VALUES ('RM-LEGACY02', 'customer', '${sha("c02")}');
       `);
     } finally {
-      legacy.close();
+      closeDbSafely(legacy);
     }
 
     vi.resetModules();
@@ -168,7 +234,7 @@ describe("ADR 0040 · 常驻十组按组归档旧案并同组新开一轮", () =
     const { initStore, getDb } = await import("../src/store");
     const { initGroupStore } = await import("../src/group/store");
     initStore();
-    const db = getDb();
+    const db = trackDb(getDb());
     try {
       initGroupStore();
       // 再次执行验证幂等
@@ -182,9 +248,9 @@ describe("ADR 0040 · 常驻十组按组归档旧案并同组新开一轮", () =
       expect(db.prepare("SELECT actor FROM group_v3_room_members WHERE room_id='RM-LEGACY02'").get()).toBeTruthy();
       expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
-      db.close();
+      closeDbSafely(db);
     }
-  });
+  }, 30_000);
 
   it("归档重开 02 组保留历史与 01 组、继承多席位、吊销旧令牌、重启不复活旧房、大屏与看板对齐", async () => {
     const dbPath = join(dir, `flow-${randomUUID()}.db`);
@@ -363,9 +429,9 @@ describe("ADR 0040 · 常驻十组按组归档旧案并同组新开一轮", () =
         await restarted.close();
       }
     } finally {
-      await srv.close().catch(() => {});
+      await srv.close();
     }
-  });
+  }, 30_000);
 
   it("覆盖全部安全边界：prod/开关关闭/匿名/演练席位/体验态/缺头/未确认群号/单案模式", async () => {
     const dbPath = join(dir, `guards-${randomUUID()}.db`);
@@ -422,5 +488,5 @@ describe("ADR 0040 · 常驻十组按组归档旧案并同组新开一轮", () =
     } finally {
       await singleSrv.close();
     }
-  });
+  }, 30_000);
 });

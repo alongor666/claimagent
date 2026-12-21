@@ -14,7 +14,7 @@ function parseArgs(argv: string[]) {
   let packId = "";
   let reason = "运维脚本按组重开";
   let requestId: string = randomUUID();
-  let actor = process.env.USER || "operator";
+  let actor = process.env.USER || process.env.USERNAME || "operator";
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -39,14 +39,21 @@ if (process.env.CLAIM_ENV === "prod") {
 
 const args = parseArgs(process.argv.slice(2));
 initStore();
-initGroupStore();
-openCoreStores(getDb());
+const db = getDb();
+try {
+  initGroupStore();
+  openCoreStores(db);
 
-const result = reopenV3PackRoom({
-  packId: args.packId,
-  requestId: args.requestId,
-  actor: createHash("sha256").update(args.actor).digest("hex"),
-  reason: args.reason,
-});
+  const result = reopenV3PackRoom({
+    packId: args.packId,
+    requestId: args.requestId,
+    actor: createHash("sha256").update(args.actor).digest("hex"),
+    reason: args.reason,
+  });
 
-console.log(JSON.stringify(result, null, 2));
+  console.log(JSON.stringify(result, null, 2));
+} finally {
+  if ((db as { isOpen?: boolean }).isOpen !== false) {
+    db.close();
+  }
+}
