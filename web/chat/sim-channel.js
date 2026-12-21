@@ -66,8 +66,9 @@ export function createChannel() {
   };
   let identity = "未核验", coverage = "待核对", report = "未受理";
   function view() {
-    const [title, detail, next] = steps[stage];
-    return { title, detail: stage === "identity" ? entries[source][1] : detail,
+    const [title, stepDetail, next] = steps[stage];
+    const detail = stage === "identity" ? entries[source][1] : stepDetail;
+    return { title, detail: fault === "revoked" ? "" : detail,
       blocked: fault ? faults[fault][0] : "", next: fault ? faults[fault][1] : next,
       facts: [["报案入口", entries[source]?.[0] ?? "待选择"], ["身份", identity], ["承保", coverage], ["报案", report], ["通知", notice]],
       actions: route(), history: [...history] };

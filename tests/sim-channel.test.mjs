@@ -36,11 +36,26 @@ test("模拟复制不外发，撤权清稿，换岗后重新核群，独立阅�
   const channel = run("web", "policy", "report", "contact", "group", "wrongGroup", "recover", "draft", "toolbar", "recover");
   const notice = () => Object.fromEntries(channel.view().facts).通知;
   expect(notice()).toBe("仅复制 · 未发送");
+  const preview = channel.view().detail;
+  expect(preview).toContain("已收到您的合成报案");
+
   channel.act("revoked");
+  const revoked = channel.view();
+  expect(revoked.detail).toBe("");
+  expect(revoked.blocked).toContain("草稿已清除");
+  expect(revoked.next).toContain("重新核验群成员");
+  expect(revoked.actions.map(action => action.id)).toEqual(["recover"]);
   expect(notice()).toBe("已清稿 · 未发送");
+  channel.act("sent");
+  expect(channel.view()).toEqual(revoked);
+
   channel.act("recover");
   expect(channel.view().title).toContain("入群");
-  for (const id of ["draft", "send", "sent", "delivered", "read"]) channel.act(id);
+  expect(channel.view().detail).not.toContain(preview);
+  channel.act("draft");
+  channel.act("send");
+  expect(channel.view().detail).toBe(preview);
+  for (const id of ["sent", "delivered", "read"]) channel.act(id);
   expect(notice()).toContain("已读回执 V-02");
 });
 
