@@ -5,7 +5,7 @@ import { getRoom } from "./store";
 import { journeyManagerSnapshot } from "./journey";
 import { reconcileClaims } from "./manager-evidence";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
-import { v3Packs } from "./v3-packs";
+import { getScenarioPack, hasScenarioPack } from "./v3-packs";
 import { managerExperience } from "./v3-experience-evidence";
 import { readPrivateV3Config } from "./v3-improvement-access";
 import { managerImprovements, mutateImprovement } from "./v3-improvements";
@@ -98,9 +98,9 @@ function snapshot(batch: string, actor: string) {
   const rooms = getDb().prepare("SELECT room_id,pack_id,adjuster FROM group_v3_rooms WHERE batch=? AND active=1 ORDER BY pack_id")
     .all(batch) as Array<{ room_id: string; pack_id: string; adjuster: string }>;
   const cases = rooms.map(({ room_id, pack_id }) => {
-    if (!Object.hasOwn(v3Packs, pack_id)) throw new Error("演练资料包无效");
+    if (!hasScenarioPack(pack_id)) throw new Error("演练资料包无效");
     const detail = journeyManagerSnapshot(room_id, pack_id, asOf);
-    return { id: pack_id, batch, title: getRoom(room_id)?.title || v3Packs[pack_id].title, ...detail };
+    return { id: pack_id, batch, title: getRoom(room_id)?.title || getScenarioPack(pack_id)!.title, ...detail };
   });
   const report = reconcileClaims({ synthetic: true, batch, asOf, cases });
   const rawExperience = managerExperience(batch, rooms, asOf);
@@ -141,7 +141,7 @@ function mirrorGrant(access: Access) {
       observerHashes.some(hash => typeof hash !== "string" || !access.managerHashes.includes(hash)) ||
       new Set(observerHashes).size !== observerHashes.length ||
       (packs !== undefined && (!Array.isArray(packs) || !packs.length ||
-        packs.some(pack => typeof pack !== "string" || !Object.hasOwn(v3Packs, pack)) ||
+        packs.some(pack => typeof pack !== "string" || !hasScenarioPack(pack)) ||
         new Set(packs).size !== packs.length))) return null;
   return { observerHashes: observerHashes as string[], packs: packs as string[] | undefined };
 }

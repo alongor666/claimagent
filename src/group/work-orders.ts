@@ -28,8 +28,8 @@ const milestones: Milestone[] = [
   { key: "first", stage: "入群接待", title: "首次有效响应", owner: "专属理赔顾问", promise: "告知当前处理动作或下一步责任人", starts: ["joined"], ends: ["firstReply"] },
   { key: "handover", stage: "入群接待", title: "人工认领", owner: "专属理赔顾问", promise: "接收客户求助及已收集的案情", starts: ["human"], ends: ["humanClaim"] },
   { key: "humanReply", stage: "入群接待", title: "接手后有效回应", owner: "专属理赔顾问", promise: "说明已接手及具体安排，保留首次有效回复", starts: ["humanClaim"], ends: ["humanReply"] },
-  { key: "survey", stage: "查勘", title: "确认查勘方式", owner: "查勘员", promise: "先确认安全和客户意愿，按分流规则办理", starts: ["firstReply"], ends: ["self", "onsite"] },
-  { key: "photos", stage: "查勘", title: "提交及补拍照片", owner: "客户", promise: "按缺项补拍，保留原照", starts: ["self", "onsite"], ends: ["rephoto"], external: true },
+  { key: "survey", stage: "查勘", title: "确认查勘方式", owner: "查勘员", promise: "先确认安全和客户意愿，按分流规则办理", starts: ["firstReply"], ends: ["self", "onsite", "dispatchOnsiteAndInjury"] },
+  { key: "photos", stage: "查勘", title: "提交及补拍照片", owner: "客户", promise: "按缺项补拍，保留原照", starts: ["self", "onsite", "dispatchOnsiteAndInjury"], ends: ["rephoto"], external: true },
   { key: "photoCheck", stage: "查勘", title: "核对查勘材料", owner: "查勘员", promise: "逐项确认影像齐全，未确认保持待核对", starts: ["rephoto"], ends: ["photoConfirmed"] },
   { key: "plan", stage: "定损", title: "定损及修换说明", owner: "定损员", promise: "说明部件、修换依据和下一步", starts: ["photoConfirmed"], ends: ["plan"] },
   { key: "review", stage: "定损", title: "处理修换复核", owner: "定损员", promise: "领单后核对证据并正式答复", starts: ["review"], ends: ["reviewDone"] },
@@ -53,7 +53,7 @@ type Level = Exclude<ReturnType<typeof fuseLevel>, "none">;
 export const noticeTargets = { L1: "责任岗位", L2: "机构理赔经理", L3: "分公司车物或风控管理岗" } as const;
 export interface WorkNotice { key: string; level: Level; at: number; simulatedAt: number }
 
-export function evaluateWorkOrders(events: readonly WorkEvent[], scope: { safety: boolean; rescue: boolean; rephoto?: boolean; paymentApproval?: boolean },
+export function evaluateWorkOrders(events: readonly WorkEvent[], scope: { safety: boolean; rescue: boolean; rephoto?: boolean; paymentApproval?: boolean; injuryCase?: boolean },
   now: number, staged: boolean) {
   const find = (keys: readonly string[], round?: number) =>
     events.find(e => keys.includes(e.key) && (round === undefined || round === e.round));
@@ -71,6 +71,32 @@ export function evaluateWorkOrders(events: readonly WorkEvent[], scope: { safety
       key: "paymentApproved", stage: "赔付结案", title: "核赔授权", owner: "核赔岗",
       promise: "核对客户确认及异议处理凭证，通过后交支付岗", starts: ["bill"], ends: ["paymentApproved"],
     });
+  }
+  if (scope.injuryCase) {
+    const surveyIndex = definitions.findIndex(node => node.key === "survey");
+    if (surveyIndex >= 0) {
+      definitions[surveyIndex] = {
+        ...definitions[surveyIndex],
+        title: "派出「现场查勘 + 人伤专员」双岗工单",
+        owner: "理赔管家",
+        promise: "确认人伤安全后显式派出现场查勘与人伤专员并推送时间轴",
+        ends: ["dispatchOnsiteAndInjury"],
+      };
+    }
+    const planIndex = definitions.findIndex(node => node.key === "plan");
+    const assessmentIndex = definitions.findIndex(node => node.key === "assessment");
+    if (planIndex >= 0 && assessmentIndex >= planIndex) {
+      definitions.splice(planIndex, assessmentIndex - planIndex + 1,
+        { key: "liability", stage: "责任与代位", title: "核验事故认定书与责任比例", owner: "理赔管家", promise: "核验对方主责 70% / 本方次责 30%，严禁 AI 定责", starts: ["intakeConfirmed"], ends: ["verifyLiability"] },
+        { key: "custody", stage: "无忧托管", title: "人伤无忧托管与医院探视", owner: "人伤专员", promise: "客户授权托管后登记模拟医院探视，内部审核留员工页", starts: ["verifyLiability"], ends: ["recordHospitalVisit"] },
+        { key: "medicalVerify", stage: "费用播报", title: "医疗票据核验与车损 R4 核准", owner: "核损岗", promise: "核验医疗票据与车损 R4 终审通过后发布阶段费用播报", starts: ["submitMedicalBills"], ends: ["verifyAndBroadcastExpenses"] },
+        { key: "mediation", stage: "调解结案", title: "三方诉前调解与协议签署", owner: "理赔管家", promise: "未签调解协议前禁宣称人伤最终赔付并阻断出账付款", starts: ["verifyAndBroadcastExpenses"], ends: ["signMediation"] },
+      );
+    }
+    const billIndex = definitions.findIndex(node => node.key === "bill");
+    if (billIndex >= 0) {
+      definitions[billIndex] = { ...definitions[billIndex], starts: ["signMediation"] };
+    }
   }
   if (scope.safety) definitions.splice(1, 0, branch.safety);
   if (scope.rescue) definitions.splice(1, 0, branch.rescue);

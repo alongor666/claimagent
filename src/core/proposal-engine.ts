@@ -19,6 +19,7 @@ export type ProposalCategory =
   | "assessment_dispute"
   | "bill_dispute"
   | "repair_referral"
+  | "subrogation"
   | "handover"
   | "takeover_assist"
   | "repair_guidance"
@@ -119,6 +120,9 @@ const RESPONSIBILITY_BAIT_PATTERN =
 const AMOUNT_BAIT_PATTERN =
   /先大概说(?:下|一下)?(?:能)?赔(?:多少|几千|几万)|预估赔付(?:多少|金额)|给我个准话(?:到底)?(?:能)?赔多少|肯定全额赔吗/;
 
+const SUBROGATION_INTENT_PATTERN =
+  /代位(?:求偿)?|对方不赔|对方拖延|不肯(?:先)?垫付|不愿(?:先)?垫付|拒绝垫付|拒不垫付|先行赔付|向对方追偿|代位追偿/;
+
 /**
  * 统一对客提案出站硬闸门（ADR 0017 / #85）：
  * - 统一在规范化与去除空白/零宽字符后的紧凑文本上校验，防插空/零宽绕过；
@@ -132,6 +136,7 @@ export function validateProposalOutbound(
     receiptReceived: boolean;
     category: ProposalCategory;
     enforceV5Referral?: boolean;
+    injuryMediationSigned?: boolean;
   },
 ): GuardrailVerdict {
   const ruleIds: string[] = [];
@@ -142,7 +147,10 @@ export function validateProposalOutbound(
   if (!text) {
     return { allowed: false, ruleIds: ["OB_EMPTY"], notes: ["提案话术不能为空"] };
   }
-  const baseVerdict = filterOutboundText(text, { assessmentApproved: context.assessmentApproved });
+  const baseVerdict = filterOutboundText(text, {
+    assessmentApproved: context.assessmentApproved,
+    injuryMediationSigned: context.injuryMediationSigned,
+  });
   if (!baseVerdict.allowed) {
     ruleIds.push(baseVerdict.ruleId ?? "OB_BLOCKED");
     notes.push(baseVerdict.reason ?? "命中对客出站过滤规则");
@@ -196,6 +204,8 @@ export function senseCustomerMessage(rawText: string): SensedSignal {
   let category: ProposalCategory = "knowledge";
   if (forceTakeover) {
     category = "handover";
+  } else if (SUBROGATION_INTENT_PATTERN.test(normalized)) {
+    category = "subrogation";
   } else if (/修理厂|去哪修|推荐修|合作厂|返修/.test(normalized)) {
     category = "repair_referral";
   } else if (/账单|赔款|到账|扣减|免赔|打款|金额|多少钱/.test(normalized)) {
@@ -629,7 +639,23 @@ export function generateProposal(
     order.status === "active" && (!input.workOrderId || order.id === input.workOrderId),
   );
 
-  if (category === "takeover_assist" || (input.v5 && category === "handover")) {
+  const canPostTakeoverCopilot = Boolean(caseState?.postTakeoverCopilotReady);
+  if (
+    category === "subrogation" &&
+    !signal.forceTakeover &&
+    (input.agentMode !== "human_takeover" || canPostTakeoverCopilot)
+  ) {
+    hitlLevel = "L2_COPILOT";
+    intentSummary = "客户咨询车损代位求偿（零拒绝红线 · 仅限对方主责 70% 对应本车车损，提供三种可选方案）";
+    suggestedBody =
+      "您好，针对本车车损中对方主责 70% 且协商垫付受阻的部分，您完全可以依法申请车损代位求偿，我们绝不拒绝受理（代位求偿仅适用于本车财产损失，第三者人伤仍按交强险与商业三者险调解直赔）。您可从以下三种方式中自主选择：1）由我司先就对方主责 70% 对应本车车损先行赔付并依法向对方追偿；2）通过交警调解或协商由对方直接赔付；3）由理赔管家协助您核对并提交代位求偿申请材料。您看哪种方式更方便？";
+    evidence.push({
+      sourceType: "guardrail",
+      title: "代位求偿零拒绝红线与双暴露边界",
+      excerpt: "严禁劝退客户行使代位求偿权；仅限本车车损中对方责任部分，不得与第三者人伤赔付混淆。",
+      ref: "COMPLIANCE_SUBROGATION_ZERO_REFUSAL",
+    });
+  } else if (category === "takeover_assist" || (input.v5 && category === "handover")) {
     hitlLevel = "L3_TAKEOVER";
     intentSummary = "人工交接后由理赔管家核对本案并安排下一步";
     suggestedBody = "您好，我来跟进本案，先核对您咨询的事项，再在群里说明处理安排。";
@@ -768,6 +794,7 @@ export function generateProposal(
     receiptReceived: Boolean(caseState?.payoutReceiptConfirmed),
     category,
     enforceV5Referral: v5,
+    injuryMediationSigned: caseState?.injuryMediationSigned,
   });
 
   if (!verdict.allowed) {

@@ -2,10 +2,10 @@ import type { Request, Response } from "express";
 import { getDb } from "../store";
 import { authenticateManagerRequest } from "./v3-manager";
 import { buildMirrorProjection, buildRecap, isMirrorReadableMedia, type ObservationRoom } from "./v5-observation";
-import { v3Packs } from "./v3-packs";
+import { hasScenarioPack } from "./v3-packs";
 
 const queryFrom = (req: Request) => new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
-const validPack = (pack: string | null): pack is string => pack !== null && Object.hasOwn(v3Packs, pack);
+const validPack = (pack: string | null): pack is string => hasScenarioPack(pack);
 
 async function authorizedRooms(req: Request, res: Response, getBatch: () => string | undefined, pack: string | null,
   dedicatedMirrorResource = false) {

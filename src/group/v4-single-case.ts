@@ -1,5 +1,6 @@
 import { compactForGuardrail } from "../core/outbound-filter";
 import { getDb } from "../store";
+import type { InjuryCaseWorkflowDetails, InjuryExposureDetails, PropertyExposureDetails } from "./v4-injury-case";
 
 // The dedicated synthetic scene stores the evidence needed to verify the next action.
 export const singleCaseVehicleModel = "常见乘用车（合成示例）";
@@ -31,6 +32,9 @@ export interface SingleCaseDetails {
   // Earlier completed rehearsals may lack the independent settlement source.
   receipt?: SingleCasePayment & { receiptId: string } & Partial<Pick<SyntheticSettlementReceipt, "source" | "settledAt">>;
   referral?: { version: string; source: "staff" | "question" | "scheduled"; proposalId: string; messageId: string; shopIds: string[] };
+  propertyExposure?: PropertyExposureDetails;
+  injuryExposure?: InjuryExposureDetails;
+  injuryCase?: InjuryCaseWorkflowDetails;
 }
 
 export function matchesSingleCaseBill(bill: SingleCaseBillEvidence | undefined,

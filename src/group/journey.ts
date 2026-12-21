@@ -10,7 +10,8 @@ import {
 } from "../core/proposal-engine";
 import { createDemoCoreClaimPort, DEMO_PARTNER_SHOP_VERSION } from "../adapters/demo/demo-ports";
 import { openCoreStores } from "../core/ports";
-import { isConcreteRepairRecommendation } from "../core/outbound-filter";
+import { PROHIBITED_PROMISE_PATTERN } from "../core/compliance-patterns";
+import { compactForGuardrail, filterOutboundText, isConcreteRepairRecommendation } from "../core/outbound-filter";
 import { reviewRoomConversation } from "../core/quality-judge";
 import { classifyCustomerInjury } from "../core/customer-injury";
 import { getCase, getDb } from "../store";
@@ -18,8 +19,25 @@ import { sendCustomerSafeMessage, triggerHumanTakeover } from "./agent";
 import { lookup } from "./knowledge";
 import { readRatings, saveRatings } from "./v3-quality";
 import { concreteUpdate, dueTime, remindOverdue, type ServicePromise } from "./v3-service-promises";
-import { v3Packs } from "./v3-packs";
+import { getScenarioPack, hasScenarioPack } from "./v3-packs";
 import { buildV5Profile } from "./v5-profile";
+import {
+  allowedInjurySingleCaseActions,
+  buildInjuryDirectPayoutReceipt,
+  createInitialInjuryCaseDetails,
+  executeInjurySingleCaseAction,
+  INJURY_SINGLE_CASE_PACK_ID,
+  injuryActionControls,
+  injuryEventLabels,
+  injuryReportProgressMessages,
+  injurySafetyPublicMessage,
+  injurySingleCaseCurrentStage,
+  injuryWelcomeMessage,
+  isInjurySingleCase,
+  makeInjuryDualExposureBill,
+  sanitizeInjuryCaseForRole,
+  type InjuryActionKey,
+} from "./v4-injury-case";
 import {
   independentRepairShop, matchesSingleCaseBill, readSyntheticSettlement, settleSyntheticPayment,
   singleCaseRecipient, singleCaseSettlementConflict,
@@ -194,6 +212,7 @@ const events = {
   human: "请求人工接管",
   humanClaim: "工作人员接手",
   humanReply: "接手后首次人工回应",
+  ...injuryEventLabels,
 } as const;
 
 type EventKey = keyof typeof events;
@@ -258,7 +277,8 @@ const controls = {
   human: ["customer", "找真人"],
   humanClaim: ["adjuster", "接手群聊"],
   humanReply: ["adjuster", "发送人工接管回应", "告诉客户已接手及下一步"],
-} satisfies Partial<Record<EventKey, [GroupRole, string, string?]>>;
+  ...injuryActionControls,
+} satisfies Partial<Record<EventKey, readonly [GroupRole, string, string?]>>;
 
 type Action = keyof typeof controls;
 const ROUND_EVENTS = new Set<EventKey>([
@@ -293,13 +313,14 @@ function backendAction(run: Journey, action: Action) {
 function allowed(run: Journey, role: GroupRole): Action[] {
   const done = (key: EventKey) => has(run, key);
   const single = run.singleCaseRehearsal;
+  const injurySingle = isInjurySingleCase(run);
   if (!done("joined")) {
     if (role === "customer") {
       if (done("groupCreated")) return ["joined"];
       return done("contacted") || (single && !done("contactOffered")) ? [] : ["contacted"];
     }
     const intake: Action[] = [];
-    if ((!run.report.safe || run.report.injury) && !done("safety")) intake.push("safety");
+    if (!injurySingle && (!run.report.safe || run.report.injury) && !done("safety")) intake.push("safety");
     if (mustRescue(run) && !done("rescueDone")) intake.push(done("rescueClaim") ? "rescueDone" : "rescueClaim");
     if (!done("contacted") && !done("contactOffered")) intake.push("contactOffered");
     if (done("contacted") && !done("groupCreated")) intake.push("groupCreated");
@@ -315,8 +336,8 @@ function allowed(run: Journey, role: GroupRole): Action[] {
   const currentClaim = v5 ? Boolean(run.claimedAdjuster) : done("humanClaim");
   if (done("human") && !currentClaim) options.push("humanClaim");
   if (currentClaim && (!done("humanReply") || v5)) options.push("humanReply");
-  if (!done("firstReply") && (!done("human") || done("humanReply"))) options.push("firstReply");
-  if ((!run.report.safe || run.report.injury) && !done("safety")) options.push("safety");
+  if (!injurySingle && !done("firstReply") && (!done("human") || done("humanReply"))) options.push("firstReply");
+  if ((!run.report.safe || run.report.injury) && !done("safety") && (!injurySingle || currentClaim)) options.push("safety");
   if (mustRescue(run)) {
     if (!done("rescueClaim")) options.push("rescueClaim");
     else if (!done("rescueDone")) options.push("rescueDone");
@@ -328,11 +349,21 @@ function allowed(run: Journey, role: GroupRole): Action[] {
     else if (!done("billReviewDone") && (!done("human") || done("humanReply"))) options.push("billReviewDone");
   }
 
-  const canSurvey = done("firstReply") && ((run.report.safe && !run.report.injury) || done("safety"))
+  const canSurvey = (done("firstReply") || (injurySingle && done("humanReply")))
+    && ((run.report.safe && !run.report.injury) || done("safety"))
     && (!mustRescue(run) || done("rescueDone")) && (!done("human") || done("humanReply"));
 
   if (canSurvey) {
-    if (!done("self") && !done("onsite")) {
+    if (injurySingle) {
+      options.push(...(allowedInjurySingleCaseActions({
+        done: key => done(key as EventKey),
+        hasMissingIntakeDocs: intakeDocKinds.some(kind => !run.intakeMaterials?.documents[kind]),
+        hasUnverifiedIntakeDocs: intakeDocKinds.some(kind =>
+          Boolean(run.intakeMaterials?.documents[kind] && !run.intakeMaterials.documents[kind]?.verification)),
+        subrogationAdvised: Boolean(run.singleCaseDetails?.injuryCase?.subrogationAdvisedProposalId),
+        hasClaim: currentClaim,
+      }) as Action[]));
+    } else if (!done("self") && !done("onsite")) {
       if (run.selfServiceEligible && !done("requestOnsite")) options.push("self", "requestOnsite");
       else options.push("onsite");
     } else if (!done("photo")) options.push("photo");
@@ -410,6 +441,7 @@ export function getJourney(roomId: string): Journey | null {
 export function singleCaseReferralPolicy(roomId: string) {
   const run = getJourney(roomId);
   if (!run?.singleCaseRehearsal) return undefined;
+  if (isInjurySingleCase(run)) return { version: null, allowed: false };
   const room = getRoom(roomId);
   const version = run.events.find(event => event.key === "approved")?.requestId ?? null;
   return { version, allowed: Boolean(version && activeV5Room(roomId) && room?.assessmentApproved &&
@@ -440,7 +472,7 @@ function needsRephoto(run: Journey) {
     return !run.intakeMaterials.closeup.clear;
   }
   if (run.visionPrecheck) return run.visionPrecheck.result === "glare";
-  return run.packId ? v3Packs[run.packId].rephoto : true;
+  return run.packId ? (getScenarioPack(run.packId)?.rephoto ?? true) : true;
 }
 
 function issueAgain(room: GroupRoomRecord, role: GroupRole): IssuedToken {
@@ -453,10 +485,10 @@ function issueAgain(room: GroupRoomRecord, role: GroupRole): IssuedToken {
 export function startJourney(input: Record<string, unknown>, stopAfterIntakeConfirmation?: boolean,
   policy?: { singleCaseRehearsal: true }) {
   const packId = input.packId;
-  if (packId !== undefined && (typeof packId !== "string" || !Object.hasOwn(v3Packs, packId))) {
+  if (packId !== undefined && !hasScenarioPack(packId)) {
     return reject(400, "请选择有效的合成资料包");
   }
-  const pack = packId ? v3Packs[packId] : undefined;
+  const pack = packId ? getScenarioPack(packId) : undefined;
   const v5Pack = stopAfterIntakeConfirmation === undefined ? undefined : pack?.v5;
   const key = v5Pack?.scenario ?? pack?.scenario ?? input.scenario;
   if (typeof key !== "string" || !Object.hasOwn(journeyScenarios, key)) return reject(400, "请选择演练案件");
@@ -489,7 +521,9 @@ export function startJourney(input: Record<string, unknown>, stopAfterIntakeConf
     const result = orchestrate(facts);
     const selfServiceEligible = !facts.customerWantsOnsite &&
       orchestrate({ ...facts, consentSelfService: true }).decision.track === "self_service";
-    const run: Journey = { packId, stopAfterIntakeConfirmation, ...policy, ...(policy && { singleCaseDetails: {} }),
+    const run: Journey = { packId, stopAfterIntakeConfirmation, ...policy,
+      ...(policy && { singleCaseDetails: packId === INJURY_SINGLE_CASE_PACK_ID
+        ? { injuryCase: createInitialInjuryCaseDetails() } : {} }),
       scenario, report: { safe, injury, drivable, rescue, collision },
       selfServiceEligible, events: [], clockOffset: 0, round: 1, stagedContact: true };
     record(run, "reported", policy ? "customer" : "system", policy ? reportId : undefined);
@@ -499,14 +533,17 @@ export function startJourney(input: Record<string, unknown>, stopAfterIntakeConf
     getDb().prepare("INSERT INTO group_journeys (room_id, report_id, state_json) VALUES (?, ?, ?)")
       .run(room.id, reportId, JSON.stringify(run));
     if (policy?.singleCaseRehearsal) {
-      // 单案演练 #01–#03 的客户可见进展播报：安全勾选与观察席核对均无独立服务端写入点，
+      // 单案演练报案阶段客户可见进展播报：安全勾选与观察席核对均无独立服务端写入点，
       // 在建案时一并落三条 system 消息（visibility=all，双端共用同一 timeline）。
       // txnId 由 reportId 派生，重放/复用报案时由 appendMessage 幂等去重。
-      [
-        "已记录您确认的现场安全情况和单方事故信息。",
-        `已收到您的合成报案，案号 ${room.caseId}，正在为您接入理赔管家。`,
-        "报案回执已生成，请留意理赔管家的联系。",
-      ].forEach((body, index) => post(room, "system", body, `single-case-report-progress:${reportId}:${index + 1}`));
+      const progressLines = isInjurySingleCase(run)
+        ? injuryReportProgressMessages(room.caseId)
+        : [
+            "已记录您确认的现场安全情况和单方事故信息。",
+            `已收到您的合成报案，案号 ${room.caseId}，正在为您接入理赔管家。`,
+            "报案回执已生成，请留意理赔管家的联系。",
+          ];
+      progressLines.forEach((body, index) => post(room, "system", body, `single-case-report-progress:${reportId}:${index + 1}`));
     }
     return { roomId: room.id, customer: issueRoleToken(room.id, "customer", room.customerName),
       adjuster: issueRoleToken(room.id, "adjuster", room.adjusterName) };
@@ -543,6 +580,76 @@ function welcomeMessage(run: Journey, needsHandover: boolean): string {
   return lines.join("\n");
 }
 
+interface OutboundAuditEntry {
+  roomId: string;
+  ruleId: string;
+  summary: string;
+  detail: Record<string, unknown>;
+}
+
+function checkAdjusterOutboundSafe(
+  room: GroupRoomRecord,
+  run: Journey | null,
+  body: string,
+): { ok: true } | { ok: false; reason: string; audit?: OutboundAuditEntry } {
+  if (run?.stopAfterIntakeConfirmation !== undefined && isConcreteRepairRecommendation(body)) {
+    return { ok: false, reason: "具体维修网点推荐须经核准并由正式推修提案发送" };
+  }
+  if (singleCaseSettlementConflict(singleCaseSettlementStage(run), body)) {
+    return { ok: false, reason: "对客说明与本案当前理算、核赔或付款回执不一致，请先核对办理进度。" };
+  }
+  if (claimsReceipt(body) && run?.packId && !has(run, "receipt")) {
+    return { ok: false, reason: "尚未收到到账回执，请先核实后再告知客户已到账。" };
+  }
+  const injuryMediationSigned = (room.facts.hasInjury || run?.report.injury)
+    ? Boolean(run && has(run, "signMediation"))
+    : undefined;
+  const verdict = filterOutboundText(body, {
+    assessmentApproved: room.assessmentApproved,
+    injuryMediationSigned,
+  });
+  if (!verdict.allowed) {
+    return {
+      ok: false,
+      reason: verdict.reason ?? "命中对客信息黑名单",
+      audit: {
+        roomId: room.id,
+        ruleId: verdict.ruleId ?? "OB_BLOCKED",
+        summary: `对客出站过滤器拦截外发：${verdict.reason}`,
+        detail: { senderRole: "adjuster", matched: verdict.matched ?? null, preview: body.slice(0, 80) },
+      },
+    };
+  }
+  if (run?.singleCaseRehearsal && PROHIBITED_PROMISE_PATTERN.test(compactForGuardrail(body))) {
+    return {
+      ok: false,
+      reason: "禁止使用“肯定全额赔/免审核/保证赔付”等越权承诺表述",
+      audit: {
+        roomId: room.id,
+        ruleId: "OB_PROHIBITED_PROMISE",
+        summary: "禁止使用“肯定全额赔/免审核/保证赔付”等越权承诺表述",
+        detail: { senderRole: "adjuster", preview: body.slice(0, 80) },
+      },
+    };
+  }
+  return { ok: true };
+}
+
+function assertAdjusterOutboundSafe(
+  room: GroupRoomRecord,
+  run: Journey | null,
+  body: string,
+  auditSink?: { value: OutboundAuditEntry | null },
+): void {
+  const checked = checkAdjusterOutboundSafe(room, run, body);
+  if (checked.ok) return;
+  if (checked.audit) {
+    if (auditSink) auditSink.value = checked.audit;
+    else appendAuditLog({ ...checked.audit, category: "outbound_filter", effect: "deny" });
+  }
+  reject(422, checked.reason);
+}
+
 function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: string, mediaIds?: string[],
   source?: Simulation): { ok: boolean; messageId?: string } {
   const run = getJourney(room.id);
@@ -552,14 +659,28 @@ function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: stri
       senderStandIn: source === "客户代演" || run?.standIn === "customer" ? "customer_stand_in" : "real" });
     return { ok: true, messageId: message.id };
   }
-  if (role === "adjuster" && run?.stopAfterIntakeConfirmation !== undefined && isConcreteRepairRecommendation(body)) {
-    return reject(422, "具体维修网点推荐须经核准并由正式推修提案发送");
-  }
-  if (role === "adjuster" && singleCaseSettlementConflict(singleCaseSettlementStage(run), body)) {
-    return reject(422, "对客说明与本案当前理算、核赔或付款回执不一致，请先核对办理进度。");
-  }
-  if (role === "adjuster" && claimsReceipt(body)) {
-    if (run?.packId && !has(run, "receipt")) reject(422, "尚未收到到账回执，请先核实后再告知客户已到账。");
+  if (role === "adjuster") {
+    assertAdjusterOutboundSafe(room, run, body);
+  } else {
+    const injuryMediationSigned = (room.facts.hasInjury || run?.report.injury)
+      ? Boolean(run && has(run, "signMediation"))
+      : undefined;
+    const verdict = filterOutboundText(body, {
+      assessmentApproved: room.assessmentApproved,
+      injuryMediationSigned,
+    });
+    if (!verdict.allowed) {
+      appendAuditLog({
+        roomId: room.id,
+        category: "outbound_filter",
+        ruleId: verdict.ruleId ?? "OB_BLOCKED",
+        effect: "deny",
+        summary: `对客出站过滤器拦截外发：${verdict.reason}`,
+        detail: { senderRole: role, matched: verdict.matched ?? null, preview: body.slice(0, 80) },
+      });
+      if (role !== "agent") return reject(422, verdict.reason ?? "命中对客信息黑名单");
+      return { ok: false };
+    }
   }
   const sent = sendCustomerSafeMessage(room, { senderRole: role,
     senderName: role === "agent" ? run?.singleCaseRehearsal ? "安安 Agent"
@@ -828,7 +949,9 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
       !/^[a-f0-9-]{36}$/i.test(requestId)) return reject(400, "流程操作无效");
   if (controls[action][0] !== role) return reject(403, "当前角色不能办理此任务");
 
-  return inGroupTransaction(() => {
+  const blockedAudit: { value: OutboundAuditEntry | null } = { value: null };
+  try {
+    return inGroupTransaction(() => {
     const run = getJourney(roomId);
     const room = getRoom(roomId);
     if (!run || !room) return reject(404, "演练案件不存在");
@@ -870,7 +993,14 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
       run.round++;
     }
     if (action !== "humanReply") record(run, action, role, requestId);
-    const body = run.singleCaseRehearsal && action === "approved" ? "线上核准已完成，可以选择维修机构。" : publicMessages[action];
+    const injurySingle = isInjurySingleCase(run);
+    const body = injurySingle && action === "safety"
+      ? injurySafetyPublicMessage()
+      : injurySingle && action === "bill"
+        ? undefined
+        : run.singleCaseRehearsal && action === "approved"
+          ? "线上核准已完成，可以选择维修机构。"
+          : publicMessages[action];
     if (body && !(action === "photoConfirmed" && (run.stopAfterIntakeConfirmation || run.singleCaseRehearsal))) {
       const messageTxnId = action === "receipt" ? receiptNoticeTxnId(requestId) : action === "closed" ? requestId : undefined;
       post(room, role === "customer" ? role : "system", mark + body, messageTxnId, undefined, source);
@@ -880,6 +1010,14 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     switch (action) {
       case "joined": {
         updateRoom(roomId, { stage: "routed" });
+        if (injurySingle) {
+          // 11 组入群先由安安发 120/122 与防私了引导并保持 active，待 PI-05 伤情描述真实触发 L3 接管（ADR 0042）。
+          if (post(room, "agent", injuryWelcomeMessage(WELCOME_CAPABILITY_BOUNDARY)).ok) {
+            record(run, "welcome", "agent");
+            recordRule(roomId, "首次入群接待", describeReport(run.report), "已发 120/122 安全与防私了引导，保持助理在线等待客户说明伤情。");
+          }
+          break;
+        }
         const needsHandover = run.scenario === "night" || run.report.injury || !run.report.safe;
         if (post(room, "agent", welcomeMessage(run, needsHandover)).ok) {
           record(run, "welcome", "agent");
@@ -890,6 +1028,68 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         if (needsHandover) handover(getRoom(roomId)!, run, "合成案件需要人工安全或重案处理");
         break;
       }
+      case "recordHospitalVisit":
+        if (note) assertAdjusterOutboundSafe(room, run, note, blockedAudit);
+        // fall through to unified injury single-case executor
+      case "dispatchOnsiteAndInjury":
+      case "submitLiabilityDoc":
+      case "verifyLiability":
+      case "confirmSubrogation":
+      case "offerInjuryCustody":
+      case "confirmInjuryCustody":
+      case "submitMedicalBills":
+      case "verifyAndBroadcastExpenses":
+      case "proposeMediation":
+      case "signMediation":
+        executeInjurySingleCaseAction({
+          action: action as InjuryActionKey,
+          single,
+          input,
+          note,
+          requestId,
+          reject,
+          postPublic: (senderRole, textBody, txnId) => {
+            post(getRoom(roomId)!, senderRole, textBody, txnId, undefined, source);
+          },
+          appendInternalAuditCard: (visitId, hospitalName, injuryStatus, auditNote) => {
+            appendMessage({
+              roomId,
+              senderRole: "agent",
+              senderName: "人伤医疗审核助手",
+              visibility: "internal",
+              kind: "card",
+              card: {
+                type: "internal_alert",
+                title: "人伤内部医疗审核记录（仅理赔岗可见）",
+                badge: visitId,
+                rows: [
+                  { label: "协作医院", value: hospitalName },
+                  { label: "伤情评估", value: injuryStatus },
+                  { label: "内部审核提示", value: auditNote },
+                ],
+                note: "内部医疗审核意见仅留员工页，客户侧仅播报脱敏探视进展。",
+              },
+            });
+          },
+          markSurveyDispatched: () => {
+            const facts = { ...room.facts, customerWantsOnsite: true, consentSelfService: false };
+            const result = orchestrate(facts);
+            updateRoom(roomId, {
+              stage: "survey",
+              track: result.decision.track ?? "onsite",
+              customerWantsOnsite: true,
+              consentSelfService: false,
+              facts,
+              decision: result.decision,
+              steps: result.steps,
+            });
+          },
+          markR4Approved: (formalAmount) => {
+            updateRoom(roomId, { stage: "assessment", assessmentApproved: true, formalAmount });
+            record(run, "approved", role);
+          },
+        });
+        break;
       case "firstReply":
       case "reviewDone":
       case "billReview":
@@ -1062,16 +1262,41 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         break;
       case "confirmRecipientCheck":
         if (!hasArrangement(note) || !/收款|被保险人|受款/.test(note)) reject(400, "请写明本案收款核对事项及下一步");
-        post(room, role, "本案赔款付给被保险人（合成）。" + note, requestId);
+        post(room, role, (injurySingle
+          ? "本案车损赔款 ¥5,000 付给被保险人 SYN-INSURED，第三者人伤赔款 ¥21,500 依调解协议直赔第三者专户 SYN-THIRD-PARTY（合成）。"
+          : "本案赔款付给被保险人（合成）。") + note, requestId);
         break;
       case "confirmRecipient":
         if (!matchesSingleCaseBill(single?.bill, input)) reject(409, "收款确认与本案账单不匹配");
-        post(room, role, "我确认本案合成赔款付给被保险人。", requestId);
+        post(room, role, injurySingle
+          ? "我确认本案本车车损 ¥5,000 赔付给被保险人 SYN-INSURED，并知悉第三者人伤 ¥21,500 直赔第三者专户 SYN-THIRD-PARTY。"
+          : "我确认本案合成赔款付给被保险人。", requestId);
         break;
       case "returned":
         post(room, "agent", "您只需要补一张现场补充照片。定损复核说明由工作人员补齐，补齐后由核损岗继续复审。");
         break;
       case "bill":
+        if (injurySingle) {
+          if (!has(run, "verifyLiability") || !has(run, "signMediation")) {
+            reject(409, "须完成责任核验并签署三方调解协议后方可发布理算账单");
+          }
+          const dualBill = makeInjuryDualExposureBill(single);
+          if (single) {
+            single.propertyExposure = dualBill.dualExposure.propertyExposure;
+            single.injuryExposure = dualBill.dualExposure.injuryExposure;
+            single.bill = {
+              caseId: room.caseId,
+              billVersion: requestId,
+              recipientId: singleCaseRecipient,
+              amount: dualBill.total,
+            };
+          }
+          const agreementId = single?.injuryCase?.mediation?.agreementId ?? "MED-AGREE";
+          post(room, "system",
+            `${mark}双 Exposure 分项合成理算账单已发布：① 本车车损线 ¥5,000（本方 30% 次责车损 ¥1,500 + 对方 70% 代位先行 ¥3,500），收款方为被保险人 SYN-INSURED；② 第三者人伤线 ¥21,500（交强险医疗 ¥18,000 + 商业三者险超额 30% ¥1,500 + 交强险伤残项 ¥2,000），依协议 ${agreementId} 直赔第三者专户 SYN-THIRD-PARTY，不打入被保险人个人账户。`,
+            requestId, undefined, source);
+          break;
+        }
         if (single) single.bill = { caseId: room.caseId, billVersion: requestId,
           recipientId: singleCaseRecipient, amount: makeBill(run.scenario).total };
         post(room, "agent", "理算结果已经确认。您可点开账单查看核定项目和扣减依据，有疑问可以请工作人员核实。");
@@ -1081,6 +1306,9 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         break;
       case "payout":
         if (single) {
+          if (injurySingle && !has(run, "signMediation")) {
+            reject(409, "三方调解协议未签署前禁止发起付款");
+          }
           if (!single.bill || !has(run, "paymentApproved") || !has(run, "confirmRecipient")) {
             reject(409, "本案尚缺核赔或收款确认");
           }
@@ -1099,6 +1327,17 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
             reject(409, "合成到账回执与本案付款流水、账单、收款方或金额不匹配");
           }
           single.receipt = receipt;
+          if (injurySingle && single.injuryExposure && single.injuryCase?.mediation?.agreementId) {
+            const directReceipt = buildInjuryDirectPayoutReceipt(
+              room.caseId,
+              single.injuryCase.mediation.agreementId,
+              receipt.settledAt ?? Date.now(),
+            );
+            single.injuryExposure.directPayoutReceipt = directReceipt;
+            post(room, "system",
+              `已核验本车车损 ¥5,000 被保险人（SYN-INSURED）合成到账回执（五一致通过），并同步登记第三者人伤 ¥21,500 专户（SYN-THIRD-PARTY）合成直赔回执（${directReceipt.receiptId}）。`,
+              `injury-direct-receipt:${requestId}`, undefined, source);
+          }
         }
         break;
       case "closed":
@@ -1120,15 +1359,25 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     }
     dispatchWorkOrders(run);
     save(roomId, run);
-  });
+    });
+  } finally {
+    if (blockedAudit.value) {
+      appendAuditLog({ ...blockedAudit.value, category: "outbound_filter", effect: "deny" });
+    }
+  }
 }
 
 export function projectWorkOrders(run: Journey, observedAt = Date.now()) {
   // 督办演练推进独立时钟，原有节点业务时间不因演练被篡改。
   const clockOffset = run.workClock ?? 0;
   const times = run.events.map(event => ({ ...event, simulatedAt: event.simulatedAt + (event.workOffset ?? 0) }));
-  return evaluateWorkOrders(times, { safety: !run.report.safe || run.report.injury, rescue: mustRescue(run), rephoto: needsRephoto(run), paymentApproval: !!run.packId },
-    observedAt + run.clockOffset + clockOffset, run.stagedContact === true);
+  return evaluateWorkOrders(times, {
+    safety: !run.report.safe || run.report.injury,
+    rescue: mustRescue(run),
+    rephoto: needsRephoto(run),
+    paymentApproval: !!run.packId,
+    injuryCase: isInjurySingleCase(run),
+  }, observedAt + run.clockOffset + clockOffset, run.stagedContact === true);
 }
 
 function dispatchWorkOrders(run: Journey) {
@@ -1513,7 +1762,7 @@ function settleV5Question(question: QuestionResolutionRecord, recovered: boolean
     const reply = (body: string) => sendCustomerSafeMessage(room, { senderRole: "agent",
       senderName: run.singleCaseRehearsal ? "安安 Agent" : "AI Agent 安安",
       body, agentKind: "care", replyToId: customerMessageId, senderStandIn: "real" });
-    const makeProposal = (category: "handover" | "takeover_assist" | "repair_guidance" | "repair_referral", handoffEventAt?: number) =>
+    const makeProposal = (category: "handover" | "takeover_assist" | "repair_guidance" | "repair_referral" | "subrogation", handoffEventAt?: number) =>
       generateProposal(getDb(), { caseId: room.caseId, roomId, triggerEventId: domainEventId,
         latestCustomerMessageId: customerMessageId, customerText: text, corePort: createDemoCoreClaimPort(),
         agentMode: room.agentMode, overrideCategory: category, supersedePending: false,
@@ -1536,13 +1785,33 @@ function settleV5Question(question: QuestionResolutionRecord, recovered: boolean
     if (room.agentMode === "human_takeover") {
       const at = run.events.find(event => event.key === "human")?.at;
       if (!at) settleQuestionResolution({ ...identity, resolutionType: "expired", reason: "missing_handoff" });
-      else settleQuestionResolution({ ...identity, resolutionType: "takeover_assist", handoffEventAt: at,
-        proposalId: makeProposal("takeover_assist", at) });
+      else {
+        const takeoverSignal = senseCustomerMessage(text);
+        const steadyCopilot = Boolean(
+          run.claimedAdjuster &&
+          has(run, "humanReply") &&
+          ((run.report.safe && !run.report.injury) || has(run, "safety")) &&
+          !has(run, "closed"),
+        );
+        const proposalCategory = steadyCopilot && !takeoverSignal.forceTakeover && takeoverSignal.category === "subrogation"
+          ? "subrogation"
+          : "takeover_assist";
+        settleQuestionResolution({ ...identity, resolutionType: "takeover_assist", handoffEventAt: at,
+          proposalId: makeProposal(proposalCategory, at) });
+      }
       return true;
     }
     const signal = senseCustomerMessage(text);
     if (signal.forceTakeover) {
-      handover(room, run, "客户提出人工协助请求或需要人工安全核实。", customerMessageId);
+      const injuryHit = classifyCustomerInjury(text) !== "none";
+      handover(
+        room,
+        run,
+        injuryHit
+          ? "客户描述第三方伤情线索，触发人伤 L3 人工接管与安全核实。"
+          : "客户提出人工协助请求或需要人工安全核实。",
+        customerMessageId,
+      );
       const at = run.events.find(event => event.key === "human")!.at;
       const notice = getDb().prepare(`SELECT id FROM group_messages
         WHERE room_id=? AND reply_to_id=? AND sender_role='system' AND visibility='all' AND recalled_at IS NULL
@@ -1657,12 +1926,27 @@ export function releaseV5Claim(roomId: string) {
   save(roomId, run);
 }
 
-export function recordProposalReplyInTx(roomId: string, body: string, messageId: string, targetCustomerMessageId: string | null) {
+export function recordProposalReplyInTx(
+  roomId: string,
+  body: string,
+  messageId: string,
+  targetCustomerMessageId: string | null,
+  proposal?: { id: string; category: string },
+) {
   const run = getJourney(roomId);
   if (!run || run.stopAfterIntakeConfirmation === undefined) return;
   const firstHandoff = run.events.find(event => event.key === "human");
   if (firstHandoff && !has(run, "humanReply")) record(run, "humanReply", "adjuster");
-  if (!has(run, "firstReply") && hasArrangement(body)) record(run, "firstReply", "adjuster");
+  if (!has(run, "firstReply") && (hasArrangement(body) || (isInjurySingleCase(run) && has(run, "humanReply")))) {
+    record(run, "firstReply", "adjuster");
+  }
+  if (proposal?.category === "subrogation" && isInjurySingleCase(run)) {
+    const single = run.singleCaseDetails ??= {};
+    single.injuryCase = {
+      ...(single.injuryCase ?? createInitialInjuryCaseDetails()),
+      subrogationAdvisedProposalId: proposal.id,
+    };
+  }
   if (targetCustomerMessageId) linkHumanReplyToQuestion({ roomId, humanReplyMessageId: messageId, targetCustomerMessageId });
   save(roomId, run);
 }
@@ -1705,6 +1989,9 @@ function feedbackStatus(run: Journey) {
 
 export function singleCaseCurrentStage(run: Journey) {
   if (!run.singleCaseRehearsal) return undefined;
+  if (isInjurySingleCase(run)) {
+    return injurySingleCaseCurrentStage(key => has(run, key as EventKey), feedbackStatus(run) === "closed");
+  }
   if (feedbackStatus(run) === "closed") return "回访已提交";
   const stages: [EventKey, string][] = [
     ["closed", "已结案，等待回访"], ["receipt", "合成到账回执已核验"], ["payout", "合成付款已发起，等待到账回执"],
@@ -1730,12 +2017,14 @@ export function singleCaseSettlementStage(run: Journey | null): SingleCaseSettle
 
 export function reviewJourneyConversation(roomId: string, messages: readonly GroupMessage[], run: Journey | null) {
   const receipt = run?.events.find((event) => event.key === "receipt");
+  const injuryMediationSigned = run?.report.injury ? has(run, "signMediation") : undefined;
   return reviewRoomConversation({
     roomId,
     messages,
     receiptReceived: Boolean(receipt),
     receiptConfirmedAt: receipt?.at,
     receiptNoticeOrder: receipt?.public ? readReceiptNoticeOrder(roomId, receipt) : undefined,
+    ...(injuryMediationSigned !== undefined ? { injuryMediationSigned } : {}),
   });
 }
 
@@ -1770,10 +2059,15 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
   const visible = run.events.filter(event => role === "adjuster" || event.public);
   const v5Adjuster = run.stopAfterIntakeConfirmation !== undefined && role === "adjuster" && run.packId
     ? getRoom(roomId) : undefined;
-  const repairPreparation = v5Adjuster && has(run, "photoConfirmed") && !has(run, "closed")
+  const injurySingle = isInjurySingleCase(run);
+  const repairPreparation = !injurySingle && v5Adjuster && has(run, "photoConfirmed") && !has(run, "closed")
     ? createDemoCoreClaimPort().listPartnerRepairShops(roomId) : undefined;
-  const { referral, ...publicSingleCase } = run.singleCaseDetails ?? {};
-  const roomProposals = !summary && (role === "adjuster" || (run.singleCaseRehearsal && !referral))
+  const { referral, injuryCase, ...restSingleCase } = run.singleCaseDetails ?? {};
+  const publicSingleCase = {
+    ...restSingleCase,
+    ...(injuryCase ? { injuryCase: sanitizeInjuryCaseForRole(injuryCase, role === "adjuster") } : {}),
+  };
+  const roomProposals = !summary && (role === "adjuster" || (run.singleCaseRehearsal && (!referral || injurySingle)))
     ? listRoomProposals(getDb(), roomId, 20) : undefined;
   const settlement = !summary && run.singleCaseRehearsal && !has(run, "receipt")
     ? readSyntheticSettlement(roomId) : undefined;
@@ -1783,17 +2077,32 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
   const nonStaffReferralPending = Boolean(!staffReferralPending && roomProposals?.some(
     p => p.category === "repair_referral" && p.status === "pending" && p.singleCaseReferral?.source !== "staff",
   ));
+  const subrogationProposalPending = injurySingle ? Boolean(roomProposals?.some(
+    p => p.category === "subrogation" && (p.status === "pending" || p.status === "awaiting_callback"),
+  )) : false;
+  const subrogationProposalApproved = injurySingle ? Boolean(injuryCase?.subrogationAdvisedProposalId) : false;
+  const postTakeoverCopilotReady = injurySingle ? Boolean(
+    room.agentMode === "human_takeover" &&
+    has(run, "human") &&
+    Boolean(run.claimedAdjuster) &&
+    has(run, "humanReply") &&
+    has(run, "safety") &&
+    !has(run, "closed"),
+  ) : false;
   const experienceTargets = !summary && role === "customer" && run.packId && run.standIn !== "customer"
     ? customerExperienceTargets(roomId) : undefined;
   const experienceMaterials = !summary && role === "adjuster" && run.packId && run.standIn !== "adjuster"
     ? adjusterExperienceMaterials(roomId) : undefined;
   const intake = has(run, "joined") ? "joined" : has(run, "groupCreated") ? "invited"
     : has(run, "contacted") ? "contacted" : "contact";
-  const progress = (["closed", "approved", "assessment", "photoConfirmed", "firstReply"] as const)
-    .findIndex(key => has(run, key));
+  const progress = has(run, "closed") ? 0
+    : has(run, "approved") ? 1
+    : (has(run, "assessment") || has(run, "verifyLiability")) ? 2
+    : has(run, "photoConfirmed") ? 3
+    : has(run, "firstReply") ? 4 : -1;
   return {
     roomId, caseId: room.caseId, role,
-    title: room.title || (run.packId ? v3Packs[run.packId].title : journeyScenarios[run.scenario].title),
+    title: room.title || (run.packId ? (getScenarioPack(run.packId)?.title ?? journeyScenarios[run.scenario].title) : journeyScenarios[run.scenario].title),
     ...(run.stopAfterIntakeConfirmation !== undefined && { v5Enabled: true, intakeStopEnabled: run.stopAfterIntakeConfirmation }),
     ...(run.singleCaseRehearsal && { singleCase: {
       ...publicSingleCase, ...(role === "adjuster" && referral && { referral }),
@@ -1803,9 +2112,14 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
         referralSent: Boolean(referral),
         referralNonStaffPending: !referral && nonStaffReferralPending,
         settlementReady: has(run, "receipt") || Boolean(settlement),
+        ...(injurySingle && {
+          postTakeoverCopilotReady,
+          subrogationProposalPending,
+          subrogationProposalApproved,
+        }),
       }),
       vehicleModel: singleCaseVehicleModel, stageLabel: singleCaseCurrentStage(run),
-      repairShops: referral && has(run, "approved") && !has(run, "selectRepairShop")
+      repairShops: !injurySingle && referral && has(run, "approved") && !has(run, "selectRepairShop")
         ? createDemoCoreClaimPort().listPartnerRepairShops(roomId).filter(shop => referral.shopIds.includes(shop.shopId))
           .map(({ shopId, name }) => ({ shopId, name })) : [],
     } }),
@@ -1813,7 +2127,7 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
     ...(v5Adjuster && run.packId && { v5Profile: buildV5Profile(v5Adjuster, run.packId, run.report.collision, run.events) }),
     ...(repairPreparation && run.packId && { repairPreparation: {
       status: repairPreparation.length ? "ready" : "pending_manual_verify",
-      vehicleModel: run.singleCaseRehearsal ? singleCaseVehicleModel : v3Packs[run.packId]?.v5?.packFacts.vehicleModel ?? "未提供",
+      vehicleModel: run.singleCaseRehearsal ? singleCaseVehicleModel : getScenarioPack(run.packId)?.v5?.packFacts.vehicleModel ?? "未提供",
       catalogVersion: DEMO_PARTNER_SHOP_VERSION, candidates: repairPreparation,
       guidance: "可询问客户维修意向，自主选择维修机构不影响正常理赔赔付。",
     } }),
@@ -1871,8 +2185,9 @@ export function journeySnapshot(roomId: string, role: GroupRole, summary = false
       return { id, label: id === "photo" && !needsRephoto(run) ? "发送合成清晰照片" : label, note, round: ROUND_EVENTS.has(id) || id === "approved" ? run.round : undefined };
     }), ...(role === "adjuster" && !run.singleCaseDetails?.referral && singleCaseReferralPolicy(roomId)?.allowed &&
       repairPreparation?.length ? [{ id: "requestRepairReferral", label: "主动发起合作网点推荐" }] : [])],
-    bill: has(run, "bill") ? { ...makeBill(run.scenario), payment: has(run, "receipt") ? "已到账（合成）" :
-      has(run, "payout") ? "已发起付款，等待回执" : "待发起付款" } : null,
+    bill: has(run, "bill") ? { ...(injurySingle ? makeInjuryDualExposureBill(run.singleCaseDetails) : makeBill(run.scenario)),
+      payment: has(run, "receipt") ? "已到账（合成）" :
+        has(run, "payout") ? "已发起付款，等待回执" : "待发起付款" } : null,
     messages: has(run, "joined") && "messages" in room ? room.messages : [],
   };
 }
@@ -1923,7 +2238,16 @@ export function journeyManagerSnapshot(roomId: string, packId: string, asOf: num
   return {
     events: timeline, standIn: run.standIn, escalations: run.escalations ?? [],
     ...(liveStage && { intakeReceipt: projectIntakeReceipt(run, asOf) }),
-    ...(liveStage && run.singleCaseRehearsal && { singleCase: run.singleCaseDetails }),
+    ...(liveStage && run.singleCaseRehearsal && {
+      singleCase: run.singleCaseDetails
+        ? {
+            ...run.singleCaseDetails,
+            ...(run.singleCaseDetails.injuryCase
+              ? { injuryCase: sanitizeInjuryCaseForRole(run.singleCaseDetails.injuryCase, false) }
+              : {}),
+          }
+        : undefined,
+    }),
     promises: (run.promises ?? []).map(({ adapterRequest: _adapterRequest, promiseMessageId, feedbackMessageId, ...promise }) =>
       liveStage ? { ...promise, promiseMessageId, receiptId: feedbackMessageId } : promise),
     ratings: readRatings(roomId),

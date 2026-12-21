@@ -53,6 +53,8 @@ export interface ReadonlyCaseState {
   assessmentApproved: boolean;
   handoverActive: boolean;
   handoverWaiting: boolean;
+  postTakeoverCopilotReady?: boolean;
+  injuryMediationSigned?: boolean;
   payoutReceiptConfirmed: boolean;
   v5?: boolean;
   closed?: boolean;
