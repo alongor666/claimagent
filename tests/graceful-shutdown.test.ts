@@ -15,7 +15,8 @@ import planFields from "../src/plan-fields.json";
 import {
   attachGracefulShutdown, beginDrain, createDrainGuardMiddleware,
   DEFAULT_SQLITE_BUSY_TIMEOUT_MS, isDraining, registerShutdownCleanup,
-  resetDrainForTest, resolveSqliteBusyTimeoutMs,
+  resetDrainForTest, resolveSqliteBusyTimeoutMs, trackInflightTask,
+  waitForInflightTasks,
 } from "../src/shutdown";
 
 vi.mock("node:sqlite", () => process.getBuiltinModule("node:sqlite"));
@@ -178,30 +179,33 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
     const prevExit = process.exitCode;
     let detach: (() => void) | undefined;
     try {
-      server.listen(0, "127.0.0.1"); await once(server, "listening");
-      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, order: string[] = [];
-      registerShutdownCleanup(() => order.push("removed"))(); registerShutdownCleanup(() => order.push("cleanup"));
-      const prev = new Set(process.listeners("SIGTERM"));
-      // Vitest 默认 forks 池使 worker 的 process.connected=true，进程内单测须跳过断开 IPC
-      detach = attachGracefulShutdown({
-        server,
-        closeDbs: () => order.push(`closeDb:${server.listening}`),
-        deadlineMs: 500,
-        disconnectIpc: false,
-        exitOnSafetyTimeout: false,
-      });
-      expect((await fetch(`${url}/api/health`)).status).toBe(200); beginDrain();
-      const post = await fetch(`${url}/api/ping`, { method: "POST" });
-      expect(post.status).toBe(503); expect(post.headers.get("connection")).toBe("close");
-      expect(post.headers.get("cache-control")).toBe("no-store");
-      expect(await post.json()).toEqual({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
-      const health = await fetch(`${url}/api/health`);
-      expect(health.status).toBe(503); expect(await health.json()).toMatchObject({ ok: false, draining: true });
-      process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM"); await once(server, "close");
-      expect(order).toEqual(["cleanup", "closeDb:false"]);
+      try {
+        server.listen(0, "127.0.0.1"); await withTimeout(once(server, "listening"), 5000, "等待服务监听");
+        const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, order: string[] = [];
+        registerShutdownCleanup(() => order.push("removed"))(); registerShutdownCleanup(() => order.push("cleanup"));
+        const prev = new Set(process.listeners("SIGTERM"));
+        // Vitest 默认 forks 池使 worker 的 process.connected=true，进程内单测须跳过断开 IPC
+        detach = attachGracefulShutdown({
+          server,
+          closeDbs: () => order.push(`closeDb:${server.listening}`),
+          deadlineMs: 500,
+          disconnectIpc: false,
+          exitOnSafetyTimeout: false,
+        });
+        expect((await fetch(`${url}/api/health`)).status).toBe(200); beginDrain();
+        const post = await fetch(`${url}/api/ping`, { method: "POST" });
+        expect(post.status).toBe(503); expect(post.headers.get("connection")).toBe("close");
+        expect(post.headers.get("cache-control")).toBe("no-store");
+        expect(await post.json()).toEqual({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
+        const health = await fetch(`${url}/api/health`);
+        expect(health.status).toBe(503); expect(await health.json()).toMatchObject({ ok: false, draining: true });
+        process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM"); await withTimeout(once(server, "close"), 5000, "等待服务关闭");
+        expect(order).toEqual(["cleanup", "closeDb:false"]);
+      } finally {
+        detach?.();
+        await closeServer(server);
+      }
     } finally {
-      detach?.();
-      await closeServer(server);
       process.exitCode = prevExit;
     }
   });
@@ -234,85 +238,88 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
     }));
 
     try {
-      planDb = new DatabaseSync(dbPath);
-      const app = express();
-      app.use("/demos/example/plan", createPlanRouter({
-        db: planDb,
-        config,
-        identity: async () => "syn-plan-user",
-        send,
-      }));
-      server = http.createServer(app);
-      server.listen(0, "127.0.0.1");
-      await once(server, "listening");
-      const port = (server.address() as AddressInfo).port;
+      try {
+        planDb = new DatabaseSync(dbPath);
+        const app = express();
+        app.use("/demos/example/plan", createPlanRouter({
+          db: planDb,
+          config,
+          identity: async () => "syn-plan-user",
+          send,
+        }));
+        server = http.createServer(app);
+        server.listen(0, "127.0.0.1");
+        await withTimeout(once(server, "listening"), 5000, "等待服务监听");
+        const port = (server.address() as AddressInfo).port;
 
-      const events: string[] = [];
-      const prev = new Set(process.listeners("SIGTERM"));
-      detach = attachGracefulShutdown({
-        server,
-        closeDbs: () => {
-          events.push("closeDb");
-          planDb?.close();
-          planDb = undefined;
-        },
-        deadlineMs: 3000,
-        disconnectIpc: false,
-        exitOnSafetyTimeout: false,
-      });
+        const events: string[] = [];
+        const prev = new Set(process.listeners("SIGTERM"));
+        detach = attachGracefulShutdown({
+          server,
+          closeDbs: () => {
+            events.push("closeDb");
+            planDb?.close();
+            planDb = undefined;
+          },
+          deadlineMs: 3000,
+          disconnectIpc: false,
+          exitOnSafetyTimeout: false,
+        });
 
-      const requestId = randomUUID();
-      const body = JSON.stringify({ ...example, requestId });
-      const req = http.request({
-        host: "127.0.0.1",
-        port,
-        path: "/demos/example/plan/api/submit",
-        method: "POST",
-        headers: { cookie: "sid=syn", "content-type": "application/json", "content-length": Buffer.byteLength(body) },
-      });
-      req.on("error", () => {});
-      req.end(body);
-      await withTimeout(upstreamStarted, 5000, "等待上游请求开始");
+        const requestId = randomUUID();
+        const body = JSON.stringify({ ...example, requestId });
+        const req = http.request({
+          host: "127.0.0.1",
+          port,
+          path: "/demos/example/plan/api/submit",
+          method: "POST",
+          headers: { cookie: "sid=syn", "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+        });
+        req.on("error", () => {});
+        req.end(body);
+        await withTimeout(upstreamStarted, 5000, "等待上游请求开始");
 
-      // 客户端在收到上游确认前断开连接，并触发停机信号
-      req.destroy();
-      process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
-      await withTimeout(once(server, "close"), 5000, "等待服务关闭");
-      await new Promise((r) => setTimeout(r, 80));
-      expect(events).toEqual([]);
+        // 客户端在收到上游确认前断开连接，并触发停机信号
+        req.destroy();
+        process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
+        await withTimeout(once(server, "close"), 5000, "等待服务关闭");
+        await new Promise((r) => setTimeout(r, 80));
+        expect(events).toEqual([]);
 
-      releaseUpstream(Response.json({ errcode: 0, add_records: [{ record_id: "rec-syn-1" }] }));
-      await expect.poll(() => events, { timeout: 2000 }).toEqual(["closeDb"]);
+        releaseUpstream(Response.json({ errcode: 0, add_records: [{ record_id: "rec-syn-1" }] }));
+        await expect.poll(() => events, { timeout: 2000 }).toEqual(["closeDb"]);
 
-      resetDrainForTest();
-      verifyDb = new DatabaseSync(dbPath);
-      const row = verifyDb.prepare("SELECT record_id FROM plan_submissions WHERE id = ?").get(requestId.toLowerCase()) as { record_id: string | null } | undefined;
-      expect(row?.record_id).toBe("rec-syn-1");
+        resetDrainForTest();
+        verifyDb = new DatabaseSync(dbPath);
+        const row = verifyDb.prepare("SELECT record_id FROM plan_submissions WHERE id = ?").get(requestId.toLowerCase()) as { record_id: string | null } | undefined;
+        expect(row?.record_id).toBe("rec-syn-1");
 
-      const verifyApp = express();
-      verifyApp.use("/demos/example/plan", createPlanRouter({
-        db: verifyDb,
-        config,
-        identity: async () => "syn-plan-user",
-        send,
-      }));
-      verifyServer = http.createServer(verifyApp);
-      verifyServer.listen(0, "127.0.0.1");
-      await once(verifyServer, "listening");
-      const retry = await fetch(`http://127.0.0.1:${(verifyServer.address() as AddressInfo).port}/demos/example/plan/api/submit`, {
-        method: "POST",
-        headers: { cookie: "sid=syn", "content-type": "application/json" },
-        body,
-      });
-      expect(retry.status).toBe(200);
-      expect(await retry.json()).toEqual({ status: "written", receipt: requestId.toLowerCase() });
-      expect(send).toHaveBeenCalledTimes(1);
+        const verifyApp = express();
+        verifyApp.use("/demos/example/plan", createPlanRouter({
+          db: verifyDb,
+          config,
+          identity: async () => "syn-plan-user",
+          send,
+        }));
+        verifyServer = http.createServer(verifyApp);
+        verifyServer.listen(0, "127.0.0.1");
+        await withTimeout(once(verifyServer, "listening"), 5000, "等待验证服务监听");
+        const retry = await fetch(`http://127.0.0.1:${(verifyServer.address() as AddressInfo).port}/demos/example/plan/api/submit`, {
+          method: "POST",
+          headers: { cookie: "sid=syn", "content-type": "application/json" },
+          body,
+        });
+        expect(retry.status).toBe(200);
+        expect(await retry.json()).toEqual({ status: "written", receipt: requestId.toLowerCase() });
+        expect(send).toHaveBeenCalledTimes(1);
+      } finally {
+        detach?.();
+        await closeServer(verifyServer);
+        await closeServer(server);
+        try { verifyDb?.close(); } catch {}
+        try { planDb?.close(); } catch {}
+      }
     } finally {
-      detach?.();
-      await closeServer(verifyServer);
-      await closeServer(server);
-      try { verifyDb?.close(); } catch {}
-      try { planDb?.close(); } catch {}
       process.exitCode = prevExit;
     }
   }, 15_000);
@@ -351,10 +358,13 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
       '  },',
       '}));',
       'const server = http.createServer(app);',
+      'const keeper = setInterval(() => {}, 1000);',
+      'void keeper;',
       'attachGracefulShutdown({',
       '  server,',
       '  closeDbs: () => { closed = true; console.log("CLOSE_DB"); db?.close(); db = undefined; },',
       '  deadlineMs: cfg.deadlineMs,',
+      '  safetyTimeoutMs: cfg.safetyTimeoutMs,',
       '  taskTimeoutMs: cfg.taskTimeoutMs,',
       '  disconnectIpc: false,',
       '  exitOnSafetyTimeout: true,',
@@ -370,9 +380,10 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
           TEST_CFG: JSON.stringify({
             dbPath,
             planConfig,
-            confirmDelayMs: 300,
+            confirmDelayMs: 350,
             deadlineMs: 80,
-            taskTimeoutMs: 1500,
+            safetyTimeoutMs: 180,
+            taskTimeoutMs: 1200,
             recordId: "rec-late-ok",
           }),
         }),
@@ -409,7 +420,7 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
       expect(signal).toBeNull();
       expect(out).toContain("UPSTREAM_CONFIRM dbClosed=false");
       expect(out.indexOf("UPSTREAM_CONFIRM dbClosed=false")).toBeLessThan(out.indexOf("CLOSE_DB"));
-      expect(elapsed).toBeGreaterThanOrEqual(200);
+      expect(elapsed).toBeGreaterThanOrEqual(300);
       expect(elapsed).toBeLessThan(2500);
       expect(fs.existsSync(`${dbPath}.receipts.ndjson`)).toBe(false);
 
@@ -527,46 +538,49 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
     let detach: (() => void) | undefined;
     const origCloseAll = server.closeAllConnections?.bind(server);
     try {
-      process.exitCode = undefined;
-      server.closeAllConnections = () => {};
-      server.listen(0, "127.0.0.1");
-      await withTimeout(once(server, "listening"), 5000, "等待服务监听");
-      const port = (server.address() as AddressInfo).port;
-      client = net.createConnection({ host: "127.0.0.1", port });
-      await withTimeout(once(client, "connect"), 5000, "等待测试连接建立");
-      client.write("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
-      await withTimeout(reqStarted, 5000, "等待活跃请求到达");
+      try {
+        process.exitCode = undefined;
+        server.closeAllConnections = () => {};
+        server.listen(0, "127.0.0.1");
+        await withTimeout(once(server, "listening"), 5000, "等待服务监听");
+        const port = (server.address() as AddressInfo).port;
+        client = net.createConnection({ host: "127.0.0.1", port });
+        await withTimeout(once(client, "connect"), 5000, "等待测试连接建立");
+        client.write("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        await withTimeout(reqStarted, 5000, "等待活跃请求到达");
 
-      const events: string[] = [];
-      const prev = new Set(process.listeners("SIGTERM"));
-      detach = attachGracefulShutdown({
-        server,
-        closeDbs: () => { events.push("closeDb"); },
-        deadlineMs: 120,
-        safetyTimeoutMs: 70,
-        disconnectIpc: false,
-        exitOnSafetyTimeout: false,
-      });
-      const tSig = Date.now();
-      process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
-      await new Promise((r) => setTimeout(r, Math.max(0, 72 - (Date.now() - tSig))));
-      expect(events).toEqual([]);
-      await new Promise((r) => setTimeout(r, Math.max(0, 140 - (Date.now() - tSig))));
-      expect(events).toEqual([]);
-      await expect.poll(() => events, { timeout: 2000 }).toEqual(["closeDb"]);
-      expect(Date.now() - tSig).toBeGreaterThanOrEqual(180);
-      expect(process.exitCode).toBe(1);
+        const events: string[] = [];
+        const prev = new Set(process.listeners("SIGTERM"));
+        detach = attachGracefulShutdown({
+          server,
+          closeDbs: () => { events.push("closeDb"); },
+          deadlineMs: 120,
+          safetyTimeoutMs: 70,
+          disconnectIpc: false,
+          exitOnSafetyTimeout: false,
+        });
+        const tSig = Date.now();
+        process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
+        await new Promise((r) => setTimeout(r, Math.max(0, 72 - (Date.now() - tSig))));
+        expect(events).toEqual([]);
+        await new Promise((r) => setTimeout(r, Math.max(0, 140 - (Date.now() - tSig))));
+        expect(events).toEqual([]);
+        await expect.poll(() => events, { timeout: 2000 }).toEqual(["closeDb"]);
+        expect(Date.now() - tSig).toBeGreaterThanOrEqual(180);
+        expect(process.exitCode).toBe(1);
+      } finally {
+        detach?.();
+        heldRes?.destroy();
+        if (origCloseAll) server.closeAllConnections = origCloseAll;
+        client?.destroy();
+        await closeServer(server);
+      }
     } finally {
-      detach?.();
-      heldRes?.destroy();
-      if (origCloseAll) server.closeAllConnections = origCloseAll;
-      client?.destroy();
-      await closeServer(server);
       process.exitCode = prevExit;
     }
   }, 15_000);
 
-  it("P1-3: record.run 抛错时记错误日志返回 202 且停机 exitCode=1；缺少回执编号时亦记错误日志", async () => {
+  it("P1-3: record.run 抛错时脱敏错误码返 202、内存保留回执可同编号重试成功，停机 exitCode=1；缺少回执编号时亦记错误日志", async () => {
     const dir = mkTmp("claim-plan-record-fail-");
     const dbPath = path.join(dir, "plan.db");
     const fieldIds = Object.fromEntries(planFields.map((f, i) => [f.key, `fSyn${i}`]));
@@ -584,77 +598,245 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
     let server: http.Server | undefined;
     let detach: (() => void) | undefined;
     let callCount = 0;
+    const send = vi.fn<typeof fetch>(async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return Response.json({ errcode: 0, add_records: [{ record_id: "rec-trigger-fail" }] });
+      }
+      return Response.json({ errcode: 0, add_records: [] });
+    });
     try {
-      process.exitCode = undefined;
-      planDb = new DatabaseSync(dbPath);
-      const app = express();
-      app.use("/demos/example/plan", createPlanRouter({
-        db: planDb,
-        config,
-        identity: async () => "syn-plan-user",
-        send: async () => {
-          callCount += 1;
-          if (callCount === 1) {
-            return Response.json({ errcode: 0, add_records: [{ record_id: "rec-trigger-fail" }] });
-          }
-          return Response.json({ errcode: 0, add_records: [] });
-        },
-      }));
-      planDb.exec(`
-        CREATE TRIGGER block_record_update
-        BEFORE UPDATE OF record_id ON plan_submissions
-        BEGIN
-          SELECT RAISE(ABORT, 'syn_record_write_fail');
-        END;
-      `);
-      server = http.createServer(app);
-      server.listen(0, "127.0.0.1");
-      await withTimeout(once(server, "listening"), 5000, "等待服务监听");
-      const port = (server.address() as AddressInfo).port;
-      const prev = new Set(process.listeners("SIGTERM"));
-      detach = attachGracefulShutdown({
-        server,
-        closeDbs: () => {
-          planDb?.close();
-          planDb = undefined;
-        },
-        deadlineMs: 500,
-        disconnectIpc: false,
-        exitOnSafetyTimeout: false,
-      });
+      try {
+        process.exitCode = undefined;
+        planDb = new DatabaseSync(dbPath);
+        const app = express();
+        app.use("/demos/example/plan", createPlanRouter({
+          db: planDb,
+          config,
+          identity: async () => "syn-plan-user",
+          send,
+        }));
+        planDb.exec(`
+          CREATE TRIGGER block_record_update
+          BEFORE UPDATE OF record_id ON plan_submissions
+          BEGIN
+            SELECT RAISE(ABORT, 'SYN-SECRET-LEAK-999 rec-trigger-fail');
+          END;
+        `);
+        server = http.createServer(app);
+        server.listen(0, "127.0.0.1");
+        await withTimeout(once(server, "listening"), 5000, "等待服务监听");
+        const port = (server.address() as AddressInfo).port;
+        const prev = new Set(process.listeners("SIGTERM"));
+        detach = attachGracefulShutdown({
+          server,
+          closeDbs: () => {
+            planDb?.close();
+            planDb = undefined;
+          },
+          deadlineMs: 500,
+          disconnectIpc: false,
+          exitOnSafetyTimeout: false,
+        });
 
-      const res1 = await fetch(`http://127.0.0.1:${port}/demos/example/plan/api/submit`, {
-        method: "POST",
-        headers: { cookie: "sid=syn", "content-type": "application/json" },
-        body: JSON.stringify({ ...example, requestId: randomUUID() }),
-      });
-      expect(res1.status).toBe(202);
-      expect(await res1.json()).toMatchObject({ status: "pending" });
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.stringContaining("[claim-plan] 持久化已确认回执失败:"),
-        expect.anything(),
-      );
+        const requestId1 = randomUUID();
+        const body1 = JSON.stringify({ ...example, requestId: requestId1 });
+        const res1 = await fetch(`http://127.0.0.1:${port}/demos/example/plan/api/submit`, {
+          method: "POST",
+          headers: { cookie: "sid=syn", "content-type": "application/json" },
+          body: body1,
+        });
+        expect(res1.status).toBe(202);
+        expect(await res1.json()).toMatchObject({ status: "pending", receipt: requestId1.toLowerCase() });
+        const logged1 = errorSpy.mock.calls.flat().map(String).join("\n");
+        expect(logged1).toContain("[claim-plan] 持久化已确认回执失败 code=");
+        expect(logged1).not.toContain("SYN-SECRET-LEAK-999");
+        expect(logged1).not.toContain("rec-trigger-fail");
 
-      const res2 = await fetch(`http://127.0.0.1:${port}/demos/example/plan/api/submit`, {
-        method: "POST",
-        headers: { cookie: "sid=syn", "content-type": "application/json" },
-        body: JSON.stringify({ ...example, requestId: randomUUID() }),
-      });
-      expect(res2.status).toBe(202);
-      expect(await res2.json()).toMatchObject({ status: "pending" });
-      expect(errorSpy).toHaveBeenCalledWith("[claim-plan] 上游返回成功但缺少有效回执编号，保留占位防重");
+        // 移除触发器后同编号重试，直接落库内存回执，不再外发上游
+        planDb.exec("DROP TRIGGER block_record_update");
+        const retry1 = await fetch(`http://127.0.0.1:${port}/demos/example/plan/api/submit`, {
+          method: "POST",
+          headers: { cookie: "sid=syn", "content-type": "application/json" },
+          body: body1,
+        });
+        expect(retry1.status).toBe(200);
+        expect(await retry1.json()).toEqual({ status: "written", receipt: requestId1.toLowerCase() });
+        const saved1 = planDb.prepare("SELECT record_id FROM plan_submissions WHERE id = ?").get(requestId1.toLowerCase()) as { record_id: string | null } | undefined;
+        expect(saved1?.record_id).toBe("rec-trigger-fail");
+        expect(send).toHaveBeenCalledTimes(1);
 
-      process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
-      await withTimeout(once(server, "close"), 5000, "等待服务关闭");
-      expect(process.exitCode).toBe(1);
+        const res2 = await fetch(`http://127.0.0.1:${port}/demos/example/plan/api/submit`, {
+          method: "POST",
+          headers: { cookie: "sid=syn", "content-type": "application/json" },
+          body: JSON.stringify({ ...example, requestId: randomUUID() }),
+        });
+        expect(res2.status).toBe(202);
+        expect(await res2.json()).toMatchObject({ status: "pending" });
+        expect(errorSpy).toHaveBeenCalledWith("[claim-plan] 上游返回成功但缺少有效回执编号，保留占位防重");
+        expect(send).toHaveBeenCalledTimes(2);
+
+        process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
+        await withTimeout(once(server, "close"), 5000, "等待服务关闭");
+        expect(process.exitCode).toBe(1);
+      } finally {
+        detach?.();
+        await closeServer(server);
+        try { planDb?.close(); } catch {}
+      }
     } finally {
-      detach?.();
-      await closeServer(server);
-      try { planDb?.close(); } catch {}
       errorSpy.mockRestore();
       process.exitCode = prevExit;
     }
   }, 15_000);
+
+  it("r4-P1: RAISE(IGNORE) 0 行更新时返 202、日志含 code=ZERO_ROWS_UPDATED 且 record_id 仍为 NULL", async () => {
+    const dir = mkTmp("claim-plan-zero-rows-");
+    const dbPath = path.join(dir, "plan.db");
+    const fieldIds = Object.fromEntries(planFields.map((f, i) => [f.key, `fSyn${i}`]));
+    const example = Object.fromEntries(planFields.filter((f) => f.required).map((f) => [f.key, "【合成】方案内容"]));
+    const config = {
+      tableUrl: "https://doc.weixin.qq.com/smartsheet/example",
+      webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=example",
+      fieldIds,
+      nameOptions: ["示例管家", "自拟名字"],
+      session: { socketPath: makeSocketPath(dir, "plan-zero"), path: "/session", cookie: "sid" },
+    };
+    const prevExit = process.exitCode;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    let planDb: DatabaseSync | undefined;
+    let server: http.Server | undefined;
+    let detach: (() => void) | undefined;
+    try {
+      try {
+        process.exitCode = undefined;
+        planDb = new DatabaseSync(dbPath);
+        const app = express();
+        app.use("/demos/example/plan", createPlanRouter({
+          db: planDb,
+          config,
+          identity: async () => "syn-plan-user",
+          send: async () => Response.json({ errcode: 0, add_records: [{ record_id: "rec-ignored-syn" }] }),
+        }));
+        planDb.exec(`
+          CREATE TRIGGER ignore_record_update
+          BEFORE UPDATE OF record_id ON plan_submissions
+          BEGIN
+            SELECT RAISE(IGNORE);
+          END;
+        `);
+        server = http.createServer(app);
+        server.listen(0, "127.0.0.1");
+        await withTimeout(once(server, "listening"), 5000, "等待服务监听");
+        const port = (server.address() as AddressInfo).port;
+        const prev = new Set(process.listeners("SIGTERM"));
+        detach = attachGracefulShutdown({
+          server,
+          closeDbs: () => {
+            planDb?.close();
+            planDb = undefined;
+          },
+          deadlineMs: 500,
+          disconnectIpc: false,
+          exitOnSafetyTimeout: false,
+        });
+
+        const requestId = randomUUID();
+        const res = await fetch(`http://127.0.0.1:${port}/demos/example/plan/api/submit`, {
+          method: "POST",
+          headers: { cookie: "sid=syn", "content-type": "application/json" },
+          body: JSON.stringify({ ...example, requestId }),
+        });
+        expect(res.status).toBe(202);
+        expect(await res.json()).toMatchObject({ status: "pending", receipt: requestId.toLowerCase() });
+        const logged = errorSpy.mock.calls.flat().map(String).join("\n");
+        expect(logged).toContain("code=ZERO_ROWS_UPDATED");
+        expect(logged).not.toContain("rec-ignored-syn");
+        const row = planDb.prepare("SELECT record_id FROM plan_submissions WHERE id = ?").get(requestId.toLowerCase()) as { record_id: string | null } | undefined;
+        expect(row?.record_id).toBeNull();
+
+        process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
+        await withTimeout(once(server, "close"), 5000, "等待服务关闭");
+        expect(process.exitCode).toBe(1);
+      } finally {
+        detach?.();
+        await closeServer(server);
+        try { planDb?.close(); } catch {}
+      }
+    } finally {
+      errorSpy.mockRestore();
+      process.exitCode = prevExit;
+    }
+  }, 15_000);
+
+  it("r4-P2-1: attachGracefulShutdown 拒绝非法定时器参数并抛 RangeError", () => {
+    const server = http.createServer();
+    const invalidCases = [
+      { deadlineMs: Number.NaN },
+      { deadlineMs: Number.POSITIVE_INFINITY },
+      { deadlineMs: -1 },
+      { deadlineMs: 0 },
+      { deadlineMs: 2_147_483_648 },
+      { safetyTimeoutMs: Number.NaN },
+      { safetyTimeoutMs: 0 },
+      { taskTimeoutMs: -1 },
+      { taskTimeoutMs: Number.POSITIVE_INFINITY },
+    ];
+    for (const overrides of invalidCases) {
+      expect(() => attachGracefulShutdown({
+        server,
+        closeDbs: () => {},
+        disconnectIpc: false,
+        exitOnSafetyTimeout: false,
+        ...overrides,
+      })).toThrow(RangeError);
+    }
+  });
+
+  it("r4-P2-2: detach() 立即取消在途任务等待定时器且不修改 process.exitCode 或调用 closeDbs", async () => {
+    const prevExit = process.exitCode;
+    const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+    const server = http.createServer((_req, res) => res.end("ok"));
+    let detach: (() => void) | undefined;
+    try {
+      try {
+        process.exitCode = undefined;
+        server.listen(0, "127.0.0.1");
+        await withTimeout(once(server, "listening"), 5000, "等待服务监听");
+        const closeDbs = vi.fn();
+        trackInflightTask(new Promise(() => {}));
+        const ac = new AbortController();
+        const directWait = waitForInflightTasks(10_000, ac.signal);
+        ac.abort();
+        expect(await withTimeout(directWait, 500, "等待取消在途任务")).toBe(true);
+
+        const prev = new Set(process.listeners("SIGTERM"));
+        detach = attachGracefulShutdown({
+          server,
+          closeDbs,
+          deadlineMs: 5000,
+          safetyTimeoutMs: 5000,
+          taskTimeoutMs: 10_000,
+          disconnectIpc: false,
+          exitOnSafetyTimeout: false,
+        });
+        process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
+        const callsBeforeDetach = clearSpy.mock.calls.length;
+        detach();
+        detach = undefined;
+        expect(clearSpy.mock.calls.length).toBeGreaterThanOrEqual(callsBeforeDetach + 3);
+        await new Promise((r) => setTimeout(r, 80));
+        expect(closeDbs).not.toHaveBeenCalled();
+        expect(process.exitCode).toBeUndefined();
+      } finally {
+        detach?.();
+        await closeServer(server);
+      }
+    } finally {
+      clearSpy.mockRestore();
+      process.exitCode = prevExit;
+    }
+  }, 10_000);
 
   it("POST /api/submit 鉴权异步期间进入排空时在占位前返回 503 SERVICE_DRAINING 且零写入零外发", async () => {
     const db = new DatabaseSync(":memory:");
@@ -685,7 +867,7 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
       }));
       server = http.createServer(app);
       server.listen(0, "127.0.0.1");
-      await once(server, "listening");
+      await withTimeout(once(server, "listening"), 5000, "等待服务监听");
       const port = (server.address() as AddressInfo).port;
       const pending = fetch(`http://127.0.0.1:${port}/demos/example/plan/api/submit`, {
         method: "POST",
@@ -732,7 +914,7 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify({ success: true, data: { tokenType: "session", mustChangePassword: false, username: "syn-adj" } }));
       });
-      authSrv.listen(sock); await once(authSrv, "listening");
+      authSrv.listen(sock); await withTimeout(once(authSrv, "listening"), 5000, "等待鉴权服务监听");
       const session = { socketPath: sock, path: "/api/auth/me", cookie: "sid" }, now = Date.now(), batch = "syn-b1", seat = sha("syn-adj");
       fs.writeFileSync(cfg, JSON.stringify({ batch, session, seats: [{ packId: "01", customer: "syn-cust", adjuster: "syn-adj", simulate: "customer" }] }), { mode: 0o600 });
       const writePolicy = (generation: number, disabled = false) => {
@@ -756,7 +938,7 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
       storeMod.initStore(); grpStore.initGroupStore(); openCoreStores(storeMod.getDb());
       expect(Number((storeMod.getDb().prepare("PRAGMA busy_timeout").get() as { timeout: number }).timeout)).toBe(500);
       const app = express(); app.use(createGroupRouter({ issueTicket: () => "", notifyRoom: () => {}, disconnectRole: () => {}, close: () => {} }));
-      srv = http.createServer(app); srv.listen(0, "127.0.0.1"); await once(srv, "listening");
+      srv = http.createServer(app); srv.listen(0, "127.0.0.1"); await withTimeout(once(srv, "listening"), 5000, "等待服务监听");
       const origin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
       lockDb = new DatabaseSync(dbPath);
 

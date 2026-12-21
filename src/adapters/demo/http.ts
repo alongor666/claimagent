@@ -193,7 +193,15 @@ export function mountDemoHttp(
     if (errors.length > 1) throw new AggregateError(errors, "演练资源清理失败");
   };
   const unregisterShutdown = registerShutdownCleanup(runDemoCleanups);
-  server.on("close", () => { unregisterShutdown(); runDemoCleanups(); });
+  server.on("close", () => {
+    unregisterShutdown();
+    try {
+      runDemoCleanups();
+    } catch (err) {
+      console.error("[demo-http] 关闭清理失败:", err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  });
 
   const batch = activeV3Batch();
   if (batch) {

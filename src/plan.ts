@@ -27,6 +27,14 @@ type Options = {
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const rejectedWriteCodes = new Set([40014, 45033, 2023001, 2023010]);
+const ALLOWED_DB_ERR_CODES = new Set([
+  "ZERO_ROWS_UPDATED", "ERR_SQLITE_ERROR", "SQLITE_BUSY", "SQLITE_LOCKED",
+  "SQLITE_READONLY", "SQLITE_FULL", "SQLITE_IOERR", "SQLITE_CONSTRAINT", "SQLITE_ABORT",
+]);
+const safeDbErrorCode = (err: unknown): string => {
+  const code = err && typeof err === "object" && "code" in err ? (err as { code?: unknown }).code : undefined;
+  return typeof code === "string" && ALLOWED_DB_ERR_CODES.has(code) ? code : "WRITE_ERROR";
+};
 
 function loadConfig(filename: string): PlanConfig {
   const config: PlanConfig = JSON.parse(readFileSync(filename, "utf8"));
@@ -64,6 +72,15 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
   const prune = db.prepare("DELETE FROM plan_attempts WHERE timestamp <= ?");
   const attempts = db.prepare("SELECT count(*) AS count FROM plan_attempts WHERE user_hash = ?");
   const attempt = db.prepare("INSERT INTO plan_attempts VALUES (?, ?)");
+  const pendingReceipts = new Map<string, string>();
+  const persistReceipt = (id: string, recordId: string): void => {
+    const changes = Number(record.run(recordId, id)?.changes ?? 0);
+    if (changes !== 1 && (select.get(id) as Submission | undefined)?.record_id !== recordId) {
+      const err = new Error("ZERO_ROWS_UPDATED") as Error & { code: string };
+      err.code = "ZERO_ROWS_UPDATED";
+      throw err;
+    }
+  };
   const router = express.Router();
 
   router.use(asyncHandler(async (req, res, next) => {
@@ -166,8 +183,24 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
     };
 
     if (existing) {
-      if (existing.record_id) confirmed();
-      else uncertain();
+      if (existing.record_id) {
+        pendingReceipts.delete(id);
+        confirmed();
+        return;
+      }
+      if (pendingReceipts.has(id)) {
+        try {
+          persistReceipt(id, pendingReceipts.get(id)!);
+          pendingReceipts.delete(id);
+          confirmed();
+          return;
+        } catch (err) {
+          console.error(`[claim-plan] 重试持久化已确认回执失败 code=${safeDbErrorCode(err)}`);
+          uncertain();
+          return;
+        }
+      }
+      uncertain();
       return;
     }
 
@@ -193,10 +226,12 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
       const recordId = result?.add_records?.length === 1 ? result.add_records[0]?.record_id : undefined;
       if (result?.errcode === 0 && typeof recordId === "string" && recordId.trim()) {
         try {
-          record.run(recordId, id);
+          persistReceipt(id, recordId);
+          pendingReceipts.delete(id);
         } catch (err) {
-          console.error("[claim-plan] 持久化已确认回执失败:", err instanceof Error ? err.message : String(err));
-          if (!res.headersSent && !res.destroyed && !res.writableEnded) uncertain();
+          pendingReceipts.set(id, recordId);
+          console.error(`[claim-plan] 持久化已确认回执失败 code=${safeDbErrorCode(err)}`);
+          if (canWrite()) uncertain();
           throw err;
         }
         return "written";
