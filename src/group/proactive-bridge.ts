@@ -8,6 +8,7 @@ import {
 } from "../core/proactive-worker";
 import { THRESHOLDS } from "../rules/engine";
 import { getJourney, projectWorkOrders } from "./journey";
+import { isInjurySingleCase } from "./v4-injury-case";
 
 /** 服务约定反馈的前置提醒提前量（秒）。 */
 const PROMISE_LEAD_SECONDS = 60;
@@ -44,6 +45,7 @@ export function isActiveJourneyTrigger(input: {
     return gap !== null && dedupeKey === prefix + gap.gapKey;
   }
   if (kind === "repair_referral") {
+    if (isInjurySingleCase(run)) return false;
     const approved = run.events.find((event) => event.key === "approved");
     if (run.singleCaseRehearsal && (run.singleCaseDetails?.shopId || run.singleCaseDetails?.referral)) return false;
     return Boolean(approved && dedupeKey === prefix + approved.at && !run.events.some((event) => event.key === "closed"));
@@ -109,10 +111,10 @@ export function reconcileProactiveTriggers(
       if (registered.status === "scheduled") bump("promise_pre_alert");
     }
 
-    // 2. 定损核准后的合作修理厂推返修建议（延迟登记，仍只产出 L2 待批提案）
+    // 2. 定损核准后的合作修理厂推返修建议（延迟登记，仍只产出 L2 待批提案；11 组人伤单案不触发推修）
     const closed = run.events.some((event) => event.key === "closed");
     const approved = run.events.find((event) => event.key === "approved");
-    if (!closed && approved && !(run.singleCaseRehearsal && (run.singleCaseDetails?.shopId || run.singleCaseDetails?.referral))) {
+    if (!closed && approved && !isInjurySingleCase(run) && !(run.singleCaseRehearsal && (run.singleCaseDetails?.shopId || run.singleCaseDetails?.referral))) {
       const registered = scheduleRepairReferralProposal(db, {
         caseId,
         roomId,

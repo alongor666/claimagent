@@ -6,7 +6,7 @@ import { buildJourneyQualityReview } from "./core-bridge";
 import { getJourney, journeyManagerSnapshot } from "./journey";
 import { resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { readPrivateV3Config } from "./v3-improvement-access";
-import { v3Packs } from "./v3-packs";
+import { getScenarioPack, hasScenarioPack } from "./v3-packs";
 import { buildMirrorProjection, isMirrorReadableMedia, type ObservationRoom } from "./v5-observation";
 
 interface StageConfig {
@@ -75,7 +75,8 @@ function listSessions(activeBatch: string | undefined, singleCasePack?: string) 
     ORDER BY active DESC, batch, pack_id, rowid DESC`).all() as unknown as Pick<StageRoom, "session" | "packId" | "active">[];
   const sessions = new Map<string, { id: string; title: string; active: boolean; cases: { pack: string; title: string }[] }>();
   for (const { session, packId, active } of rows) {
-    if (!validSession(session) || !Object.hasOwn(v3Packs, packId)) continue;
+    if (!validSession(session) || !hasScenarioPack(packId)) continue;
+    const pack = getScenarioPack(packId)!;
     let entry = sessions.get(session);
     if (!entry) {
       entry = { id: session, title: session, active: false, cases: [] };
@@ -83,12 +84,12 @@ function listSessions(activeBatch: string | undefined, singleCasePack?: string) 
     }
     entry.active ||= active === 1 && session === activeBatch;
     if (!entry.cases.some(item => item.pack === packId)) {
-      entry.cases.push({ pack: packId, title: v3Packs[packId].title });
+      entry.cases.push({ pack: packId, title: pack.title });
     }
   }
-  if (activeBatch && singleCasePack && !sessions.has(activeBatch)) {
+  if (activeBatch && singleCasePack && hasScenarioPack(singleCasePack) && !sessions.has(activeBatch)) {
     sessions.set(activeBatch, { id: activeBatch, title: activeBatch, active: true,
-      cases: [{ pack: singleCasePack, title: v3Packs[singleCasePack].title }] });
+      cases: [{ pack: singleCasePack, title: getScenarioPack(singleCasePack)!.title }] });
   }
   return { sessions: [...sessions.values()] };
 }
@@ -116,7 +117,7 @@ export function mountLiveStage(router: Router, getBatch: () => string | undefine
         const session = query.get("session");
         const pack = query.get("pack");
         if ((!req.params.mediaId && path !== "/api/v4/live-stage/snapshot") || query.size !== 2 || !session || !pack ||
-            !validSession(session) || !Object.hasOwn(v3Packs, pack)) {
+            !validSession(session) || !hasScenarioPack(pack)) {
           res.status(400).json({ error: "无效的场次或案件参数" });
           return;
         }

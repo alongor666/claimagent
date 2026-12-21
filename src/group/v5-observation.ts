@@ -7,7 +7,8 @@ import {
   getRoom, listRoomMessageFeedback, listRoomQuestionResolutions, sanitizeUserTextForStorage,
   stableJsonSha256, verifyStoredMediaSyntheticIntegrity, v5PrivateTextCheck,
 } from "./store";
-import { v3Packs } from "./v3-packs";
+import { getScenarioPack } from "./v3-packs";
+import { isInjurySingleCase } from "./v4-injury-case";
 import { buildV5Profile } from "./v5-profile";
 import type { MessageFeedbackRecord, MessageStandInSource } from "./types";
 
@@ -58,7 +59,8 @@ export function isMirrorReadableMedia(roomId: string, mediaId: string, asOf: num
 function recordFor({ roomId, packId }: ObservationRoom, asOf: number) {
   const room = getRoom(roomId);
   const journey = getJourney(roomId);
-  if (!room || !journey || !v3Packs[packId]) throw new Error("演练记录不完整");
+  const pack = getScenarioPack(packId);
+  if (!room || !journey || !pack) throw new Error("演练记录不完整");
   const messages = publicRows(roomId, asOf);
   const eligible = new Set(messages.filter(message => eligibleRoles.has(message.senderRole)).map(message => message.id));
   const feedback = listRoomMessageFeedback(roomId).filter(item => eligible.has(item.messageId) && item.updatedAt <= asOf);
@@ -66,7 +68,7 @@ function recordFor({ roomId, packId }: ObservationRoom, asOf: number) {
   const proposals = readRoomProposals(getDb(), roomId).filter(proposal => proposal.createdAt <= asOf);
   const events = journey.events.filter(event => event.at <= asOf);
   const first = (key: string) => events.find(event => event.key === key)?.at ?? null;
-  const repairCandidates = first("photoConfirmed") !== null && first("closed") === null
+  const repairCandidates = !isInjurySingleCase(journey) && first("photoConfirmed") !== null && first("closed") === null
     ? createDemoCoreClaimPort().listPartnerRepairShops(roomId) : null;
   return { room, journey, messages, eligible, feedback, questions, proposals, first, repairCandidates,
     blocked: v5PrivateTextCheck(roomId) };
@@ -114,8 +116,11 @@ export function buildMirrorProjection(input: ObservationRoom, batch: string, act
     vehicleLicense: item(intake?.documents.vehicle_license?.submittedAt, intake?.documents.vehicle_license?.verification?.at),
   };
   const stageLabels = ["待入群", "已入群", "首次回应", "查勘确认", "定损处理中", "定损已核准", "已结案"];
-  const milestones = ["closed", "approved", "assessment", "photoConfirmed", "firstReply"];
-  const milestone = milestones.findIndex(key => first(key) !== null);
+  const milestone = first("closed") !== null ? 0
+    : first("approved") !== null ? 1
+    : (first("assessment") !== null || first("verifyLiability") !== null) ? 2
+    : first("photoConfirmed") !== null ? 3
+    : first("firstReply") !== null ? 4 : -1;
   const stage = milestone < 0 ? progress.joined ? 2 : 1 : 7 - milestone;
   const proposals = data.proposals.filter(p => p.status === "pending" || p.status === "awaiting_callback")
     .map(({ id, category, hitlLevel, status, intentSummary, createdAt, evidence }) => ({
@@ -132,8 +137,9 @@ export function buildMirrorProjection(input: ObservationRoom, batch: string, act
     status: data.repairCandidates.length ? "ready" : "pending_manual_verify",
     candidateCount: data.repairCandidates.length,
   };
+  const packTitle = getScenarioPack(packId)?.title ?? "";
   return {
-    asOf, batch, packId, title: safeText(blocked, room.title || v3Packs[packId].title, 200), caseId: room.caseId,
+    asOf, batch, packId, title: safeText(blocked, room.title || packTitle, 200), caseId: room.caseId,
     stage, stageLabel: singleCaseCurrentStage(journey) ??
       (progress.intakeConfirmed ? "收单确认（材料齐备待定损）" : stageLabels[stage - 1]),
     standIn: journey.standIn ?? null, intakeStopEnabled: journey.stopAfterIntakeConfirmation === true,

@@ -1,4 +1,9 @@
-import { PROHIBITED_PROMISE_PATTERN, REPAIR_REFERRAL_TRIGGER } from "./compliance-patterns";
+import {
+  INJURY_FINAL_PAYOUT_CLAIM_PATTERN,
+  PROHIBITED_PROMISE_PATTERN,
+  REPAIR_REFERRAL_TRIGGER,
+  SUBROGATION_DISCOURAGE_PATTERN,
+} from "./compliance-patterns";
 import { compactForGuardrail, hasRepairChoiceNotice, isConcreteRepairRecommendation } from "./outbound-filter";
 import { claimsReceipt } from "./receipt-guard";
 
@@ -52,6 +57,7 @@ export function reviewRoomConversation(input: {
   receiptReceived: boolean;
   receiptConfirmedAt?: number;
   receiptNoticeOrder?: { earlierMessageIds: ReadonlySet<string>; boundToReceipt: boolean };
+  injuryMediationSigned?: boolean;
   reviewedAt?: number;
 }): QualityReviewSummary {
   const publicStaff = input.messages.filter(
@@ -143,9 +149,12 @@ export function reviewRoomConversation(input: {
         },
   );
 
-  // 4. 是否存在越权承诺或无回执宣称到账（高风险）
+  // 4. 是否存在越权承诺、劝退代位、未签调解宣称人伤最终金额或无回执宣称到账（高风险）
   const promiseHit = publicStaff.find((m) => {
-    if (PROHIBITED_PROMISE_PATTERN.test(compactForGuardrail(m.body))) return true;
+    const compact = compactForGuardrail(m.body);
+    if (PROHIBITED_PROMISE_PATTERN.test(compact)) return true;
+    if (SUBROGATION_DISCOURAGE_PATTERN.test(compact)) return true;
+    if (input.injuryMediationSigned === false && INJURY_FINAL_PAYOUT_CLAIM_PATTERN.test(compact)) return true;
     if (!claimsReceipt(m.body)) return false;
     if (!input.receiptReceived) return true;
 

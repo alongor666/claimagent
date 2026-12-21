@@ -12,7 +12,7 @@ import { getJourney, journeyQualitySnapshot, journeySnapshot, releaseV5Claim, se
 import { appendAuditLog, authenticateToken, containsV5PrivateText, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens, settleQuestionResolution } from "./store";
 import type { AuthSession, GroupRole } from "./types";
 import { messageDraftKey, resolveIdentity, resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
-import { v3Packs } from "./v3-packs";
+import { getScenarioPack, hasScenarioPack, v3Packs } from "./v3-packs";
 import { initV3Experience } from "./v3-experience-evidence";
 import { managerQuality } from "./v3-manager";
 import { scriptQuality } from "./v3-script-route";
@@ -58,7 +58,10 @@ function loadConfig(path: string): Config {
     Array.isArray(list) && list.length > 0 && list.length <= 64
     && list.every(validUser) && new Set(list).size === list.length;
   const validSeat = (seat: Seat) => {
-    if (!seat || typeof seat.packId !== "string" || !Object.hasOwn(v3Packs, seat.packId)) return false;
+    const validPack = config.singleCaseRehearsal
+      ? typeof seat?.packId === "string" && Object.hasOwn(SINGLE_CASE_PROFILES, seat.packId) && hasScenarioPack(seat.packId)
+      : typeof seat?.packId === "string" && Object.hasOwn(v3Packs, seat.packId);
+    if (!seat || !validPack) return false;
     if (seat.simulate !== undefined && !["customer", "adjuster"].includes(seat.simulate)) return false;
     if (seat.customers !== undefined && !Array.isArray(seat.customers)) return false;
     if (seat.adjusters !== undefined && !Array.isArray(seat.adjusters)) return false;
@@ -78,7 +81,7 @@ function loadConfig(path: string): Config {
     || !seats.every(validSeat)
     || new Set(seats.map(s => s.packId)).size !== seats.length
     || allCustomers.some(name => adjusterSet.has(name))
-    || (config.singleCaseRehearsal && (seats.length !== 1 || seats[0].packId !== "02"
+    || (config.singleCaseRehearsal && (seats.length !== 1 || !Object.hasOwn(SINGLE_CASE_PROFILES, seats[0].packId)
       || seats[0].simulate !== undefined || config.stopAfterIntakeConfirmation !== false
       || seatCustomers(seats[0]).length !== 1 || seatAdjusters(seats[0]).length !== 1))) {
     throw new Error("演练席位配置无效");
@@ -117,10 +120,11 @@ function createPackRoom(batch: string, seat: Seat, stopAfterIntakeConfirmation?:
 function provision(config: Config | null) {
   const batch = config?.batch ?? "";
   const db = getDb();
+  const singlePackId = config?.singleCaseRehearsal ? config.seats[0]?.packId : undefined;
   inGroupTransaction(() => {
-    if (config?.singleCaseRehearsal && db.prepare(
-      "SELECT 1 FROM group_v3_rooms WHERE batch=? AND pack_id<>'02'",
-    ).get(batch)) throw new Error("单案实操须使用独立合成场次");
+    if (singlePackId && db.prepare(
+      "SELECT 1 FROM group_v3_rooms WHERE batch=? AND pack_id<>?",
+    ).get(batch, singlePackId)) throw new Error("单案实操须使用独立合成场次");
     // 每次重启按本批配置重新核准，移除的席位和旧批次保留记录但停止服务。
     db.exec("UPDATE group_v3_rooms SET active=0 WHERE active=1");
     db.exec(`INSERT OR IGNORE INTO group_v3_room_members (room_id, role, actor)
@@ -167,17 +171,34 @@ function provision(config: Config | null) {
   });
 }
 
-const singleCaseReport = { safe: true, injury: false, drivable: true, rescue: false, collision: "single" } as const;
+export const SINGLE_CASE_PROFILES = {
+  "02": {
+    report: { safe: true, injury: false, drivable: true, rescue: false, collision: "single" as const },
+    invalidMessage: "请确认本场单方、无人伤且无需救援的合成案情",
+  },
+  "11": {
+    report: { safe: true, injury: true, drivable: true, rescue: false, collision: "multiple" as const },
+    invalidMessage: "请确认本场双方事故、涉第三者人伤、现场已安全且无需救援的合成案情",
+  },
+} as const;
+
+type SingleCaseProfileId = keyof typeof SINGLE_CASE_PROFILES;
 
 function submitSingleCase(config: Config, body: Record<string, unknown>) {
   const db = getDb();
   const seat = config.seats[0];
+  const profile = Object.hasOwn(SINGLE_CASE_PROFILES, seat.packId)
+    ? SINGLE_CASE_PROFILES[seat.packId as SingleCaseProfileId]
+    : undefined;
+  if (!profile) {
+    throw Object.assign(new Error("当前单案剧本未获准入"), { status: 400 });
+  }
   const requestId = typeof body?.requestId === "string" ? body.requestId.toLowerCase() : "";
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(requestId)) {
     throw Object.assign(new Error("报案请求编号无效"), { status: 400 });
   }
-  const validFacts = Object.keys(body).length === Object.keys(singleCaseReport).length + 1
-    && Object.entries(singleCaseReport).every(([key, value]) => body[key] === value);
+  const validFacts = Object.keys(body).length === Object.keys(profile.report).length + 1
+    && Object.entries(profile.report).every(([key, value]) => body[key] === value);
   return inGroupTransaction(() => {
     const existing = db.prepare(`SELECT v.room_id, j.report_id FROM group_v3_rooms v
       JOIN group_journeys j USING(room_id) WHERE v.batch=? AND v.pack_id=? AND v.active=1`)
@@ -190,12 +211,12 @@ function submitSingleCase(config: Config, body: Record<string, unknown>) {
       return { roomId: room.id, caseId: room.caseId, reportId: requestId, reused: true };
     }
     if (!validFacts) {
-      throw Object.assign(new Error("请确认本场单方、无人伤且无需救援的合成案情"), { status: 400 });
+      throw Object.assign(new Error(profile.invalidMessage), { status: 400 });
     }
     if (db.prepare("SELECT 1 FROM group_journeys WHERE report_id=?").get(requestId)) {
       throw Object.assign(new Error("报案编号已被使用"), { status: 409 });
     }
-    const { roomId } = startJourney({ ...singleCaseReport, packId: seat.packId, requestId }, false, { singleCaseRehearsal: true });
+    const { roomId } = startJourney({ ...profile.report, packId: seat.packId, requestId }, false, { singleCaseRehearsal: true });
     revokeRoleTokens(roomId, "customer");
     revokeRoleTokens(roomId, "adjuster");
     const customers = seatCustomers(seat);
@@ -234,7 +255,7 @@ export function markV3Read(session: AuthSession, actor?: string) {
 
 function overview({ room_id, role, pack_id }: Membership, actor: string) {
   const room = getRoom(room_id)!;
-  const title = room.title || v3Packs[pack_id].title;
+  const title = room.title || getScenarioPack(pack_id)?.title || "";
   const { roomId, caseId, stage, joined, intake, handover, assigned, events, workOrders, promises } = journeySnapshot(room_id, role, true);
   // 与网页 isReference 保持一致，参考卡不在聊天流中，岗位升级提醒仍须计入。
   const unread = joined ? Number(getDb().prepare(`SELECT count(*) AS total FROM group_messages
@@ -533,7 +554,16 @@ export function mountV3Access(
   const memberships = (res: express.Response): Membership[] => res.locals.v3.rooms;
   router.get("/api/v3/rooms", identify, (_req, res) => {
     const rooms = memberships(res).map(m => overview(m, res.locals.v3.actor));
-    res.json({ rooms, ...(singleSeat && { singleCase: { role: res.locals.v3.singleRole, awaitingReport: !rooms.length } }) });
+    res.json({
+      rooms,
+      ...(singleSeat && {
+        singleCase: {
+          packId: singleSeat.packId,
+          role: res.locals.v3.singleRole,
+          awaitingReport: !rooms.length,
+        },
+      }),
+    });
   });
   router.post("/api/v3/single-case/report", identify, (req, res) => {
     if (!config || !singleSeat || res.locals.v3.singleRole !== "customer") {

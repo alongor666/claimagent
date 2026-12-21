@@ -1,16 +1,18 @@
 import type { GroupRoomRecord } from "./types";
-import { v3Packs } from "./v3-packs";
+import { getScenarioPack } from "./v3-packs";
 
 type Status = "verified" | "unprovided" | "pending_verify";
 type Event = { key: string; at: number; role: string; simulatedBy?: string };
 
 export function buildV5Profile(room: GroupRoomRecord, packId: string, collision: "single" | "multiple" | null,
   events: Event[]) {
-  const facts = v3Packs[packId]?.v5?.packFacts;
+  const facts = getScenarioPack(packId)?.v5?.packFacts;
   const self = events.find(event => event.key === "self" && event.role === "customer" && !event.simulatedBy);
-  const onsite = events.find(event => event.key === "requestOnsite" && event.role === "customer" && !event.simulatedBy);
+  const onsite = events.find(event => (event.key === "requestOnsite" && event.role === "customer" && !event.simulatedBy)
+    || event.key === "dispatchOnsiteAndInjury");
   const preference = onsite ?? self;
   const submitted = events.find(event => event.key === "reported" && event.role === "customer" && !event.simulatedBy);
+  const liabilityVerified = events.find(event => event.key === "verifyLiability");
   const item = (layer: number, label: string, value: string | undefined, source: string, observedAt: number, status: Status) =>
     ({ layer, label, value: value ?? "未提供", source, observedAt, status });
   const formatCnTime = (ms: number) => {
@@ -29,7 +31,9 @@ export function buildV5Profile(room: GroupRoomRecord, packId: string, collision:
       "本案客户办理记录", preference?.at ?? room.createdAt, preference ? "verified" : "unprovided"),
     item(3, "事故方数", collision === "multiple" ? "多方" : collision === "single" ? "单方" : undefined,
       "本案事故记录", events.find(event => event.key === "clarified")?.at ?? room.createdAt, collision ? "verified" : "unprovided"),
-    item(4, "责任核查", "仅合成演练待核实信号，须人工复核，不构成反欺诈认定",
-      "授权理赔岗位复核", room.createdAt, "pending_verify"),
+    item(4, "责任核查", liabilityVerified
+      ? "对方主责（70%）/ 本方次责（30%），伤者为对方车辆乘员（第三者，示例/合成）"
+      : "仅合成演练待核实信号，须人工复核，不构成反欺诈认定",
+      "授权理赔岗位复核", liabilityVerified?.at ?? room.createdAt, liabilityVerified ? "verified" : "pending_verify"),
   ];
 }

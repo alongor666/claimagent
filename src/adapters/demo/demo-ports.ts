@@ -18,7 +18,7 @@ import type {
 } from "../../core/ports";
 import { applyJourneyAction, getJourney, journeySnapshot, registerAdapterPromise, singleCaseReferralPolicy } from "../../group/journey";
 import { lookup } from "../../group/knowledge";
-import { v3Packs } from "../../group/v3-packs";
+import { getScenarioPack } from "../../group/v3-packs";
 import { filterOutbound } from "../../group/outbound-filter";
 import {
   appendAuditLog,
@@ -125,7 +125,14 @@ export function createDemoMessagingPort(onNotify?: (roomId: string) => void): Me
           }
           return { ok: true, mode: request.mode, externalMessageId: existing.id };
         }
-        const gate = filterOutbound({ body: request.body }, { assessmentApproved: room.assessmentApproved });
+        const journey = getJourney(request.roomId);
+        const injuryMediationSigned = (room.facts.hasInjury || journey?.report.injury)
+          ? Boolean(journey?.events.some((e) => e.key === "signMediation"))
+          : undefined;
+        const gate = filterOutbound({ body: request.body }, {
+          assessmentApproved: room.assessmentApproved,
+          injuryMediationSigned,
+        });
         if (!gate.allowed) {
           appendAuditLog({
             roomId: request.roomId,
@@ -172,6 +179,25 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
       const latestCustomerMessage = [...(snap?.messages ?? [])]
         .reverse()
         .find((m) => m.senderRole === "customer");
+      const hasHuman = Boolean(journey?.events.some((e) => e.key === "human"));
+      const hasClaim = journey?.stopAfterIntakeConfirmation !== undefined
+        ? Boolean(journey.claimedAdjuster)
+        : Boolean(journey?.events.some((e) => e.key === "humanClaim"));
+      const hasHumanReply = Boolean(journey?.events.some((e) => e.key === "humanReply"));
+      const safetySatisfied = !journey || (journey.report.safe && !journey.report.injury)
+        || journey.events.some((e) => e.key === "safety");
+      const closed = Boolean(journey?.events.some(event => event.key === "closed"));
+      const postTakeoverCopilotReady = Boolean(
+        room.agentMode === "human_takeover" &&
+        hasHuman &&
+        hasClaim &&
+        hasHumanReply &&
+        safetySatisfied &&
+        !closed,
+      );
+      const injuryMediationSigned = (room.facts.hasInjury || journey?.report.injury)
+        ? Boolean(journey?.events.some((e) => e.key === "signMediation"))
+        : undefined;
       return {
         caseId: room.caseId,
         roomId: room.id,
@@ -181,13 +207,15 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
         handoverActive: room.agentMode === "human_takeover",
         handoverWaiting: Boolean(
           room.agentMode === "human_takeover" &&
-            journey?.events.some((e) => e.key === "human") &&
-            !journey?.events.some((e) => e.key === "humanReply"),
+            hasHuman &&
+            !hasHumanReply,
         ),
+        postTakeoverCopilotReady,
+        ...(injuryMediationSigned !== undefined ? { injuryMediationSigned } : {}),
         payoutReceiptConfirmed: Boolean(journey?.events.some((e) => e.key === "receipt")),
         v5: journey?.stopAfterIntakeConfirmation !== undefined,
         singleCaseReferral: singleCaseReferralPolicy(roomId),
-        closed: Boolean(journey?.events.some(event => event.key === "closed")),
+        closed,
         pendingWorkOrders: (jSnap?.workOrders ?? [])
           .filter((item) => item.status === "active" || item.status === "waiting")
           .map((item) => ({
@@ -219,7 +247,7 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
       const journey = getJourney(roomId);
       if (journey?.stopAfterIntakeConfirmation === undefined) return [...DEMO_PARTNER_SHOPS];
       const model = journey.singleCaseRehearsal ? singleCaseVehicleModel
-        : journey.packId ? v3Packs[journey.packId]?.v5?.packFacts.vehicleModel : undefined;
+        : getScenarioPack(journey.packId)?.v5?.packFacts.vehicleModel;
       return model ? DEMO_PARTNER_SHOPS.filter(shop => shop.brands.some(brand => model.includes(brand))) : [];
     },
 

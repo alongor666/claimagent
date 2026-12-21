@@ -1,5 +1,8 @@
+import { INJURY_FINAL_PAYOUT_CLAIM_PATTERN, SUBROGATION_DISCOURAGE_PATTERN } from "./compliance-patterns";
+
 export interface OutboundFilterContext {
   assessmentApproved: boolean;
+  injuryMediationSigned?: boolean;
 }
 
 export interface OutboundFilterResult {
@@ -14,6 +17,7 @@ interface DenyRule {
   pattern: RegExp;
   reason: string;
   onlyBeforeApproval?: boolean;
+  onlyBeforeInjuryMediationSigned?: boolean;
 }
 
 /**
@@ -48,6 +52,17 @@ const OUTBOUND_DENY_RULES: DenyRule[] = [
     reason: "核损终审通过前，禁止向客户披露未核损预估金额或草稿定损单（R4 边界）",
     onlyBeforeApproval: true,
   },
+  {
+    ruleId: "OB_SUBROGATION_DISCOURAGE",
+    pattern: SUBROGATION_DISCOURAGE_PATTERN,
+    reason: "严禁劝退或拒绝客户依法申请车损代位求偿（零拒绝红线）",
+  },
+  {
+    ruleId: "OB_UNSIGNED_INJURY_FINAL_PAYOUT",
+    pattern: INJURY_FINAL_PAYOUT_CLAIM_PATTERN,
+    reason: "三方调解协议签署前，禁止向客户宣称人伤最终赔付金额已确定",
+    onlyBeforeInjuryMediationSigned: true,
+  },
 ];
 
 export function compactForGuardrail(text: string): string {
@@ -78,6 +93,7 @@ export function filterOutboundText(
   const compact = compactForGuardrail(normalized);
   for (const rule of OUTBOUND_DENY_RULES) {
     if (rule.onlyBeforeApproval && context.assessmentApproved) continue;
+    if (rule.onlyBeforeInjuryMediationSigned && context.injuryMediationSigned !== false) continue;
     const match = normalized.match(rule.pattern) ?? compact.match(rule.pattern);
     if (match) {
       return {

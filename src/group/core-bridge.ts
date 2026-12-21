@@ -220,14 +220,27 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
     const v5 = journey?.stopAfterIntakeConfirmation !== undefined;
     const human = journey?.events.find(event => event.key === "human");
     const currentAdjuster = v5 ? currentV5Adjuster(input.roomId) : undefined;
+    const closed = Boolean(journey?.events.some(event => event.key === "closed"));
+    const postTakeoverCopilotReady = Boolean(
+      currentAdjuster &&
+      journey?.claimedAdjuster === currentAdjuster &&
+      human &&
+      journey.events.some(event => event.key === "humanReply") &&
+      ((journey.report.safe && !journey.report.injury) || journey.events.some(event => event.key === "safety")) &&
+      !closed,
+    );
     const authorizedAssist = Boolean(currentAdjuster && isV5AdjusterMember(input.roomId, input.operatorHash) &&
       journey?.claimedAdjuster === currentAdjuster && human && existing.handoffEventAt === human.at &&
       existing.handoffOperator === currentAdjuster &&
-      (existing.category === "handover" || existing.category === "takeover_assist") &&
+      (existing.category === "handover" ||
+        existing.category === "takeover_assist" ||
+        (existing.category === "subrogation" && postTakeoverCopilotReady)) &&
       currentMessageId && existing.expiresOnMessageId === currentMessageId &&
       isMessageVisible(input.roomId, currentMessageId, "customer"));
     const effectiveTakeover = v5 ? manualTakeover && !authorizedAssist : existing.category === "handover" ? false : manualTakeover;
-    const closed = Boolean(journey?.events.some(event => event.key === "closed"));
+    const injuryMediationSigned = (room.facts.hasInjury || journey?.report.injury)
+      ? Boolean(journey?.events.some((e) => e.key === "signMediation"))
+      : undefined;
     const dedicatedReferral = Boolean(journey?.singleCaseRehearsal && existing.category === "repair_referral");
     const referral = existing.singleCaseReferral;
     if (dedicatedReferral && input.action !== "reject") {
@@ -407,6 +420,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
         receiptReceived,
         category: existing.category,
         enforceV5Referral: v5,
+        injuryMediationSigned,
       });
       if (!verdict.allowed) {
         blockedAuditRef.value = {
@@ -522,6 +536,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
         receiptReceived,
         category: existing.category,
         enforceV5Referral: v5,
+        injuryMediationSigned,
       });
       if (!verdict.allowed) {
         blockedAuditRef.value = {
@@ -583,7 +598,10 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
         body: finalBody,
       });
 
-      recordProposalReplyInTx(input.roomId, finalBody, synced.id, existing.expiresOnMessageId);
+      recordProposalReplyInTx(input.roomId, finalBody, synced.id, existing.expiresOnMessageId, {
+        id: existing.id,
+        category: existing.category,
+      });
       const executed: string[] = [];
       const skipped: string[] = [];
       runBundledActions(existing, input.operatorId, executed, skipped);
@@ -654,6 +672,7 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       receiptReceived,
       category: existing.category,
       enforceV5Referral: v5,
+      injuryMediationSigned,
     });
     if (!verdict.allowed) {
       blockedAuditRef.value = {
@@ -703,7 +722,10 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
       body: finalBody,
     });
 
-    recordProposalReplyInTx(input.roomId, finalBody, sent.id, existing.expiresOnMessageId);
+    recordProposalReplyInTx(input.roomId, finalBody, sent.id, existing.expiresOnMessageId, {
+      id: existing.id,
+      category: existing.category,
+    });
     const executed: string[] = [];
     const skipped: string[] = [];
     runBundledActions(existing, input.operatorId, executed, skipped);

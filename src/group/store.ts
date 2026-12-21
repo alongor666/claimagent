@@ -1696,7 +1696,7 @@ function validateQuestionEvidence(input: SettleQuestionResolutionInput, db: Data
       break;
     }
     case "takeover_assist":
-      valid = handoffEventAt != null && category === "takeover_assist" && replyMessageId == null && handoffMessageId == null;
+      valid = handoffEventAt != null && (category === "takeover_assist" || category === "subrogation") && replyMessageId == null && handoffMessageId == null;
       break;
     case "repair_inquiry": {
       const { closed, humanTakeover } = getQuestionRoomRepairState(roomId, db);
