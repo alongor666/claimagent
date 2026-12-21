@@ -959,6 +959,12 @@ describe("端点级错误处理与日志脱敏", () => {
       });
       expect(bridgeRes.status).toBe(200);
 
+      // identify 直接响应 401 时桥接 Promise 经 finish 结算且不挂起
+      const bridgeNoCookie = await fetch(`${origin}/demos/chat/api/bridge-probe`, {
+        headers: { authorization: `Bearer ${v3Token}` },
+      });
+      expect(bridgeNoCookie.status).toBe(401);
+
       // 令牌桥接路径 1：identify 异步 catch 中抛错经 asyncHandler + 桥接 err 回调达全局 500
       authStatus = 500;
       const bridgeIdentifyErr = await fetch(`${origin}/demos/chat/api/bridge-probe`, {

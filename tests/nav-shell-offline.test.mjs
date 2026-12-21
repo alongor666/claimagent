@@ -472,14 +472,19 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
 
   it("识别 opaqueredirect 为登录失效，区分健康字段异常与 V5 403 会话不可用", async () => {
     const dom1 = createFakeDom({ desktop: true });
+    let headCalls = 0;
     const shell1 = initNavShell({
       win: dom1.win,
       doc: dom1.doc,
       storage: dom1.storage,
-      fetchImpl: async () => ({ type: "opaqueredirect", status: 0, ok: false, headers: new Headers() }),
+      fetchImpl: async (_url, init) => {
+        if (init?.method === "HEAD") headCalls += 1;
+        return { type: "opaqueredirect", status: 0, ok: false, headers: new Headers() };
+      },
       locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
     });
     await shell1.ready;
+    expect(headCalls).toBe(0);
     expect(dom1.els.authAlert.hidden).toBe(false);
     expect(dom1.els.portalLink.hidden).toBe(true);
     expect(dom1.els.singleV3.getAttribute("href")).toBeNull();

@@ -621,26 +621,33 @@ export function mountV3Access(
     const draftKey = config && messageDraftKey(config.session, req.headers.cookie, res.locals.v3.actor, roomId, role);
     res.json({ roomId, role, token, expiresAt, displayName, packId, draftKey });
   });
-  router.use(asyncHandler((req, res, next) => {
+  router.use(asyncHandler(async (req, res, next) => {
     const session = authenticateToken(bearer(req));
     if (!session || !isV3Room(session.roomId)) return next();
-    identify(req, res, (err?: unknown) => {
-      if (err !== undefined) {
-        next(err);
-        return;
-      }
-      let authorized = false;
-      try {
-        authorized = memberships(res).some(m => m.room_id === session.roomId && m.role === session.role);
-      } catch (innerErr) {
-        next(innerErr);
-        return;
-      }
-      if (!authorized) {
-        res.status(403).json({ error: "当前账号无权使用该案件角色" });
-        return;
-      }
-      next();
+    const identified = await new Promise<boolean>((resolve, reject) => {
+      let settled = false;
+      const done = (ok: boolean, err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        res.off("finish", onClosed);
+        res.off("close", onClosed);
+        if (err !== undefined) reject(err);
+        else resolve(ok);
+      };
+      const onClosed = () => done(false);
+      res.once("finish", onClosed);
+      res.once("close", onClosed);
+      identify(req, res, (err?: unknown) => {
+        if (err !== undefined) done(false, err);
+        else done(true);
+      });
     });
+    if (!identified) return;
+    const authorized = memberships(res).some(m => m.room_id === session.roomId && m.role === session.role);
+    if (!authorized) {
+      res.status(403).json({ error: "当前账号无权使用该案件角色" });
+      return;
+    }
+    next();
   }));
 }

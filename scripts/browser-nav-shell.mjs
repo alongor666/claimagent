@@ -128,8 +128,44 @@ async function startMockServer(webRoot, getMode) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<h1>plan</h1>");
       return;
     }
-    if (urlPath === "/demos/chat-v4-single/" || urlPath === "/demos/chat-v4-single/index.html") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<h1>V4 Single Entry Ready</h1>");
+    if (urlPath === "/demos/chat-v4-single/api/health") {
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, service: "claimagent" }));
+      return;
+    }
+    if (urlPath === "/demos/chat-v4-single/api/auth/me") {
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        success: true,
+        data: { username: "demo-owner", tokenType: "session" },
+      }));
+      return;
+    }
+    if (urlPath === "/demos/chat-v4-single/api/v3/rooms" || urlPath === "/demos/chat-v4-single/api/v3/quality") {
+      res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "forbidden" }));
+      return;
+    }
+    if (urlPath.startsWith("/demos/chat-v4-single/core/")) {
+      const rel = urlPath.slice("/demos/chat-v4-single/core/".length);
+      const filePath = resolve(webRoot, "core", rel);
+      const coreRoot = resolve(webRoot, "core");
+      if (!filePath.startsWith(coreRoot + "/") || !existsSync(filePath)) {
+        res.writeHead(404).end("not found");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": MIME[extname(filePath)] || "application/octet-stream" });
+      res.end(readFileSync(filePath));
+      return;
+    }
+    if (urlPath === "/demos/chat-v4-single/" || urlPath.startsWith("/demos/chat-v4-single/")) {
+      let rel = urlPath.slice("/demos/chat-v4-single/".length);
+      if (!rel || rel.endsWith("/")) rel += "index.html";
+      const filePath = resolve(webRoot, "chat", rel);
+      const chatRoot = resolve(webRoot, "chat");
+      if (!filePath.startsWith(chatRoot + "/") || !existsSync(filePath)) {
+        res.writeHead(404).end("not found");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": MIME[extname(filePath)] || "application/octet-stream" });
+      res.end(readFileSync(filePath));
       return;
     }
 
@@ -301,10 +337,11 @@ try {
   assert.equal(await onlinePage.locator("[data-portal]").isHidden(), true);
   assert.equal(await onlinePage.locator("[data-plan-link]").getAttribute("href"), "../plan/");
 
-  // 实测点击 8791 主卡片实际落点 /demos/chat-v4-single/ 并确认页面渲染成功
+  // 实测点击 8791 主卡片实际落点 /demos/chat-v4-single/ 并确认仓内真实单案入口页渲染成功
   await onlinePage.locator("[data-single-path]").first().click();
   await onlinePage.waitForURL(url => new URL(url).pathname === "/demos/chat-v4-single/");
-  assert.ok((await onlinePage.locator("h1").textContent())?.includes("V4 Single Entry Ready"));
+  assert.ok((await onlinePage.title()).includes("理赔演练中心"), `8791 入口 title 不符: ${await onlinePage.title()}`);
+  assert.ok((await onlinePage.locator("h1").first().textContent())?.includes("理赔演练中心"));
   await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
   await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
 
