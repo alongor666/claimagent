@@ -84,6 +84,34 @@ const mkScriptRes = (authRec: AuthoritativeScriptVersionRecord, scriptOv: Partia
 };
 
 describe("ADR 0020 交集、fail-closed、运行时强校验与防提权（P1-01 / P1-04 / P1-08）", () => {
+  it.each(Object.values(CASES))("两组织四案逐案分派及撤权，核对 $caseId 顾问各渠道审计", assigned => {
+    const actorKey = "adjuster-" + assigned.caseId;
+    const identity = mkIdentity({ actorKey, platformOrgIds: [assigned.orgId] });
+    const grant = mkGrant({
+      actorKey, orgIds: [assigned.orgId], assignedCaseIds: [assigned.caseId],
+      allowedStagesByCase: { [assigned.caseId]: ["intake"] },
+    });
+    for (const target of Object.values(CASES)) {
+      for (const channel of ["read", "attachment", "subscribe", "write"] as const) {
+        const action = channel === "write" ? "case.service_action" : "case.read";
+        const request = mkCaseReq(target, { channel, action });
+        const reasonCode = target.orgId !== assigned.orgId ? "ORG_SCOPE_MISMATCH"
+          : target.caseId !== assigned.caseId ? "CASE_NOT_ASSIGNED" : "ALLOW";
+        const allowed = reasonCode === "ALLOW";
+        const label = assigned.caseId + " -> " + target.caseId + " " + channel;
+        expect(evaluateAccessDecision(request, mkCtx({ identity, grant })), label).toMatchObject({
+          allowed, reasonCode, audit: { actorKey, action, allowed, reasonCode },
+        });
+        if (!allowed) continue;
+        const revoked = mkCtx({ identity, grant: { ...grant, revokedAt: NOW } });
+        const denial = channel === "write" ? "GRANT_REVOKED_WRITE_IMMEDIATE" : "GRANT_REVOKED_NEW_REQUEST";
+        expect(evaluateAccessDecision(request, revoked), label).toMatchObject({
+          allowed: false, reasonCode: denial, audit: { actorKey, action, allowed: false, reasonCode: denial },
+        });
+      }
+    }
+  });
+
   it("计算 platformScope ∩ claimGrantScope 并拒绝跨组织、跨批次、跨环境与公共归属缺失/冲突", () => {
     const byGrant = evaluateAccessDecision(
       mkCaseReq(CASES.s1),

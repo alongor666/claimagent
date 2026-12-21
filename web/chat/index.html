@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="core/design-tokens.css">
   <link rel="stylesheet" href="core/ultimate-rail.css">
   <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="simulator.css">
+  <script type="module" src="simulator.js"></script>
   <script type="module" src="core/ultimate-rail.js"></script>
   <script src="home.js" defer></script>
 </head>
@@ -57,9 +59,38 @@
       <a class="hero-primary" href="v4-show.html">▶ 开始 V4 正式路演与三端实操</a>
       <a class="hero-secondary" href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">30 秒导览</a>
       <a class="hero-secondary" href="v4-live-stage.html">三端同案镜像</a>
+      <button type="button" id="open-simulator" aria-haspopup="dialog">二期模拟接入 · 受阻演练</button>
       <a class="hero-secondary" href="v5-show.html" data-v5-link hidden>V5 观察与复盘</a>
     </div>
   </section>
+
+  <dialog id="simulator" aria-labelledby="sim-heading">
+    <header>
+      <div><small>合成案 SIM-02　/　仅本页模拟</small><h2 id="sim-heading">二期接入演练</h2></div>
+      <form method="dialog"><button aria-label="关闭演练">关闭</button></form>
+    </header>
+    <div class="sim-body">
+      <p>真实系统未连接。各场景独立练习，不对外发送。切换场景保留进度，刷新后清空。</p>
+      <div class="sim-switch" role="group" aria-label="切换演练场景"></div>
+      <div class="sim-layout">
+        <section aria-labelledby="sim-step">
+          <div aria-live="polite" aria-atomic="true">
+            <h3 id="sim-step" tabindex="-1">正在准备模拟数据…</h3>
+            <p id="sim-detail"></p>
+            <p id="sim-block" hidden></p>
+            <p id="sim-next"></p>
+          </div>
+          <div class="sim-actions"></div>
+        </section>
+        <aside>
+          <div class="sim-row"><strong>模拟回执</strong><button type="button" id="sim-reset">重置本场</button></div>
+          <dl></dl>
+          <strong>操作记录 · 最新在前</strong>
+          <ol></ol>
+        </aside>
+      </div>
+    </div>
+  </dialog>
 
   <section class="single-case-strip" aria-label="V4 单案 26 步实操入口">
     <div class="single-case-copy">

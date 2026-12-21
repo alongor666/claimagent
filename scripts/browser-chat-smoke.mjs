@@ -4,39 +4,114 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import { chromium } from "playwright";
 
-// 独立隔离服务与内存库，使用双浏览器上下文模拟「客户手机（个人微信）」与「理赔岗桌面（企业微信）」真实实时互通。
-const probe = createServer().listen(0, "127.0.0.1");
-await once(probe, "listening");
-const { port } = probe.address();
-probe.close();
-await once(probe, "close");
+// 独立临时端口和内存库，按需复用与部署相同的聊天挂载前缀。
+async function startService(basePath) {
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address();
+  probe.close();
+  await once(probe, "close");
 
-const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
-  env: {
-    ...process.env,
-    PORT: String(port),
-    BASE_PATH: "",
-    CHAT_BASE_PATH: "/demos/chat",
-    DB_PATH: ":memory:",
-    BUSINESS_TIMEZONE: "Asia/Shanghai",
-    DEEPSEEK_API_KEY: "",
-  },
-  stdio: ["ignore", "pipe", "inherit"],
-  timeout: 60_000,
-});
+  const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
+    env: {
+      ...process.env,
+      PORT: String(port),
+      BASE_PATH: basePath,
+      CHAT_BASE_PATH: "/demos/chat",
+      DB_PATH: ":memory:",
+      CLAIM_ENV: "demo",
+      BUSINESS_TIMEZONE: "Asia/Shanghai",
+      DEEPSEEK_API_KEY: "",
+    },
+    stdio: ["ignore", "pipe", "inherit"],
+    timeout: 60_000,
+  });
 
+  try {
+    const [line] = await Promise.race([
+      once(server.stdout, "data"),
+      once(server, "exit").then(([code]) => {
+        throw new Error(`服务提前退出（${code}）`);
+      }),
+    ]);
+    const origin = `http://127.0.0.1:${port}`;
+    assert.ok(line.toString().includes(origin), "服务启动地址异常");
+    return { server, origin };
+  } catch (error) {
+    server.kill();
+    throw error;
+  }
+}
+
+async function verifySimulation(page, origin, root) {
+  await page.goto(origin + root);
+  await page.locator("#open-simulator").click();
+  const panel = page.locator("#simulator");
+  const tabs = panel.locator(".sim-switch button");
+  for (let i = 0; i < 4; i++) {
+    await tabs.nth(i).click();
+    await panel.locator('[data-kind="risk"]').first().click();
+    assert.ok(await panel.locator("#sim-block").isVisible());
+    assert.ok((await panel.locator("#sim-next").innerText()).trim());
+    const reason = await panel.locator("#sim-block").innerText();
+    await tabs.nth((i + 1) % 4).click();
+    await tabs.nth(i).click();
+    await panel.locator("#sim-block").waitFor({ state: "visible" });
+    assert.equal(await panel.locator("#sim-block").innerText(), reason);
+    const advance = panel.locator('[data-kind="primary"]');
+    for (let count = 0; count < 20 && await advance.count(); count++) await advance.first().click();
+    assert.equal(await tabs.nth(i).getAttribute("data-status"), "已完成");
+    assert.ok(await panel.locator("li").count() > 1);
+    await panel.locator("#sim-reset").click();
+    await panel.getByText("尚无操作", { exact: true }).waitFor();
+  }
+  await verifyRevokedNotice(page, panel);
+  await page.keyboard.press("Escape");
+  assert.ok(await panel.isHidden());
+  console.log(root + " 二期四个合成场景：阻断、切换保持、恢复、完成、重置和撤权重开通过");
+}
+
+async function verifyRevokedNotice(page, panel) {
+  const opener = page.locator("#open-simulator");
+  const preview = panel.getByText("「已收到您的合成报案，理赔管家会在群内跟进。」", { exact: true });
+  const send = panel.getByRole("button", { name: "确认并模拟发送", exact: true });
+  const act = id => panel.locator('[data-action="' + id + '"]').click();
+
+  await panel.getByRole("button", { name: /报案与企微/ }).click();
+  for (const id of ["web", "policy", "report", "contact", "group", "draft", "send"]) await act(id);
+  await preview.waitFor({ state: "visible" });
+  assert.ok(await send.isVisible());
+  await act("revoked");
+
+  async function assertRevoked() {
+    const block = panel.locator("#sim-block");
+    await block.waitFor({ state: "visible" });
+    assert.match(await block.innerText(), /草稿已清除，未发送/);
+    assert.match(await panel.locator("#sim-next").innerText(), /重新核验群成员/);
+    assert.equal(await preview.count(), 0);
+    assert.equal(await send.count(), 0);
+  }
+  await assertRevoked();
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  await opener.click();
+  await assertRevoked();
+
+  await act("recover");
+  await panel.getByText("核对入群事件", { exact: true }).waitFor({ state: "visible" });
+  assert.equal(await preview.count(), 0);
+  assert.equal(await send.count(), 0);
+  await act("draft");
+  await act("send");
+  await preview.waitFor({ state: "visible" });
+  await send.click();
+  await panel.getByText("M-02 · 已发送，送达未知", { exact: true }).waitFor({ state: "visible" });
+}
+
+const { server, origin } = await startService("");
+const chatOrigin = origin + "/demos/chat/classic.html";
 let browser;
 try {
-  const [line] = await Promise.race([
-    once(server.stdout, "data"),
-    once(server, "exit").then(([code]) => {
-      throw new Error(`服务提前退出（${code}）`);
-    }),
-  ]);
-  const origin = `http://127.0.0.1:${port}`;
-  const chatOrigin = `${origin}/demos/chat/classic.html`;
-  assert.ok(line.toString().includes(origin), "服务启动地址异常");
-
   browser = await chromium.launch({
     headless: true,
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
@@ -49,6 +124,15 @@ try {
   const stagePage = await stageCtx.newPage();
   const stageErrors = [];
   stagePage.on("pageerror", (e) => stageErrors.push(e.message));
+  await verifySimulation(stagePage, origin, "/chat/");
+  const deployed = await startService("/demos/claimagent");
+  try {
+    for (const root of ["/demos/chat/", "/demos/claimagent/chat/"]) {
+      await verifySimulation(stagePage, deployed.origin, root);
+    }
+  } finally {
+    deployed.server.kill();
+  }
   await stagePage.goto(chatOrigin);
   await stagePage.locator('[data-launch-scenario="C-DAY-001"]').click();
   await stagePage.waitForURL(/view=stage/);
