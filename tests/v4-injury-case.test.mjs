@@ -274,73 +274,76 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
 
     let appStore;
     try {
-      vi.resetModules();
-      vi.stubEnv("DB_PATH", dbPath);
-      vi.stubEnv("CLAIM_ENV", "demo");
-      vi.stubEnv("CLAIM_V3_PACK_REOPEN_ENABLED", "1");
-      appStore = await import("../src/store.ts");
-      const groupStore = await import("../src/group/store.ts");
-      appStore.initStore();
-      groupStore.initGroupStore();
-      const { createGroupRouter } = await import("../src/group/router.ts");
-      const { reopenV3PackRoom } = await import("../src/group/v3-access.ts");
+      try {
+        vi.resetModules();
+        vi.stubEnv("DB_PATH", dbPath);
+        vi.stubEnv("CLAIM_ENV", "demo");
+        vi.stubEnv("CLAIM_V3_PACK_REOPEN_ENABLED", "1");
+        appStore = await import("../src/store.ts");
+        const groupStore = await import("../src/group/store.ts");
+        appStore.initStore();
+        groupStore.initGroupStore();
+        const { createGroupRouter } = await import("../src/group/router.ts");
+        const { reopenV3PackRoom } = await import("../src/group/v3-access.ts");
 
-      // 1. 非单案模式严禁配置 packId="11"
-      writeFileSync(
-        seatsPath,
-        JSON.stringify({
-          batch: "multi-reject-11",
-          session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
-          seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
-        }),
-      );
-      vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
-      expect(() => createGroupRouter(hub)).toThrow("演练席位配置无效");
+        // 1. 非单案模式严禁配置 packId="11"
+        writeFileSync(
+          seatsPath,
+          JSON.stringify({
+            batch: "multi-reject-11",
+            session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+            seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
+          }),
+        );
+        vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
+        expect(() => createGroupRouter(hub)).toThrow("演练席位配置无效");
 
-      // 2. 合法 11 组单案配置可启动，且 ADR 0040 按组重开返回 403
-      writeFileSync(
-        seatsPath,
-        JSON.stringify({
-          batch: "injury-batch-01",
-          singleCaseRehearsal: true,
-          stopAfterIntakeConfirmation: false,
-          session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
-          seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
-        }),
-      );
-      expect(() => createGroupRouter(hub)).not.toThrow();
-      expect(() =>
-        reopenV3PackRoom({
-          packId: "11",
-          requestId: randomUUID(),
-          actor: "mgr",
-          configPath: seatsPath,
-        }),
-      ).toThrow("单案实操模式请使用独立单案复位流程");
+        // 2. 合法 11 组单案配置可启动，且 ADR 0040 按组重开返回 403
+        writeFileSync(
+          seatsPath,
+          JSON.stringify({
+            batch: "injury-batch-01",
+            singleCaseRehearsal: true,
+            stopAfterIntakeConfirmation: false,
+            session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+            seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
+          }),
+        );
+        expect(() => createGroupRouter(hub)).not.toThrow();
+        expect(() =>
+          reopenV3PackRoom({
+            packId: "11",
+            requestId: randomUUID(),
+            actor: "mgr",
+            configPath: seatsPath,
+          }),
+        ).toThrow("单案实操模式请使用独立单案复位流程");
 
-      // 3. 参数化 pack_id<>?：同批次已有 02 组记录时切换为 11 组必须拒绝
-      writeFileSync(
-        seatsPath,
-        JSON.stringify({
-          batch: "mixed-batch-check",
-          session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
-          seats: [{ packId: "02", customer: "c02", adjuster: "a02" }],
-        }),
-      );
-      expect(() => createGroupRouter(hub)).not.toThrow();
-      writeFileSync(
-        seatsPath,
-        JSON.stringify({
-          batch: "mixed-batch-check",
-          singleCaseRehearsal: true,
-          stopAfterIntakeConfirmation: false,
-          session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
-          seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
-        }),
-      );
-      expect(() => createGroupRouter(hub)).toThrow("单案实操须使用独立合成场次");
+        // 3. 参数化 pack_id<>?：同批次已有 02 组记录时切换为 11 组必须拒绝
+        writeFileSync(
+          seatsPath,
+          JSON.stringify({
+            batch: "mixed-batch-check",
+            session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+            seats: [{ packId: "02", customer: "c02", adjuster: "a02" }],
+          }),
+        );
+        expect(() => createGroupRouter(hub)).not.toThrow();
+        writeFileSync(
+          seatsPath,
+          JSON.stringify({
+            batch: "mixed-batch-check",
+            singleCaseRehearsal: true,
+            stopAfterIntakeConfirmation: false,
+            session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+            seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
+          }),
+        );
+        expect(() => createGroupRouter(hub)).toThrow("单案实操须使用独立合成场次");
+      } finally {
+        await closeTestResources({ getDb: () => appStore?.getDb() });
+      }
     } finally {
-      await closeTestResources({ getDb: () => appStore?.getDb() });
       vi.unstubAllEnvs();
     }
   });
@@ -388,7 +391,8 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
     let server;
     let nowSpy;
     try {
-      vi.resetModules();
+      try {
+        vi.resetModules();
       vi.stubEnv("DB_PATH", dbPath);
       vi.stubEnv("HOST", "127.0.0.1");
       vi.stubEnv("CLAIM_ENV", "demo");
@@ -845,9 +849,11 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       expect(mirrorView).toMatchObject({ packId: "11", caseId: created.caseId, stageLabel: "回访已提交" });
       const recapView = await call("v3/quality?view=recap&pack=11", "manager");
       expect(recapView.packs).toEqual(["11"]);
+      } finally {
+        nowSpy?.mockRestore();
+        await closeTestResources({ server, getDb: () => appStore?.getDb() });
+      }
     } finally {
-      nowSpy?.mockRestore();
-      await closeTestResources({ server, getDb: () => appStore?.getDb() });
       vi.unstubAllEnvs();
     }
   }, 20_000);
@@ -874,11 +880,12 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
     let appStore;
     let server;
     try {
-      vi.resetModules();
-      vi.stubEnv("DB_PATH", dbPath);
-      vi.stubEnv("HOST", "127.0.0.1");
-      vi.stubEnv("CLAIM_ENV", "demo");
-      vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
+      try {
+        vi.resetModules();
+        vi.stubEnv("DB_PATH", dbPath);
+        vi.stubEnv("HOST", "127.0.0.1");
+        vi.stubEnv("CLAIM_ENV", "demo");
+        vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
 
       appStore = await import("../src/store.ts");
       const groupStore = await import("../src/group/store.ts");
@@ -965,8 +972,10 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       expect(afterReply.actions.some((a) => a.id === "dispatchOnsiteAndInjury")).toBe(true);
       const dispatched = await perform(staff, "dispatchOnsiteAndInjury");
       expect(dispatched.singleCase.injuryCase.dispatch.dispatchId).toMatch(/^DISP-SYN-/);
+      } finally {
+        await closeTestResources({ server, getDb: () => appStore?.getDb() });
+      }
     } finally {
-      await closeTestResources({ server, getDb: () => appStore?.getDb() });
       vi.unstubAllEnvs();
     }
   });

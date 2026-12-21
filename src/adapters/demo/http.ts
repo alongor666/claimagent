@@ -182,11 +182,15 @@ export function mountDemoHttp(
 
   const cleanups: Array<() => void> = [() => realtime.close()];
   const runDemoCleanups = () => {
+    const errors: unknown[] = [];
     for (const fn of cleanups.splice(0)) {
       try { fn(); } catch (err) {
         console.error("[demo] 清理回调失败:", err instanceof Error ? err.message : String(err));
+        errors.push(err);
       }
     }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, "演练资源清理失败");
   };
   const unregisterShutdown = registerShutdownCleanup(runDemoCleanups);
   server.on("close", () => { unregisterShutdown(); runDemoCleanups(); });

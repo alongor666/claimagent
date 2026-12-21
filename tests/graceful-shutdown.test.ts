@@ -4,7 +4,7 @@ import { once } from "node:events";
 import fs from "node:fs";
 import { rm } from "node:fs/promises";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import net, { type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -79,6 +79,46 @@ const waitExitWithTimeout = async (proc: ChildProcess, timeoutMs = 8000): Promis
     if (timer) clearTimeout(timer);
   }
 };
+const withTimeout = async <T>(promise: Promise<T>, timeoutMs = 5000, label = "等待条件"): Promise<T> => {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label}超时 (${timeoutMs}ms)`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+const waitForMarker = (proc: ChildProcess, marker: string, timeoutMs = 10_000) =>
+  new Promise<string>((resolve, reject) => {
+    let out = "";
+    let err = "";
+    const cleanup = () => {
+      clearTimeout(timer);
+      proc.stdout?.off("data", onData);
+      proc.stderr?.off("data", onErr);
+      proc.off("exit", onExit);
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`等待子进程标记 ${marker} 超时\nstdout: ${out}\nstderr: ${err}`));
+    }, timeoutMs);
+    const onData = (chunk: Buffer) => {
+      out += chunk.toString("utf8");
+      if (out.includes(marker)) { cleanup(); resolve(out); }
+    };
+    const onErr = (chunk: Buffer) => { err += chunk.toString("utf8"); };
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+      cleanup();
+      reject(new Error(`子进程提前退出 code=${code} signal=${signal}\nstdout: ${out}\nstderr: ${err}`));
+    };
+    proc.stdout?.on("data", onData);
+    proc.stderr?.on("data", onErr);
+    proc.on("exit", onExit);
+  });
 const stopChild = async (proc: ChildProcess | undefined) => {
   if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
   proc.kill("SIGKILL");
@@ -117,10 +157,16 @@ afterEach(async () => {
 
 describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
   it("resolveSqliteBusyTimeoutMs 默认 2000 且仅接受 500..4000 整数覆盖", () => {
-    expect(resolveSqliteBusyTimeoutMs()).toBe(DEFAULT_SQLITE_BUSY_TIMEOUT_MS);
-    for (const [raw, want] of [["500", 500], ["1500", 1500], ["4000", 4000], ["499", 2000], ["4001", 2000], ["1200.5", 2000], ["abc", 2000], ["", 2000]] as const) {
-      process.env.CLAIM_SQLITE_BUSY_TIMEOUT_MS = raw;
-      expect(resolveSqliteBusyTimeoutMs()).toBe(want);
+    const prev = process.env.CLAIM_SQLITE_BUSY_TIMEOUT_MS;
+    try {
+      expect(resolveSqliteBusyTimeoutMs()).toBe(DEFAULT_SQLITE_BUSY_TIMEOUT_MS);
+      for (const [raw, want] of [["500", 500], ["1500", 1500], ["4000", 4000], ["499", 2000], ["4001", 2000], ["1200.5", 2000], ["abc", 2000], ["", 2000]] as const) {
+        process.env.CLAIM_SQLITE_BUSY_TIMEOUT_MS = raw;
+        expect(resolveSqliteBusyTimeoutMs()).toBe(want);
+      }
+    } finally {
+      if (prev === undefined) delete process.env.CLAIM_SQLITE_BUSY_TIMEOUT_MS;
+      else process.env.CLAIM_SQLITE_BUSY_TIMEOUT_MS = prev;
     }
   });
 
@@ -226,12 +272,12 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
       });
       req.on("error", () => {});
       req.end(body);
-      await upstreamStarted;
+      await withTimeout(upstreamStarted, 5000, "等待上游请求开始");
 
       // 客户端在收到上游确认前断开连接，并触发停机信号
       req.destroy();
       process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
-      await once(server, "close");
+      await withTimeout(once(server, "close"), 5000, "等待服务关闭");
       await new Promise((r) => setTimeout(r, 80));
       expect(events).toEqual([]);
 
@@ -271,66 +317,77 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
     }
   }, 15_000);
 
-  it("P1 迟到确认 A: deadlineMs < confirmAt < safetyTimeoutMs 时 DB 未提前关闭且直接落库 exitCode=0", async () => {
-    const dir = mkTmp("claim-plan-late-a-");
+  it.skipIf(process.platform === "win32")("真实子进程: 迟到确认超过 deadlineMs 但在 taskTimeoutMs 内仍直写落库并 exitCode=0", async () => {
+    const dir = mkTmp("claim-plan-late-ok-");
     const dbPath = path.join(dir, "plan.db");
-    const receiptSpoolPath = `${dbPath}.receipts.ndjson`;
     const fieldIds = Object.fromEntries(planFields.map((f, i) => [f.key, `fSyn${i}`]));
     const example = Object.fromEntries(planFields.filter((f) => f.required).map((f) => [f.key, "【合成】方案内容"]));
-    const config = {
+    const planConfig = {
       tableUrl: "https://doc.weixin.qq.com/smartsheet/example",
       webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=example",
       fieldIds,
       nameOptions: ["示例管家", "自拟名字"],
-      session: { socketPath: makeSocketPath(dir, "plan-a"), path: "/session", cookie: "sid" },
+      session: { socketPath: makeSocketPath(dir, "plan-late-ok"), path: "/session", cookie: "sid" },
     };
+    const script = [
+      'import http from "node:http";',
+      'import { DatabaseSync } from "node:sqlite";',
+      'import express from "express";',
+      'import { createPlanRouter } from "./src/plan.ts";',
+      'import { attachGracefulShutdown } from "./src/shutdown.ts";',
+      'const cfg = JSON.parse(process.env.TEST_CFG);',
+      'let db = new DatabaseSync(cfg.dbPath);',
+      'let closed = false;',
+      'const app = express();',
+      'app.use("/demos/example/plan", createPlanRouter({',
+      '  db,',
+      '  config: cfg.planConfig,',
+      '  identity: async () => "syn-plan-user",',
+      '  send: async () => {',
+      '    console.log("UPSTREAM_STARTED");',
+      '    await new Promise((r) => setTimeout(r, cfg.confirmDelayMs));',
+      '    console.log(`UPSTREAM_CONFIRM dbClosed=${closed}`);',
+      '    return Response.json({ errcode: 0, add_records: [{ record_id: cfg.recordId }] });',
+      '  },',
+      '}));',
+      'const server = http.createServer(app);',
+      'attachGracefulShutdown({',
+      '  server,',
+      '  closeDbs: () => { closed = true; console.log("CLOSE_DB"); db?.close(); db = undefined; },',
+      '  deadlineMs: cfg.deadlineMs,',
+      '  taskTimeoutMs: cfg.taskTimeoutMs,',
+      '  disconnectIpc: false,',
+      '  exitOnSafetyTimeout: true,',
+      '});',
+      'server.listen(0, "127.0.0.1", () => console.log(`READY:${server.address().port}`));',
+    ].join("\n");
 
-    const prevExit = process.exitCode;
-    let planDb: DatabaseSync | undefined;
+    let proc: ChildProcess | undefined;
     let verifyDb: DatabaseSync | undefined;
-    let server: http.Server | undefined;
-    let detach: (() => void) | undefined;
-    let releaseUpstream!: (response: Response) => void;
-    let markStarted!: () => void;
-    const upstreamStarted = new Promise<void>((resolve) => { markStarted = resolve; });
-    const send = vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => {
-      releaseUpstream = resolve;
-      markStarted();
-    }));
-
     try {
-      process.exitCode = undefined;
-      planDb = new DatabaseSync(dbPath);
-      const app = express();
-      app.use("/demos/example/plan", createPlanRouter({
-        db: planDb,
-        config,
-        identity: async () => "syn-plan-user",
-        send,
-        receiptSpoolPath,
-      }));
-      server = http.createServer(app);
-      server.listen(0, "127.0.0.1");
-      await once(server, "listening");
-      const port = (server.address() as AddressInfo).port;
-
-      const events: string[] = [];
-      const prev = new Set(process.listeners("SIGTERM"));
-      detach = attachGracefulShutdown({
-        server,
-        closeDbs: () => {
-          events.push("closeDb");
-          planDb?.close();
-          planDb = undefined;
-        },
-        deadlineMs: 80,
-        safetyTimeoutMs: 400,
-        disconnectIpc: false,
-        exitOnSafetyTimeout: false,
+      proc = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
+        env: baseChildEnv({
+          TEST_CFG: JSON.stringify({
+            dbPath,
+            planConfig,
+            confirmDelayMs: 300,
+            deadlineMs: 80,
+            taskTimeoutMs: 1500,
+            recordId: "rec-late-ok",
+          }),
+        }),
+        stdio: "pipe",
       });
+      let out = "";
+      proc.stdout?.on("data", (chunk: Buffer) => { out += chunk.toString("utf8"); });
+      const readyOut = await waitForMarker(proc, "READY:", 10_000);
+      const portMatch = /READY:(\d+)/.exec(readyOut);
+      expect(portMatch).not.toBeNull();
+      const port = Number(portMatch![1]);
 
       const requestId = randomUUID();
       const body = JSON.stringify({ ...example, requestId });
+      const started = waitForMarker(proc, "UPSTREAM_STARTED", 5000);
       const req = http.request({
         host: "127.0.0.1",
         port,
@@ -340,39 +397,178 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
       });
       req.on("error", () => {});
       req.end(body);
-      await upstreamStarted;
+      await started;
 
       req.destroy();
-      const tSig = Date.now();
-      process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
-      await once(server, "close");
-
-      // 超过 deadlineMs (80ms) 但未到 safetyTimeoutMs (400ms)，DB 仍应打开
-      await new Promise((r) => setTimeout(r, Math.max(0, 120 - (Date.now() - tSig))));
-      expect(events).toEqual([]);
-
-      await new Promise((r) => setTimeout(r, Math.max(0, 180 - (Date.now() - tSig))));
-      releaseUpstream(Response.json({ errcode: 0, add_records: [{ record_id: "rec-mid-1" }] }));
-      await expect.poll(() => events, { timeout: 2000 }).toEqual(["closeDb"]);
-      expect(process.exitCode).toBe(0);
-      expect(fs.existsSync(receiptSpoolPath)).toBe(false);
+      const t0 = Date.now();
+      proc.kill("SIGTERM");
+      const [code, signal] = await waitExitWithTimeout(proc, 8000);
+      const elapsed = Date.now() - t0;
+      console.info(`[graceful-shutdown] late-ok exitCode=${code} signal=${signal} elapsedMs=${elapsed}`);
+      expect(code).toBe(0);
+      expect(signal).toBeNull();
+      expect(out).toContain("UPSTREAM_CONFIRM dbClosed=false");
+      expect(out.indexOf("UPSTREAM_CONFIRM dbClosed=false")).toBeLessThan(out.indexOf("CLOSE_DB"));
+      expect(elapsed).toBeGreaterThanOrEqual(200);
+      expect(elapsed).toBeLessThan(2500);
+      expect(fs.existsSync(`${dbPath}.receipts.ndjson`)).toBe(false);
 
       verifyDb = new DatabaseSync(dbPath);
       const row = verifyDb.prepare("SELECT record_id FROM plan_submissions WHERE id = ?").get(requestId.toLowerCase()) as { record_id: string | null } | undefined;
-      expect(row?.record_id).toBe("rec-mid-1");
+      expect(row?.record_id).toBe("rec-late-ok");
+    } finally {
+      await stopChild(proc);
+      try { verifyDb?.close(); } catch {}
+    }
+  }, 20_000);
+
+  it.skipIf(process.platform === "win32")("真实子进程: 在途任务超 taskTimeoutMs 时强制收尾退出且 exitCode=1", async () => {
+    const dir = mkTmp("claim-plan-task-timeout-");
+    const dbPath = path.join(dir, "plan.db");
+    const fieldIds = Object.fromEntries(planFields.map((f, i) => [f.key, `fSyn${i}`]));
+    const example = Object.fromEntries(planFields.filter((f) => f.required).map((f) => [f.key, "【合成】方案内容"]));
+    const planConfig = {
+      tableUrl: "https://doc.weixin.qq.com/smartsheet/example",
+      webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=example",
+      fieldIds,
+      nameOptions: ["示例管家", "自拟名字"],
+      session: { socketPath: makeSocketPath(dir, "plan-timeout"), path: "/session", cookie: "sid" },
+    };
+    const script = [
+      'import http from "node:http";',
+      'import { DatabaseSync } from "node:sqlite";',
+      'import express from "express";',
+      'import { createPlanRouter } from "./src/plan.ts";',
+      'import { attachGracefulShutdown } from "./src/shutdown.ts";',
+      'const cfg = JSON.parse(process.env.TEST_CFG);',
+      'let db = new DatabaseSync(cfg.dbPath);',
+      'const app = express();',
+      'app.use("/demos/example/plan", createPlanRouter({',
+      '  db,',
+      '  config: cfg.planConfig,',
+      '  identity: async () => "syn-plan-user",',
+      '  send: () => { console.log("UPSTREAM_STARTED"); return new Promise(() => {}); },',
+      '}));',
+      'const server = http.createServer(app);',
+      'attachGracefulShutdown({',
+      '  server,',
+      '  closeDbs: () => { db?.close(); db = undefined; },',
+      '  deadlineMs: cfg.deadlineMs,',
+      '  taskTimeoutMs: cfg.taskTimeoutMs,',
+      '  disconnectIpc: false,',
+      '  exitOnSafetyTimeout: true,',
+      '});',
+      'server.listen(0, "127.0.0.1", () => console.log(`READY:${server.address().port}`));',
+    ].join("\n");
+
+    let proc: ChildProcess | undefined;
+    let verifyDb: DatabaseSync | undefined;
+    try {
+      proc = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
+        env: baseChildEnv({
+          TEST_CFG: JSON.stringify({
+            dbPath,
+            planConfig,
+            deadlineMs: 60,
+            taskTimeoutMs: 200,
+          }),
+        }),
+        stdio: "pipe",
+      });
+      const readyOut = await waitForMarker(proc, "READY:", 10_000);
+      const portMatch = /READY:(\d+)/.exec(readyOut);
+      expect(portMatch).not.toBeNull();
+      const port = Number(portMatch![1]);
+
+      const requestId = randomUUID();
+      const body = JSON.stringify({ ...example, requestId });
+      const started = waitForMarker(proc, "UPSTREAM_STARTED", 5000);
+      const req = http.request({
+        host: "127.0.0.1",
+        port,
+        path: "/demos/example/plan/api/submit",
+        method: "POST",
+        headers: { cookie: "sid=syn", "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+      });
+      req.on("error", () => {});
+      req.end(body);
+      await started;
+
+      req.destroy();
+      const t0 = Date.now();
+      proc.kill("SIGTERM");
+      const [code, signal] = await waitExitWithTimeout(proc, 8000);
+      const elapsed = Date.now() - t0;
+      console.info(`[graceful-shutdown] task-timeout exitCode=${code} signal=${signal} elapsedMs=${elapsed}`);
+      expect(code).toBe(1);
+      expect(signal).toBeNull();
+      expect(elapsed).toBeGreaterThanOrEqual(150);
+      expect(elapsed).toBeLessThan(2500);
+
+      verifyDb = new DatabaseSync(dbPath);
+      const row = verifyDb.prepare("SELECT record_id FROM plan_submissions WHERE id = ?").get(requestId.toLowerCase()) as { record_id: string | null } | undefined;
+      expect(row?.record_id).toBeNull();
+    } finally {
+      await stopChild(proc);
+      try { verifyDb?.close(); } catch {}
+    }
+  }, 20_000);
+
+  it("r3-P2-1: safetyTimeoutMs 小于 deadlineMs 时不提前关库且超时置 exitCode=1", async () => {
+    const prevExit = process.exitCode;
+    let markReqStarted!: () => void;
+    const reqStarted = new Promise<void>((resolve) => { markReqStarted = resolve; });
+    let heldRes: http.ServerResponse | undefined;
+    const server = http.createServer((_req, res) => {
+      heldRes = res;
+      markReqStarted();
+    });
+    let client: net.Socket | undefined;
+    let detach: (() => void) | undefined;
+    const origCloseAll = server.closeAllConnections?.bind(server);
+    try {
+      process.exitCode = undefined;
+      server.closeAllConnections = () => {};
+      server.listen(0, "127.0.0.1");
+      await withTimeout(once(server, "listening"), 5000, "等待服务监听");
+      const port = (server.address() as AddressInfo).port;
+      client = net.createConnection({ host: "127.0.0.1", port });
+      await withTimeout(once(client, "connect"), 5000, "等待测试连接建立");
+      client.write("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+      await withTimeout(reqStarted, 5000, "等待活跃请求到达");
+
+      const events: string[] = [];
+      const prev = new Set(process.listeners("SIGTERM"));
+      detach = attachGracefulShutdown({
+        server,
+        closeDbs: () => { events.push("closeDb"); },
+        deadlineMs: 120,
+        safetyTimeoutMs: 70,
+        disconnectIpc: false,
+        exitOnSafetyTimeout: false,
+      });
+      const tSig = Date.now();
+      process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
+      await new Promise((r) => setTimeout(r, Math.max(0, 72 - (Date.now() - tSig))));
+      expect(events).toEqual([]);
+      await new Promise((r) => setTimeout(r, Math.max(0, 140 - (Date.now() - tSig))));
+      expect(events).toEqual([]);
+      await expect.poll(() => events, { timeout: 2000 }).toEqual(["closeDb"]);
+      expect(Date.now() - tSig).toBeGreaterThanOrEqual(180);
+      expect(process.exitCode).toBe(1);
     } finally {
       detach?.();
+      heldRes?.destroy();
+      if (origCloseAll) server.closeAllConnections = origCloseAll;
+      client?.destroy();
       await closeServer(server);
-      try { verifyDb?.close(); } catch {}
-      try { planDb?.close(); } catch {}
       process.exitCode = prevExit;
     }
   }, 15_000);
 
-  it("P1 迟到确认 B: 超 safetyTimeoutMs 关库后置 exitCode=1，迟到回执落盘 spool 并于重启重放清除", async () => {
-    const dir = mkTmp("claim-plan-late-b-");
+  it("P1-3: record.run 抛错时记错误日志返回 202 且停机 exitCode=1；缺少回执编号时亦记错误日志", async () => {
+    const dir = mkTmp("claim-plan-record-fail-");
     const dbPath = path.join(dir, "plan.db");
-    const receiptSpoolPath = `${dbPath}.receipts.ndjson`;
     const fieldIds = Object.fromEntries(planFields.map((f, i) => [f.key, `fSyn${i}`]));
     const example = Object.fromEntries(planFields.filter((f) => f.required).map((f) => [f.key, "【合成】方案内容"]));
     const config = {
@@ -380,23 +576,14 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
       webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=example",
       fieldIds,
       nameOptions: ["示例管家", "自拟名字"],
-      session: { socketPath: makeSocketPath(dir, "plan-b"), path: "/session", cookie: "sid" },
+      session: { socketPath: makeSocketPath(dir, "plan-err"), path: "/session", cookie: "sid" },
     };
-
     const prevExit = process.exitCode;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     let planDb: DatabaseSync | undefined;
-    let verifyDb: DatabaseSync | undefined;
     let server: http.Server | undefined;
-    let verifyServer: http.Server | undefined;
     let detach: (() => void) | undefined;
-    let releaseUpstream!: (response: Response) => void;
-    let markStarted!: () => void;
-    const upstreamStarted = new Promise<void>((resolve) => { markStarted = resolve; });
-    const send = vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => {
-      releaseUpstream = resolve;
-      markStarted();
-    }));
-
+    let callCount = 0;
     try {
       process.exitCode = undefined;
       planDb = new DatabaseSync(dbPath);
@@ -405,84 +592,66 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
         db: planDb,
         config,
         identity: async () => "syn-plan-user",
-        send,
-        receiptSpoolPath,
+        send: async () => {
+          callCount += 1;
+          if (callCount === 1) {
+            return Response.json({ errcode: 0, add_records: [{ record_id: "rec-trigger-fail" }] });
+          }
+          return Response.json({ errcode: 0, add_records: [] });
+        },
       }));
+      planDb.exec(`
+        CREATE TRIGGER block_record_update
+        BEFORE UPDATE OF record_id ON plan_submissions
+        BEGIN
+          SELECT RAISE(ABORT, 'syn_record_write_fail');
+        END;
+      `);
       server = http.createServer(app);
       server.listen(0, "127.0.0.1");
-      await once(server, "listening");
+      await withTimeout(once(server, "listening"), 5000, "等待服务监听");
       const port = (server.address() as AddressInfo).port;
-
-      const events: string[] = [];
       const prev = new Set(process.listeners("SIGTERM"));
       detach = attachGracefulShutdown({
         server,
         closeDbs: () => {
-          events.push("closeDb");
           planDb?.close();
           planDb = undefined;
         },
-        deadlineMs: 40,
-        safetyTimeoutMs: 120,
+        deadlineMs: 500,
         disconnectIpc: false,
         exitOnSafetyTimeout: false,
       });
 
-      const requestId = randomUUID();
-      const body = JSON.stringify({ ...example, requestId });
-      const req = http.request({
-        host: "127.0.0.1",
-        port,
-        path: "/demos/example/plan/api/submit",
-        method: "POST",
-        headers: { cookie: "sid=syn", "content-type": "application/json", "content-length": Buffer.byteLength(body) },
-      });
-      req.on("error", () => {});
-      req.end(body);
-      await upstreamStarted;
-
-      req.destroy();
-      const tSig = Date.now();
-      process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
-      await expect.poll(() => events, { timeout: 2000 }).toEqual(["closeDb"]);
-      expect(process.exitCode).toBe(1);
-
-      await new Promise((r) => setTimeout(r, Math.max(0, 200 - (Date.now() - tSig))));
-      releaseUpstream(Response.json({ errcode: 0, add_records: [{ record_id: "rec-late-spool-1" }] }));
-      await expect.poll(() => fs.existsSync(receiptSpoolPath), { timeout: 2000 }).toBe(true);
-      expect(fs.readFileSync(receiptSpoolPath, "utf8")).toContain("rec-late-spool-1");
-
-      resetDrainForTest();
-      verifyDb = new DatabaseSync(dbPath);
-      const verifyApp = express();
-      verifyApp.use("/demos/example/plan", createPlanRouter({
-        db: verifyDb,
-        config,
-        identity: async () => "syn-plan-user",
-        send,
-        receiptSpoolPath,
-      }));
-      expect(fs.existsSync(receiptSpoolPath)).toBe(false);
-      const row = verifyDb.prepare("SELECT record_id FROM plan_submissions WHERE id = ?").get(requestId.toLowerCase()) as { record_id: string | null } | undefined;
-      expect(row?.record_id).toBe("rec-late-spool-1");
-
-      verifyServer = http.createServer(verifyApp);
-      verifyServer.listen(0, "127.0.0.1");
-      await once(verifyServer, "listening");
-      const retry = await fetch(`http://127.0.0.1:${(verifyServer.address() as AddressInfo).port}/demos/example/plan/api/submit`, {
+      const res1 = await fetch(`http://127.0.0.1:${port}/demos/example/plan/api/submit`, {
         method: "POST",
         headers: { cookie: "sid=syn", "content-type": "application/json" },
-        body,
+        body: JSON.stringify({ ...example, requestId: randomUUID() }),
       });
-      expect(retry.status).toBe(200);
-      expect(await retry.json()).toEqual({ status: "written", receipt: requestId.toLowerCase() });
-      expect(send).toHaveBeenCalledTimes(1);
+      expect(res1.status).toBe(202);
+      expect(await res1.json()).toMatchObject({ status: "pending" });
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining("[claim-plan] 持久化已确认回执失败:"),
+        expect.anything(),
+      );
+
+      const res2 = await fetch(`http://127.0.0.1:${port}/demos/example/plan/api/submit`, {
+        method: "POST",
+        headers: { cookie: "sid=syn", "content-type": "application/json" },
+        body: JSON.stringify({ ...example, requestId: randomUUID() }),
+      });
+      expect(res2.status).toBe(202);
+      expect(await res2.json()).toMatchObject({ status: "pending" });
+      expect(errorSpy).toHaveBeenCalledWith("[claim-plan] 上游返回成功但缺少有效回执编号，保留占位防重");
+
+      process.listeners("SIGTERM").find((fn) => !prev.has(fn))!("SIGTERM");
+      await withTimeout(once(server, "close"), 5000, "等待服务关闭");
+      expect(process.exitCode).toBe(1);
     } finally {
       detach?.();
-      await closeServer(verifyServer);
       await closeServer(server);
-      try { verifyDb?.close(); } catch {}
       try { planDb?.close(); } catch {}
+      errorSpy.mockRestore();
       process.exitCode = prevExit;
     }
   }, 15_000);
@@ -523,7 +692,7 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
         headers: { cookie: "sid=syn", "content-type": "application/json" },
         body: JSON.stringify({ ...example, requestId: randomUUID() }),
       });
-      await authStarted;
+      await withTimeout(authStarted, 5000, "等待鉴权开始");
       beginDrain();
       releaseAuth("syn-plan-user");
       const res = await pending;
@@ -544,13 +713,21 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
     const sock = makeSocketPath(dir, "a");
     const cfg = path.join(dir, "v3.json");
     const scfg = path.join(dir, "sc.json");
-    const prevDb = process.env.DB_PATH, prevEnv = process.env.CLAIM_ENV;
+    const savedEnv = {
+      DB_PATH: process.env.DB_PATH,
+      CLAIM_ENV: process.env.CLAIM_ENV,
+      CLAIM_SQLITE_BUSY_TIMEOUT_MS: process.env.CLAIM_SQLITE_BUSY_TIMEOUT_MS,
+      CLAIM_V3_CONFIG: process.env.CLAIM_V3_CONFIG,
+      CLAIM_V3_SCRIPT_CONFIG: process.env.CLAIM_V3_SCRIPT_CONFIG,
+      CLAIM_V3_EXPERIENCE_BATCH: process.env.CLAIM_V3_EXPERIENCE_BATCH,
+    };
     let authSrv: http.Server | undefined;
     let srv: http.Server | undefined;
     let lockDb: DatabaseSync | undefined;
     let storeMod: typeof import("../src/store") | undefined;
 
     try {
+      try {
       authSrv = http.createServer((_req, res) => {
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify({ success: true, data: { tokenType: "session", mustChangePassword: false, username: "syn-adj" } }));
@@ -623,15 +800,19 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
       lockDb.exec("ROLLBACK;");
       expect((await fetch(`${origin}/api/journeys/${roomId}`, { headers })).status).toBe(200);
       expect(Number((storeMod.getDb().prepare("SELECT COUNT(*) AS c FROM group_v3_seen").get() as { c: number }).c)).toBe(1);
+      } finally {
+        try { lockDb?.exec("ROLLBACK;"); } catch {}
+        try { lockDb?.close(); } catch {}
+        await closeServer(srv);
+        await closeServer(authSrv);
+        storeMod?.closeStore();
+        storeMod?.closeStore();
+      }
     } finally {
-      try { lockDb?.exec("ROLLBACK;"); } catch {}
-      try { lockDb?.close(); } catch {}
-      await closeServer(srv);
-      await closeServer(authSrv);
-      storeMod?.closeStore();
-      storeMod?.closeStore();
-      if (prevDb === undefined) delete process.env.DB_PATH; else process.env.DB_PATH = prevDb;
-      if (prevEnv === undefined) delete process.env.CLAIM_ENV; else process.env.CLAIM_ENV = prevEnv;
+      for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
     }
   }, 15_000);
 

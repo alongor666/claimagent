@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync } from "node:fs";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./group/v3-access-identity";
 import { asyncHandler } from "./http-hardening";
 import { isDraining, resolveSqliteBusyTimeoutMs, trackInflightTask } from "./shutdown";
@@ -23,7 +23,6 @@ type Options = {
   identity: (cookie: string | undefined) => Promise<string | null>;
   send?: typeof fetch;
   webRoot?: string;
-  receiptSpoolPath?: string;
 };
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -48,7 +47,7 @@ function loadConfig(filename: string): PlanConfig {
   return config;
 }
 
-export function createPlanRouter({ db, config, identity, send = fetch, webRoot = path.resolve("web/plan"), receiptSpoolPath }: Options) {
+export function createPlanRouter({ db, config, identity, send = fetch, webRoot = path.resolve("web/plan") }: Options) {
   db.exec(`
     PRAGMA busy_timeout = ${resolveSqliteBusyTimeoutMs()};
     CREATE TABLE IF NOT EXISTS plan_submissions (
@@ -61,53 +60,10 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
   const select = db.prepare("SELECT user_hash, fingerprint, record_id FROM plan_submissions WHERE id = ?");
   const claim = db.prepare("INSERT INTO plan_submissions (id, user_hash, fingerprint, attempted_at) VALUES (?, ?, ?, ?)");
   const record = db.prepare("UPDATE plan_submissions SET record_id = ? WHERE id = ?");
-  const replayRecord = db.prepare("UPDATE plan_submissions SET record_id = ? WHERE id = ? AND record_id IS NULL");
   const release = db.prepare("DELETE FROM plan_submissions WHERE id = ? AND record_id IS NULL");
   const prune = db.prepare("DELETE FROM plan_attempts WHERE timestamp <= ?");
   const attempts = db.prepare("SELECT count(*) AS count FROM plan_attempts WHERE user_hash = ?");
   const attempt = db.prepare("INSERT INTO plan_attempts VALUES (?, ?)");
-  const replayReceiptSpool = () => {
-    if (!receiptSpoolPath || !existsSync(receiptSpoolPath)) return;
-    let raw: string;
-    try {
-      raw = readFileSync(receiptSpoolPath, "utf8");
-    } catch {
-      return;
-    }
-    const remaining: string[] = [];
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let entry: { id?: unknown; recordId?: unknown };
-      try {
-        entry = JSON.parse(trimmed) as { id?: unknown; recordId?: unknown };
-      } catch {
-        remaining.push(trimmed);
-        continue;
-      }
-      if (typeof entry.id !== "string" || !entry.id.trim() || typeof entry.recordId !== "string" || !entry.recordId.trim()) {
-        remaining.push(trimmed);
-        continue;
-      }
-      try {
-        replayRecord.run(entry.recordId, entry.id);
-      } catch {
-        remaining.push(trimmed);
-      }
-    }
-    try {
-      if (remaining.length === 0) {
-        unlinkSync(receiptSpoolPath);
-      } else {
-        const tmpPath = `${receiptSpoolPath}.tmp`;
-        writeFileSync(tmpPath, remaining.join("\n") + "\n", { mode: 0o600 });
-        renameSync(tmpPath, receiptSpoolPath);
-      }
-    } catch {
-      console.error("[claim-plan] 回执重放文件更新失败");
-    }
-  };
-  replayReceiptSpool();
   const router = express.Router();
 
   router.use(asyncHandler(async (req, res, next) => {
@@ -210,16 +166,13 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
     };
 
     if (existing) {
-      if (!existing.record_id) {
-        replayReceiptSpool();
-        try { existing = select.get(id) as Submission | undefined; } catch { /* 保留原待核对状态 */ }
-      }
-      if (existing?.record_id) confirmed();
+      if (existing.record_id) confirmed();
       else uncertain();
       return;
     }
 
     const task = trackInflightTask((async (): Promise<"written" | "rejected" | "pending"> => {
+      let result: { errcode?: unknown; add_records?: Array<{ record_id?: unknown }> } | null = null;
       try {
         const upstream = await send(config.webhookUrl, {
           method: "POST",
@@ -228,32 +181,38 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
           signal: AbortSignal.timeout(10_000),
           redirect: "error",
         });
-        const result = upstream.ok ? await upstream.json() : null;
-        if (rejectedWriteCodes.has(result?.errcode)) {
+        result = upstream.ok ? await upstream.json() : null;
+        if (typeof result?.errcode === "number" && rejectedWriteCodes.has(result.errcode)) {
           release.run(id);
           return "rejected";
         }
-        const recordId = result?.add_records?.length === 1 ? result.add_records[0]?.record_id : undefined;
-        if (result?.errcode === 0 && typeof recordId === "string" && recordId.trim()) {
-          try {
-            record.run(recordId, id);
-          } catch (err) {
-            if (receiptSpoolPath) {
-              appendFileSync(receiptSpoolPath, JSON.stringify({ id, recordId }) + "\n", { mode: 0o600 });
-              console.error("[claim-plan] 数据库已关闭或繁忙，已落盘回执等待重放");
-            } else {
-              throw err;
-            }
-          }
-          return "written";
-        }
       } catch {
-        // 连接中断或确认落盘失败时，只保留待核对状态，避免再次新增。
+        // 连接中断或读取上游响应失败时，只保留待核对状态，避免再次新增。
+        return "pending";
+      }
+      const recordId = result?.add_records?.length === 1 ? result.add_records[0]?.record_id : undefined;
+      if (result?.errcode === 0 && typeof recordId === "string" && recordId.trim()) {
+        try {
+          record.run(recordId, id);
+        } catch (err) {
+          console.error("[claim-plan] 持久化已确认回执失败:", err instanceof Error ? err.message : String(err));
+          if (!res.headersSent && !res.destroyed && !res.writableEnded) uncertain();
+          throw err;
+        }
+        return "written";
+      }
+      if (result?.errcode === 0) {
+        console.error("[claim-plan] 上游返回成功但缺少有效回执编号，保留占位防重");
       }
       return "pending";
     })());
 
-    const outcome = await task;
+    let outcome: "written" | "rejected" | "pending";
+    try {
+      outcome = await task;
+    } catch {
+      return;
+    }
     if (outcome === "written") confirmed();
     else if (outcome === "rejected") {
       if (canWrite()) {
@@ -273,8 +232,7 @@ export function initPlanRouter(openDatabase: (filename: string) => DatabaseSync)
     const databasePath = process.env.CLAIM_PLAN_DB ?? path.resolve("data/claim-plan.db");
     if (databasePath !== ":memory:") closeSync(openSync(databasePath, "a", 0o600));
     const db = openDatabase(databasePath);
-    const receiptSpoolPath = databasePath !== ":memory:" ? `${databasePath}.receipts.ndjson` : undefined;
-    return createPlanRouter({ db, config, identity: (cookies) => resolveIdentity(config.session, cookies), receiptSpoolPath });
+    return createPlanRouter({ db, config, identity: (cookies) => resolveIdentity(config.session, cookies) });
   } catch {
     console.error("[claim-plan] 方案收集配置或回执数据库不可用");
     return null;
