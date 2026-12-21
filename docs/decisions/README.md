@@ -47,6 +47,7 @@
 | [0038](0038-knowledge-topic-table-maintenance.md) | 知识主题表的维护与自动答复边界 | proposed |
 | [0039](0039-knowledge-search-route.md) | 受控知识检索接口的授权边界与返回字段 | proposed |
 | [0040](0040-v3-pack-archive-reopen.md) | 常驻十组批次按组归档旧案并同组新开一轮 | accepted |
+| [0041](0041-v4-dual-party-injury-single-case-scenario.md) | V4 双方事故涉人伤独立单案场景与多剧本单案引擎泛化 | accepted |
 
 ## 规则
 
