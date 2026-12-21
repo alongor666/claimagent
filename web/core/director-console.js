@@ -1,4 +1,4 @@
-// ⌘K 导演控制台（ADR 0036）：零写库规则实验舱 + 0–30h 模拟时钟与不可隐藏水印 + 双服预探测 + 投影暗场切换。
+// ⌘K 导演控制台（ADR 0036）：零写库规则实验舱 + 0–30h 模拟时钟与不可隐藏水印 + 三服预探测 + 投影暗场切换。
 
 /** 纯确定性规则对照（与 src/rules/engine.ts 阈值严格一致，零写库）。 */
 export function evaluateDryRunRule({ amount = 4999, approved = true, photoAuthentic = true, samePerson = false, hours = 0 } = {}) {
@@ -366,9 +366,9 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   }
   refreshDryRun();
 
-  // 3. 场次与录屏衔接（双服按需 GET 预探测 + 暗场切换 + WorkBuddy 命令）
+  // 3. 场次与录屏衔接（三服按需 GET 预探测 + 暗场切换 + WorkBuddy 命令）
   const probeCard = make("section", "director-card");
-  probeCard.append(make("h3", "", "双服场次预探测（仅按需 GET）"));
+  probeCard.append(make("h3", "", "三服场次预探测（仅按需 GET）"));
   const probeBtn = make("button", "director-btn", "探测可用场次");
   probeBtn.type = "button";
   const probeList = make("ul", "director-probe-list");
