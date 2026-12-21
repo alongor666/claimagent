@@ -140,7 +140,7 @@ export function createGroupRouter(
     (isUpload ? parseMedia : parseJson)(req, res, next);
   });
   router.use(noStore);
-  mountV3Access(router, readBearer);
+  mountV3Access(router, readBearer, roomId => realtime.notifyRoom(roomId));
 
   router.get("/api/journeys", (_req, res) => {
     res.json({

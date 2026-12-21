@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
 import { createProdAssembly } from "./adapters/prod/assembly";
@@ -36,9 +38,16 @@ async function launch() {
   const router = express.Router();
   router.use(express.json({ limit: "1mb" }));
 
+  const planBase = `${BASE}/plan`;
+  const plan = initPlanRouter((filename) => new DatabaseSync(filename));
+  const planEnabled = plan !== null;
+  const portalEnabled = () => existsSync(path.join(process.cwd(), "web", "portal", "index.html"));
+
   // 合成能力仅由演练分支加载。正式分支完成脱敏网关检查后才挂载既有公共能力并监听。
   const demoHttp = claimEnv === "demo" ? await import("./adapters/demo/http") : undefined;
-  const runtime = demoHttp ? demoHttp.mountDemoHttp(app, server, router, BASE, CHAT_BASE) : createProdAssembly();
+  const runtime = demoHttp
+    ? demoHttp.mountDemoHttp(app, server, router, BASE, CHAT_BASE, { planEnabled, portalEnabled })
+    : createProdAssembly();
 
   router.get("/api/health", (_req, res) => {
     const ok = runtime.modelGateway.isReady();
@@ -47,12 +56,12 @@ async function launch() {
       service: "claimagent",
       env: runtime.env,
       base: BASE || "/",
+      planEnabled,
+      portalEnabled: portalEnabled(),
       now: new Date(runtime.clock.wallNow()).toISOString(),
     });
   });
 
-  const planBase = `${BASE}/plan`;
-  const plan = initPlanRouter((filename) => new DatabaseSync(filename));
   app.get(planBase, (req, res, next) => {
     if (!req.path.endsWith("/")) res.redirect(302, `${planBase}/`);
     else next();

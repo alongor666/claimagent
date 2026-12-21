@@ -272,7 +272,10 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         safetyConfirmedDraft = false;
       }
       rows = sortByNbaPriority(rooms);
-      if (active && !rows.some(r => r.roomId === active.roomId && r.role === active.role)) leave();
+      const replacedPack = active && !rows.some(r => r.roomId === active.roomId && r.role === active.role)
+        ? { packId: active.packId, role: active.role }
+        : null;
+      if (replacedPack) leave();
       const isStaff = rows.some(r => r.role === "adjuster");
       byId("filters").hidden = rows.length < 2;
       byId("quality").hidden = !isStaff;
@@ -297,6 +300,10 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
           if (room) await choose(room);
           else status.textContent = "当前账号无此案件，请核对邀请。";
         } else if (rows.length === 1) await choose(rows[0]);
+      } else if (replacedPack) {
+        const nextRoom = rows.find(r => r.packId === replacedPack.packId && r.role === replacedPack.role)
+          ?? (rows.length === 1 ? rows[0] : undefined);
+        if (nextRoom) await choose(nextRoom);
       }
     } catch (error) {
       const authRejected = error.status === 401 || error.status === 403 || error instanceof SyntaxError;
