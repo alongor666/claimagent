@@ -265,10 +265,11 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     return refreshing;
   }
   function showSeat() {
+    if (!viewer || document.hidden) return;
     const roles = new Set(rows.map(row => row.role));
     const role = singleCase?.role ?? active?.role ?? (roles.size === 1 ? roles.values().next().value : rows.length ? "participant" : undefined);
     const scope = singleCase ? "独立单案 · 02 组" : active?.packId ? `${active.packId} 组` : "当前演练批次";
-    viewer?.update({ role, scope, status: role ? "ready" : "unassigned" });
+    viewer.update({ role, scope, status: role ? "ready" : "unassigned" });
   }
   async function readDesk() {
     try {
@@ -327,7 +328,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       }
       if (!transientBusy && (error.status || error instanceof SyntaxError)) clear();
       const seatStatus = error.status === 403 ? "unassigned" : authRejected ? "unauthenticated" : "unavailable";
-      viewer?.update({ status: seatStatus });
+      if (!document.hidden) viewer?.update({ status: seatStatus });
       status.dataset.offline = "1";
       delete status.dataset.emptyState;
       status.replaceChildren();
