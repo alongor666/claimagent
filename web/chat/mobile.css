@@ -418,6 +418,8 @@ p { line-height: var(--ca-body-leading); }
 .mention-palette__item.is-active { background: var(--ca-accent-adjuster-soft, #EBF4FF); }
 .mention-palette__item small { color: var(--muted); font-weight: var(--ca-regular); font-size: var(--ca-meta); }
 .composer-input { resize: none; min-height: 44px; }
+.composer > .composer-input { padding-block: 9px; line-height: 1.5; }
+.composer > .composer-input:placeholder-shown { overflow-y: hidden; }
 .send { padding-inline: 16px; min-height: 44px; }
 dialog {
   width: min(calc(100% - 16px), 424px);

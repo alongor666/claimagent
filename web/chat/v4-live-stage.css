@@ -605,6 +605,11 @@ body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-
 
 .claim-manager-page .claim-frame-actions button { min-height: 2.75rem; }
 
+.claim-manager-page .claim-frame-base > .seat-identity {
+  margin-inline: .7rem;
+  max-width: calc(100% - 1.4rem);
+}
+
 .claim-manager-toolbar {
   display: flex;
   flex-wrap: wrap;

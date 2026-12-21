@@ -420,11 +420,21 @@ try {
   assert.equal(await onlinePage.locator("[data-portal]").isHidden(), true);
   assert.equal(await onlinePage.locator("[data-plan-link]").getAttribute("href"), "../plan/");
   await assertNoOverflow(onlinePage, "online-1440x900");
+  const desktopMasks = await onlinePage.evaluate(() => [
+    getComputedStyle(document.querySelector(".nav-health-chips")).maskImage,
+    getComputedStyle(document.querySelector(".filter-nav")).maskImage,
+  ]);
+  assert.deepEqual(desktopMasks, ["none", "none"], "桌面端不应给横向芯片与筛选条叠加渐隐遮罩");
   await onlinePage.setViewportSize({ width: 390, height: 844 });
   await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
   await ensureDirOpen(onlinePage);
   const onlineMobileReport = await assertNoOverflow(onlinePage, "online-390x844");
   assert.equal(onlineMobileReport.envHidden, true, "在线移动端顶栏应隐藏 #env-pill");
+  const mobileMasks = await onlinePage.evaluate(() => [
+    getComputedStyle(document.querySelector(".nav-health-chips")).maskImage,
+    getComputedStyle(document.querySelector(".filter-nav")).maskImage,
+  ]);
+  assert.ok(mobileMasks.every(m => m.includes("linear-gradient")), `窄屏滚动条应显示右缘渐变提示: ${JSON.stringify(mobileMasks)}`);
   await onlinePage.setViewportSize({ width: 1440, height: 900 });
   await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position !== "fixed");
 

@@ -78,6 +78,11 @@ a[href]:focus-visible, summary:focus-visible {
   color: var(--ca-ink, #1D1D1F);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
+@media (min-width: 961px) {
+  body.has-ultimate-rail .hub-topbar .hub-segmented a[data-claimagent-path="status/lifecycle.html"] {
+    display: none;
+  }
+}
 
 .hub-status-pill {
   display: inline-flex;
