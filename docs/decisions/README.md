@@ -48,6 +48,7 @@
 | [0039](0039-knowledge-search-route.md) | 受控知识检索接口的授权边界与返回字段 | proposed |
 | [0040](0040-v3-pack-archive-reopen.md) | 常驻十组批次按组归档旧案并同组新开一轮 | accepted |
 | [0041](0041-viewer-identity-in-rehearsal.md) | 复用平台会话显示姓名与演练席位 | accepted |
+| [0042](0042-v4-dual-party-injury-single-case-scenario.md) | V4 双方事故涉人伤独立单案场景与多剧本单案引擎泛化 | accepted |
 
 ## 规则
 
