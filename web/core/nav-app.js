@@ -29,8 +29,27 @@ function isEditableTarget(target) {
   return Boolean(editable && editable.getAttribute("contenteditable") !== "false");
 }
 
+function formatSidebarTag(route, access, isOffline) {
+  if (isOffline && route.onlineOnly) return "需联网";
+  switch (access.state) {
+    case "offline": return "离线";
+    case "session_expired": return "需重登";
+    case "unavailable_session": return "不可用";
+    case "disabled": return "未启用";
+    case "checking": return "检测中";
+    default: return "不可用";
+  }
+}
+
 function buildHealthChips(st) {
-  if (st.offline) return [chip("主服务 8790 · 离线预览", "is-warn"), chip("单案 8791 · 需联网", "is-warn"), chip("V5 观察 · 需联网", "is-warn")];
+  if (st.offline) {
+    return [
+      chip("主服务 8790 · 离线预览", "is-warn"),
+      chip("单案 8791 · 需联网", "is-warn"),
+      chip("人伤 8792 · 需联网", "is-warn"),
+      chip("V5 观察 · 需联网", "is-warn"),
+    ];
+  }
   const hm = HEALTH_META[st.healthKind];
   const items = [hm
     ? chip(`主服务 8790 · ${hm[0]}${st.healthKind === "gateway_unavailable" ? ` (${st.healthStatus || 502})` : ""}`, hm[1])
@@ -41,9 +60,14 @@ function buildHealthChips(st) {
     : st.singleReady === true ? chip("单案 8791 · 在线", "is-ok")
     : st.singleKind === "session_expired" ? chip("单案 8791 · 登录已失效", "is-danger")
     : chip("单案 8791 · 离线/未挂载"));
+  items.push(st.injuryKind === "idle" ? chip("人伤 8792 · 探测中", "is-info")
+    : st.injuryReady === true ? chip("人伤 8792 · 在线", "is-ok")
+    : st.injuryKind === "session_expired" ? chip("人伤 8792 · 登录已失效", "is-danger")
+    : chip("人伤 8792 · 离线/未挂载"));
   const sk = st.scopeProbe.kind;
+  const packSuffix = Array.isArray(st.scopeProbe.packs) ? ` (${st.scopeProbe.packs.length})` : "";
   items.push(sk === "idle" ? chip("V5 观察 · 探测中", "is-info")
-    : sk === "ok" ? chip(`V5 观察 · 已授权 (${st.scopeProbe.packs.length})`, "is-ok")
+    : sk === "ok" ? chip(`V5 观察 · 已授权${packSuffix}`, "is-ok")
     : sk === "forbidden" ? chip("V5 观察 · 当前会话不可用", "is-warn")
     : sk === "session_expired" ? chip("V5 观察 · 登录已失效", "is-danger")
     : chip("V5 观察 · 受控未开启"));
@@ -126,9 +150,11 @@ export function initNavShell({
     drawerOpen: false, darkTheme: safeGet(resolvedStorage, THEME_KEY) === "dark",
     healthKind: isOffline ? "offline" : "idle", healthStatus: null,
     singleKind: isOffline ? "offline" : "idle", singleReady: isOffline ? false : null,
+    injuryKind: isOffline ? "offline" : "idle", injuryReady: isOffline ? false : null,
+    mirrorEnabled: isOffline ? false : null,
     portalEnabled: isOffline ? false : null, planEnabled: isOffline ? false : null,
     portalHeadKind: isOffline ? "not_found" : "idle", planHeadKind: isOffline ? "not_found" : "idle",
-    portalSessionExpired: false, planSessionExpired: false, scopeProbe: { kind: "idle", packs: [] },
+    portalSessionExpired: false, planSessionExpired: false, scopeProbe: { kind: "idle", packs: null, observer: false },
   };
 
   const mediaQuery = typeof win?.matchMedia === "function" ? win.matchMedia(DESKTOP_MQ) : null;
@@ -137,6 +163,7 @@ export function initNavShell({
   const routeAnchors = [...doc.querySelectorAll("[data-route-id]")];
   const portalAnchors = [...doc.querySelectorAll("[data-portal]")];
   const singleBadge = doc.querySelector("[data-nav-single-status]");
+  const injuryBadge = doc.querySelector("[data-nav-injury-status]");
 
   const isInteractiveLink = link => Boolean(link && !link.hasAttribute("aria-disabled") && link.getAttribute("href"));
   const buildRouteSearchText = (node, route) => {
@@ -225,19 +252,22 @@ export function initNavShell({
     const resolved = resolveRouteHref(route, context);
     const expired = (route.probeGate === "portal" && state.portalSessionExpired)
       || (route.probeGate === "plan" && state.planSessionExpired)
-      || (route.probeGate === "single8791" && state.singleKind === "session_expired");
+      || (route.probeGate === "single8791" && state.singleKind === "session_expired")
+      || (route.probeGate === "injury8792" && state.injuryKind === "session_expired");
     const access = expired
       ? { state: "session_expired", label: "登录已失效", interactive: false }
       : evaluateRouteAccess(route, {
         offline: state.offline, portalEnabled: state.portalEnabled, planEnabled: state.planEnabled,
         portalProbeKind: state.portalHeadKind, planProbeKind: state.planHeadKind,
-        singleReady: state.singleReady, healthKind: state.healthKind,
+        singleReady: state.singleReady, injuryReady: state.injuryReady, healthKind: state.healthKind,
       }, state.scopeProbe);
     return { href: resolved.href, access, interactive: Boolean(resolved.href) && !resolved.disabled && access.interactive };
   };
 
   const getDirPath = r => (state.offline && r.offlineHref ? r.offlineHref
-    : r.hrefKind === "single8791" && context.singleBaseUrl ? `${context.singleBaseUrl}${r.relativePath}` : r.relativePath);
+    : r.hrefKind === "single8791" && context.singleBaseUrl ? `${context.singleBaseUrl}${r.relativePath}`
+    : r.hrefKind === "injury8792" && context.injuryBaseUrl ? `${context.injuryBaseUrl}${r.relativePath}`
+    : r.relativePath);
 
   const clearCopied = (btn, restoreLabel) => {
     if (!btn) return;
@@ -292,15 +322,17 @@ export function initNavShell({
     setLinkHref(anchor, interactive ? href : null);
     if (interactive) ensureBadge(anchor, "", "route-state-badge");
     else if (state.offline && route.onlineOnly) ensureBadge(anchor, "需联网登录", "offline-badge");
-    else if (route.probeGate === "single8791") ensureBadge(anchor, access.state === "session_expired" ? "登录已失效" : "", "route-state-badge", TONE[access.state]);
-    else if (access.state !== "ready") ensureBadge(anchor, access.label, "route-state-badge", TONE[access.state]);
+    else if (route.probeGate === "single8791" || route.probeGate === "injury8792") {
+      ensureBadge(anchor, access.state === "session_expired" ? "登录已失效" : "", "route-state-badge", TONE[access.state]);
+    } else if (access.state !== "ready") ensureBadge(anchor, access.label, "route-state-badge", TONE[access.state]);
   };
 
   const renderHealth = () => {
     const expired = !state.offline && (state.healthKind === "session_expired" || state.singleKind === "session_expired"
-      || state.scopeProbe.kind === "session_expired" || state.portalSessionExpired || state.planSessionExpired);
+      || state.injuryKind === "session_expired" || state.scopeProbe.kind === "session_expired"
+      || state.portalSessionExpired || state.planSessionExpired);
     const items = buildHealthChips(state);
-    const sig = `${expired}|${items.map(i => `${i.text}:${i.tone}`).join(";")}|${state.offline}|${state.singleReady}|${state.singleKind}`;
+    const sig = `${expired}|${items.map(i => `${i.text}:${i.tone}`).join(";")}|${state.offline}|${state.singleReady}|${state.singleKind}|${state.injuryReady}|${state.injuryKind}`;
     if (sig === lastHealthSig) return;
     lastHealthSig = sig;
     el.healthChips?.replaceChildren(...items.map(item => {
@@ -319,6 +351,13 @@ export function initNavShell({
       else if (state.singleReady === true) { singleBadge.textContent = "8791 在线 · 推荐"; singleBadge.classList.add("is-ok"); }
       else if (state.singleKind === "session_expired") { singleBadge.textContent = "8791 登录已失效"; singleBadge.classList.add("is-danger"); }
       else singleBadge.textContent = state.singleKind === "idle" ? "8791 探测中" : "独立单案服务离线或未挂载";
+    }
+    if (injuryBadge) {
+      injuryBadge.classList.remove("ink", "is-ok", "is-warn", "is-danger");
+      if (state.offline) injuryBadge.textContent = "8792 需联网登录";
+      else if (state.injuryReady === true) { injuryBadge.textContent = "8792 在线 · 推荐"; injuryBadge.classList.add("is-ok"); }
+      else if (state.injuryKind === "session_expired") { injuryBadge.textContent = "8792 登录已失效"; injuryBadge.classList.add("is-danger"); }
+      else injuryBadge.textContent = state.injuryKind === "idle" ? "8792 探测中" : "人伤专服离线或未挂载";
     }
   };
 
@@ -346,10 +385,15 @@ export function initNavShell({
         label.textContent = route.title;
         link.appendChild(label);
         if (!interactive) {
+          const fullLabel = state.offline && route.onlineOnly ? "需联网登录" : (access.label || "不可用");
           const tag = doc.createElement("span");
           tag.className = `nav-side-tag${TONE[access.state] ? ` ${TONE[access.state]}` : ""}`;
-          tag.textContent = state.offline && route.onlineOnly ? "需联网" : (access.label || "不可用");
+          tag.textContent = formatSidebarTag(route, access, state.offline);
+          tag.setAttribute("title", fullLabel);
+          link.setAttribute("title", `${route.title}（${fullLabel}）`);
           link.appendChild(tag);
+        } else {
+          link.setAttribute("title", route.title);
         }
         sec.appendChild(link);
       }
@@ -456,15 +500,65 @@ export function initNavShell({
     ].filter(Boolean));
   }
 
+  async function runV5CapabilityProbe(epoch, { mirrorDisabled }) {
+    if (mirrorDisabled) {
+      if (!destroyed && epoch === activeEpoch) {
+        state.scopeProbe = { kind: "unavailable", packs: null, observer: false };
+        renderAll();
+      }
+      return;
+    }
+    if (context.capabilitiesUrl) {
+      const capRes = await probeClient.probeCapabilities(context.capabilitiesUrl, { epoch });
+      if (!isFresh(capRes)) return;
+      if (capRes.kind === "session_expired") {
+        state.scopeProbe = { kind: "session_expired", packs: null, observer: false };
+        renderAll();
+        return;
+      }
+      if (capRes.kind === "ok") {
+        state.scopeProbe = capRes.capabilities?.observer === true
+          ? { kind: "ok", packs: null, observer: true }
+          : { kind: "forbidden", packs: null, observer: false };
+        renderAll();
+        return;
+      }
+      if (capRes.kind === "forbidden") {
+        state.scopeProbe = { kind: "forbidden", packs: null, observer: false };
+        renderAll();
+        return;
+      }
+      if (capRes.kind !== "unsupported") {
+        state.scopeProbe = { kind: "unavailable", packs: null, observer: false };
+        renderAll();
+        return;
+      }
+    }
+    // 仅旧后端无 capabilities 且 api/health 未显式 mirrorEnabled===false 时平滑降级
+    if (!context.scopeUrl) return;
+    const scopeRes = await probeClient.probeScope(context.scopeUrl, { epoch });
+    if (!isFresh(scopeRes)) return;
+    state.scopeProbe = {
+      kind: scopeRes.kind,
+      packs: Array.isArray(scopeRes.packs) ? scopeRes.packs : [],
+      observer: false,
+    };
+    renderAll();
+  }
+
   async function runProbes() {
     if (destroyed) return;
     if (state.offline) { renderAll(); return; }
     const epoch = probeClient.nextEpoch();
     activeEpoch = epoch;
     Object.assign(state, {
-      healthKind: "idle", healthStatus: null, singleKind: "idle", singleReady: null,
+      healthKind: "idle", healthStatus: null,
+      singleKind: "idle", singleReady: null,
+      injuryKind: "idle", injuryReady: null,
+      mirrorEnabled: null,
       portalEnabled: null, planEnabled: null, portalHeadKind: "idle", planHeadKind: "idle",
-      portalSessionExpired: false, planSessionExpired: false, scopeProbe: { kind: "idle", packs: [] },
+      portalSessionExpired: false, planSessionExpired: false,
+      scopeProbe: { kind: "idle", packs: null, observer: false },
     });
     el.refreshBtn?.setAttribute("aria-busy", "true");
     renderAll();
@@ -477,13 +571,23 @@ export function initNavShell({
           const trust = res.service === "claimagent" && (res.kind === "ok" || res.kind === "app_unavailable");
           const hasPortal = trust && typeof res.portalEnabled === "boolean";
           const hasPlan = trust && typeof res.planEnabled === "boolean";
+          const hasMirror = trust && typeof res.mirrorEnabled === "boolean";
           if (hasPortal) state.portalEnabled = res.portalEnabled;
           if (hasPlan) state.planEnabled = res.planEnabled;
+          if (hasMirror) state.mirrorEnabled = res.mirrorEnabled;
+          if (res.kind === "session_expired") {
+            state.scopeProbe = { kind: "session_expired", packs: null, observer: false };
+            renderAll();
+            return undefined;
+          }
           renderAll();
-          return res.kind === "session_expired" || (hasPortal && hasPlan)
-            ? undefined
-            : runOptionalHeadProbes(epoch, { checkPortal: !hasPortal, checkPlan: !hasPlan });
-        }) : null,
+          return Promise.all([
+            hasPortal && hasPlan
+              ? null
+              : runOptionalHeadProbes(epoch, { checkPortal: !hasPortal, checkPlan: !hasPlan }),
+            runV5CapabilityProbe(epoch, { mirrorDisabled: hasMirror && res.mirrorEnabled === false }),
+          ].filter(Boolean));
+        }) : runV5CapabilityProbe(epoch, { mirrorDisabled: false }),
         context.singleHealthUrl ? probeClient.probeHealth(context.singleHealthUrl, { epoch }).then(res => {
           if (!isFresh(res)) return;
           const ok = isValidHealth(res);
@@ -491,9 +595,11 @@ export function initNavShell({
           state.singleReady = ok;
           renderAll();
         }) : null,
-        context.scopeUrl ? probeClient.probeScope(context.scopeUrl, { epoch }).then(res => {
+        context.injuryHealthUrl ? probeClient.probeHealth(context.injuryHealthUrl, { epoch }).then(res => {
           if (!isFresh(res)) return;
-          state.scopeProbe = { kind: res.kind, packs: Array.isArray(res.packs) ? res.packs : [] };
+          const ok = isValidHealth(res);
+          state.injuryKind = ok ? "ok" : (res.kind === "ok" ? "app_unavailable" : res.kind);
+          state.injuryReady = ok;
           renderAll();
         }) : null,
       ].filter(Boolean));
