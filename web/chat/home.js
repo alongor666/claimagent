@@ -6,6 +6,9 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
 } else {
   const card = document.querySelector("#simulation");
   const label = card?.querySelector("b");
+  const identityNode = document.querySelector("#seat-identity");
+  const viewer = identityNode && import("./core/seat-identity.js").then(({ createSeatIdentity }) => createSeatIdentity(identityNode));
+  let probeRevision = 0;
 
   async function checkMovie() {
     if (!card || !label) return;
@@ -86,6 +89,7 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   }
 
   async function probeRoleAndServices() {
+    const revision = ++probeRevision;
     const statusPill = document.querySelector("#hub-status");
     const banner = document.querySelector("#role-banner");
     const bannerTitle = document.querySelector("#role-banner-title");
@@ -107,6 +111,7 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       ? { ok: false, status: 0, data: null }
       : await probeJson("api/v3/rooms");
 
+    if (viewer && (document.hidden || revision !== probeRevision)) return;
     const singleOnline = singleHealth.ok && singleHealth.data?.ok === true;
     const singleBase = resolveSingleChatBase();
     for (const anchor of document.querySelectorAll("[data-single-path]")) {
@@ -176,9 +181,32 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       statusPill.classList.remove("is-ready");
     }
     statusPill.textContent = parts.join(" · ");
+    if (viewer) {
+      const rooms = roomsRes.data?.rooms;
+      const roles = new Set(Array.isArray(rooms) ? rooms.map(row => row.role) : []);
+      const role = managerRes.ok ? "manager" : scopeRes.ok ? "observer" : roomsRes.ok
+        ? roomsRes.data?.singleCase?.role ?? (roles.size === 1 ? roles.values().next().value : "participant")
+        : undefined;
+      const rejected = [roomsRes, scopeRes, managerRes];
+      const status = role ? "ready" : rejected.some(result => result.status === 403) ? "unassigned" :
+        rejected.some(result => result.status === 401) ? "unauthenticated" : "unavailable";
+      const scope = roomsRes.data?.singleCase ? "独立单案 · 02 组" : "当前演练批次";
+      void viewer.then(identity => {
+        if (revision === probeRevision && !document.hidden) identity.update({ role, scope, status });
+      });
+    }
   }
 
   resolveClaimagentBase();
   void checkMovie();
+  if (viewer) {
+    const clearViewer = () => { ++probeRevision; void viewer.then(identity => identity.clear()); };
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) clearViewer();
+      else void probeRoleAndServices();
+    });
+    window.addEventListener("pagehide", clearViewer);
+    window.addEventListener("pageshow", event => { if (event.persisted) void probeRoleAndServices(); });
+  }
   void probeRoleAndServices();
 }

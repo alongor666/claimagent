@@ -1,5 +1,6 @@
 @import url("claim-overlay.css");
 @import url("claim-role-layout.css");
+@import url("core/seat-identity.css");
 
 .claim-stage-page,
 .claim-manager-page {
@@ -111,6 +112,7 @@ body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active=
   min-width: 0;
   min-height: 0;
   grid-template:
+    "identity" auto
     "chrome" auto
     "panels" minmax(0, 1fr)
     / minmax(0, 1fr);
@@ -119,9 +121,18 @@ body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active=
 }
 
 .claim-live-mirror[data-live-active="true"] {
-  grid-template: "panels" minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: "identity" auto "panels" minmax(0, 1fr) / minmax(0, 1fr);
   gap: 0;
   padding-block-end: 0;
+}
+
+.claim-live-mirror > .seat-identity {
+  grid-area: identity;
+  justify-self: start;
+}
+
+.claim-live-mirror[data-live-active="true"] > .seat-identity {
+  margin-block-start: 30px;
 }
 
 .claim-live-chrome {
@@ -263,6 +274,7 @@ body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active=
     font-size: var(--ca-compact, .8125rem);
   }
 
+  .claim-live-mirror[data-live-active="true"] > .seat-identity { margin-block-start: 50px; }
   .claim-live-toolbar { justify-content: center; }
   .claim-live-case { padding-inline: .6rem; text-align: center; }
   .claim-live-case:empty { display: none; }

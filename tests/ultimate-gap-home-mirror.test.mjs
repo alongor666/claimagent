@@ -623,6 +623,7 @@ async function loadV4LiveStageModule() {
     .replaceAll('"./claim-overlay.js"', JSON.stringify(pathToFileURL(resolve("web/chat/claim-overlay.js")).href))
     .replaceAll('"./v5-mirror.js"', JSON.stringify(pathToFileURL(resolve("web/chat/v5-mirror.js")).href))
     .replaceAll('"./core/director-console.js"', JSON.stringify(pathToFileURL(resolve("web/core/director-console.js")).href))
+    .replaceAll('"./core/seat-identity.js"', JSON.stringify(pathToFileURL(resolve("web/core/seat-identity.js")).href))
     .replaceAll('"./manager-evidence.js"', JSON.stringify(pathToFileURL(resolve("web/chat/manager-evidence.js")).href));
   const dataUrl = "data:text/javascript;base64," + Buffer.from(resolved, "utf-8").toString("base64");
   return import(/* @vite-ignore */ dataUrl);

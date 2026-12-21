@@ -1,4 +1,5 @@
 import { el, createApiClient, generateSyntheticClaimPhoto } from "./client.js";
+import { createSeatIdentity } from "./core/seat-identity.js";
 import { stages } from "./case-info.js";
 import { deriveUrgencyBand, renderNbaInboxItem, sortByNbaPriority } from "./core/nba-inbox.js";
 export { feedbackForm } from "./v3-quality.js";
@@ -13,6 +14,8 @@ const defaultKit = state => ["合成演练现场", state.title || "合成案件�
 
 // 列表只从平台授权关系恢复。 URL 仅定位案件，不能指定角色。
 export function startDesk({ open, close, openSheet, renderLedger }) {
+  const identityNode = byId("seat-identity");
+  const viewer = identityNode && createSeatIdentity(identityNode);
   const nav = byId("rooms");
   const precheck = byId("single-case-precheck");
   const status = byId("connection");
@@ -44,6 +47,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
   const initialRoom = url.searchParams.get("case");
   let first = true;
   function leave() {
+    viewer?.clear();
     revision++;
     active = undefined;
     close();
@@ -59,6 +63,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       if (mine !== revision) return;
       if (session.role !== r.role || session.roomId !== r.roomId) throw new Error("分配已变更，请刷新。");
       active = r;
+      showSeat();
       document.body.dataset.active = "";
       status.textContent = "";
       render();
@@ -259,6 +264,12 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     refreshing ??= readDesk().finally(() => { refreshing = undefined; });
     return refreshing;
   }
+  function showSeat() {
+    const roles = new Set(rows.map(row => row.role));
+    const role = singleCase?.role ?? active?.role ?? (roles.size === 1 ? roles.values().next().value : "participant");
+    const scope = singleCase ? "独立单案 · 02 组" : active?.packId ? `${active.packId} 组` : "当前演练批次";
+    viewer?.update({ role, scope, status: "ready" });
+  }
   async function readDesk() {
     try {
       const { rooms, singleCase: current } = await api("api/v3/rooms", { signal: AbortSignal.timeout(7000) });
@@ -276,6 +287,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         ? { packId: active.packId, role: active.role }
         : null;
       if (replacedPack) leave();
+      showSeat();
       const isStaff = rows.some(r => r.role === "adjuster");
       byId("filters").hidden = rows.length < 2;
       byId("quality").hidden = !isStaff;
@@ -314,6 +326,8 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         clearTimeout(pollTimer);
       }
       if (!transientBusy && (error.status || error instanceof SyntaxError)) clear();
+      const seatStatus = error.status === 403 ? "unassigned" : authRejected ? "unauthenticated" : "unavailable";
+      viewer?.update({ status: seatStatus });
       status.dataset.offline = "1";
       delete status.dataset.emptyState;
       status.replaceChildren();
@@ -385,6 +399,16 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       if (!document.hidden) await refresh();
       scheduleRefresh();
     }, delay);
+  }
+  if (viewer) {
+    document.addEventListener("visibilitychange", () => {
+      viewer.clear();
+      if (!document.hidden) {
+        authStopped = false;
+        void refresh().finally(scheduleRefresh);
+      }
+    });
+    window.addEventListener("pagehide", () => viewer.clear());
   }
   window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
   void refresh().finally(scheduleRefresh);
