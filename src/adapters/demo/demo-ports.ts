@@ -30,6 +30,7 @@ import {
 } from "../../group/store";
 import { resolveIdentity, type PlatformSession } from "../../group/v3-access-identity";
 import { singleCaseVehicleModel } from "../../group/v4-single-case";
+import { isHttpClientError } from "../../http-hardening";
 
 const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
 
@@ -311,13 +312,8 @@ export function createDemoCoreClaimPort(): CoreClaimPort {
             ? { ok: false, detail: "主动反馈约定未取得登记回执" }
             : { ok: true, detail: `已登记 ${seconds} 秒内主动反馈约定` };
         } catch (error) {
-          const status =
-            error && typeof error === "object" && "status" in error
-              ? Number((error as { status?: unknown }).status)
-              : 500;
-          const message = error instanceof Error ? error.message : String(error);
-          if (status === 409) {
-            return { ok: false, skipped: true, detail: message };
+          if (isHttpClientError(error) && error.status === 409) {
+            return { ok: false, skipped: true, detail: error.message };
           }
           return { ok: false, detail: "主动反馈约定登记失败" };
         }

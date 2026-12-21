@@ -4,8 +4,8 @@ import path from "node:path";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
 import { createProdAssembly } from "./adapters/prod/assembly";
-import { InputError } from "./api-input";
 import { resolveClaimEnv } from "./core/runtime";
+import { createGlobalErrorHandler, createRequestIdMiddleware } from "./http-hardening";
 import { initPlanRouter } from "./plan";
 
 const PORT = Number(process.env.PORT ?? 8790);
@@ -14,26 +14,12 @@ const BASE = (process.env.BASE_PATH ?? "").replace(/\/$/, "");
 /** 专项群体验路径，默认 /demos/chat */
 const CHAT_BASE = (process.env.CHAT_BASE_PATH ?? "/demos/chat").replace(/\/$/, "");
 
-const handleInputError: express.ErrorRequestHandler = (error: unknown, _req, res, next) => {
-  if (error instanceof InputError) {
-    res.status(400).json({ error: error.message });
-    return;
-  }
-  if (error instanceof SyntaxError && "type" in error && error.type === "entity.parse.failed") {
-    res.status(400).json({ error: "请求体必须是有效的 JSON 对象" });
-    return;
-  }
-  if (error instanceof Error && "status" in error && typeof error.status === "number" &&
-      [400, 403, 404, 409, 413, 415, 422, 503].includes(error.status)) {
-    res.status(error.status).json({ error: error.message });
-    return;
-  }
-  next(error);
-};
-
 async function launch() {
   const claimEnv = resolveClaimEnv(process.env.CLAIM_ENV);
   const app = express();
+  const chatMounts = [...new Set([CHAT_BASE, `${BASE}/chat`].filter(Boolean))];
+  app.disable("x-powered-by");
+  app.use(createRequestIdMiddleware(chatMounts));
   const server = http.createServer(app);
   const router = express.Router();
   router.use(express.json({ limit: "1mb" }));
@@ -103,7 +89,7 @@ async function launch() {
 
   app.use(BASE || "/", router);
   demoHttp?.mountDemoStatic(app, BASE);
-  app.use(handleInputError);
+  app.use(createGlobalErrorHandler());
 
   server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => {
     console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);

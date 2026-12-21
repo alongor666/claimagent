@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import express from "express";
 import QRCode from "qrcode";
+import { asyncHandler, classifyErrorCategory, isHttpClientError } from "../http-hardening";
 import { getDb, listCases } from "../store";
 import type { PhotoMeta } from "../types";
 import {
@@ -165,7 +166,7 @@ export function createGroupRouter(
     res.json(snapshot);
   });
 
-  router.post("/api/journeys/:roomId/actions", async (req, res, next) => {
+  router.post("/api/journeys/:roomId/actions", asyncHandler(async (req, res, next) => {
     const confirmDisplay = req.body?.action === "confirmExperienceDisplay";
     const reportImprovement = req.body?.action === "reportImprovement";
     const resolveProposal = req.body?.action === "resolveProposal";
@@ -315,7 +316,7 @@ export function createGroupRouter(
       realtime.notifyRoom(session.roomId);
       res.json(journeyResponse(session, res));
     }).catch(next);
-  });
+  }));
 
   router.post("/api/journeys/:roomId/feedback", (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId, role: "customer" });
@@ -368,8 +369,7 @@ export function createGroupRouter(
           onCustomerMessageGenerateProposal(saved, proposalEngineEnabled);
         } catch (error) {
           console.error(
-            "[core-bridge] 生成协同提案失败:",
-            error instanceof Error ? error.message : String(error),
+            `[core-bridge] 生成协同提案失败: category=${classifyErrorCategory(error)}`,
           );
         }
       }
@@ -505,7 +505,7 @@ export function createGroupRouter(
     });
   });
 
-  router.post("/api/qr", async (req, res) => {
+  router.post("/api/qr", asyncHandler(async (req, res) => {
     const target = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     if (!target || target.length > 512 || !/^https?:\/\/[^\s]+$/i.test(target)) {
       res.status(400).json({ error: "二维码内容必须是有效的 HTTP/HTTPS 链接" });
@@ -523,7 +523,7 @@ export function createGroupRouter(
     } catch {
       res.status(500).json({ error: "二维码生成失败" });
     }
-  });
+  }));
 
   router.get("/api/session", (req, res) => {
     const session = requireSession(req, res);
@@ -536,15 +536,18 @@ export function createGroupRouter(
     });
   });
 
-  router.post("/api/ws-ticket", (req, res) => {
+  router.post("/api/ws-ticket", (req, res, next) => {
     const session = requireSession(req, res);
     if (!session) return;
     try {
       const ticket = realtime.issueTicket(session);
       res.json({ ticket });
     } catch (err) {
-      const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
-      res.status(status).json({ error: err instanceof Error ? err.message : "实时票据签发失败" });
+      if (isHttpClientError(err)) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      next(err);
     }
   });
 
@@ -561,7 +564,7 @@ export function createGroupRouter(
     res.json(snapshot);
   });
 
-  router.post("/api/rooms/:roomId/messages", async (req, res) => {
+  router.post("/api/rooms/:roomId/messages", asyncHandler(async (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
     const room = getRoom(session.roomId);
@@ -677,7 +680,7 @@ export function createGroupRouter(
     }
     realtime.notifyRoom(room.id);
     res.status(201).json({ status: "sent", message });
-  });
+  }));
 
   router.delete("/api/rooms/:roomId/messages/:messageId", (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId });
@@ -703,7 +706,7 @@ export function createGroupRouter(
     res.json({ ok: true, updated });
   });
 
-  router.post("/api/rooms/:roomId/media", (req, res) => {
+  router.post("/api/rooms/:roomId/media", (req, res, next) => {
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
     const room = getRoom(session.roomId);
@@ -785,8 +788,11 @@ export function createGroupRouter(
       if (uploaded.message) realtime.notifyRoom(room.id);
       res.status(201).json(uploaded);
     } catch (err) {
-      const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 400;
-      res.status(status).json({ error: err instanceof Error ? err.message : "图片上传失败" });
+      if (isHttpClientError(err)) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      next(err);
     }
   });
 
@@ -913,7 +919,7 @@ export function createGroupRouter(
     res.json({ ok: true, draft: updated });
   });
 
-  router.post("/api/rooms/:roomId/rewrite", async (req, res) => {
+  router.post("/api/rooms/:roomId/rewrite", asyncHandler(async (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });
     if (!session) return;
     const room = getRoom(session.roomId);
@@ -933,7 +939,7 @@ export function createGroupRouter(
     }
     const rewritten = await rewriteDraftText(room, text, style);
     res.json(rewritten);
-  });
+  }));
 
   router.post("/api/rooms/:roomId/guardrails/low-carbon", (req, res) => {
     const session = requireSession(req, res, { roomId: req.params.roomId, role: "adjuster" });

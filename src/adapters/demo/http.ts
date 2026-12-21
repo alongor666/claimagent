@@ -15,6 +15,7 @@ import { createGroupRouter } from "../../group/router";
 import { getRoomSnapshot, initGroupStore } from "../../group/store";
 import { checkAssessmentLock, checkAcceptance, checkPhoto, fuseLevel, lowCarbonDecision } from "../../rules/engine";
 import { getCase, getDb, initStore, listCases } from "../../store";
+import { asyncHandler, isManagedStaticPath } from "../../http-hardening";
 import { createDemoAssembly } from "./assembly";
 
 export interface HealthCapabilities {
@@ -57,12 +58,20 @@ export function mountDemoHttp(
     },
   });
   // 共享内核前端组件（待办优先级收件箱、提案栏等）挂在 <mount>/core，缺失会让 v3 页面模块加载 404
-  const coreStatic = express.static(path.join(process.cwd(), "web", "core"));
+  const coreStatic = express.static(path.join(process.cwd(), "web", "core"), {
+    etag: false,
+    lastModified: false,
+    cacheControl: false,
+    setHeaders(res) {
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+    },
+  });
 
   const v5Pages = new Set(chatMounts.map(mount => mount + "/v5-show.html"));
   const stagePages = new Set(chatMounts.map(mount => mount + "/v4-live-stage.html"));
   // 在两个静态挂载前校验入口，编码路径和回退静态服务走相同门禁。
-  app.use(async (req, res, next) => {
+  app.use(asyncHandler(async (req, res, next) => {
     let file: string;
     try {
       file = path.posix.normalize(decodeURIComponent(req.path).replace(/\\/g, "/")).toLowerCase();
@@ -82,7 +91,7 @@ export function mountDemoHttp(
     const authorized = stage ? await authenticateLiveStage(req, res)
       : await authenticateManagerRequest(req, res, activeV3Batch, "mirror", true);
     if (authorized) res.sendFile(path.join(process.cwd(), "web", "chat", page), { cacheControl: false });
-  });
+  }));
 
   for (const mount of chatMounts) {
     app.use((req, res, next) => {
@@ -93,7 +102,13 @@ export function mountDemoHttp(
       }
       next();
     });
-    app.use(`${mount}/core`, coreStatic);
+    app.use(`${mount}/core`, (req, res, next) => {
+      delete req.headers["if-none-match"];
+      delete req.headers["if-modified-since"];
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      next();
+    }, coreStatic);
     app.get(`${mount}/api/health`, (_req, res) => {
       const ok = runtime.modelGateway.isReady();
       res.status(ok ? 200 : 503).json({
@@ -254,5 +269,26 @@ export function mountDemoHttp(
 }
 
 export function mountDemoStatic(app: express.Express, base: string) {
-  app.use(base || "/", express.static(path.join(process.cwd(), "web")));
+  const webRoot = path.join(process.cwd(), "web");
+  const managedStatic = express.static(webRoot, {
+    etag: false,
+    lastModified: false,
+    cacheControl: false,
+    setHeaders(res) {
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+    },
+  });
+  const defaultStatic = express.static(webRoot);
+  app.use(base || "/", (req, res, next) => {
+    if (isManagedStaticPath(req.path, "")) {
+      delete req.headers["if-none-match"];
+      delete req.headers["if-modified-since"];
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      managedStatic(req, res, next);
+      return;
+    }
+    defaultStatic(req, res, next);
+  });
 }

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readFileSync } from "node:fs";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./group/v3-access-identity";
+import { asyncHandler } from "./http-hardening";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import express from "express";
@@ -64,7 +65,7 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
   const attempt = db.prepare("INSERT INTO plan_attempts VALUES (?, ?)");
   const router = express.Router();
 
-  router.use(async (req, res, next) => {
+  router.use(asyncHandler(async (req, res, next) => {
     res.set("Cache-Control", "no-store");
     try {
       const account = await identity(req.headers.cookie);
@@ -77,7 +78,7 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
     } catch {
       res.status(503).json({ status: "unavailable", message: "暂时无法验证平台登录，请稍后重试。" });
     }
-  });
+  }));
   router.get("/api/contract", (_req, res) => {
     res.json({
       fields: fields.map((field) => field.type === "single_select" ? { ...field, options: config.nameOptions } : field),
@@ -85,7 +86,7 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
       draftScope: String(res.locals.actor).slice(0, 24),
     });
   });
-  router.post("/api/submit", express.json({ limit: "64kb" }), async (req, res) => {
+  router.post("/api/submit", express.json({ limit: "64kb" }), asyncHandler(async (req, res) => {
     const suppliedId = req.body?.requestId;
     if (typeof suppliedId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(suppliedId)) {
       res.status(400).json({ status: "invalid", message: "提交编号无效，请刷新后重试。" });
@@ -184,7 +185,7 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
       // 连接中断或确认落盘失败时，只保留待核对状态，避免再次新增。
     }
     uncertain();
-  });
+  }));
   router.use(express.static(webRoot, { maxAge: 0, cacheControl: false }));
   return router;
 }

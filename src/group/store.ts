@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { HttpClientError } from "../http-hardening";
 import { getDb } from "../store";
 import type { CaseFacts, Decision, Track } from "../types";
 import { loadV5Library } from "./knowledge";
@@ -927,10 +928,10 @@ export function saveVerifiedSyntheticMedia(
 function insertMedia(input: SaveMediaInput, metaJson: string | null, db: DatabaseSync): { id: string; mimeType: string } {
   const mimeType = detectImageMime(input.buffer);
   if (!mimeType) {
-    throw Object.assign(new Error("仅支持 JPEG / PNG / WebP / GIF 图片"), { status: 415 });
+    throw new HttpClientError(415, "仅支持 JPEG / PNG / WebP / GIF 图片");
   }
   if (input.buffer.length > 5 * 1024 * 1024) {
-    throw Object.assign(new Error("单张图片大小不得超过 5MB"), { status: 413 });
+    throw new HttpClientError(413, "单张图片大小不得超过 5MB");
   }
   const id = "MED-" + crypto.randomUUID();
   db

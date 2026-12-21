@@ -6,557 +6,281 @@
   <meta name="referrer" content="no-referrer">
   <title>ClaimAgent · 项目总导航</title>
   <link rel="stylesheet" href="../status/status-shell.css">
-  <style>
-    :root { --shell-max: 1260px; }
-    .topbar { position: sticky; }
-
-    .filter-nav {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-    .filter-nav::-webkit-scrollbar { display: none; }
-    .filter-tab {
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      font-size: 12.5px;
-      font-weight: 600;
-      padding: 6px 10px;
-      border-radius: 8px;
-      white-space: nowrap;
-    }
-    .filter-tab:hover { background: var(--surface-subtle); color: var(--ink); }
-    .filter-tab.active { background: var(--ink); color: #FFFFFF; }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      border: 1px solid var(--border);
-      background: var(--surface-subtle);
-      color: var(--muted);
-      white-space: nowrap;
-    }
-    .pill.ink { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
-
-    .shell {
-      max-width: 1260px;
-      margin: 0 auto;
-      padding: 18px 20px 24px;
-      display: grid;
-      gap: 16px;
-    }
-    .hero h1 {
-      margin: 0;
-      font-size: clamp(22px, 2.5vw, 29px);
-      line-height: 1.24;
-      font-weight: 800;
-      color: var(--ink);
-      letter-spacing: -0.025em;
-      text-wrap: balance;
-    }
-    .hero p {
-      margin: 5px 0 0;
-      font-size: 13.5px;
-      color: var(--muted);
-      text-wrap: balance;
-    }
-
-    .group { display: grid; gap: 9px; }
-    .group-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .group-head h2 { margin: 0; font-size: 13px; font-weight: 700; color: var(--ink); }
-    .group-head span { font-size: 12px; color: var(--muted); }
-
-    /* 第 1 站：看整体（双大卡） */
-    .featured-grid {
-      display: grid;
-      grid-template-columns: 1.2fr 1fr;
-      gap: 12px;
-    }
-    .feat-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 18px 20px;
-      box-shadow: var(--shadow-sm);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 14px;
-    }
-    .feat-card.primary-card { border: 1.5px solid var(--ink); }
-    .feat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .feat-card h3 { margin: 8px 0 5px; font-size: 18px; font-weight: 800; color: var(--ink); }
-    .feat-card p { margin: 0; font-size: 13px; color: var(--text); line-height: 1.55; }
-    .feat-actions {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      border: 1px solid var(--border-strong);
-      background: var(--surface);
-      color: var(--ink);
-      border-radius: 8px;
-      padding: 8px 15px;
-      font-size: 13px;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .btn:hover { background: var(--surface-subtle); border-color: var(--ink); }
-    .btn-primary { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
-    .btn-primary:hover { background: var(--ink-soft); border-color: var(--ink-soft); }
-    .feat-hint { font-size: 12px; color: var(--muted); }
-
-    /* 第 2 站：拆局部（3 列） */
-    .parts-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
-    }
-    .part-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 14px 16px;
-      box-shadow: var(--shadow-xs);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .part-card:hover { border-color: var(--ink); background: var(--surface-hover); }
-    .part-card strong { display: block; font-size: 14px; color: var(--ink); }
-    .part-card span { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
-    .arrow { font-size: 14px; font-weight: 700; color: var(--ink); flex: none; }
-
-    /* 第 3 站：去体验（4 列） */
-    .exp-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-    }
-    .entry-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 14px 15px;
-      box-shadow: var(--shadow-xs);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 10px;
-      min-width: 0;
-    }
-    .entry-card:hover { border-color: var(--ink); background: var(--surface-hover); }
-    .entry-card h3 { margin: 7px 0 3px; font-size: 14.5px; font-weight: 700; color: var(--ink); }
-    .entry-card p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
-    .entry-links {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      padding-top: 9px;
-      border-top: 1px solid var(--surface-subtle);
-    }
-    .entry-main {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--ink);
-    }
-    .entry-main:hover { text-decoration: underline; text-underline-offset: 2px; }
-    .entry-sub-row { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-    .entry-sub { font-size: 11.5px; color: var(--muted); }
-    .entry-sub:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
-
-    /* 第 4 站：验收与协作（3 列自适应紧凑条） */
-    .tools-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-      gap: 10px;
-    }
-    .tool-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 12px 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .tool-card:hover { border-color: var(--ink); background: var(--surface-hover); }
-    .tool-card strong { display: block; font-size: 13px; color: var(--ink); }
-    .tool-card span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
-
-    a[aria-disabled="true"] {
-      color: var(--faint);
-      cursor: not-allowed;
-      pointer-events: none;
-    }
-    .offline-badge {
-      display: inline-block;
-      margin-left: 5px;
-      padding: 0 5px;
-      font-size: 10px;
-      font-weight: 600;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-      background: var(--surface-subtle);
-      color: var(--muted);
-      vertical-align: middle;
-    }
-    .offline-banner {
-      padding: 8px 14px;
-      border-radius: 9px;
-      border: 1px solid var(--border-strong);
-      background: var(--surface);
-      font-size: 12px;
-      color: var(--text);
-    }
-
-    footer {
-      max-width: 1260px;
-      margin: 0 auto;
-      padding: 12px 20px 24px;
-      border-top: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-
-    @media (max-width: 1080px) {
-      .brand span { display: none; }
-      .featured-grid, .parts-grid { grid-template-columns: 1fr; }
-      .exp-grid, .tools-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-
-    @media (max-width: 720px) {
-      .topbar-inner { height: auto; padding: 8px 14px; flex-wrap: wrap; gap: 6px; }
-      .filter-nav { order: 3; width: 100%; }
-      .shell { padding: 14px; gap: 14px; }
-      .exp-grid, .tools-grid { grid-template-columns: 1fr; }
-    }
-  </style>
+  <link rel="stylesheet" href="../core/design-tokens.css">
+  <link rel="stylesheet" href="../core/nav-shell.css">
 </head>
-<body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <rect x="3" y="4" width="18" height="14" rx="3" stroke="currentColor" stroke-width="2"/>
-            <path d="M8 11l3 3 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
+<body class="nav-app-body">
+  <div id="nav-app" class="nav-app" data-sidebar-collapsed="false">
+    <div id="nav-backdrop" class="nav-backdrop" hidden></div>
+
+    <aside id="nav-sidebar" class="nav-sidebar" data-drawer-open="false" aria-label="全站导航目录">
+      <div class="nav-sidebar-head">
+        <div class="nav-brand">
+          <div class="nav-brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="4" width="18" height="14" rx="3" stroke="currentColor" stroke-width="2"/>
+              <path d="M8 11l3 3 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="nav-brand-text">
+            <strong>ClaimAgent</strong>
+            <span>项目总导航</span>
+          </div>
         </div>
-        <strong>ClaimAgent</strong>
-        <span>项目总导航</span>
+        <button id="nav-sidebar-collapse" type="button" class="nav-icon-btn nav-sidebar-collapse-desktop" aria-label="收起左侧导航栏">收起</button>
+        <button id="nav-drawer-close" type="button" class="nav-icon-btn nav-drawer-close" aria-label="关闭导航抽屉">关闭</button>
       </div>
+      <nav id="nav-sidebar-nav" class="nav-sidebar-scroll" aria-label="按域分组入口"></nav>
+      <div class="nav-sidebar-foot">合成演练 · 未接入正式业务系统</div>
+    </aside>
 
-      <nav class="filter-nav" aria-label="按认知顺序筛选入口">
-        <button type="button" class="filter-tab active" data-filter="all" aria-pressed="true">全部入口</button>
-        <button type="button" class="filter-tab" data-filter="whole" aria-pressed="false">1. 看整体</button>
-        <button type="button" class="filter-tab" data-filter="parts" aria-pressed="false">2. 拆局部</button>
-        <button type="button" class="filter-tab" data-filter="experience" aria-pressed="false">3. 去体验</button>
-        <button type="button" class="filter-tab" data-filter="collab" aria-pressed="false">4. 验收与协作</button>
-      </nav>
+    <div class="nav-frame">
+      <header id="nav-topbar" class="nav-topbar">
+        <div class="nav-topbar-left">
+          <button id="nav-sidebar-toggle" type="button" class="nav-icon-btn" aria-controls="nav-sidebar" aria-expanded="true" aria-label="收起左侧导航栏">目录</button>
+          <span class="nav-topbar-brand">ClaimAgent 总导航</span>
+        </div>
 
-      <div class="topbar-right">
-        <span class="pill" id="env-pill">示例与合成演练</span>
-        <a class="nav-link" href="../portal/" data-portal hidden>协作门户</a>
-      </div>
+        <div class="nav-search-wrap" role="search">
+          <input id="nav-search" class="nav-search-input" type="search" placeholder="搜索入口、角色或功能（按 / 聚焦）" aria-label="搜索导航入口" autocomplete="off">
+          <span id="nav-search-kbd" class="nav-search-kbd" aria-hidden="true">/</span>
+          <button id="nav-search-clear" type="button" class="nav-search-clear" hidden aria-label="清空搜索">清空</button>
+        </div>
+
+        <div class="nav-topbar-right">
+          <span class="pill" id="env-pill">示例与合成演练</span>
+          <button id="nav-refresh-btn" type="button" class="nav-icon-btn" aria-label="重新探测服务与权限">刷新</button>
+          <button id="nav-theme-toggle" type="button" class="nav-icon-btn" aria-pressed="false">暗色主题</button>
+          <a class="nav-topbar-link" href="../portal/" data-portal data-route-id="collab-portal" hidden>协作门户</a>
+        </div>
+      </header>
+
+      <section id="nav-health-bar" class="nav-health-bar" aria-label="服务与授权状态" aria-live="polite">
+        <div id="nav-health-chips" class="nav-health-chips">
+          <span class="nav-health-chip"><span class="nav-health-dot" aria-hidden="true"></span>正在检查服务与会话状态…</span>
+        </div>
+      </section>
+
+      <main id="nav-main" class="nav-main">
+        <div id="offline-banner" class="offline-banner" hidden>
+          当前为本地离线三件套预览：点击「整体全貌」「拆看局部」「互动模拟」「项目动态」「验收单」均可在本地直达；标有「需联网登录」的演练与协作页须通过线上平台访问。
+        </div>
+
+        <div id="nav-auth-alert" class="nav-health-alert" role="alert" hidden>
+          <span>检测到平台登录态已失效，请重新登录平台后再进入在线演练页面。</span>
+          <button id="nav-recheck-btn" type="button" class="btn btn-sm">重新检查</button>
+        </div>
+
+        <section class="hero">
+          <h1>先看整体，再拆局部，最后亲手体验</h1>
+          <p>所有人通用的车险理赔数字客服总入口：不用懂任何背景，从第 1 站顺着往下看即可。</p>
+        </section>
+
+        <div class="nav-filter-row">
+          <nav class="filter-nav" aria-label="按认知顺序筛选入口">
+            <button type="button" class="filter-tab active" data-filter="all" aria-pressed="true">全部入口</button>
+            <button type="button" class="filter-tab" data-filter="whole" aria-pressed="false">1. 看整体</button>
+            <button type="button" class="filter-tab" data-filter="parts" aria-pressed="false">2. 拆局部</button>
+            <button type="button" class="filter-tab" data-filter="experience" aria-pressed="false">3. 去体验</button>
+            <button type="button" class="filter-tab" data-filter="collab" aria-pressed="false">4. 验收与协作</button>
+          </nav>
+          <span id="nav-search-status" class="nav-search-status" aria-live="polite" hidden></span>
+        </div>
+
+        <div id="nav-empty-state" class="nav-empty-state" hidden>
+          <span>未找到匹配的导航入口，可以尝试换个关键词或重置筛选。</span>
+          <button id="nav-empty-reset" type="button" class="btn btn-sm">清空筛选</button>
+        </div>
+
+        <!-- 第 1 站：看整体 -->
+        <section class="group" data-group="whole" aria-label="先看整体">
+          <div class="group-head">
+            <h2>第 1 站 · 先看整体（所有人的共同起点）</h2>
+            <span>先建立全局地图，再按需深入自己关心的部分</span>
+          </div>
+          <div class="featured-grid">
+            <article class="feat-card primary-card" data-nav-card>
+              <div>
+                <div class="feat-top">
+                  <span class="pill ink">首选起点 · 30 秒看懂</span>
+                  <span class="pill">5 屏引导导览</span>
+                </div>
+                <h3>业务全貌：三个角色如何协同办案</h3>
+                <p>一句话看懂项目目标与客户、专属理赔管家、管理员的整体分工，再按「整体 → 局部 → 体验」逐屏推进。</p>
+              </div>
+              <div class="feat-actions">
+                <a class="btn btn-primary" href="../status/lifecycle.html#screen=overview" data-route-id="lifecycle-overview" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=overview">从整体全貌开始 →</a>
+                <span class="feat-hint">所有人第一次访问都建议先看这页</span>
+              </div>
+            </article>
+
+            <article class="feat-card" data-nav-card>
+              <div>
+                <div class="feat-top">
+                  <span class="pill">项目进度总览</span>
+                  <span class="pill">4 屏动态看板</span>
+                </div>
+                <h3>项目动态：当前做到哪一阶段</h3>
+                <p>一眼看清项目整体进度、7 个项目阶段的完成状态、最新公告以及接下来的重点收口安排。</p>
+              </div>
+              <div class="feat-actions">
+                <a class="btn" href="../status/#screen=overview" data-route-id="status-overview" data-offline-href="./ClaimAgent-项目动态.html#screen=overview">查看项目整体进度 →</a>
+                <span class="feat-hint">与 6 个理赔业务环节区分展示</span>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 第 2 站：拆局部 -->
+        <section class="group" data-group="parts" aria-label="再拆局部">
+          <div class="group-head">
+            <h2>第 2 站 · 再拆局部（按模块看结构、边界与产出）</h2>
+            <span>直达拆解页：6 个理赔业务环节 vs 7 个项目交付阶段</span>
+          </div>
+          <div class="parts-grid">
+            <a class="part-card" data-nav-card href="../status/lifecycle.html#screen=parts" data-route-id="lifecycle-parts" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=parts">
+              <div>
+                <strong>6 个理赔环节与 AI/人工边界</strong>
+                <span>三条安全护栏 + 六环节 × 三角色明细，看清谁能拍板</span>
+              </div>
+              <span class="arrow">→</span>
+            </a>
+            <a class="part-card" data-nav-card href="../status/#screen=phases" data-route-id="status-phases" data-offline-href="./ClaimAgent-项目动态.html#screen=phases">
+              <div>
+                <strong>7 个项目阶段里程碑产出</strong>
+                <span>按第 1 到第 7 阶段逐一查看历史交付与当前封板内容</span>
+              </div>
+              <span class="arrow">→</span>
+            </a>
+            <a class="part-card" data-nav-card href="../status/#screen=updates" data-route-id="status-updates" data-offline-href="./ClaimAgent-项目动态.html#screen=updates">
+              <div>
+                <strong>最新动态公告与下一步计划</strong>
+                <span>按标签筛选近期项目更新，并核对接下来三项收口动作</span>
+              </div>
+              <span class="arrow">→</span>
+            </a>
+          </div>
+        </section>
+
+        <!-- 第 3 站：亲手体验 -->
+        <section class="group" data-group="experience" aria-label="亲手体验">
+          <div class="group-head">
+            <h2>第 3 站 · 亲手体验（先模拟演播，再进真实合成演练）</h2>
+            <span>互动模拟本页可点；真实演练系统需登录既有平台账号</span>
+          </div>
+          <div class="exp-grid">
+            <article class="entry-card" data-nav-card>
+              <div>
+                <span class="pill ink">正本 ① · 免登录模拟</span>
+                <h3>三端联动互动演播</h3>
+                <p>按 01→06 单人免切号点完建议卡、五项核验、反光补拍与模拟清屏，零写库。</p>
+              </div>
+              <div class="entry-links">
+                <a class="entry-main" href="../status/lifecycle.html#screen=experience" data-route-id="lifecycle-experience" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=experience"><span>进入 6 步互动模拟</span><span>→</span></a>
+              </div>
+            </article>
+
+            <article class="entry-card" data-nav-card>
+              <div>
+                <span class="pill" data-nav-single-status>8791 按需启停</span>
+                <h3>V4 单案 26 步实操</h3>
+                <p>现场演示推荐 · 独立专服 #01–#26 双端同号步进与超管三端投屏，支持经运维脚本（<code>reset.sh --clean</code>）随时复位重跑。</p>
+              </div>
+              <div class="entry-links">
+                <a class="entry-main" data-online-only="true" data-single-path="" data-route-id="single-v3" aria-disabled="true" tabindex="-1"><span>进入单案演练入口</span><span>→</span></a>
+                <div class="entry-sub-row">
+                  <a class="entry-sub" data-online-only="true" data-single-path="v4-live-stage.html?pack=02" data-route-id="single-live-stage" aria-disabled="true" tabindex="-1">单案超管三端投屏（02 组）</a>
+                </div>
+              </div>
+            </article>
+
+            <article class="entry-card" data-nav-card>
+              <div>
+                <span class="pill">正本 ③ · 十组常驻</span>
+                <h3>常驻多案办理与管理闭环</h3>
+                <p>十组常驻多案群实操，衔接管理总控四合一（指标 / 整改 / 话术直发 / 三端镜像）。</p>
+              </div>
+              <div class="entry-links">
+                <a class="entry-main" href="../chat/v3.html" data-online-only="true" data-route-id="chat-v3"><span>进入十组常驻多案办理端</span><span>→</span></a>
+                <div class="entry-sub-row">
+                  <a class="entry-sub" href="../chat/manager-workspace.html" data-online-only="true" data-route-id="manager-workspace">管理总控工作台</a>
+                  <a class="entry-sub" href="../chat/manager.html" data-online-only="true" data-route-id="manager-board">管理看板</a>
+                  <a class="entry-sub" href="../chat/v4-live-stage.html" data-online-only="true" data-route-id="v4-live-stage">十组三端镜像</a>
+                  <a class="entry-sub" data-online-only="true" data-v5-nav-link data-route-id="v5-show" aria-disabled="true" tabindex="-1">V5 观察（仅受控场次开启时可用）</a>
+                </div>
+              </div>
+            </article>
+
+            <article class="entry-card" data-nav-card>
+              <div>
+                <span class="pill">正本 ④ · 唯一讲标路演</span>
+                <h3>V4 正式路演与演练中心</h3>
+                <p>18:16 原速讲标衔接 ⌘K 规则分流沙盒与三级熔断模拟时钟水印。</p>
+              </div>
+              <div class="entry-links">
+                <a class="entry-main" href="../chat/v4-show.html" data-online-only="true" data-route-id="v4-show"><span>打开 V4 正式路演</span><span>→</span></a>
+                <div class="entry-sub-row">
+                  <a class="entry-sub" href="../chat/" data-online-only="true" data-route-id="chat-center">理赔演练中心</a>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 第 4 站：验收与协作 -->
+        <section class="group" data-group="collab" aria-label="验收与协作工具">
+          <div class="group-head">
+            <h2>第 4 站 · 上线验收与团队协作</h2>
+            <span>体验之后核对交付验收单、提交方案或查阅调研提纲</span>
+          </div>
+          <div class="tools-grid">
+            <a class="tool-card" data-nav-card href="../status/lifecycle.html#screen=readiness&tab=checks" data-route-id="readiness-checks" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=readiness&tab=checks">
+              <div>
+                <strong>17 项现场评审打勾单</strong>
+                <span>直达验收清单与 7 项竣工门禁、5 项真机必检</span>
+              </div>
+              <span class="arrow">→</span>
+            </a>
+            <a class="tool-card" data-nav-card href="../plan/" data-online-only="true" data-plan-link data-route-id="plan-submit">
+              <div>
+                <strong>方案收集</strong>
+                <span>提交业务建议、话术补充或演练优化方案</span>
+              </div>
+              <span class="arrow">→</span>
+            </a>
+            <a class="tool-card" data-nav-card href="../workbuddy/" data-online-only="true" data-route-id="workbuddy-guide">
+              <div>
+                <strong>需求采访指引</strong>
+                <span>一线理赔岗位访谈提纲与口径记录方法</span>
+              </div>
+              <span class="arrow">→</span>
+            </a>
+          </div>
+        </section>
+
+        <!-- 可折叠相对路径目录复制区 -->
+        <details id="nav-directory" class="nav-directory">
+          <summary>
+            <span>相对路径目录与快捷复制</span>
+            <span class="nav-dir-meta">展开查看并复制全站相对路径</span>
+          </summary>
+          <div class="nav-dir-body">
+            <div class="nav-dir-toolbar">
+              <span id="nav-dir-feedback" class="nav-dir-feedback" aria-live="polite">按需复制单个路径或一次性复制全部目录清单。</span>
+              <button id="nav-dir-copy-all" type="button" class="btn btn-sm">复制全部路径</button>
+            </div>
+            <div id="nav-dir-list" class="nav-dir-list"></div>
+          </div>
+        </details>
+      </main>
+
+      <footer id="nav-footer" class="nav-footer">
+        <span>所有案例、照片、账单与回执均为示例/合成数据，未接入正式业务系统。</span>
+        <span id="footer-auth">统一入口继承既有平台登录态 · 未登录将自动跳转登录页</span>
+      </footer>
     </div>
-  </header>
+  </div>
 
-  <main class="shell">
-    <div id="offline-banner" class="offline-banner" hidden>
-      当前为本地离线三件套预览：点击「整体全貌」「拆看局部」「互动模拟」「项目动态」「验收单」均可在本地直达；标有「需联网登录」的演练与协作页须通过线上平台访问。
-    </div>
-
-    <section class="hero">
-      <h1>先看整体，再拆局部，最后亲手体验</h1>
-      <p>所有人通用的车险理赔数字客服总入口：不用懂任何背景，从第 1 站顺着往下看即可。</p>
-    </section>
-
-    <!-- 第 1 站：看整体 -->
-    <section class="group" data-group="whole" aria-label="先看整体">
-      <div class="group-head">
-        <h2>第 1 站 · 先看整体（所有人的共同起点）</h2>
-        <span>先建立全局地图，再按需深入自己关心的部分</span>
-      </div>
-      <div class="featured-grid">
-        <article class="feat-card primary-card">
-          <div>
-            <div class="feat-top">
-              <span class="pill ink">首选起点 · 30 秒看懂</span>
-              <span class="pill">5 屏引导导览</span>
-            </div>
-            <h3>业务全貌：三个角色如何协同办案</h3>
-            <p>一句话看懂项目目标与客户、专属理赔管家、管理员的整体分工，再按「整体 → 局部 → 体验」逐屏推进。</p>
-          </div>
-          <div class="feat-actions">
-            <a class="btn btn-primary" href="../status/lifecycle.html#screen=overview" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=overview">从整体全貌开始 →</a>
-            <span class="feat-hint">所有人第一次访问都建议先看这页</span>
-          </div>
-        </article>
-
-        <article class="feat-card">
-          <div>
-            <div class="feat-top">
-              <span class="pill">项目进度总览</span>
-              <span class="pill">4 屏动态看板</span>
-            </div>
-            <h3>项目动态：当前做到哪一阶段</h3>
-            <p>一眼看清项目整体进度、7 个项目阶段的完成状态、最新公告以及接下来的重点收口安排。</p>
-          </div>
-          <div class="feat-actions">
-            <a class="btn" href="../status/#screen=overview" data-offline-href="./ClaimAgent-项目动态.html#screen=overview">查看项目整体进度 →</a>
-            <span class="feat-hint">与 6 个理赔业务环节区分展示</span>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <!-- 第 2 站：拆局部 -->
-    <section class="group" data-group="parts" aria-label="再拆局部">
-      <div class="group-head">
-        <h2>第 2 站 · 再拆局部（按模块看结构、边界与产出）</h2>
-        <span>直达拆解页：6 个理赔业务环节 vs 7 个项目交付阶段</span>
-      </div>
-      <div class="parts-grid">
-        <a class="part-card" href="../status/lifecycle.html#screen=parts" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=parts">
-          <div>
-            <strong>6 个理赔环节与 AI/人工边界</strong>
-            <span>三条安全护栏 + 六环节 × 三角色明细，看清谁能拍板</span>
-          </div>
-          <span class="arrow">→</span>
-        </a>
-        <a class="part-card" href="../status/#screen=phases" data-offline-href="./ClaimAgent-项目动态.html#screen=phases">
-          <div>
-            <strong>7 个项目阶段里程碑产出</strong>
-            <span>按第 1 到第 7 阶段逐一查看历史交付与当前封板内容</span>
-          </div>
-          <span class="arrow">→</span>
-        </a>
-        <a class="part-card" href="../status/#screen=updates" data-offline-href="./ClaimAgent-项目动态.html#screen=updates">
-          <div>
-            <strong>最新动态公告与下一步计划</strong>
-            <span>按标签筛选近期项目更新，并核对接下来三项收口动作</span>
-          </div>
-          <span class="arrow">→</span>
-        </a>
-      </div>
-    </section>
-
-    <!-- 第 3 站：亲手体验 -->
-    <section class="group" data-group="experience" aria-label="亲手体验">
-      <div class="group-head">
-        <h2>第 3 站 · 亲手体验（先模拟演播，再进真实合成演练）</h2>
-        <span>互动模拟本页可点；真实演练系统需登录既有平台账号</span>
-      </div>
-      <div class="exp-grid">
-        <article class="entry-card">
-          <div>
-            <span class="pill ink">正本 ① · 免登录模拟</span>
-            <h3>三端联动互动演播</h3>
-            <p>按 01→06 单人免切号点完建议卡、五项核验、反光补拍与模拟清屏，零写库。</p>
-          </div>
-          <div class="entry-links">
-            <a class="entry-main" href="../status/lifecycle.html#screen=experience" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=experience"><span>进入 6 步互动模拟</span><span>→</span></a>
-          </div>
-        </article>
-
-        <article class="entry-card">
-          <div>
-            <span class="pill" data-nav-single-status>8791 按需启停</span>
-            <h3>V4 单案 26 步实操</h3>
-            <p>现场演示推荐 · 独立专服 #01–#26 双端同号步进与超管三端投屏，支持经运维脚本（<code>reset.sh --clean</code>）随时复位重跑。</p>
-          </div>
-          <div class="entry-links">
-            <a class="entry-main" data-online-only="true" data-single-path="v3.html" aria-disabled="true" tabindex="-1"><span>进入单案 26 步办理端</span><span>→</span></a>
-            <div class="entry-sub-row">
-              <a class="entry-sub" data-online-only="true" data-single-path="v4-live-stage.html?pack=02" aria-disabled="true" tabindex="-1">单案超管三端投屏（02 组）</a>
-            </div>
-          </div>
-        </article>
-
-        <article class="entry-card">
-          <div>
-            <span class="pill">正本 ③ · 十组常驻</span>
-            <h3>常驻多案办理与管理闭环</h3>
-            <p>十组常驻多案群实操，衔接管理总控四合一（指标 / 整改 / 话术直发 / 三端镜像）。</p>
-          </div>
-          <div class="entry-links">
-            <a class="entry-main" href="../chat/v3.html" data-online-only="true"><span>进入十组常驻多案办理端</span><span>→</span></a>
-            <div class="entry-sub-row">
-              <a class="entry-sub" href="../chat/manager-workspace.html" data-online-only="true">管理总控工作台</a>
-              <a class="entry-sub" href="../chat/manager.html" data-online-only="true">管理看板</a>
-              <a class="entry-sub" href="../chat/v4-live-stage.html" data-online-only="true">十组三端镜像</a>
-              <a class="entry-sub" data-online-only="true" data-v5-nav-link aria-disabled="true" tabindex="-1">V5 观察（仅受控场次开启时可用）</a>
-            </div>
-          </div>
-        </article>
-
-        <article class="entry-card">
-          <div>
-            <span class="pill">正本 ④ · 唯一讲标路演</span>
-            <h3>V4 正式路演与演练中心</h3>
-            <p>18:16 原速讲标衔接 ⌘K 规则分流沙盒与三级熔断模拟时钟水印。</p>
-          </div>
-          <div class="entry-links">
-            <a class="entry-main" href="../chat/v4-show.html" data-online-only="true"><span>打开 V4 正式路演</span><span>→</span></a>
-            <div class="entry-sub-row">
-              <a class="entry-sub" href="../chat/" data-online-only="true">理赔演练中心</a>
-            </div>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <!-- 第 4 站：验收与协作 -->
-    <section class="group" data-group="collab" aria-label="验收与协作工具">
-      <div class="group-head">
-        <h2>第 4 站 · 上线验收与团队协作</h2>
-        <span>体验之后核对交付验收单、提交方案或查阅调研提纲</span>
-      </div>
-      <div class="tools-grid">
-        <a class="tool-card" href="../status/lifecycle.html#screen=readiness&tab=checks" data-offline-href="./ClaimAgent-三端全生命周期与体验导览.html#screen=readiness&tab=checks">
-          <div>
-            <strong>17 项现场评审打勾单</strong>
-            <span>直达验收清单与 7 项竣工门禁、5 项真机必检</span>
-          </div>
-          <span class="arrow">→</span>
-        </a>
-        <a class="tool-card" href="../plan/" data-online-only="true" data-plan-link>
-          <div>
-            <strong>方案收集</strong>
-            <span>提交业务建议、话术补充或演练优化方案</span>
-          </div>
-          <span class="arrow">→</span>
-        </a>
-        <a class="tool-card" href="../workbuddy/" data-online-only="true">
-          <div>
-            <strong>需求采访指引</strong>
-            <span>一线理赔岗位访谈提纲与口径记录方法</span>
-          </div>
-          <span class="arrow">→</span>
-        </a>
-      </div>
-    </section>
-  </main>
-
-  <footer>
-    <span>所有案例、照片、账单与回执均为示例/合成数据，未接入正式业务系统。</span>
-    <span id="footer-auth">统一入口继承既有平台登录态 · 未登录将自动跳转登录页</span>
-  </footer>
-
-  <script type="module">
-    const tabs = [...document.querySelectorAll(".filter-tab")];
-    const groups = [...document.querySelectorAll("[data-group]")];
-
-    function setFilter(key) {
-      tabs.forEach(btn => {
-        const active = btn.dataset.filter === key;
-        btn.classList.toggle("active", active);
-        btn.setAttribute("aria-pressed", String(active));
-        if (active) btn.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
-      });
-      groups.forEach(sec => {
-        sec.hidden = key !== "all" && sec.dataset.group !== key;
-      });
-    }
-
-    tabs.forEach(btn => btn.addEventListener("click", () => setFilter(btn.dataset.filter)));
-
-    if (location.protocol === "file:" || document.documentElement.dataset.offlineBundle === "true") {
-      document.getElementById("env-pill").textContent = "本地离线三件套";
-      document.getElementById("offline-banner").hidden = false;
-      document.getElementById("footer-auth").textContent = "当前为离线包预览 · 需联网登录的演练系统请访问线上地址";
-      document.querySelectorAll("[data-offline-href]").forEach(a => {
-        a.setAttribute("href", a.dataset.offlineHref);
-      });
-      document.querySelectorAll("[data-portal]").forEach(a => {
-        a.hidden = true;
-        a.setAttribute("aria-disabled", "true");
-        a.setAttribute("tabindex", "-1");
-        a.removeAttribute("href");
-      });
-      document.querySelectorAll("[data-online-only]").forEach(a => {
-        a.setAttribute("aria-disabled", "true");
-        a.setAttribute("tabindex", "-1");
-        a.removeAttribute("href");
-        const badge = document.createElement("span");
-        badge.className = "offline-badge";
-        badge.textContent = "需联网登录";
-        const host = a.querySelector("strong") || a.querySelector("span") || a;
-        host.appendChild(badge);
-      });
-    } else {
-      async function probeJson(url) {
-        try {
-          const res = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error" });
-          if (!res.ok) return { ok: false, data: null };
-          const ct = (res.headers.get("content-type") || "").toLowerCase();
-          if (!ct.includes("application/json")) return { ok: false, data: null };
-          return { ok: true, data: await res.json() };
-        } catch {
-          return { ok: false, data: null };
-        }
-      }
-
-      const isClaimagentNav = /^\/demos\/claimagent(?:-v4-single)?\/nav(?:\/|$)/.test(location.pathname);
-      const singleHealthUrl = isClaimagentNav ? "../../claimagent-v4-single/api/health" : "../claimagent-v4-single/api/health";
-      const singleBase = isClaimagentNav ? "../../chat-v4-single/" : "../chat-v4-single/";
-
-      void probeJson(singleHealthUrl).then(result => {
-        if (!result.ok || result.data?.ok !== true || result.data?.service !== "claimagent") return;
-        for (const link of document.querySelectorAll("[data-single-path]")) {
-          link.setAttribute("href", singleBase + (link.dataset.singlePath || ""));
-          link.removeAttribute("aria-disabled");
-          link.removeAttribute("tabindex");
-        }
-        const badge = document.querySelector("[data-nav-single-status]");
-        if (badge) {
-          badge.textContent = "8791 在线 · 推荐";
-          badge.classList.add("ink");
-        }
-      });
-
-      void probeJson("../chat/api/v3/quality?view=scope").then(result => {
-        if (!result.ok || !Array.isArray(result.data?.packs)) return;
-        for (const link of document.querySelectorAll("[data-v5-nav-link]")) {
-          link.setAttribute("href", "../chat/v5-show.html");
-          link.removeAttribute("aria-disabled");
-          link.removeAttribute("tabindex");
-          link.textContent = "V5 观察";
-        }
-      });
-    }
-  </script>
-  <script src="../portal-link.js" type="module"></script>
+  <script type="module" src="../core/nav-app.js"></script>
 </body>
 </html>

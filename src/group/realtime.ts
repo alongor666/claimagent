@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type http from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
+import { HttpClientError } from "../http-hardening";
 import type { AuthSession, GroupRole } from "./types";
 
 const PROTOCOL = "claimagent-v1";
@@ -161,7 +162,7 @@ export function attachGroupRealtime(server: http.Server, wsPaths: string[]): Gro
       pruneTickets(now);
       const expiresAt = Math.min(now + TICKET_TTL_MS, session.expiresAt);
       if (closed || expiresAt <= now || tickets.size >= MAX_TICKETS) {
-        throw Object.assign(new Error("实时通道暂不可用，请稍后重试"), { status: 429 });
+        throw new HttpClientError(429, "实时通道暂不可用，请稍后重试");
       }
       const token = crypto.randomBytes(24).toString("base64url");
       tickets.set(token, {

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Request, Response } from "express";
+import { isHttpClientError } from "../http-hardening";
 import { getDb } from "../store";
 import { getRoom } from "./store";
 import { journeyManagerSnapshot } from "./journey";
@@ -189,39 +190,41 @@ export async function managerQuality(req: Request, res: Response, getBatch: () =
   const principal = await authenticateManagerRequest(req, res, getBatch, "manager");
   if (!principal) return;
   const { batch, actor } = principal;
+  if (req.method === "POST") {
+    // 此基于会话的写入只接受同源页面的 JSON 动作请求。
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (body.action === "reopen_pack") {
+      if (!req.is("application/json") || req.get("x-claim-reopen-pack") !== "1" ||
+          (req.get("sec-fetch-site") && req.get("sec-fetch-site") !== "same-origin")) {
+        return void res.status(403).json({ error: "请在经理看板提交按组重开操作" });
+      }
+      if (!isPackReopenEnabled() || isSingleCaseV3Batch()) {
+        return void res.status(403).json({ error: "当前环境未开启按组归档重开" });
+      }
+      const packId = typeof body.packId === "string" ? body.packId.trim() : "";
+      const confirmPackId = typeof body.confirmPackId === "string" ? body.confirmPackId.trim() : "";
+      if (!packId || confirmPackId !== packId) {
+        return void res.status(400).json({ error: "请输入与目标群号一致的确认群号" });
+      }
+      try {
+        const result = reopenV3PackRoom({
+          packId,
+          requestId: typeof body.requestId === "string" ? body.requestId : "",
+          actor,
+          reason: typeof body.reason === "string" ? body.reason : undefined,
+        });
+        return void res.status(result.reused ? 200 : 201).json(result);
+      } catch (err) {
+        if (isHttpClientError(err)) {
+          return void res.status(err.status).json({ error: err.message });
+        }
+        throw err;
+      }
+    }
+  }
   try {
     if (req.method === "POST") {
-      // 此基于会话的写入只接受同源页面的 JSON 动作请求。
       const body = (req.body ?? {}) as Record<string, unknown>;
-      if (body.action === "reopen_pack") {
-        if (!req.is("application/json") || req.get("x-claim-reopen-pack") !== "1" ||
-            (req.get("sec-fetch-site") && req.get("sec-fetch-site") !== "same-origin")) {
-          return void res.status(403).json({ error: "请在经理看板提交按组重开操作" });
-        }
-        if (!isPackReopenEnabled() || isSingleCaseV3Batch()) {
-          return void res.status(403).json({ error: "当前环境未开启按组归档重开" });
-        }
-        const packId = typeof body.packId === "string" ? body.packId.trim() : "";
-        const confirmPackId = typeof body.confirmPackId === "string" ? body.confirmPackId.trim() : "";
-        if (!packId || confirmPackId !== packId) {
-          return void res.status(400).json({ error: "请输入与目标群号一致的确认群号" });
-        }
-        try {
-          const result = reopenV3PackRoom({
-            packId,
-            requestId: typeof body.requestId === "string" ? body.requestId : "",
-            actor,
-            reason: typeof body.reason === "string" ? body.reason : undefined,
-          });
-          return void res.status(result.reused ? 200 : 201).json(result);
-        } catch (err) {
-          const status = typeof (err as { status?: unknown })?.status === "number"
-            ? (err as { status: number }).status
-            : 500;
-          const message = err instanceof Error ? err.message : "按组重开失败";
-          return void res.status(status).json({ error: message });
-        }
-      }
       if (!req.is("application/json") || req.get("x-claim-improvement") !== "1" ||
           (req.get("sec-fetch-site") && req.get("sec-fetch-site") !== "same-origin")) {
         return void res.status(403).json({ error: "请在经理看板提交整改操作" });

@@ -6,6 +6,7 @@ import { rankNbaQueue } from "../core/proactive-worker";
 import { openCoreStores } from "../core/ports";
 import { readProposalStatsForRoom, type ProposalStatsSummary } from "../core/proposal-engine";
 import type { QualityFinding, QualityFindingStatus } from "../core/quality-judge";
+import { asyncHandler, HttpClientError } from "../http-hardening";
 import { getDb } from "../store";
 import { buildJourneyQualityReview } from "./core-bridge";
 import { getJourney, journeyQualitySnapshot, journeySnapshot, releaseV5Claim, setStandIn, startJourney } from "./journey";
@@ -191,11 +192,11 @@ function submitSingleCase(config: Config, body: Record<string, unknown>) {
     ? SINGLE_CASE_PROFILES[seat.packId as SingleCaseProfileId]
     : undefined;
   if (!profile) {
-    throw Object.assign(new Error("当前单案剧本未获准入"), { status: 400 });
+    throw new HttpClientError(400, "当前单案剧本未获准入");
   }
   const requestId = typeof body?.requestId === "string" ? body.requestId.toLowerCase() : "";
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(requestId)) {
-    throw Object.assign(new Error("报案请求编号无效"), { status: 400 });
+    throw new HttpClientError(400, "报案请求编号无效");
   }
   const validFacts = Object.keys(body).length === Object.keys(profile.report).length + 1
     && Object.entries(profile.report).every(([key, value]) => body[key] === value);
@@ -205,16 +206,16 @@ function submitSingleCase(config: Config, body: Record<string, unknown>) {
       .get(config.batch, seat.packId);
     if (existing) {
       if (!validFacts || existing.report_id !== requestId) {
-        throw Object.assign(new Error("当前场次已有合成案件，请进入原案"), { status: 409 });
+        throw new HttpClientError(409, "当前场次已有合成案件，请进入原案");
       }
       const room = getRoom(String(existing.room_id))!;
       return { roomId: room.id, caseId: room.caseId, reportId: requestId, reused: true };
     }
     if (!validFacts) {
-      throw Object.assign(new Error(profile.invalidMessage), { status: 400 });
+      throw new HttpClientError(400, profile.invalidMessage);
     }
     if (db.prepare("SELECT 1 FROM group_journeys WHERE report_id=?").get(requestId)) {
-      throw Object.assign(new Error("报案编号已被使用"), { status: 409 });
+      throw new HttpClientError(409, "报案编号已被使用");
     }
     const { roomId } = startJourney({ ...profile.report, packId: seat.packId, requestId }, false, { singleCaseRehearsal: true });
     revokeRoleTokens(roomId, "customer");
@@ -325,35 +326,35 @@ export function reopenV3PackRoom(input: {
   notifyRoom?: (roomId: string) => void;
 }) {
   if (process.env.CLAIM_ENV === "prod") {
-    throw Object.assign(new Error("生产环境禁止按组归档重开"), { status: 403 });
+    throw new HttpClientError(403, "生产环境禁止按组归档重开");
   }
   const path = input.configPath ?? process.env.CLAIM_V3_CONFIG;
   if (!path) {
-    throw Object.assign(new Error("当前环境未启用分组演练"), { status: 503 });
+    throw new HttpClientError(503, "当前环境未启用分组演练");
   }
   const config = loadConfig(path);
   if (config.singleCaseRehearsal) {
-    throw Object.assign(new Error("单案实操模式请使用独立单案复位流程"), { status: 403 });
+    throw new HttpClientError(403, "单案实操模式请使用独立单案复位流程");
   }
   const packId = typeof input.packId === "string" ? input.packId.trim() : "";
   if (!Object.hasOwn(v3Packs, packId)) {
-    throw Object.assign(new Error("无效的演练群号"), { status: 400 });
+    throw new HttpClientError(400, "无效的演练群号");
   }
   const seat = config.seats.find(item => item.packId === packId);
   if (!seat) {
-    throw Object.assign(new Error("当前批次未配置该演练群号"), { status: 404 });
+    throw new HttpClientError(404, "当前批次未配置该演练群号");
   }
   const requestId = typeof input.requestId === "string" ? input.requestId.trim().toLowerCase() : "";
   if (!UUID_PATTERN.test(requestId)) {
-    throw Object.assign(new Error("重开请求编号无效"), { status: 400 });
+    throw new HttpClientError(400, "重开请求编号无效");
   }
   const actor = typeof input.actor === "string" ? input.actor.trim() : "";
   if (!actor || actor.length > 128) {
-    throw Object.assign(new Error("操作者标识无效"), { status: 400 });
+    throw new HttpClientError(400, "操作者标识无效");
   }
   const reason = (typeof input.reason === "string" ? input.reason.trim() : "") || "彩排重演";
   if (reason.length > 200) {
-    throw Object.assign(new Error("重开原因过长"), { status: 400 });
+    throw new HttpClientError(400, "重开原因过长");
   }
 
   const db = getDb();
@@ -363,7 +364,7 @@ export function reopenV3PackRoom(input: {
     ).get(requestId) as { batch: string; pack_id: string; previous_room_id: string | null; new_room_id: string } | undefined;
     if (existing) {
       if (existing.batch !== config.batch || existing.pack_id !== packId) {
-        throw Object.assign(new Error("重开请求编号已用于其他场次或群组"), { status: 409 });
+        throw new HttpClientError(409, "重开请求编号已用于其他场次或群组");
       }
       const room = getRoom(existing.new_room_id);
       return {
@@ -528,7 +529,7 @@ export function mountV3Access(
     () => singleSeat?.packId);
 
   // 旧群保留原会话。新群的每次访问（含图片和实时票据）同时验证平台身份与角色。
-  const identify: express.RequestHandler = async (req, res, next) => {
+  const identify: express.RequestHandler = asyncHandler(async (req, res, next) => {
     if (!config) return void res.status(503).json({ error: "当前环境未启用分组演练" });
     try {
       const name = singleSeat ? (await resolveProjectIdentity(config.session, req.headers.cookie))?.subject
@@ -550,7 +551,7 @@ export function mountV3Access(
       return void res.status(503).json({ error: "平台会话服务不可用" });
     }
     next();
-  };
+  });
   const memberships = (res: express.Response): Membership[] => res.locals.v3.rooms;
   router.get("/api/v3/rooms", identify, (_req, res) => {
     const rooms = memberships(res).map(m => overview(m, res.locals.v3.actor));
@@ -573,7 +574,7 @@ export function mountV3Access(
     const result = submitSingleCase(config, req.body);
     res.status(result.reused ? 200 : 201).json(result);
   });
-  const qualityManager: express.RequestHandler = (req, res, next) => {
+  const qualityManager: express.RequestHandler = asyncHandler((req, res, next) => {
     const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
     if (query.getAll("view").some(view => view === "mirror" || view === "recap" || view === "scope")) {
       return observationQuality(req, res, query, activeV3Batch);
@@ -584,8 +585,8 @@ export function mountV3Access(
       return void res.status(400).json({ error: "无效的质量视图参数" });
     }
     return managerQuality(req, res, activeV3Batch);
-  };
-  router.all("/api/v3/mirror/media/:mediaId", (req, res) => mirrorMediaRoute(req, res, activeV3Batch));
+  });
+  router.all("/api/v3/mirror/media/:mediaId", asyncHandler((req, res) => mirrorMediaRoute(req, res, activeV3Batch)));
   router.post("/api/v3/quality", qualityManager);
   router.get("/api/v3/quality", qualityManager, identify, (_req, res) => {
     const mine = memberships(res).filter(m => m.role === "adjuster");
@@ -620,14 +621,33 @@ export function mountV3Access(
     const draftKey = config && messageDraftKey(config.session, req.headers.cookie, res.locals.v3.actor, roomId, role);
     res.json({ roomId, role, token, expiresAt, displayName, packId, draftKey });
   });
-  router.use((req, res, next) => {
+  router.use(asyncHandler(async (req, res, next) => {
     const session = authenticateToken(bearer(req));
     if (!session || !isV3Room(session.roomId)) return next();
-    identify(req, res, () => {
-      if (!memberships(res).some(m => m.room_id === session.roomId && m.role === session.role)) {
-        return void res.status(403).json({ error: "当前账号无权使用该案件角色" });
-      }
-      next();
+    const identified = await new Promise<boolean>((resolve, reject) => {
+      let settled = false;
+      const done = (ok: boolean, err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        res.off("finish", onClosed);
+        res.off("close", onClosed);
+        if (err !== undefined) reject(err);
+        else resolve(ok);
+      };
+      const onClosed = () => done(false);
+      res.once("finish", onClosed);
+      res.once("close", onClosed);
+      identify(req, res, (err?: unknown) => {
+        if (err !== undefined) done(false, err);
+        else done(true);
+      });
     });
-  });
+    if (!identified) return;
+    const authorized = memberships(res).some(m => m.room_id === session.roomId && m.role === session.role);
+    if (!authorized) {
+      res.status(403).json({ error: "当前账号无权使用该案件角色" });
+      return;
+    }
+    next();
+  }));
 }
