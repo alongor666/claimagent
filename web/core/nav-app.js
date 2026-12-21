@@ -66,10 +66,11 @@ function setLinkHref(el, href) {
   else { el.removeAttribute("href"); el.setAttribute("aria-disabled", "true"); el.setAttribute("tabindex", "-1"); }
 }
 
-async function writeClipboardText(doc, nav, text) {
+async function writeClipboardText(doc, nav, text, isDestroyed) {
   if (typeof nav?.clipboard?.writeText === "function") {
     try { await nav.clipboard.writeText(text); return true; } catch { /* 降级 textarea */ }
   }
+  if (isDestroyed?.()) return false;
   if (!doc?.createElement || !doc.body) return false;
   const area = doc.createElement("textarea");
   area.value = text;
@@ -520,7 +521,7 @@ export function initNavShell({
     if (!btn || destroyed) return;
     const seq = ++copySeq;
     const pathText = btn.dataset.copyPath;
-    const ok = await writeClipboardText(doc, nav, pathText);
+    const ok = await writeClipboardText(doc, nav, pathText, () => destroyed);
     if (destroyed || seq !== copySeq) return;
     if (ok) flashCopied(btn, "复制");
     else clearCopied(btn, "复制");
@@ -529,7 +530,7 @@ export function initNavShell({
   el.dirCopyAll?.addEventListener("click", async () => {
     if (destroyed) return;
     const seq = ++copySeq;
-    const ok = await writeClipboardText(doc, nav, NAV_ROUTES.map(r => `${r.title}\t${getDirPath(r)}`).join("\n"));
+    const ok = await writeClipboardText(doc, nav, NAV_ROUTES.map(r => `${r.title}\t${getDirPath(r)}`).join("\n"), () => destroyed);
     if (destroyed || seq !== copySeq) return;
     if (ok) flashCopied(el.dirCopyAll, "复制全部路径");
     else clearCopied(el.dirCopyAll, "复制全部路径");
@@ -617,6 +618,7 @@ export function initNavShell({
     destroy() {
       destroyed = true;
       activeEpoch += 1;
+      el.refreshBtn?.removeAttribute("aria-busy");
       for (const timer of copyTimers.values()) clearTimeout(timer);
       copyTimers.clear();
       doc.removeEventListener("keydown", onKeyDown);

@@ -30,15 +30,12 @@ export function trackInflightTask<T>(task: Promise<T>): Promise<T> {
   tracked.finally(() => { inflightTasks.delete(tracked); }).catch(() => {});
   return tracked;
 }
-export async function waitForInflightTasks(timeoutMs: number): Promise<void> {
-  if (inflightTasks.size === 0) return;
+export async function waitForInflightTasks(timeoutMs: number): Promise<boolean> {
+  if (inflightTasks.size === 0) return true;
   const deadline = Date.now() + Math.max(0, timeoutMs);
   while (inflightTasks.size > 0) {
     const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      logShutdownError("等待在途任务超时", `仍有 ${inflightTasks.size} 个任务未完成`);
-      return;
-    }
+    if (remaining <= 0) return false;
     let timer: NodeJS.Timeout | undefined;
     const timedOut = await Promise.race([
       Promise.allSettled([...inflightTasks]).then(() => false),
@@ -48,11 +45,9 @@ export async function waitForInflightTasks(timeoutMs: number): Promise<void> {
       }),
     ]);
     if (timer) clearTimeout(timer);
-    if (timedOut) {
-      logShutdownError("等待在途任务超时", `仍有 ${inflightTasks.size} 个任务未完成`);
-      return;
-    }
+    if (timedOut) return false;
   }
+  return true;
 }
 export function registerShutdownCleanup(fn: () => void): () => void {
   cleanups.add(fn);
@@ -61,12 +56,14 @@ export function registerShutdownCleanup(fn: () => void): () => void {
 function logShutdownError(label: string, err: unknown): void {
   console.error(`[shutdown] ${label}:`, err instanceof Error ? err.message : String(err));
 }
-function runCleanups(): void {
+function runCleanups(): boolean {
   const pending = [...cleanups];
   cleanups.clear();
+  let ok = true;
   for (const fn of pending) {
-    try { fn(); } catch (err) { logShutdownError("清理回调失败", err); }
+    try { fn(); } catch (err) { ok = false; logShutdownError("清理回调失败", err); }
   }
+  return ok;
 }
 
 export function createDrainGuardMiddleware(): RequestHandler {
@@ -75,6 +72,7 @@ export function createDrainGuardMiddleware(): RequestHandler {
     res.setHeader("Connection", "close");
     if (req.method === "GET" || req.method === "HEAD") return next();
     if (WRITE_METHODS.has(req.method)) {
+      res.setHeader("Cache-Control", "no-store");
       res.status(503).json({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
       return;
     }
@@ -104,7 +102,6 @@ export function attachGracefulShutdown({
   let hasError = false;
   let serverClosed = false;
   let inflightDone = false;
-  let shutdownDeadline = 0;
   let forceTimer: NodeJS.Timeout | undefined;
   let safetyTimer: NodeJS.Timeout | undefined;
   const markFailed = (label: string, err: unknown) => {
@@ -132,25 +129,12 @@ export function attachGracefulShutdown({
   const maybeFinish = () => {
     if (serverClosed && inflightDone) finish();
   };
-  const waitInflight = () => {
-    if (inflightTasks.size === 0) {
-      inflightDone = true;
-      maybeFinish();
-      return;
-    }
-    inflightDone = false;
-    const remaining = Math.max(0, shutdownDeadline - Date.now());
-    void waitForInflightTasks(remaining).then(() => {
-      inflightDone = true;
-      maybeFinish();
-    });
-  };
   const onSignal = () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    shutdownDeadline = Date.now() + deadlineMs;
     beginDrain();
-    runCleanups();
+    if (!runCleanups()) markFailed("部分清理回调执行失败", "已继续执行停机收尾");
+    const taskWaitMs = Math.max(deadlineMs, safetyTimeoutMs - 100);
     forceTimer = setTimeout(() => server.closeAllConnections?.(), deadlineMs).unref();
     safetyTimer = setTimeout(() => {
       finish();
@@ -159,11 +143,19 @@ export function attachGracefulShutdown({
         process.exit(code);
       }
     }, safetyTimeoutMs).unref();
-    waitInflight();
+    if (inflightTasks.size === 0) {
+      inflightDone = true;
+    } else {
+      void waitForInflightTasks(taskWaitMs).then((ok) => {
+        if (!ok) markFailed("等待在途任务超时", `仍有 ${inflightTasks.size} 个任务未完成`);
+        inflightDone = true;
+        maybeFinish();
+      });
+    }
     server.close((err) => {
       if (err) markFailed("关闭 HTTP 服务失败", err);
       serverClosed = true;
-      waitInflight();
+      maybeFinish();
     });
     server.closeIdleConnections?.();
   };

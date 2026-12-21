@@ -36,7 +36,11 @@ function seedRows(): CaseRecord[] {
 }
 
 export function initStore(): void {
-  if (db) closeStore();
+  if (db) {
+    try { closeStore(); } catch (err) {
+      console.error("[store] 重开前关闭旧数据库失败:", err instanceof Error ? err.message : String(err));
+    }
+  }
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   db = new DatabaseSync(DB_PATH);
   db.exec(`PRAGMA busy_timeout = ${resolveSqliteBusyTimeoutMs()};`);
@@ -76,9 +80,7 @@ export function closeStore(): void {
   const current = db;
   db = null;
   if (!current) return;
-  try { current.close(); } catch (err) {
-    console.error("[store] 关闭数据库失败:", err instanceof Error ? err.message : String(err));
-  }
+  current.close();
 }
 
 export function listCases(): CaseRecord[] {

@@ -81,6 +81,9 @@ export async function scriptQuality(req: Request, res: Response, batch: string |
         }
       }
       if (!username) return void res.status(401).json({ error: "请使用可核验的普通平台会话" });
+      if (isDraining()) {
+        return void res.status(503).json({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
+      }
       const actor = createHash("sha256").update(username).digest("hex");
       const operation = inGroupTransaction(() => {
         const now = Date.now();
@@ -119,6 +122,9 @@ export async function scriptQuality(req: Request, res: Response, batch: string |
     }
     const identity = await resolveCaseIdentity(snapshot.session, req.headers.cookie);
     if (!identity) return void res.status(401).json({ error: "请使用可核验的普通平台会话" });
+    if (isDraining()) {
+      return void res.status(503).json({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
+    }
     const principal = { subject: scriptHash(identity.subject), organization: scriptHash([identity.branch, identity.organization]) };
     const operation = inGroupTransaction(() => {
       const now = Date.now();

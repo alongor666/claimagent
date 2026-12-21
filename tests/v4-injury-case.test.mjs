@@ -73,18 +73,34 @@ async function closeTestResources({ server, getDb }) {
   if (errors.length > 1) throw new AggregateError(errors, "关闭测试资源失败");
 }
 
-afterAll(async () => {
-  vi.unstubAllEnvs();
+async function removeDirsWithDeadline(dirs, budgetMs) {
+  const deadline = Date.now() + budgetMs;
   const errors = [];
-  for (const dir of tempDirs) {
-    try {
-      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    } catch (err) {
-      errors.push(err);
+  for (const dir of dirs) {
+    let lastErr;
+    let removed = false;
+    while (true) {
+      try {
+        await rm(dir, { recursive: true, force: true, maxRetries: 0 });
+        removed = true;
+        break;
+      } catch (err) {
+        lastErr = err;
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        await new Promise((r) => setTimeout(r, Math.min(100, remaining)));
+      }
     }
+    if (!removed && lastErr !== undefined) errors.push(lastErr);
   }
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) throw new AggregateError(errors, "清理测试临时目录失败");
+}
+
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  const pending = tempDirs.splice(0);
+  await removeDirsWithDeadline(pending, 10_000);
 }, 30_000);
 
 const injuryReportFacts = {

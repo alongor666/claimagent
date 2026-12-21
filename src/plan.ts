@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { closeSync, openSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./group/v3-access-identity";
 import { asyncHandler } from "./http-hardening";
-import { resolveSqliteBusyTimeoutMs, trackInflightTask } from "./shutdown";
+import { isDraining, resolveSqliteBusyTimeoutMs, trackInflightTask } from "./shutdown";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import express from "express";
@@ -23,6 +23,7 @@ type Options = {
   identity: (cookie: string | undefined) => Promise<string | null>;
   send?: typeof fetch;
   webRoot?: string;
+  receiptSpoolPath?: string;
 };
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -47,7 +48,7 @@ function loadConfig(filename: string): PlanConfig {
   return config;
 }
 
-export function createPlanRouter({ db, config, identity, send = fetch, webRoot = path.resolve("web/plan") }: Options) {
+export function createPlanRouter({ db, config, identity, send = fetch, webRoot = path.resolve("web/plan"), receiptSpoolPath }: Options) {
   db.exec(`
     PRAGMA busy_timeout = ${resolveSqliteBusyTimeoutMs()};
     CREATE TABLE IF NOT EXISTS plan_submissions (
@@ -60,10 +61,53 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
   const select = db.prepare("SELECT user_hash, fingerprint, record_id FROM plan_submissions WHERE id = ?");
   const claim = db.prepare("INSERT INTO plan_submissions (id, user_hash, fingerprint, attempted_at) VALUES (?, ?, ?, ?)");
   const record = db.prepare("UPDATE plan_submissions SET record_id = ? WHERE id = ?");
+  const replayRecord = db.prepare("UPDATE plan_submissions SET record_id = ? WHERE id = ? AND record_id IS NULL");
   const release = db.prepare("DELETE FROM plan_submissions WHERE id = ? AND record_id IS NULL");
   const prune = db.prepare("DELETE FROM plan_attempts WHERE timestamp <= ?");
   const attempts = db.prepare("SELECT count(*) AS count FROM plan_attempts WHERE user_hash = ?");
   const attempt = db.prepare("INSERT INTO plan_attempts VALUES (?, ?)");
+  const replayReceiptSpool = () => {
+    if (!receiptSpoolPath || !existsSync(receiptSpoolPath)) return;
+    let raw: string;
+    try {
+      raw = readFileSync(receiptSpoolPath, "utf8");
+    } catch {
+      return;
+    }
+    const remaining: string[] = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      let entry: { id?: unknown; recordId?: unknown };
+      try {
+        entry = JSON.parse(trimmed) as { id?: unknown; recordId?: unknown };
+      } catch {
+        remaining.push(trimmed);
+        continue;
+      }
+      if (typeof entry.id !== "string" || !entry.id.trim() || typeof entry.recordId !== "string" || !entry.recordId.trim()) {
+        remaining.push(trimmed);
+        continue;
+      }
+      try {
+        replayRecord.run(entry.recordId, entry.id);
+      } catch {
+        remaining.push(trimmed);
+      }
+    }
+    try {
+      if (remaining.length === 0) {
+        unlinkSync(receiptSpoolPath);
+      } else {
+        const tmpPath = `${receiptSpoolPath}.tmp`;
+        writeFileSync(tmpPath, remaining.join("\n") + "\n", { mode: 0o600 });
+        renameSync(tmpPath, receiptSpoolPath);
+      }
+    } catch {
+      console.error("[claim-plan] 回执重放文件更新失败");
+    }
+  };
+  replayReceiptSpool();
   const router = express.Router();
 
   router.use(asyncHandler(async (req, res, next) => {
@@ -119,6 +163,10 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
 
     const actor: string = res.locals.actor;
     const fingerprint = digest(JSON.stringify(values));
+    if (isDraining()) {
+      res.set("Cache-Control", "no-store").status(503).json({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
+      return;
+    }
     let existing: Submission | undefined;
     let rateLimited = false;
     try {
@@ -162,7 +210,11 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
     };
 
     if (existing) {
-      if (existing.record_id) confirmed();
+      if (!existing.record_id) {
+        replayReceiptSpool();
+        try { existing = select.get(id) as Submission | undefined; } catch { /* 保留原待核对状态 */ }
+      }
+      if (existing?.record_id) confirmed();
       else uncertain();
       return;
     }
@@ -183,7 +235,16 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
         }
         const recordId = result?.add_records?.length === 1 ? result.add_records[0]?.record_id : undefined;
         if (result?.errcode === 0 && typeof recordId === "string" && recordId.trim()) {
-          record.run(recordId, id);
+          try {
+            record.run(recordId, id);
+          } catch (err) {
+            if (receiptSpoolPath) {
+              appendFileSync(receiptSpoolPath, JSON.stringify({ id, recordId }) + "\n", { mode: 0o600 });
+              console.error("[claim-plan] 数据库已关闭或繁忙，已落盘回执等待重放");
+            } else {
+              throw err;
+            }
+          }
           return "written";
         }
       } catch {
@@ -212,7 +273,8 @@ export function initPlanRouter(openDatabase: (filename: string) => DatabaseSync)
     const databasePath = process.env.CLAIM_PLAN_DB ?? path.resolve("data/claim-plan.db");
     if (databasePath !== ":memory:") closeSync(openSync(databasePath, "a", 0o600));
     const db = openDatabase(databasePath);
-    return createPlanRouter({ db, config, identity: (cookies) => resolveIdentity(config.session, cookies) });
+    const receiptSpoolPath = databasePath !== ":memory:" ? `${databasePath}.receipts.ndjson` : undefined;
+    return createPlanRouter({ db, config, identity: (cookies) => resolveIdentity(config.session, cookies), receiptSpoolPath });
   } catch {
     console.error("[claim-plan] 方案收集配置或回执数据库不可用");
     return null;

@@ -460,10 +460,13 @@ try {
 
   console.log("browser-nav-shell verification PASSED (offline file:// zero external requests, dual-viewport, AA contrast, drawer inert/Esc, IME /, 302 opaqueredirect, health validation).");
 } finally {
-  await browser?.close();
-  if (server) {
-    server.closeAllConnections?.();
-    await new Promise(r => server.close(r));
+  try {
+    await browser?.close();
+  } finally {
+    if (server) {
+      server.closeAllConnections?.();
+      await new Promise(r => server.close(r));
+    }
+    rmSync(tempDir, { recursive: true, force: true });
   }
-  rmSync(tempDir, { recursive: true, force: true });
 }
