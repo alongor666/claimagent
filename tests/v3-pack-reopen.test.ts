@@ -83,12 +83,21 @@ async function bootServer(dbPath: string, notified: string[] = []) {
   await once(server, "listening");
   const port = (server.address() as AddressInfo).port;
   const baseUrl = `http://127.0.0.1:${port}`;
+  let closed = false;
+  const db = getDb();
   return {
     baseUrl,
-    db: getDb(),
+    db,
     close: async () => {
-      server.close();
-      await once(server, "close");
+      if (closed) return;
+      closed = true;
+      try {
+        server.close();
+        server.closeAllConnections?.();
+        await once(server, "close");
+      } finally {
+        db.close();
+      }
     },
   };
 }
@@ -102,72 +111,79 @@ describe("ADR 0040 · 常驻十组按组归档旧案并同组新开一轮", () =
 
   afterAll(() => {
     vi.unstubAllEnvs();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it("老库含表级 UNIQUE(batch, pack_id) 可幂等无损迁移为部分唯一索引", async () => {
     const dbPath = join(dir, `legacy-${randomUUID()}.db`);
     const sqlite = process.getBuiltinModule("node:sqlite") as { DatabaseSync: new (p: string) => any };
     const legacy = new sqlite.DatabaseSync(dbPath);
-    legacy.exec("PRAGMA foreign_keys = ON;");
-    legacy.exec(`
-      CREATE TABLE group_rooms (
-        id TEXT PRIMARY KEY, case_id TEXT NOT NULL, title TEXT NOT NULL, scenario_key TEXT NOT NULL,
-        track TEXT NOT NULL, stage TEXT NOT NULL, agent_mode TEXT NOT NULL, ai_mode TEXT NOT NULL,
-        adjuster_name TEXT NOT NULL, customer_name TEXT NOT NULL, expected_eta TEXT NOT NULL,
-        customer_wants_onsite INTEGER NOT NULL, consent_self_service INTEGER NOT NULL,
-        assessment_approved INTEGER NOT NULL, formal_amount REAL, payout_sent INTEGER NOT NULL DEFAULT 0,
-        loss_assessor_id TEXT NOT NULL, acceptor_id TEXT NOT NULL, acceptance_verified INTEGER NOT NULL DEFAULT 0,
-        fuse_hours REAL NOT NULL DEFAULT 0, fuse_level TEXT NOT NULL DEFAULT 'none',
-        prevented_loss REAL NOT NULL DEFAULT 0, finance_items_json TEXT NOT NULL,
-        facts_json TEXT NOT NULL, decision_json TEXT NOT NULL, steps_json TEXT NOT NULL,
-        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE group_journeys (
-        room_id TEXT PRIMARY KEY, report_id TEXT NOT NULL UNIQUE, state_json TEXT NOT NULL,
-        FOREIGN KEY (room_id) REFERENCES group_rooms(id)
-      );
-      CREATE TABLE group_v3_rooms (
-        room_id TEXT PRIMARY KEY REFERENCES group_journeys(room_id),
-        batch TEXT NOT NULL, pack_id TEXT NOT NULL, customer TEXT NOT NULL, adjuster TEXT NOT NULL,
-        active INTEGER NOT NULL DEFAULT 1, UNIQUE (batch, pack_id)
-      );
-      CREATE TABLE group_v3_room_members (
-        room_id TEXT NOT NULL REFERENCES group_v3_rooms(room_id),
-        role TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (room_id, role, actor)
-      );
-      CREATE TABLE group_v3_seen (
-        room_id TEXT NOT NULL REFERENCES group_v3_rooms(room_id),
-        actor TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (room_id, actor)
-      );
-      INSERT INTO group_rooms VALUES (
-        'RM-LEGACY02', 'SIM-LEGACY02', '旧 02 群', 'rephoto', 'self', 'intake', 'active', 'offline',
-        '顾问', '客户', 'eta', 0, 0, 0, NULL, 0, 'l1', 'a1', 0, 0, 'none', 0,
-        '[]', '{}', '{}', '[]', 1, 1
-      );
-      INSERT INTO group_journeys VALUES ('RM-LEGACY02', '00000000-0000-4000-8000-000000000001', '{}');
-      INSERT INTO group_v3_rooms VALUES ('RM-LEGACY02', 'legacy-batch', '02', '${sha("c02")}', '${sha("a02")}', 1);
-      INSERT INTO group_v3_room_members VALUES ('RM-LEGACY02', 'customer', '${sha("c02")}');
-    `);
-    legacy.close();
+    try {
+      legacy.exec("PRAGMA foreign_keys = ON;");
+      legacy.exec(`
+        CREATE TABLE group_rooms (
+          id TEXT PRIMARY KEY, case_id TEXT NOT NULL, title TEXT NOT NULL, scenario_key TEXT NOT NULL,
+          track TEXT NOT NULL, stage TEXT NOT NULL, agent_mode TEXT NOT NULL, ai_mode TEXT NOT NULL,
+          adjuster_name TEXT NOT NULL, customer_name TEXT NOT NULL, expected_eta TEXT NOT NULL,
+          customer_wants_onsite INTEGER NOT NULL, consent_self_service INTEGER NOT NULL,
+          assessment_approved INTEGER NOT NULL, formal_amount REAL, payout_sent INTEGER NOT NULL DEFAULT 0,
+          loss_assessor_id TEXT NOT NULL, acceptor_id TEXT NOT NULL, acceptance_verified INTEGER NOT NULL DEFAULT 0,
+          fuse_hours REAL NOT NULL DEFAULT 0, fuse_level TEXT NOT NULL DEFAULT 'none',
+          prevented_loss REAL NOT NULL DEFAULT 0, finance_items_json TEXT NOT NULL,
+          facts_json TEXT NOT NULL, decision_json TEXT NOT NULL, steps_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE group_journeys (
+          room_id TEXT PRIMARY KEY, report_id TEXT NOT NULL UNIQUE, state_json TEXT NOT NULL,
+          FOREIGN KEY (room_id) REFERENCES group_rooms(id)
+        );
+        CREATE TABLE group_v3_rooms (
+          room_id TEXT PRIMARY KEY REFERENCES group_journeys(room_id),
+          batch TEXT NOT NULL, pack_id TEXT NOT NULL, customer TEXT NOT NULL, adjuster TEXT NOT NULL,
+          active INTEGER NOT NULL DEFAULT 1, UNIQUE (batch, pack_id)
+        );
+        CREATE TABLE group_v3_room_members (
+          room_id TEXT NOT NULL REFERENCES group_v3_rooms(room_id),
+          role TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (room_id, role, actor)
+        );
+        CREATE TABLE group_v3_seen (
+          room_id TEXT NOT NULL REFERENCES group_v3_rooms(room_id),
+          actor TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (room_id, actor)
+        );
+        INSERT INTO group_rooms VALUES (
+          'RM-LEGACY02', 'SIM-LEGACY02', '旧 02 群', 'rephoto', 'self', 'intake', 'active', 'offline',
+          '顾问', '客户', 'eta', 0, 0, 0, NULL, 0, 'l1', 'a1', 0, 0, 'none', 0,
+          '[]', '{}', '{}', '[]', 1, 1
+        );
+        INSERT INTO group_journeys VALUES ('RM-LEGACY02', '00000000-0000-4000-8000-000000000001', '{}');
+        INSERT INTO group_v3_rooms VALUES ('RM-LEGACY02', 'legacy-batch', '02', '${sha("c02")}', '${sha("a02")}', 1);
+        INSERT INTO group_v3_room_members VALUES ('RM-LEGACY02', 'customer', '${sha("c02")}');
+      `);
+    } finally {
+      legacy.close();
+    }
 
     vi.resetModules();
     vi.stubEnv("DB_PATH", dbPath);
     const { initStore, getDb } = await import("../src/store");
     const { initGroupStore } = await import("../src/group/store");
     initStore();
-    initGroupStore();
-    // 再次执行验证幂等
-    initGroupStore();
-
     const db = getDb();
-    const def = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='group_v3_rooms'").get() as { sql: string };
-    expect(def.sql).not.toMatch(/UNIQUE\s*\(\s*batch\s*,\s*pack_id\s*\)/i);
-    const idx = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_group_v3_rooms_active_batch_pack'").get() as { sql: string };
-    expect(idx.sql).toContain("WHERE active = 1");
-    expect(db.prepare("SELECT room_id FROM group_v3_rooms WHERE room_id='RM-LEGACY02'").get()).toBeTruthy();
-    expect(db.prepare("SELECT actor FROM group_v3_room_members WHERE room_id='RM-LEGACY02'").get()).toBeTruthy();
-    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    try {
+      initGroupStore();
+      // 再次执行验证幂等
+      initGroupStore();
+
+      const def = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='group_v3_rooms'").get() as { sql: string };
+      expect(def.sql).not.toMatch(/UNIQUE\s*\(\s*batch\s*,\s*pack_id\s*\)/i);
+      const idx = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_group_v3_rooms_active_batch_pack'").get() as { sql: string };
+      expect(idx.sql).toContain("WHERE active = 1");
+      expect(db.prepare("SELECT room_id FROM group_v3_rooms WHERE room_id='RM-LEGACY02'").get()).toBeTruthy();
+      expect(db.prepare("SELECT actor FROM group_v3_room_members WHERE room_id='RM-LEGACY02'").get()).toBeTruthy();
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    } finally {
+      db.close();
+    }
   });
 
   it("归档重开 02 组保留历史与 01 组、继承多席位、吊销旧令牌、重启不复活旧房、大屏与看板对齐", async () => {
