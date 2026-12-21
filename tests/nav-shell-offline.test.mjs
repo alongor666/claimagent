@@ -249,10 +249,13 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
   planLink.setAttribute("data-nav-card", "");
   groupCollab.append(planLink);
 
+  const dirDetails = reg("details", { id: "nav-directory" });
+  dirDetails.open = false;
   const dirList = reg("div", { id: "nav-dir-list" });
   const dirCopyAll = reg("button", { id: "nav-dir-copy-all" });
   const dirFeedback = reg("span", { id: "nav-dir-feedback" });
-  main.append(offlineBanner, authAlert, searchStatus, emptyState, groupExp, groupCollab, dirList, dirCopyAll, dirFeedback);
+  dirDetails.append(dirCopyAll, dirFeedback, dirList);
+  main.append(offlineBanner, authAlert, searchStatus, emptyState, groupExp, groupCollab, dirDetails);
 
   const footer = reg("footer", { id: "nav-footer" });
   const footerAuth = reg("span", { id: "footer-auth" });
@@ -296,8 +299,9 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
     win,
     storage,
     els: {
-      sidebar, topbar, main, footer, sidebarToggle, drawerClose,
+      sidebar, topbar, main, footer, sidebarToggle, drawerClose, refreshBtn,
       searchInput, healthChips, authAlert, portalLink, planLink, singleV3, singleBadge, v5Link, offlineBanner,
+      dirDetails, dirList, dirCopyAll, dirFeedback,
     },
   };
 }
@@ -567,6 +571,70 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
 
     dom.doc.dispatchEvent({ type: "keydown", key: "/", isComposing: false, target: dom.doc.body });
     expect(dom.doc.activeElement).toBe(dom.els.searchInput);
+
+    shell.destroy();
+  });
+
+  it("目录区惰性渲染、委托复制确认态、刷新 aria-busy 与搜索 Enter/Esc 契约", async () => {
+    const dom = createFakeDom({ desktop: true });
+    let resolveHealth;
+    const shell = initNavShell({
+      win: dom.win,
+      doc: dom.doc,
+      nav: { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } },
+      storage: dom.storage,
+      fetchImpl: url => {
+        if (url.includes("claimagent-v4-single")) return Promise.resolve(jsonResponse({ ok: true, service: "claimagent" }));
+        if (url.includes("view=scope")) return Promise.resolve(jsonResponse({ packs: ["02"] }));
+        return new Promise(resolve => { resolveHealth = resolve; });
+      },
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+
+    // 探测中 refresh 按钮呈现 aria-busy="true"，折叠目录零渲染
+    expect(dom.els.refreshBtn.getAttribute("aria-busy")).toBe("true");
+    expect(dom.els.dirList.children).toHaveLength(0);
+
+    resolveHealth(jsonResponse({ ok: true, service: "claimagent", planEnabled: true, portalEnabled: false }));
+    await shell.ready;
+    expect(dom.els.refreshBtn.getAttribute("aria-busy")).toBeNull();
+    expect(dom.els.dirList.children).toHaveLength(0);
+
+    // 展开目录后按需渲染并支持委托单条复制 + 全部复制确认态
+    dom.els.dirDetails.open = true;
+    dom.els.dirDetails.dispatchEvent({ type: "toggle" });
+    expect(dom.els.dirList.children.length).toBeGreaterThanOrEqual(15);
+
+    const firstBtn = dom.els.dirList.children[0].children.find(c => c.tagName === "BUTTON");
+    dom.els.dirList.dispatchEvent({
+      type: "click",
+      target: { closest: sel => (sel === "button[data-copy-path]" ? firstBtn : null) },
+    });
+    await new Promise(r => setTimeout(r, 10));
+    expect(firstBtn.textContent).toBe("已复制 ✓");
+    expect(firstBtn.dataset.copied).toBe("true");
+    expect(dom.els.dirFeedback.textContent).toContain("已复制路径：");
+
+    dom.els.dirCopyAll.click();
+    await new Promise(r => setTimeout(r, 10));
+    expect(dom.els.dirCopyAll.textContent).toBe("已复制 ✓");
+    expect(dom.els.dirFeedback.textContent).toContain("已复制全部");
+
+    // 搜索 Enter 跳转首个匹配可交互入口，Esc 先清空再失焦
+    let clicked = false;
+    dom.els.planLink.addEventListener("click", () => { clicked = true; });
+    dom.els.searchInput.focus();
+    dom.els.searchInput.value = "方案";
+    dom.els.searchInput.dispatchEvent({ type: "input" });
+    dom.els.searchInput.dispatchEvent({ type: "keydown", key: "Enter" });
+    expect(clicked).toBe(true);
+
+    dom.els.searchInput.focus();
+    dom.els.searchInput.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(dom.els.searchInput.value).toBe("");
+    expect(dom.doc.activeElement).toBe(dom.els.searchInput);
+    dom.els.searchInput.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(dom.doc.activeElement).toBeNull();
 
     shell.destroy();
   });

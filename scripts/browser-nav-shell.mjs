@@ -38,6 +38,47 @@ function contrastRatio(fg, bg) {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
+async function assertNoOverflow(page, label) {
+  const report = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    const issues = [];
+    for (const id of ["nav-main", "nav-topbar", "nav-health-bar"]) {
+      const el = document.getElementById(id);
+      if (!el) { issues.push(`missing #${id}`); continue; }
+      if (el.scrollWidth > vw + 0.5) issues.push(`#${id}.scrollWidth=${el.scrollWidth} > vw=${vw}`);
+    }
+    if (document.documentElement.scrollWidth > vw + 0.5) {
+      issues.push(`documentElement.scrollWidth=${document.documentElement.scrollWidth} > vw=${vw}`);
+    }
+    const selectors = "[data-nav-card], .feat-card, .part-card, .entry-card, .tool-card, .nav-directory, .nav-dir-row, .nav-dir-path, .nav-dir-row .pill, .nav-dir-row button[data-copy-path]";
+    for (const el of document.querySelectorAll(selectors)) {
+      const rect = el.getBoundingClientRect();
+      if (!rect.width && !rect.height) continue;
+      if (rect.right > vw + 0.5 || rect.left < -0.5) {
+        issues.push(`${el.tagName}.${el.className} rect=[${rect.left.toFixed(1)}, ${rect.right.toFixed(1)}] outside [0, ${vw}]`);
+      }
+    }
+    const rectInfo = sel => {
+      const e = document.querySelector(sel);
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      return { top: Math.round(r.top), h: Math.round(r.height), sw: e.scrollWidth };
+    };
+    return {
+      vw,
+      issues,
+      envHidden: getComputedStyle(document.getElementById("env-pill")).display === "none",
+      topbar: rectInfo("#nav-topbar"),
+      healthBar: rectInfo("#nav-health-bar"),
+      main: rectInfo("#nav-main"),
+      h1: rectInfo(".hero h1"),
+    };
+  });
+  assert.deepEqual(report.issues, [], `${label} 溢出/裁切回归:\n${report.issues.join("\n")}`);
+  console.log(`[layout] ${label}: vw=${report.vw} topbarH=${report.topbar?.h} healthH=${report.healthBar?.h} h1Top=${report.h1?.top} mainSW=${report.main?.sw} healthSW=${report.healthBar?.sw} envHidden=${report.envHidden}`);
+  return report;
+}
+
 async function assertThemeContrast(page, label) {
   const samples = await page.evaluate(() => {
     const selectors = [
@@ -235,7 +276,10 @@ try {
   assert.equal(await offlinePage.locator("[data-portal]").isHidden(), true);
   assert.equal(await offlinePage.locator("[data-single-path]").count(), 2);
   assert.equal(await offlinePage.locator("[data-v5-nav-link]").count(), 1);
-  assert.ok(await offlinePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "桌面离线导航溢出");
+  await assertNoOverflow(offlinePage, "offline-1440x900");
+
+  // 惰性目录：折叠态必须零渲染，展开后才渲染全量行并支持单条/全部复制确认态
+  assert.equal(await offlinePage.locator(".nav-dir-row").count(), 0, "折叠态目录区应惰性零渲染");
 
   // 桌面双主题 getComputedStyle 对比度 >= 4.5:1
   await assertThemeContrast(offlinePage, "desktop-light");
@@ -280,9 +324,32 @@ try {
   await offlinePage.keyboard.press("/");
   assert.equal(await offlinePage.evaluate(() => document.activeElement?.id), "nav-search");
 
-  // 展开相对路径目录复制区
+  // 展开相对路径目录复制区 + 验证复制确认态
   await offlinePage.locator("#nav-directory > summary").click();
-  assert.ok((await offlinePage.locator(".nav-dir-row").count()) >= 15);
+  await offlinePage.waitForFunction(() => document.querySelectorAll(".nav-dir-row").length >= 15);
+  const firstCopyBtn = offlinePage.locator(".nav-dir-row button[data-copy-path]").first();
+  await firstCopyBtn.click();
+  await offlinePage.waitForFunction(() => document.querySelector(".nav-dir-row button[data-copy-path]")?.textContent === "已复制 ✓");
+  assert.ok((await offlinePage.locator("#nav-dir-feedback").textContent())?.includes("已复制路径："));
+  await offlinePage.locator("#nav-dir-copy-all").click();
+  await offlinePage.waitForFunction(() => document.getElementById("nav-dir-copy-all")?.textContent === "已复制 ✓");
+  assert.ok((await offlinePage.locator("#nav-dir-feedback").textContent())?.includes("已复制全部"));
+
+  // 搜索交互：筛选 → Esc 清空 → Esc 失焦 → Enter 直达首个匹配入口
+  const searchBox = offlinePage.locator("#nav-search");
+  await searchBox.fill("验收");
+  await offlinePage.waitForFunction(() => !document.getElementById("nav-search-status").hidden);
+  assert.ok((await offlinePage.locator("#nav-search-status").textContent())?.includes("找到"));
+  await searchBox.press("Escape");
+  assert.equal(await searchBox.inputValue(), "");
+  assert.equal(await offlinePage.evaluate(() => document.activeElement?.id), "nav-search");
+  await searchBox.press("Escape");
+  assert.notEqual(await offlinePage.evaluate(() => document.activeElement?.id), "nav-search");
+  await searchBox.fill("项目动态");
+  await searchBox.press("Enter");
+  await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.status));
+  await offlinePage.locator('a[href*="' + OFFLINE_FILES.nav + '"]').first().click();
+  await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.nav));
 
   // 互跳到 lifecycle 与 status 并返回 nav
   await offlinePage.locator('a[data-route-id="lifecycle-overview"]').click();
@@ -292,10 +359,18 @@ try {
   await offlinePage.locator('a[href*="' + OFFLINE_FILES.nav + '"]').first().click();
   await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.nav));
 
-  // 手机 390×844 抽屉 inert / Esc / 焦点归还 / 跨断点收起 + 双主题对比度
+  const ensureDirOpen = async page => {
+    const open = await page.evaluate(() => Boolean(document.getElementById("nav-directory")?.open));
+    if (!open) await page.locator("#nav-directory > summary").click();
+    await page.waitForFunction(() => document.querySelectorAll(".nav-dir-row").length >= 15);
+  };
+
+  // 手机 390×844 抽屉 inert / Esc / 焦点归还 / 跨断点收起 + 防裁切断言
   await offlinePage.setViewportSize({ width: 390, height: 844 });
   await offlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
-  assert.ok(await offlinePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "手机离线导航溢出");
+  await ensureDirOpen(offlinePage);
+  const offlineMobileReport = await assertNoOverflow(offlinePage, "offline-390x844");
+  assert.equal(offlineMobileReport.envHidden, true, "移动端顶栏应隐藏 #env-pill");
   await offlinePage.locator("#nav-sidebar-toggle").click();
   const inertOpen = await offlinePage.evaluate(() => ({
     topbar: document.getElementById("nav-topbar").hasAttribute("inert"),
@@ -330,12 +405,28 @@ try {
   const onlineErrors = [];
   onlinePage.on("pageerror", err => onlineErrors.push(err.message));
 
+  const waitChip = (page, text) => page.waitForFunction(
+    expected => document.getElementById("nav-health-chips")?.textContent?.includes(expected),
+    text,
+  );
   await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
+  await waitChip(onlinePage, "主服务 8790 · 在线");
+  await waitChip(onlinePage, "单案 8791 · 在线");
+  await waitChip(onlinePage, "V5 观察 · 已授权 (1)");
+  await waitChip(onlinePage, "方案收集 · 已启用");
   await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
   assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), "../../chat-v4-single/");
   assert.equal(await onlinePage.locator("[data-v5-nav-link]").getAttribute("href"), "../chat/v5-show.html");
   assert.equal(await onlinePage.locator("[data-portal]").isHidden(), true);
   assert.equal(await onlinePage.locator("[data-plan-link]").getAttribute("href"), "../plan/");
+  await assertNoOverflow(onlinePage, "online-1440x900");
+  await onlinePage.setViewportSize({ width: 390, height: 844 });
+  await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
+  await ensureDirOpen(onlinePage);
+  const onlineMobileReport = await assertNoOverflow(onlinePage, "online-390x844");
+  assert.equal(onlineMobileReport.envHidden, true, "在线移动端顶栏应隐藏 #env-pill");
+  await onlinePage.setViewportSize({ width: 1440, height: 900 });
+  await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position !== "fixed");
 
   // 实测点击 8791 主卡片实际落点 /demos/chat-v4-single/ 并确认仓内真实单案入口页渲染成功
   await onlinePage.locator("[data-single-path]").first().click();
@@ -343,11 +434,14 @@ try {
   assert.ok((await onlinePage.title()).includes("理赔演练中心"), `8791 入口 title 不符: ${await onlinePage.title()}`);
   assert.ok((await onlinePage.locator("h1").first().textContent())?.includes("理赔演练中心"));
   await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
+  await waitChip(onlinePage, "单案 8791 · 在线");
   await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
 
   mockMode = "bad-health";
   await onlinePage.locator("#nav-refresh-btn").click();
-  await onlinePage.waitForFunction(() => document.getElementById("nav-health-chips")?.textContent?.includes("应用未就绪"));
+  await waitChip(onlinePage, "主服务 8790 · 应用未就绪");
+  await waitChip(onlinePage, "单案 8791 · 离线/未挂载");
+  await waitChip(onlinePage, "V5 观察 · 当前会话不可用");
   assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), null);
   const v5Text = await onlinePage.locator("[data-v5-nav-link]").textContent();
   assert.ok(v5Text?.includes("当前会话不可用") && !v5Text.includes("未启用"), `V5 403 文案错误: ${v5Text}`);
@@ -355,6 +449,9 @@ try {
   // 真实 302 重定向 → 浏览器 redirect:"manual" 产生 opaqueredirect
   mockMode = "redirect";
   await onlinePage.locator("#nav-refresh-btn").click();
+  await waitChip(onlinePage, "主服务 8790 · 登录已失效");
+  await waitChip(onlinePage, "单案 8791 · 登录已失效");
+  await waitChip(onlinePage, "V5 观察 · 登录已失效");
   await onlinePage.waitForFunction(() => !document.getElementById("nav-auth-alert").hidden);
   assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), null);
   assert.equal(await onlinePage.locator("[data-portal]").isHidden(), true);
@@ -363,7 +460,13 @@ try {
 
   console.log("browser-nav-shell verification PASSED (offline file:// zero external requests, dual-viewport, AA contrast, drawer inert/Esc, IME /, 302 opaqueredirect, health validation).");
 } finally {
-  await browser?.close();
-  server?.close();
-  rmSync(tempDir, { recursive: true, force: true });
+  try {
+    await browser?.close();
+  } finally {
+    if (server) {
+      server.closeAllConnections?.();
+      await new Promise(r => server.close(r));
+    }
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { resolveSqliteBusyTimeoutMs } from "../shutdown";
 
 type ClockType = "wall" | "work_order";
 
@@ -33,7 +34,7 @@ const projection = `
 
 export function openScheduledTriggers(db: DatabaseSync) {
   db.exec(`
-    PRAGMA busy_timeout = 5000;
+    PRAGMA busy_timeout = ${resolveSqliteBusyTimeoutMs()};
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS scheduled_triggers (
       trigger_id TEXT PRIMARY KEY NOT NULL,

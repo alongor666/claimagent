@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { resolveSqliteBusyTimeoutMs } from "../shutdown";
 
 export interface ProposalKey {
   proposalId: string;
@@ -40,7 +41,7 @@ interface Proposal extends NewProposal {
 // 与领域事件使用同一连接时，提案处置和审计事件可以参加调用方的同一事务。
 export function openAgentProposals(db: DatabaseSync) {
   db.exec(`
-    PRAGMA busy_timeout = 5000;
+    PRAGMA busy_timeout = ${resolveSqliteBusyTimeoutMs()};
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS agent_proposals (
       proposal_id TEXT PRIMARY KEY NOT NULL,
