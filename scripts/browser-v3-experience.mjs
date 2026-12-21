@@ -233,8 +233,9 @@ try {
       ? route.continue() : route.fulfill({ status: 403 }));
   await client.goto(f.base + "v3.html");
   await client.bringToFront();
-  await client.getByRole("button", { name: "查看我的案件", exact: true }).click();
-  await client.getByRole("dialog").waitFor();
+  await client.getByRole("button", { name: "更多", exact: true }).click();
+  await client.getByRole("dialog", { name: "更多功能" }).getByRole("button", { name: "查看我的案件", exact: true }).click();
+  await client.getByRole("dialog", { name: "我的案件" }).waitFor();
   await act(adjuster, "fulfillPromise", { dueAt: promised.promises[0].dueAt, message: "已核对查勘进度，下一步联系定损人员。" });
   await get(journey + "?peek=1", "c01", undefined, customer);
   await client.getByText("跟进反馈：已核对查勘进度，下一步联系定损人员。", { exact: true }).waitFor({ state: "attached" });
