@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type http from "node:http";
 import express from "express";
 import path from "node:path";
@@ -5,9 +6,9 @@ import { orchestrate } from "../../agents/orchestrator";
 import { parseAcceptance, parseAssessment, parseCaseFacts, parsePhoto } from "../../api-input";
 import { openCoreStores } from "../../core/ports";
 import { drainDueProactiveTriggers } from "../../core/proactive-worker";
-import { activeV3Batch } from "../../group/v3-access";
-import { authenticateManagerRequest } from "../../group/v3-manager";
-import { authenticateLiveStage } from "../../group/v4-live-stage";
+import { activeSingleCasePack, activeV3Batch, isSingleCaseV3Batch } from "../../group/v3-access";
+import { authenticateManagerRequest, readManagerCapabilities } from "../../group/v3-manager";
+import { authenticateLiveStage, isLiveStageEnabled } from "../../group/v4-live-stage";
 import { isActiveJourneyTrigger, reconcileProactiveTriggers } from "../../group/proactive-bridge";
 import { recoverV5Questions, scanWorkOrders, scanV3Services } from "../../group/journey";
 import { attachGroupRealtime } from "../../group/realtime";
@@ -22,6 +23,31 @@ import { createDemoAssembly } from "./assembly";
 export interface HealthCapabilities {
   planEnabled?: boolean;
   portalEnabled?: () => boolean;
+}
+
+export interface InstanceHealthCapabilities {
+  singleCaseRehearsal: boolean;
+  singleCasePackId: string | null;
+  managerEnabled: boolean;
+  mirrorEnabled: boolean;
+  liveStageEnabled: boolean;
+  seriesMediaAvailable: boolean;
+  v4AudioAvailable: boolean;
+}
+
+export function readInstanceHealthCapabilities(cwd = process.cwd()): InstanceHealthCapabilities {
+  const { managerEnabled, mirrorEnabled } = readManagerCapabilities(activeV3Batch());
+  return {
+    singleCaseRehearsal: isSingleCaseV3Batch(),
+    singleCasePackId: activeSingleCasePack(),
+    managerEnabled,
+    mirrorEnabled,
+    liveStageEnabled: isLiveStageEnabled(),
+    seriesMediaAvailable:
+      existsSync(path.join(cwd, "web", "chat", "series.local.html")) &&
+      existsSync(path.join(cwd, "web", "chat", "story.local.mp4")),
+    v4AudioAvailable: existsSync(path.join(cwd, "web", "chat", "v4-show-original.local.mp3")),
+  };
 }
 
 export function mountDemoHttp(
@@ -121,6 +147,7 @@ export function mountDemoHttp(
         base: mount,
         ...(typeof capabilities?.planEnabled === "boolean" ? { planEnabled: capabilities.planEnabled } : {}),
         ...(typeof capabilities?.portalEnabled === "function" ? { portalEnabled: capabilities.portalEnabled() } : {}),
+        ...readInstanceHealthCapabilities(),
         now: new Date(runtime.clock.wallNow()).toISOString(),
       });
     });

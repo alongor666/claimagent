@@ -16,6 +16,7 @@ const path = app.base + "v4-show.html";
 const origin = new URL(app.base).origin;
 const isLive = url => url.pathname.includes("/api/v4/live-stage/");
 const isCurrentUser = url => url.origin === origin && url.pathname === "/api/auth/me" && !url.search;
+const isHealth = url => url.origin === origin && url.pathname === new URL("api/health", app.base).pathname && !url.search;
 const isSnapshot = url => url.pathname.endsWith("/api/v4/live-stage/snapshot");
 const errors = [];
 const viewport = { width: 430, height: 844 };
@@ -534,10 +535,13 @@ async function resumeLateTrack() {
 async function silentWithoutTrack() {
   const page = await open(undefined, viewport);
   const writes = [];
-  page.on("request", request => { if (request.method() !== "GET" || request.url().includes("/api/")) writes.push(request.url()); });
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (request.method() !== "GET" || (url.pathname.includes("/api/") && !isHealth(url))) writes.push(request.url());
+  });
   await page.route(url => url.pathname.endsWith("/" + v4AudioFile), route => route.fulfill({ status: 404 }));
   await page.goto(path, { waitUntil: "domcontentloaded" });
-  await waitText(page.locator("#playback"), "录制配音不可用，可关闭配音继续。");
+  await page.waitForFunction(() => /录制配音(?:不可用|未安装)/.test(document.getElementById("status")?.textContent || ""));
   assert.equal(await button(page, "开始路演").isDisabled(), true);
   await button(page, "配音开").click();
   await button(page, "开始路演").click();
@@ -826,7 +830,7 @@ try {
     await expectCleared(manager);
     assert.ok(outbound.every(request => {
       const url = new URL(request.url());
-      return request.method() === "GET" && url.origin === origin && (isLive(url) || isCurrentUser(url));
+      return request.method() === "GET" && url.origin === origin && (isLive(url) || isCurrentUser(url) || isHealth(url));
     }));
     assert.ok(outbound.some(request => isSnapshot(new URL(request.url()))));
 
