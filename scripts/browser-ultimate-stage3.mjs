@@ -7,6 +7,16 @@ const app = await fixture({ experience: true, scripts: true, liveStage: true, v5
 let browser;
 const errors = [];
 
+async function countVisibleDirectorButtons(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("[data-director-trigger], [data-rail-director-btn]")].filter(el => {
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
+    }).length,
+  );
+}
+
 try {
   browser = await chromium.launch({ headless: true, ...(process.env.CI ? {} : { channel: "chrome" }) });
 
@@ -39,8 +49,9 @@ try {
   await stage.evaluate(() => window.dispatchEvent(new Event("focus")));
   assert.equal(await stage.locator(".claim-live-grid").isVisible(), true);
 
-  // ⌘K 导演控制台：4999→10000 规则对照、R4/R8 勾选框同行左对齐、0–30h 水印强制挂起、暗场切换
-  await stage.locator("[data-director-trigger]").click();
+  // ⌘K 导演控制台：宽屏仅保留顶部轨唯一按钮，点击打开；4999→10000 规则对照、R4/R8/R3 勾选框对齐、0–30h 水印挂起、暗场切换
+  assert.equal(await countVisibleDirectorButtons(stage), 1, "三端镜像 1440×900 可见导演台按钮数应严格为 1");
+  await stage.locator("[data-rail-director-btn]").click();
   const consoleDialog = stage.locator("dialog.director-console");
   await consoleDialog.waitFor({ state: "visible" });
   const checkAlign = await consoleDialog.evaluate(() =>
@@ -61,6 +72,7 @@ try {
   assert.ok((await consoleDialog.locator("[data-director-rule-result]").textContent()).includes("R5_MAJOR_CASE"));
   await consoleDialog.locator('[data-rule-toggle="r3"]').check();
   assert.ok((await consoleDialog.locator("[data-director-rule-result]").textContent()).includes("R3_ACCEPTANCE_SEPARATION"));
+  await consoleDialog.locator('[data-director-tab="clock"]').click();
   await consoleDialog.locator("[data-director-clock]").fill("24");
   await consoleDialog.locator("[data-director-clock]").dispatchEvent("input");
   const watermark = stage.locator("[data-sim-watermark]");
@@ -71,19 +83,27 @@ try {
   await consoleDialog.locator("[data-director-clock]").dispatchEvent("input");
   assert.ok((await watermark.textContent()).includes("[模拟推进 +25h"));
   assert.ok((await watermark.textContent()).includes("L3"));
+  await consoleDialog.locator('[data-director-tab="session"]').click();
   await consoleDialog.locator("[data-director-dark-toggle]").click();
   assert.equal(await stage.evaluate(() => document.documentElement.classList.contains("theme-dark")), true);
   await consoleDialog.getByRole("button", { name: "关闭" }).click();
 
   assert.ok(stageMethods.length > 0 && stageMethods.every(m => m === "GET"), `镜像只能 GET，实测 ${stageMethods}`);
+  // 窄屏下顶轨隐藏，右下角回退导演台按钮恢复可见，总数仍严格为 1
+  await stage.setViewportSize({ width: 880, height: 800 });
+  await stage.locator(".ultimate-rail").waitFor({ state: "hidden" });
+  await stage.locator("[data-director-trigger]").waitFor({ state: "visible" });
+  assert.equal(await countVisibleDirectorButtons(stage), 1, "三端镜像 880×800 回退态可见导演台按钮数应严格为 1");
   await stage.close();
 
-  // 1b. v4-show.html：920×720 与 1440×900 下导演台触发胶囊与底栏 #status 不重叠，且直接点击可稳定展开
+  // 1b. v4-show.html：无顶部轨，920×720 与 1440×900 下导演台触发胶囊保持唯一可见且与底栏 #status 不重叠
   for (const vp of [{ width: 1440, height: 900 }, { width: 920, height: 720 }]) {
     const show = await browser.newPage({ viewport: vp });
     await show.goto(app.base + "v4-show.html");
     const trigger = show.locator("[data-director-trigger]");
     await trigger.waitFor({ state: "visible" });
+    assert.equal(await show.locator("[data-rail-director-btn]").count(), 0, "v4-show 不应挂载顶轨导演台按钮");
+    assert.equal(await countVisibleDirectorButtons(show), 1, `v4-show (${vp.width}x${vp.height}) 可见导演台按钮数应严格为 1`);
     const overlap = await show.evaluate(() => {
       const t = document.querySelector("[data-director-trigger]").getBoundingClientRect();
       const s = document.querySelector("#status").getBoundingClientRect();
@@ -111,6 +131,18 @@ try {
   assert.equal(tabBorderColor, "rgb(0, 113, 227)", `激活 Tab 应带主色描边，实测 ${tabBorderColor}`);
   const kpiCount = await manager.locator("#measures article").count();
   assert.equal(kpiCount, 6, `管理总控 KPI 应为整齐 6 格等宽，实测 ${kpiCount}`);
+  assert.equal(await countVisibleDirectorButtons(manager), 1, "管理总控 1440×900 可见导演台按钮数应严格为 1");
+  const selectBgs = await manager.evaluate(() =>
+    [...document.querySelectorAll(".script-field select, #improvement-panel select")].map(el => ({
+      id: el.id || el.name || el.tagName,
+      bg: getComputedStyle(el).backgroundColor,
+    })),
+  );
+  assert.ok(selectBgs.length > 0, "管理总控应存在待检下拉框（.script-field select / #improvement-panel select）");
+  assert.ok(
+    selectBgs.every(item => item.bg !== "rgb(23, 47, 70)"),
+    `管理总控下拉框不应回退旧深蓝底 rgb(23, 47, 70): ${JSON.stringify(selectBgs)}`,
+  );
   const ratingText = await manager.locator("#ratings").textContent();
   for (const label of ["关怀", "掌控感", "速度", "便捷"]) {
     assert.ok(ratingText.includes(label), `评分应含统一标签 ${label}`);

@@ -133,9 +133,17 @@ body.has-ultimate-rail .hub-topbar {
   top: 34px;
 }
 
+body.has-ultimate-rail:has(.ultimate-rail [data-rail-director-btn]) .director-trigger {
+  display: none;
+}
+
 @media (max-width: 960px), (max-height: 540px) {
   body.has-ultimate-rail.claim-stage-page .ultimate-rail {
     display: none;
+  }
+
+  body.has-ultimate-rail.claim-stage-page:has(.ultimate-rail [data-rail-director-btn]) .director-trigger {
+    display: inline-flex;
   }
 }
 
