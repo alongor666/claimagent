@@ -54,9 +54,15 @@ export interface GracefulShutdownOptions {
   server: http.Server;
   closeDbs: () => void;
   deadlineMs?: number;
+  disconnectIpc?: boolean;
 }
 
-export function attachGracefulShutdown({ server, closeDbs, deadlineMs = 3500 }: GracefulShutdownOptions): () => void {
+export function attachGracefulShutdown({
+  server,
+  closeDbs,
+  deadlineMs = 3500,
+  disconnectIpc = true,
+}: GracefulShutdownOptions): () => void {
   let shuttingDown = false;
   let finished = false;
   let forceTimer: NodeJS.Timeout | undefined;
@@ -73,6 +79,7 @@ export function attachGracefulShutdown({ server, closeDbs, deadlineMs = 3500 }: 
     detach();
     try { closeDbs(); } catch (err) { logShutdownError("关闭数据库失败", err); }
     process.exitCode = 0;
+    if (disconnectIpc && process.connected && typeof process.disconnect === "function") process.disconnect();
   };
   const onSignal = () => {
     if (shuttingDown) return;

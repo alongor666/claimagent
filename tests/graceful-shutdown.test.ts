@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { fork, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -46,7 +46,8 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, order: string[] = [];
     registerShutdownCleanup(() => order.push("removed"))(); registerShutdownCleanup(() => order.push("cleanup"));
     const prev = new Set(process.listeners("SIGTERM"));
-    const detach = attachGracefulShutdown({ server, closeDbs: () => order.push(`closeDb:${server.listening}`), deadlineMs: 500 });
+    // Vitest 默认 forks 池使 worker 的 process.connected=true，进程内单测须跳过断开 IPC
+    const detach = attachGracefulShutdown({ server, closeDbs: () => order.push(`closeDb:${server.listening}`), deadlineMs: 500, disconnectIpc: false });
     try {
       expect((await fetch(`${url}/api/health`)).status).toBe(200); beginDrain();
       const post = await fetch(`${url}/api/ping`, { method: "POST" });
@@ -115,4 +116,28 @@ describe("优雅停机与 SQLite 锁超时治理 (#392)", () => {
     const checkDb = new DatabaseSync(dbPath);
     try { expect((checkDb.prepare("PRAGMA integrity_check").get() as { integrity_check: string }).integrity_check).toBe("ok"); } finally { checkDb.close(); }
   }, 20_000);
+
+  it("fork IPC 子进程（注册 disconnect 监听）收到 SIGTERM 于 2000ms 内 exitCode=0 干净退出", async () => {
+    const dir = mkTmp("claim-sigterm-ipc-"), dbPath = path.join(dir, "srv.db"), port = await freePort();
+    const preload = `data:text/javascript,${encodeURIComponent('process.on("disconnect", () => process.exit());')}`;
+    const proc = fork(path.resolve("src/server.ts"), [], {
+      execArgv: ["--import", "tsx", "--import", preload],
+      env: { ...process.env, PORT: String(port), DB_PATH: dbPath, CLAIM_ENV: "demo" },
+      silent: true,
+    });
+    try {
+      await expect.poll(async () => { try { return (await fetch(`http://127.0.0.1:${port}/api/health`)).status; } catch { return 0; } }, { timeout: 10_000 }).toBe(200);
+      expect(proc.connected).toBe(true);
+      const t0 = Date.now();
+      proc.kill("SIGTERM");
+      const [code, signal] = await once(proc, "exit") as [number | null, NodeJS.Signals | null];
+      const elapsed = Date.now() - t0;
+      console.info(`[graceful-shutdown] fork IPC SIGTERM exitCode=${code} signal=${signal} elapsedMs=${elapsed}`);
+      expect(code).toBe(0);
+      expect(signal).toBeNull();
+      expect(elapsed).toBeLessThan(2000);
+    } finally {
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+    }
+  }, 15_000);
 });
