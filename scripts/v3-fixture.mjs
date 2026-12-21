@@ -34,7 +34,8 @@ if (process.send && process.argv[2] === "--fixture") {
 }
 
 export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false, vision = false, v5 = false,
-  liveStage = false, singleCaseRehearsal = false, multiSeat04 = false } = {}) {
+  liveStage = false, singleCaseRehearsal = false, singleCaseMounts = false, multiSeat04 = false } = {}) {
+  assert(!singleCaseMounts || (liveStage && singleCaseRehearsal));
   assert(Number.isInteger(port) && port >= 0 && port <= 65535);
   assert(!simulate || ["customer", "adjuster"].includes(simulate));
   assert(!(improvement || scripts) || experience);
@@ -145,11 +146,14 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
       port = probe.address().port;
       await new Promise(resolve => probe.close(resolve));
     }
-    const base = "http://127.0.0.1:" + port + "/demos/chat/";
+    const chatPath = singleCaseMounts ? "/demos/chat-v4-single" : "/demos/chat";
+    const appPath = singleCaseMounts ? "/demos/claimagent-v4-single" : "/demos/claimagent";
+    const base = "http://127.0.0.1:" + port + chatPath + "/";
     const start = () => fork(fileURLToPath(import.meta.url), ["--fixture", dir], {
       execArgv: ["--import", "tsx"],
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOST: "127.0.0.1", PORT: String(port),
-        ...(scripts || v5 || liveStage ? { BASE_PATH: "/demos/claimagent" } : {}),
+        ...(scripts || v5 || liveStage ? { BASE_PATH: appPath } : {}),
+        ...(singleCaseMounts ? { CHAT_BASE_PATH: chatPath } : {}),
         DB_PATH: scripts || liveStage || multiSeat04 ? join(dir, "data", "rehearsal.db") : ":memory:",
         CLAIM_V3_CONFIG: join(dir, "seats.json"), CLAIM_KNOWLEDGE_MODEL: vision ? "deepseek-flash" : "fixture",
         ...(vision ? { CLAIM_VISION_DEMO: "1" } : {}),

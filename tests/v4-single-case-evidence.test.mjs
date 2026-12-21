@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { singleCaseSteps, verifySingleCaseEvidence } from "../scripts/audit-v4-single-case-evidence.mjs";
+import { singleCaseSteps, verifySingleCaseEvidence, verifySingleCaseRuns } from "../scripts/audit-v4-single-case-evidence.mjs";
 
 function syntheticRun() {
   return {
@@ -139,6 +139,23 @@ describe("V4 单案彩排回执完整性", () => {
     expect(() => verifySingleCaseEvidence(isolatedEmbedded)).toThrow("内嵌路线超过 300 秒");
     isolatedStandalone.mount = "/demos/other/";
     expect(() => verifySingleCaseEvidence(isolatedStandalone)).toThrow("入口和挂载不匹配");
+  });
+
+  it("严格矩阵须覆盖四个独立挂载，旧双轮产物仍可复验", () => {
+    const standalone = syntheticRun();
+    const embedded = { ...syntheticRun(), entry: "v4-show.html", mount: "/demos/claimagent/chat/", limitMs: 300_000 };
+    const isolatedStandalone = { ...syntheticRun(), mount: "/demos/chat-v4-single/" };
+    const isolatedEmbedded = { ...embedded, mount: "/demos/claimagent-v4-single/chat/" };
+    expect(verifySingleCaseRuns([standalone, embedded])).toHaveLength(2);
+    const options = { requireMountMatrix: true };
+    expect(() => verifySingleCaseRuns([standalone, embedded], options)).toThrow("四个不同入口和挂载");
+    expect(verifySingleCaseRuns([standalone, embedded, isolatedStandalone, isolatedEmbedded], options))
+      .toHaveLength(4);
+    expect(() => verifySingleCaseRuns([standalone, embedded, isolatedEmbedded, isolatedEmbedded], options))
+      .toThrow("缺少：v4-live-stage.html /demos/chat-v4-single/");
+    isolatedStandalone.steps = [];
+    expect(() => verifySingleCaseRuns([standalone, embedded, isolatedStandalone, isolatedEmbedded], options))
+      .toThrow("v4-live-stage.html · /demos/chat-v4-single/ · 须含 26 个同案步骤");
   });
 
   it("节点通知和接管分别按后台模拟与办理席来源签收", () => {

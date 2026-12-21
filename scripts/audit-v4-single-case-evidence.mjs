@@ -142,15 +142,40 @@ export function verifySingleCaseEvidence(run, { requireTraceable = false } = {})
   return stepsBasis + "，旧产物缺少完整同案回执";
 }
 
+export function verifySingleCaseRuns(runs, { requireTraceable = false, requireMountMatrix = false } = {}) {
+  assert.ok(Array.isArray(runs), "须提供同案回执数组");
+  if (requireMountMatrix || runs.length !== mountedRuns.size) {
+    const expected = [...mountedRuns].flatMap(([entry, route]) =>
+      [...route.mounts].map(mount => entry + " " + mount));
+    const observed = runs.map(run => run?.entry + " " + run?.mount);
+    const missing = expected.filter(route => !observed.includes(route));
+    const unexpected = observed.filter((route, index) => !expected.includes(route) || observed.indexOf(route) !== index);
+    assert.ok(missing.length === 0 && unexpected.length === 0,
+      `须提供四个不同入口和挂载组合的同案回执。缺少：${missing.join("、") || "无"}，重复或未知：${unexpected.join("、") || "无"}`);
+  } else {
+    assert.deepEqual(runs.map(run => run?.entry), [...mountedRuns.keys()], "须包含独立镜像和路演内嵌两轮回执");
+  }
+  return runs.map(run => {
+    try {
+      const basis = verifySingleCaseEvidence(run, { requireTraceable });
+      return `${run.entry} · ${run.mount} · ${run.steps.length} 步 · ${basis}`;
+    } catch (error) {
+      assert.fail(`${run?.entry} · ${run?.mount} · ${error.message.split("\n")[0]}`);
+    }
+  });
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
     const requireTraceable = args[0] === "--require-traceable";
     if (requireTraceable) args.shift();
+    const requireMountMatrix = args[0] === "--require-mount-matrix";
+    if (requireMountMatrix) args.shift();
     const singleRun = args[0] === "--single-run";
     const path = singleRun ? args[1] : args[0];
-    assert.ok(path && args.length === (singleRun ? 2 : 1),
-      "用法：node scripts/audit-v4-single-case-evidence.mjs [--require-traceable] [--single-run] <file.json>");
+    assert.ok(path && !(singleRun && requireMountMatrix) && args.length === (singleRun ? 2 : 1),
+      "用法：node scripts/audit-v4-single-case-evidence.mjs [--require-traceable] [--single-run | --require-mount-matrix] <file.json>");
     const parsed = JSON.parse(await readFile(path, "utf8"));
     if (singleRun) {
       const runs = Array.isArray(parsed) ? parsed : [parsed];
@@ -158,13 +183,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const basis = verifySingleCaseEvidence(runs[0], { requireTraceable });
       console.log(`${runs[0].entry} · ${runs[0].mount} · ${runs[0].steps.length} 步 · ${basis}`);
     } else {
-      assert.ok(Array.isArray(parsed), "须包含独立镜像和路演内嵌两轮回执");
-      assert.deepEqual(parsed.map(run => run.entry), [...mountedRuns.keys()], "须包含独立镜像和路演内嵌两轮回执");
-      const summaries = parsed.map(run => {
-        const basis = verifySingleCaseEvidence(run, { requireTraceable });
-        return `${run.entry} · ${run.steps.length} 步 · ${basis}`;
-      });
-      console.log(summaries.join("\n"));
+      console.log(verifySingleCaseRuns(parsed, { requireTraceable, requireMountMatrix }).join("\n"));
     }
   } catch (error) {
     const detail = error?.code === "ERR_ASSERTION" ? error.message.split("\n")[0] : "无法读取合成回执";
