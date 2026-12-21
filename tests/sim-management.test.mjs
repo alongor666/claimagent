@@ -17,10 +17,18 @@ it("合成管理演练暴露缺回执、录音超时和话术早发，恢复后�
   expect(management.view().facts).toContainEqual(["邀请后评分", "0 / 0，暂无分母"]);
   advance();
 
+  expect(management.view()).not.toHaveProperty("audio");
+  advance();
+  expect(management.view().audio).toBe("刚才点错了，我希望工作人员到现场查勘。");
   management.act("audio-timeout");
   expect(management.view().blocked).toContain("更正暂停");
   expect(management.view().facts).toContainEqual(["转写", "未返回"]);
+  expect(management.view()).not.toHaveProperty("audio");
+  expect(JSON.stringify(management.view())).not.toContain("刚才点错了");
   advance();
+  expect(management.view().audio).toBe("刚才点错了，我希望工作人员到现场查勘。");
+  advance();
+  expect(management.view()).not.toHaveProperty("audio");
   expect(management.view().facts).toContainEqual(["更正依据", "SIM-02 客户现场查勘确认回执"]);
   advance();
   expect(management.view().facts).toContainEqual(["岗位待办", "核实车牌录入差异"]);
@@ -46,4 +54,58 @@ it("合成管理演练暴露缺回执、录音超时和话术早发，恢复后�
   management.act("publish");
   expect(management.view()).toEqual(finished);
   expect(createManagement().view().history).toEqual([]);
+});
+
+it.each([
+  ["拒绝", ["audio-deny"]],
+  ["撤回", ["audio-consent", "audio-revoke"]],
+  ["超时后撤回", ["audio-consent", "audio-timeout", "audio-revoke"]],
+])("录音%s后不再显示转写，人工抽检与风险核查仍能继续", (_, choices) => {
+  const session = createManagement();
+  session.act("inspect");
+  session.act("check");
+  expect(JSON.stringify(session.view())).not.toContain("刚才点错了");
+  for (const id of choices) session.act(id);
+  const manual = session.view();
+  expect(manual.title).toContain("人工抽检");
+  expect(manual.history.at(-1)).toContain("人工核对");
+  for (const id of ["recover", "check", "audio-consent", "audio-timeout"]) session.act(id);
+  expect(session.view()).toEqual(manual);
+  for (const id of ["correct", "risk-review", "handoff", "draft", "business", "compliance", "publish", "adopt", "withdraw"]) {
+    expect(session.view()).not.toHaveProperty("audio");
+    expect(JSON.stringify(session.view())).not.toContain("刚才点错了");
+    session.act(id);
+  }
+  expect(session.view().actions).toEqual([]);
+  expect(JSON.stringify(session.view())).not.toContain("刚才点错了");
+});
+
+it("助手失败时不放行，顾问及风控复核岗按同案凭证恢复并留痕", () => {
+  const session = createManagement();
+  session.act("inspect");
+  session.act("audio-deny");
+  for (const [fault, reason, action] of [
+    ["profile-missing", "画像审计助手", "correct"],
+    ["risk-missing", "风险助手", "risk-review"],
+    ["survey-timeout", "查勘助手", "handoff"],
+    ["flow-timeout", "流程助手", "handoff"],
+  ]) {
+    session.act(fault);
+    const blocked = session.view();
+    expect(blocked.blocked).toContain(reason);
+    expect(blocked.next).toBeTruthy();
+    session.act(action);
+    expect(session.view()).toEqual(blocked);
+    session.act("recover");
+    expect(session.view().actions[0].id).toBe(action);
+    if (action === "handoff") {
+      expect(session.view().blocked).toContain("顾问裁决");
+      expect(session.view().facts).toContainEqual(["自动发送", "暂停"]);
+    } else session.act(action);
+  }
+  session.act("handoff");
+  const history = session.view().history.join(" ");
+  expect(history).toContain("线上自助更正为现场查勘");
+  expect(history).toContain("未作欺诈认定");
+  expect(history).toContain("当案顾问接手");
 });

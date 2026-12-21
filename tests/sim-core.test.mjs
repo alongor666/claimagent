@@ -17,6 +17,18 @@ it("合成案 SIM-02 顺序通过五端口检查、分派、起草、确认及�
   expect(createCore().view()).toEqual(initial);
 });
 
+it.each(["identity", "message", "claim", "gateway", "clock"])("缺少 %s 时拒绝装配，补齐后才可分派", fault => {
+  const core = createCore();
+  core.act(fault);
+  expect(core.view().facts.filter(([, value]) => value.includes("拒绝启动"))).toHaveLength(1);
+  core.act("assembly");
+  expect(core.view().actions.map(action => action.id)).toEqual(["recover-" + fault]);
+  advance(core);
+  expect(core.view().title).toBe("检查五个端口");
+  advance(core);
+  expect(core.view().title).toBe("核对案件分派");
+});
+
 it.each([[0, "gateway"], [1, "scope"], [2, "revoked"], [3, "revoked"], [4, "delay"]])(
   "合成第 %i 步遭遇 %s 后阻断原操作，恢复后可办完", (step, fault) => {
     const core = createCore();

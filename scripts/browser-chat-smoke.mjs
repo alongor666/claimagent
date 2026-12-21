@@ -65,10 +65,50 @@ async function verifySimulation(page, origin, root) {
     await panel.locator("#sim-reset").click();
     await panel.getByText("尚无操作", { exact: true }).waitFor();
   }
+  await verifyIntake(panel);
   await verifyRevokedNotice(page, panel);
   await page.keyboard.press("Escape");
   assert.ok(await panel.isHidden());
   console.log(root + " 二期四个合成场景：阻断、切换保持、恢复、完成、重置和撤权重开通过");
+}
+
+async function verifyIntake(panel) {
+  const tabs = panel.locator(".sim-switch button");
+  const act = id => panel.locator('[data-action="' + id + '"]').click();
+  const fact = panel.locator("dl");
+  await tabs.nth(3).click();
+  for (const port of ["identity", "message", "claim", "gateway", "clock"]) {
+    await act(port);
+    assert.match(await fact.innerText(), /拒绝启动/);
+    assert.equal(await panel.locator('[data-action="assembly"]').count(), 0);
+    await act("recover-" + port);
+  }
+
+  await tabs.nth(1).click();
+  for (const id of ["choose", "appointment", "inspect-handoff", "observer-write"]) await act(id);
+  assert.match(await panel.locator("#sim-block").innerText(), /只有读取权限/);
+  await act("view-shop");
+  assert.match(await fact.innerText(), /维修预约/);
+  await act("read-other-batch");
+  assert.equal(await fact.innerText(), "");
+  await act("back-to-repair");
+  await act("disable");
+  await act("phone");
+  assert.match(await fact.innerText(), /电话/);
+
+  await tabs.nth(2).click();
+  await act("inspect");
+  const play = panel.getByRole("button", { name: "试听合成语音" });
+  assert.equal(await play.count(), 0);
+  await act("audio-consent");
+  assert.ok(await play.isVisible());
+  await act("audio-timeout");
+  assert.equal(await play.count(), 0);
+  await act("recover");
+  assert.match(await fact.innerText(), /刚才点错了/);
+  await act("audio-revoke");
+  assert.doesNotMatch(await panel.innerText(), /刚才点错了/);
+  assert.equal(await play.count(), 0);
 }
 
 async function verifyRevokedNotice(page, panel) {
