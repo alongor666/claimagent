@@ -54,6 +54,17 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     }
   }
 
+  function syncPlanLinks(healthRes) {
+    const planEnabled = healthRes?.ok ? healthRes.data?.planEnabled : undefined;
+    if (typeof planEnabled === "boolean") {
+      for (const anchor of document.querySelectorAll("a[data-plan-link]")) {
+        anchor.hidden = !planEnabled;
+      }
+      return;
+    }
+    checkPlanLinks();
+  }
+
   function resolveSingleHealthUrl(pathname = location.pathname) {
     if (/^\/demos\/claimagent(?:-v4-single)?\/chat(?:\/|$)/.test(pathname)) {
       return "../../claimagent-v4-single/api/health";
@@ -80,15 +91,21 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     const bannerTitle = document.querySelector("#role-banner-title");
     const bannerDesc = document.querySelector("#role-banner-desc");
     const bannerCta = document.querySelector("#role-banner-cta");
-    if (!statusPill) return;
+    if (!statusPill) {
+      void probeJson("api/health").then(syncPlanLinks);
+      return;
+    }
 
-    const [currentHealth, singleHealth, roomsRes, scopeRes, managerRes] = await Promise.all([
+    const [currentHealth, singleHealth, scopeRes, managerRes] = await Promise.all([
       probeJson("api/health"),
       probeJson(resolveSingleHealthUrl()),
-      probeJson("api/v3/rooms"),
       probeJson("api/v3/quality?view=scope"),
       probeJson("api/v3/quality?view=manager"),
     ]);
+    syncPlanLinks(currentHealth);
+    const roomsRes = (scopeRes.ok || managerRes.ok)
+      ? { ok: false, status: 0, data: null }
+      : await probeJson("api/v3/rooms");
 
     const singleOnline = singleHealth.ok && singleHealth.data?.ok === true;
     const singleBase = resolveSingleChatBase();
@@ -162,7 +179,6 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   }
 
   resolveClaimagentBase();
-  checkPlanLinks();
   void checkMovie();
   void probeRoleAndServices();
 }
