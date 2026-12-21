@@ -17,6 +17,34 @@ it("合成案 SIM-02 顺序通过五端口检查、分派、起草、确认及�
   expect(createCore().view()).toEqual(initial);
 });
 
+it("未分派案、只读观察席和过期提案均受阻，只能确认本案的新提案", () => {
+  const core = createCore();
+  advance(core);
+  expect(core.view().facts).toContainEqual(["装配范围", "五个端口为合成装配，正式接入待授权和联验"]);
+  advance(core);
+  core.act("outside");
+  expect(core.view().blocked).toContain("未读取另一合成案");
+  core.act("draft");
+  expect(core.view().actions.map(action => action.id)).toEqual(["recover-outside"]);
+  advance(core);
+  advance(core);
+  expect(core.view().facts).toContainEqual(["待确认提案", "本案合成提案 1 · 待顾问确认"]);
+  core.act("observer");
+  core.act("review");
+  expect(core.view().blocked).toContain("观察席只能查看回执");
+  advance(core);
+  core.act("stale");
+  core.act("review");
+  expect(core.view().facts).toContainEqual(["最新事件", "本案合成补件已到 · 旧提案 1 已作废"]);
+  expect(core.view().facts.map(([name]) => name)).not.toContain("合成草稿");
+  advance(core);
+  advance(core);
+  expect(core.view().facts).toContainEqual(["待确认提案", "本案合成提案 2 · 待顾问确认"]);
+  advance(core);
+  advance(core);
+  expect(core.view().history.filter(item => item.includes("已登记模拟发送"))).toHaveLength(1);
+});
+
 it.each(["identity", "message", "claim", "gateway", "clock"])("缺少 %s 时拒绝装配，补齐后才可分派", fault => {
   const core = createCore();
   core.act(fault);
