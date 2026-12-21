@@ -150,3 +150,54 @@ it.each([
   session.act("risk-review");
   expect(session.view().history.at(-1)).toContain("未作欺诈认定");
 });
+
+it.each([
+  ["电话报案", "audio-phone", "离线实测转写"],
+  ["顾问侧会话", "audio-advisor", "待核对摘要"],
+])("合成%s须独立授权，撤回及凭证缺失均交当案顾问", (label, touchpoint, contentField) => {
+  for (const [exit, expected] of [["audio-revoke", "撤回"], ["audio-missing", "凭证缺失转人工"]]) {
+    const session = createManagement();
+    session.act("inspect");
+    if (touchpoint === "audio-advisor") session.act(touchpoint);
+    expect(session.view().facts).toContainEqual(["录音触点", label]);
+    expect(session.view().audioReceipts).toEqual([]);
+    expect(session.view().facts.some(([field]) => field === contentField)).toBe(false);
+    session.act("audio-consent");
+    expect(session.view().facts.some(([field]) => field === contentField)).toBe(true);
+    session.act(exit);
+    const manual = session.view();
+    expectAudioEvidenceHidden(manual);
+    expect(manual.facts.some(([field]) => field === contentField)).toBe(false);
+    expect(manual.audioReceipts).toEqual([
+      { touchpoint, event: "同意", role: "合成客户" },
+      { touchpoint, event: expected, role: exit === "audio-revoke" ? "合成客户" : "演练记录" },
+    ]);
+    session.act("profile-missing");
+    session.act("correct");
+    expect(session.view().audioReceipts).toEqual(manual.audioReceipts);
+    session.act("recover");
+    session.act("correct");
+    expect(session.view().audioReceipts.at(-1)).toEqual({
+      touchpoint, event: "已核实客户意向", role: "当案顾问",
+    });
+    expect(session.view().title).toBe("人工复核反欺诈提示");
+  }
+});
+
+it("触点切换不继承授权、摘录或结构化回执", () => {
+  const session = createManagement();
+  session.act("inspect");
+  session.act("audio-consent");
+  expect(session.view().audio).toBe(spokenSource);
+  session.act("audio-advisor");
+  expectAudioEvidenceHidden(session.view());
+  expect(session.view().audioReceipts).toEqual([]);
+  session.act("audio-consent");
+  expectAudioEvidenceHidden(session.view());
+  expect(session.view().facts.some(([field]) => field === "待核对摘要")).toBe(true);
+  session.act("audio-phone");
+  expect(session.view().facts.some(([field]) => field === "待核对摘要")).toBe(false);
+  expect(session.view().audioReceipts).toEqual([
+    { touchpoint: "audio-phone", event: "同意", role: "合成客户" },
+  ]);
+});
