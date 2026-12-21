@@ -85,6 +85,7 @@ function makeFakeNode(tagName) {
     classList: makeClassList(),
     children: [],
     parentNode: null,
+    get ownerDocument() { return globalThis.document; },
     _text: "",
     get textContent() {
       if (!this.children.length) return this._text;
@@ -116,6 +117,10 @@ function makeFakeNode(tagName) {
         }
       }
     },
+    appendChild(child) {
+      this.append(child);
+      return child;
+    },
     before(...items) {
       if (!this.parentNode) return;
       const idx = this.parentNode.children.indexOf(this);
@@ -140,6 +145,9 @@ function makeFakeNode(tagName) {
       attrs.set(name, String(value));
       if (name === "id") this.id = String(value);
       if (name === "href") this.href = String(value);
+    },
+    hasAttribute(name) {
+      return attrs.has(name);
     },
     getAttribute(name) {
       if (name === "id") return this.id || attrs.get(name) || null;
@@ -479,6 +487,7 @@ describe("⌘K 导演控制台 3 分段页签与 0–30h 模拟时钟重构", ()
         .replaceAll('"./client.js"', JSON.stringify(pathToFileURL(resolve("web/chat/client.js")).href))
         .replaceAll('"./claim-overlay.js"', JSON.stringify(pathToFileURL(resolve("web/chat/claim-overlay.js")).href))
         .replaceAll('"./v5-mirror.js"', JSON.stringify(pathToFileURL(resolve("web/chat/v5-mirror.js")).href))
+        .replaceAll('"./core/seat-identity.js"', JSON.stringify(pathToFileURL(resolve("web/core/seat-identity.js")).href))
         .replaceAll('"./core/director-console.js"', JSON.stringify(pathToFileURL(resolve("web/core/director-console.js")).href))
         .replaceAll('"./manager-evidence.js"', JSON.stringify(pathToFileURL(resolve("web/chat/manager-evidence.js")).href));
       const dataUrl = "data:text/javascript;base64," + Buffer.from(src, "utf-8").toString("base64");

@@ -1,4 +1,5 @@
 import { apiUrl, el } from "./client.js";
+import { createSeatIdentity } from "./core/seat-identity.js";
 import { createClaimOverlay } from "./claim-overlay.js";
 import { evidenceButtons, evidenceDetails, evidenceSummary, evidenceViews } from "./manager-evidence.js";
 
@@ -11,6 +12,7 @@ if (route.searchParams.has("scriptCase") || route.hash === "#script-panel") {
 
 function mountBoard() {
   const frame = document.querySelector(".claim-frame");
+  const viewer = createSeatIdentity(document.querySelector("#seat-identity"));
   const body = document.querySelector("#board-content");
   const status = document.querySelector("#board-status");
   const picker = document.querySelector("#board-picker");
@@ -48,6 +50,7 @@ function mountBoard() {
   dialog.addEventListener("close", () => setActiveAction(null));
 
   function clear(label) {
+    viewer.clear();
     overlay.close();
     setActiveAction(null);
     cases = [];
@@ -91,14 +94,17 @@ function mountBoard() {
         authStopped = true;
         clearTimeout(timer);
         clear("登录已失效。请重新登录平台后查看。");
+        viewer.update({ status: "unauthenticated" });
       } else if (response.status === 403) {
         authStopped = true;
         clearTimeout(timer);
         clear("当前会话无权查看管理案件。");
+        viewer.update({ status: "unassigned" });
         // 话术审批与整改工作台权限独立校验（browser-v3-scripts 依此跳转）。
         workspace.hidden = false;
       } else if (!response.ok) {
         clear("管理数据暂不可用。");
+        viewer.update({ status: "unavailable" });
       } else {
         authStopped = false;
         const result = await response.json();
@@ -131,12 +137,16 @@ function mountBoard() {
         workspace.hidden = false;
         status.textContent = cases.length ? "授权案件 · 实时更新" : "当前无可查看的合成案";
         render();
+        viewer.update({ role: "manager", scope: "当前合成批次", status: "ready" });
         clearTimeout(expiry);
         expiry = setTimeout(() => clear("管理记录已过期，正在重新核验。"),
           Math.max(0, 6000 - (performance.now() - at)));
       }
     } catch {
-      if (request === controller && !document.hidden) clear("实时读取中断，正在重试。");
+      if (request === controller && !document.hidden) {
+        clear("实时读取中断，正在重试。");
+        viewer.update({ status: "unavailable" });
+      }
     } finally {
       clearTimeout(timeout);
       if (request === controller) {

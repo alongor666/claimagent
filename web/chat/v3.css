@@ -1,6 +1,8 @@
 .desk { background: var(--ca-bg-canvas, #F5F5F7); min-height: 100dvh; }
 .claim-role-shell {
   position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   width: min(100%, 430px);
   height: min(100dvh, 932px);
   margin: max(0px, calc((100dvh - 932px) / 2)) auto;
@@ -15,6 +17,8 @@
   --claim-overlay-solid: var(--ca-bg-surface, #FFFFFF);
   --claim-overlay-glass: var(--ca-bg-elevated, rgba(255, 255, 255, 0.92));
 }
+.desk .seat-identity { grid-row: 1; grid-column: 1; margin: 8px 12px 0; }
+.claim-role-shell > #inbox, .claim-role-shell > .phone { grid-row: 2; grid-column: 1; }
 .desk[data-active] #inbox, .desk:not([data-active]) .phone { display: none; }
 #inbox {
   background: var(--ca-bg-canvas, #F5F5F7);
