@@ -185,10 +185,10 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       const rooms = roomsRes.data?.rooms;
       const roles = new Set(Array.isArray(rooms) ? rooms.map(row => row.role) : []);
       const role = managerRes.ok ? "manager" : scopeRes.ok ? "observer" : roomsRes.ok
-        ? roomsRes.data?.singleCase?.role ?? (roles.size === 1 ? roles.values().next().value : "participant")
+        ? roomsRes.data?.singleCase?.role ?? (roles.size === 1 ? roles.values().next().value : roles.size > 1 ? "participant" : undefined)
         : undefined;
       const rejected = [roomsRes, scopeRes, managerRes];
-      const status = role ? "ready" : rejected.some(result => result.status === 403) ? "unassigned" :
+      const status = role ? "ready" : roomsRes.ok || rejected.some(result => result.status === 403) ? "unassigned" :
         rejected.some(result => result.status === 401) ? "unauthenticated" : "unavailable";
       const scope = roomsRes.data?.singleCase ? "独立单案 · 02 组" : "当前演练批次";
       void viewer.then(identity => {

@@ -385,11 +385,11 @@ export function mountLiveMirror(container, options = {}) {
     showObserver();
   });
 
-  const showObserver = () => viewer.update({
-    role: "observer",
-    scope: pack.value ? `${pack.value} 组 · ${session.value}` : "当前演练场次",
-    status: "ready",
-  });
+  const showObserver = () => {
+    const title = catalog.find(item => item.id === session.value)?.title;
+    const scope = [title, pack.value && `${pack.value} 组`].filter(Boolean).join(" · ");
+    viewer.update({ role: "observer", scope, status: catalog.length ? "ready" : "unassigned" });
+  };
   const scope = packId => new URLSearchParams({ session: connected?.session ?? "", pack: packId });
   const mirror = createMirror({
     snapshotPath: (_view, packId) => stageApi + "snapshot?" + scope(packId),

@@ -266,9 +266,9 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
   }
   function showSeat() {
     const roles = new Set(rows.map(row => row.role));
-    const role = singleCase?.role ?? active?.role ?? (roles.size === 1 ? roles.values().next().value : "participant");
+    const role = singleCase?.role ?? active?.role ?? (roles.size === 1 ? roles.values().next().value : rows.length ? "participant" : undefined);
     const scope = singleCase ? "独立单案 · 02 组" : active?.packId ? `${active.packId} 组` : "当前演练批次";
-    viewer?.update({ role, scope, status: "ready" });
+    viewer?.update({ role, scope, status: role ? "ready" : "unassigned" });
   }
   async function readDesk() {
     try {
