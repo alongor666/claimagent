@@ -38,6 +38,47 @@ function contrastRatio(fg, bg) {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
+async function assertNoOverflow(page, label) {
+  const report = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    const issues = [];
+    for (const id of ["nav-main", "nav-topbar", "nav-health-bar"]) {
+      const el = document.getElementById(id);
+      if (!el) { issues.push(`missing #${id}`); continue; }
+      if (el.scrollWidth > vw + 0.5) issues.push(`#${id}.scrollWidth=${el.scrollWidth} > vw=${vw}`);
+    }
+    if (document.documentElement.scrollWidth > vw + 0.5) {
+      issues.push(`documentElement.scrollWidth=${document.documentElement.scrollWidth} > vw=${vw}`);
+    }
+    const selectors = "[data-nav-card], .feat-card, .part-card, .entry-card, .tool-card, .nav-directory";
+    for (const el of document.querySelectorAll(selectors)) {
+      const rect = el.getBoundingClientRect();
+      if (!rect.width && !rect.height) continue;
+      if (rect.right > vw + 0.5 || rect.left < -0.5) {
+        issues.push(`${el.tagName}.${el.className} rect=[${rect.left.toFixed(1)}, ${rect.right.toFixed(1)}] outside [0, ${vw}]`);
+      }
+    }
+    const rectInfo = sel => {
+      const e = document.querySelector(sel);
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      return { top: Math.round(r.top), h: Math.round(r.height), sw: e.scrollWidth };
+    };
+    return {
+      vw,
+      issues,
+      envHidden: getComputedStyle(document.getElementById("env-pill")).display === "none",
+      topbar: rectInfo("#nav-topbar"),
+      healthBar: rectInfo("#nav-health-bar"),
+      main: rectInfo("#nav-main"),
+      h1: rectInfo(".hero h1"),
+    };
+  });
+  assert.deepEqual(report.issues, [], `${label} 溢出/裁切回归:\n${report.issues.join("\n")}`);
+  console.log(`[layout] ${label}: vw=${report.vw} topbarH=${report.topbar?.h} healthH=${report.healthBar?.h} h1Top=${report.h1?.top} mainSW=${report.main?.sw} healthSW=${report.healthBar?.sw} envHidden=${report.envHidden}`);
+  return report;
+}
+
 async function assertThemeContrast(page, label) {
   const samples = await page.evaluate(() => {
     const selectors = [
@@ -235,7 +276,10 @@ try {
   assert.equal(await offlinePage.locator("[data-portal]").isHidden(), true);
   assert.equal(await offlinePage.locator("[data-single-path]").count(), 2);
   assert.equal(await offlinePage.locator("[data-v5-nav-link]").count(), 1);
-  assert.ok(await offlinePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "桌面离线导航溢出");
+  await assertNoOverflow(offlinePage, "offline-1440x900");
+
+  // 惰性目录：折叠态必须零渲染，展开后才渲染全量行并支持单条/全部复制确认态
+  assert.equal(await offlinePage.locator(".nav-dir-row").count(), 0, "折叠态目录区应惰性零渲染");
 
   // 桌面双主题 getComputedStyle 对比度 >= 4.5:1
   await assertThemeContrast(offlinePage, "desktop-light");
@@ -280,9 +324,32 @@ try {
   await offlinePage.keyboard.press("/");
   assert.equal(await offlinePage.evaluate(() => document.activeElement?.id), "nav-search");
 
-  // 展开相对路径目录复制区
+  // 展开相对路径目录复制区 + 验证复制确认态
   await offlinePage.locator("#nav-directory > summary").click();
-  assert.ok((await offlinePage.locator(".nav-dir-row").count()) >= 15);
+  await offlinePage.waitForFunction(() => document.querySelectorAll(".nav-dir-row").length >= 15);
+  const firstCopyBtn = offlinePage.locator(".nav-dir-row button[data-copy-path]").first();
+  await firstCopyBtn.click();
+  await offlinePage.waitForFunction(() => document.querySelector(".nav-dir-row button[data-copy-path]")?.textContent === "已复制 ✓");
+  assert.ok((await offlinePage.locator("#nav-dir-feedback").textContent())?.includes("已复制路径："));
+  await offlinePage.locator("#nav-dir-copy-all").click();
+  await offlinePage.waitForFunction(() => document.getElementById("nav-dir-copy-all")?.textContent === "已复制 ✓");
+  assert.ok((await offlinePage.locator("#nav-dir-feedback").textContent())?.includes("已复制全部"));
+
+  // 搜索交互：筛选 → Esc 清空 → Esc 失焦 → Enter 直达首个匹配入口
+  const searchBox = offlinePage.locator("#nav-search");
+  await searchBox.fill("验收");
+  await offlinePage.waitForFunction(() => !document.getElementById("nav-search-status").hidden);
+  assert.ok((await offlinePage.locator("#nav-search-status").textContent())?.includes("找到"));
+  await searchBox.press("Escape");
+  assert.equal(await searchBox.inputValue(), "");
+  assert.equal(await offlinePage.evaluate(() => document.activeElement?.id), "nav-search");
+  await searchBox.press("Escape");
+  assert.notEqual(await offlinePage.evaluate(() => document.activeElement?.id), "nav-search");
+  await searchBox.fill("项目动态");
+  await searchBox.press("Enter");
+  await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.status));
+  await offlinePage.locator('a[href*="' + OFFLINE_FILES.nav + '"]').first().click();
+  await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.nav));
 
   // 互跳到 lifecycle 与 status 并返回 nav
   await offlinePage.locator('a[data-route-id="lifecycle-overview"]').click();
@@ -292,10 +359,11 @@ try {
   await offlinePage.locator('a[href*="' + OFFLINE_FILES.nav + '"]').first().click();
   await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.nav));
 
-  // 手机 390×844 抽屉 inert / Esc / 焦点归还 / 跨断点收起 + 双主题对比度
+  // 手机 390×844 抽屉 inert / Esc / 焦点归还 / 跨断点收起 + 防裁切断言
   await offlinePage.setViewportSize({ width: 390, height: 844 });
   await offlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
-  assert.ok(await offlinePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "手机离线导航溢出");
+  const offlineMobileReport = await assertNoOverflow(offlinePage, "offline-390x844");
+  assert.equal(offlineMobileReport.envHidden, true, "移动端顶栏应隐藏 #env-pill");
   await offlinePage.locator("#nav-sidebar-toggle").click();
   const inertOpen = await offlinePage.evaluate(() => ({
     topbar: document.getElementById("nav-topbar").hasAttribute("inert"),
@@ -336,6 +404,13 @@ try {
   assert.equal(await onlinePage.locator("[data-v5-nav-link]").getAttribute("href"), "../chat/v5-show.html");
   assert.equal(await onlinePage.locator("[data-portal]").isHidden(), true);
   assert.equal(await onlinePage.locator("[data-plan-link]").getAttribute("href"), "../plan/");
+  await assertNoOverflow(onlinePage, "online-1440x900");
+  await onlinePage.setViewportSize({ width: 390, height: 844 });
+  await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
+  const onlineMobileReport = await assertNoOverflow(onlinePage, "online-390x844");
+  assert.equal(onlineMobileReport.envHidden, true, "在线移动端顶栏应隐藏 #env-pill");
+  await onlinePage.setViewportSize({ width: 1440, height: 900 });
+  await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position !== "fixed");
 
   // 实测点击 8791 主卡片实际落点 /demos/chat-v4-single/ 并确认仓内真实单案入口页渲染成功
   await onlinePage.locator("[data-single-path]").first().click();
