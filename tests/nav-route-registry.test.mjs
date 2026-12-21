@@ -61,7 +61,7 @@ describe("route-registry 冻结契约与结构完整性", () => {
   it("完整覆盖现有 web/nav/index.html 全部核心入口并保留 offline #screen hash", () => {
     const navHtml = fs.readFileSync(path.join(rootDir, "web/nav/index.html"), "utf8");
     const hrefMatches = [...navHtml.matchAll(/<a\b[^>]*?(?<!-)\bhref="([^"]+)"/g)].map(m => m[1]);
-    const singlePaths = [...navHtml.matchAll(/data-single-path="([^"]+)"/g)].map(m => m[1]);
+    const singlePaths = [...navHtml.matchAll(/data-single-path="([^"]*)"/g)].map(m => m[1]);
     const offlineHrefs = [...navHtml.matchAll(/data-offline-href="([^"]+)"/g)].map(m => m[1]);
 
     const registryRelPaths = new Set(NAV_ROUTES.map(r => r.relativePath));
@@ -154,7 +154,7 @@ describe("resolveRouteHref 链接解析", () => {
   it("线上挂载正确拼接 8791、门户、方案与 V5 镜像路径", () => {
     const claimagentCtx = resolveNavContext({ protocol: "https:", pathname: "/demos/claimagent/nav/" });
     assert.deepEqual(resolveRouteHref(byId("single-v3"), claimagentCtx), {
-      href: "../../chat-v4-single/v3.html",
+      href: "../../chat-v4-single/",
       disabled: false,
     });
     assert.deepEqual(resolveRouteHref(byId("single-live-stage"), claimagentCtx), {
@@ -167,7 +167,7 @@ describe("resolveRouteHref 链接解析", () => {
 
     const rootCtx = resolveNavContext({ protocol: "https:", pathname: "/nav/" });
     assert.deepEqual(resolveRouteHref(byId("single-v3"), rootCtx), {
-      href: "../chat-v4-single/v3.html",
+      href: "../chat-v4-single/",
       disabled: false,
     });
   });
@@ -222,6 +222,21 @@ describe("evaluateRouteAccess 硬规则与状态区分", () => {
     assert.deepEqual(evaluateRouteAccess(byId("plan-submit"), { planEnabled: null, healthKind: "gateway_unavailable" }, {}), {
       state: "unavailable_session",
       label: "暂不可用",
+      interactive: false,
+    });
+    assert.deepEqual(evaluateRouteAccess(byId("plan-submit"), { planEnabled: null, planProbeKind: "unavailable" }, {}), {
+      state: "unavailable_session",
+      label: "暂不可用",
+      interactive: false,
+    });
+    assert.deepEqual(evaluateRouteAccess(byId("plan-submit"), { planEnabled: null, planProbeKind: "session_expired" }, {}), {
+      state: "session_expired",
+      label: "登录已失效",
+      interactive: false,
+    });
+    assert.deepEqual(evaluateRouteAccess(byId("collab-portal"), { portalEnabled: null, portalProbeKind: "session_expired" }, {}), {
+      state: "session_expired",
+      label: "登录已失效",
       interactive: false,
     });
   });

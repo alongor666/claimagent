@@ -106,7 +106,7 @@ export const NAV_ROUTES = deepFreeze([
     badge: "8791 按需启停",
     keywords: ["8791", "单案", "单案实操", "26步", "演练工作台", "v3", "single"],
     hrefKind: "single8791",
-    relativePath: "v3.html",
+    relativePath: "",
     onlineOnly: true,
     probeGate: "single8791",
   },
@@ -414,26 +414,32 @@ export function evaluateRouteAccess(route, capabilities = {}, scopeProbe = {}) {
   }
 
   if (route.probeGate === "portal") {
+    if (caps.portalProbeKind === "session_expired") {
+      return { state: "session_expired", label: "登录已失效", interactive: false };
+    }
     if (caps.portalEnabled === true) {
       return { state: "ready", label: "已启用", interactive: true };
     }
     if (caps.portalEnabled === false) {
       return { state: "disabled", label: "未启用", interactive: false };
     }
-    if (isUnavailableHealth(caps.healthKind)) {
+    if (caps.portalProbeKind === "unavailable" || isUnavailableHealth(caps.healthKind)) {
       return { state: "unavailable_session", label: "暂不可用", interactive: false };
     }
     return { state: "checking", label: "检测中", interactive: false };
   }
 
   if (route.probeGate === "plan") {
+    if (caps.planProbeKind === "session_expired") {
+      return { state: "session_expired", label: "登录已失效", interactive: false };
+    }
     if (caps.planEnabled === true) {
       return { state: "ready", label: "已启用", interactive: true };
     }
     if (caps.planEnabled === false) {
       return { state: "disabled", label: "未启用", interactive: false };
     }
-    if (isUnavailableHealth(caps.healthKind)) {
+    if (caps.planProbeKind === "unavailable" || isUnavailableHealth(caps.healthKind)) {
       return { state: "unavailable_session", label: "暂不可用", interactive: false };
     }
     return { state: "checking", label: "检测中", interactive: false };

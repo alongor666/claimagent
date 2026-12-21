@@ -231,7 +231,7 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
   const singleCard = reg("article", { attrs: { "data-nav-card": "" } });
   const singleBadge = reg("span", { attrs: { "data-nav-single-status": "" } });
   const singleV3 = reg("a", {
-    attrs: { "data-online-only": "true", "data-single-path": "v3.html", "aria-disabled": "true", tabindex: "-1" },
+    attrs: { "data-online-only": "true", "data-single-path": "", "aria-disabled": "true", tabindex: "-1" },
     dataset: { routeId: "single-v3", singlePath: "v3.html" },
   });
   const v5Link = reg("a", {
@@ -394,11 +394,80 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     await new Promise(r => setTimeout(r, 20));
 
     expect(shell.state.singleReady).toBe(true);
-    expect(dom.els.singleV3.getAttribute("href")).toBe("../../chat-v4-single/v3.html");
+    expect(dom.els.singleV3.getAttribute("href")).toBe("../../chat-v4-single/");
     expect(dom.els.portalLink.hidden).toBe(false);
     expect(dom.els.planLink.getAttribute("href")).toBe("../plan/");
     expect(dom.els.v5Link.getAttribute("href")).toBe("../chat/v5-show.html");
     shell.destroy();
+  });
+
+  it("探测故障（HTML 503 / HEAD 503 / HEAD 登录过期）绝不误标「未启用」，且非 claimagent 服务能力字段不穿透", async () => {
+    // 组合 1：健康返回 HTML 503，备用 HEAD 返回 503 → 方案标「暂不可用」而非「未启用」
+    const domHtml503 = createFakeDom({ desktop: true });
+    const shellHtml503 = initNavShell({
+      win: domHtml503.win,
+      doc: domHtml503.doc,
+      storage: domHtml503.storage,
+      fetchImpl: async (url, init) => {
+        if (init?.method === "HEAD") return new Response(null, { status: 503 });
+        if (url.includes("view=scope")) return jsonResponse({}, 403);
+        return new Response("<html>503 Service Unavailable</html>", {
+          status: 503,
+          headers: { "content-type": "text/html" },
+        });
+      },
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+    await shellHtml503.ready;
+    expect(domHtml503.els.planLink.getAttribute("href")).toBeNull();
+    expect(domHtml503.els.planLink.textContent).toContain("暂不可用");
+    expect(domHtml503.els.planLink.textContent).not.toContain("未启用");
+    expect(domHtml503.els.healthChips.textContent).toContain("方案收集 · 暂不可用");
+    expect(domHtml503.els.healthChips.textContent).not.toContain("方案收集 · 未启用");
+    expect(domHtml503.els.portalLink.hidden).toBe(true);
+    shellHtml503.destroy();
+
+    // 组合 2：健康返回 HTML 503，备用 HEAD 返回 302 opaqueredirect → 方案标「登录已失效」且显示登录提醒
+    const domHeadExpired = createFakeDom({ desktop: true });
+    const shellHeadExpired = initNavShell({
+      win: domHeadExpired.win,
+      doc: domHeadExpired.doc,
+      storage: domHeadExpired.storage,
+      fetchImpl: async (url, init) => {
+        if (init?.method === "HEAD") return { type: "opaqueredirect", status: 0, ok: false, headers: new Headers() };
+        if (url.includes("view=scope")) return jsonResponse({}, 403);
+        return new Response("<html>503</html>", { status: 503, headers: { "content-type": "text/html" } });
+      },
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+    await shellHeadExpired.ready;
+    expect(domHeadExpired.els.authAlert.hidden).toBe(false);
+    expect(domHeadExpired.els.planLink.textContent).toContain("登录已失效");
+    expect(domHeadExpired.els.planLink.textContent).not.toContain("未启用");
+    expect(domHeadExpired.els.healthChips.textContent).toContain("方案收集 · 登录已失效");
+    expect(domHeadExpired.els.portalLink.hidden).toBe(true);
+    shellHeadExpired.destroy();
+
+    // 组合 3：健康返回 200 JSON 但 service !== "claimagent"，即便携带 true 能力字段也不得穿透打开门户与方案
+    const domOtherSvc = createFakeDom({ desktop: true });
+    const shellOtherSvc = initNavShell({
+      win: domOtherSvc.win,
+      doc: domOtherSvc.doc,
+      storage: domOtherSvc.storage,
+      fetchImpl: async (url, init) => {
+        if (init?.method === "HEAD") return new Response(null, { status: 503 });
+        if (url.includes("view=scope")) return jsonResponse({}, 403);
+        return jsonResponse({ ok: true, service: "other-svc", portalEnabled: true, planEnabled: true });
+      },
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+    await shellOtherSvc.ready;
+    expect(domOtherSvc.els.healthChips.textContent).toContain("应用未就绪");
+    expect(domOtherSvc.els.portalLink.hidden).toBe(true);
+    expect(domOtherSvc.els.planLink.getAttribute("href")).toBeNull();
+    expect(domOtherSvc.els.planLink.textContent).toContain("暂不可用");
+    expect(domOtherSvc.els.planLink.textContent).not.toContain("未启用");
+    shellOtherSvc.destroy();
   });
 
   it("识别 opaqueredirect 为登录失效，区分健康字段异常与 V5 403 会话不可用", async () => {
@@ -422,7 +491,8 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
       win: dom2.win,
       doc: dom2.doc,
       storage: dom2.storage,
-      fetchImpl: async url => {
+      fetchImpl: async (url, init) => {
+        if (init?.method === "HEAD") return new Response(null, { status: 503 });
         if (url.includes("view=scope")) return jsonResponse({}, 403);
         if (url.includes("claimagent-v4-single")) return jsonResponse({ ok: true, service: "wrong" });
         return jsonResponse({ ok: true, service: "wrong", planEnabled: false, portalEnabled: false });
@@ -435,6 +505,8 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(dom2.els.v5Link.textContent).toContain("当前会话不可用");
     expect(dom2.els.v5Link.textContent).not.toContain("未启用");
     expect(dom2.els.planLink.getAttribute("aria-disabled")).toBe("true");
+    expect(dom2.els.planLink.textContent).toContain("暂不可用");
+    expect(dom2.els.planLink.textContent).not.toContain("未启用");
     shell2.destroy();
   });
 

@@ -138,6 +138,48 @@ describe("api-client 统一 fetch 选项与健康探测语义", () => {
     assert.equal(timeoutErr.kind, "network_error");
     assert.equal(timeoutErr.ok, false);
   });
+
+  it("超时控制覆盖响应头返回后的正文读取停滞（json 永不兑现仍按 timeoutMs 中止）", async () => {
+    let observedSignal = null;
+    const stalledClient = createProbeClient({
+      fetchImpl: async (_url, init) => {
+        observedSignal = init.signal;
+        return {
+          status: 200,
+          ok: true,
+          type: "basic",
+          headers: new Headers({ "content-type": "application/json" }),
+          json: () => new Promise(() => {}),
+        };
+      },
+      timeoutMs: 20,
+    });
+    const start = Date.now();
+    const healthRes = await stalledClient.probeHealth("/api/health");
+    const elapsed = Date.now() - start;
+    assert.equal(healthRes.kind, "network_error");
+    assert.equal(healthRes.ok, false);
+    assert.equal(observedSignal?.aborted, true);
+    assert.equal(elapsed < 500, true, `probeHealth body stall took too long: ${elapsed}ms`);
+
+    let scopeSignal = null;
+    const stalledScopeClient = createProbeClient({
+      fetchImpl: async (_url, init) => {
+        scopeSignal = init.signal;
+        return {
+          status: 200,
+          ok: true,
+          type: "basic",
+          headers: new Headers({ "content-type": "application/json" }),
+          json: () => new Promise(() => {}),
+        };
+      },
+      timeoutMs: 20,
+    });
+    const scopeRes = await stalledScopeClient.probeScope("/scope");
+    assert.equal(scopeRes.kind, "unavailable");
+    assert.equal(scopeSignal?.aborted, true);
+  });
 });
 
 describe("api-client scope 非合并、HEAD 分类与单调 epoch 过期标记", () => {

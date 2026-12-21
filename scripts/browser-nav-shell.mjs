@@ -128,6 +128,10 @@ async function startMockServer(webRoot, getMode) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<h1>plan</h1>");
       return;
     }
+    if (urlPath === "/demos/chat-v4-single/" || urlPath === "/demos/chat-v4-single/index.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<h1>V4 Single Entry Ready</h1>");
+      return;
+    }
 
     if (!urlPath.startsWith("/demos/claimagent/")) {
       res.writeHead(404).end("not found");
@@ -292,10 +296,17 @@ try {
 
   await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
   await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
-  assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), "../../chat-v4-single/v3.html");
+  assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), "../../chat-v4-single/");
   assert.equal(await onlinePage.locator("[data-v5-nav-link]").getAttribute("href"), "../chat/v5-show.html");
   assert.equal(await onlinePage.locator("[data-portal]").isHidden(), true);
   assert.equal(await onlinePage.locator("[data-plan-link]").getAttribute("href"), "../plan/");
+
+  // 实测点击 8791 主卡片实际落点 /demos/chat-v4-single/ 并确认页面渲染成功
+  await onlinePage.locator("[data-single-path]").first().click();
+  await onlinePage.waitForURL(url => new URL(url).pathname === "/demos/chat-v4-single/");
+  assert.ok((await onlinePage.locator("h1").textContent())?.includes("V4 Single Entry Ready"));
+  await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
+  await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
 
   mockMode = "bad-health";
   await onlinePage.locator("#nav-refresh-btn").click();

@@ -189,6 +189,8 @@ export function initNavShell({
     singleReady: isOffline ? false : null,
     portalEnabled: isOffline ? false : null,
     planEnabled: isOffline ? false : null,
+    portalHeadKind: isOffline ? "not_found" : "idle",
+    planHeadKind: isOffline ? "not_found" : "idle",
     portalSessionExpired: false,
     planSessionExpired: false,
     scopeProbe: { kind: "idle", packs: [] },
@@ -286,6 +288,8 @@ export function initNavShell({
       offline: state.offline,
       portalEnabled: state.portalEnabled,
       planEnabled: state.planEnabled,
+      portalProbeKind: state.portalHeadKind,
+      planProbeKind: state.planHeadKind,
       singleReady: state.singleReady,
       healthKind: state.healthKind,
     };
@@ -405,8 +409,10 @@ export function initNavShell({
         formatScopeLabel(state),
       ];
       if (!state.offline) {
-        if (state.planEnabled === true) items.push({ text: "方案收集 · 已启用", tone: "is-ok" });
+        if (state.planSessionExpired) items.push({ text: "方案收集 · 登录已失效", tone: "is-danger" });
+        else if (state.planEnabled === true) items.push({ text: "方案收集 · 已启用", tone: "is-ok" });
         else if (state.planEnabled === false) items.push({ text: "方案收集 · 未启用", tone: "" });
+        else if (state.planHeadKind === "unavailable") items.push({ text: "方案收集 · 暂不可用", tone: "is-warn" });
         if (state.portalEnabled === true) items.push({ text: "协作门户 · 已启用", tone: "is-ok" });
       }
       for (const item of items) {
@@ -640,11 +646,16 @@ export function initNavShell({
       tasks.push(
         probeClient.probeHead(context.portalUrl, { epoch }).then(result => {
           if (!isFresh(result)) return;
-          if (result.kind === "session_expired") {
-            state.portalSessionExpired = true;
+          state.portalHeadKind = result.kind;
+          if (result.kind === "ok") {
+            state.portalEnabled = true;
+          } else if (result.kind === "not_found") {
             state.portalEnabled = false;
+          } else if (result.kind === "session_expired") {
+            state.portalSessionExpired = true;
+            state.portalEnabled = null;
           } else {
-            state.portalEnabled = result.kind === "ok";
+            state.portalEnabled = null;
           }
           renderAll();
         }),
@@ -654,11 +665,16 @@ export function initNavShell({
       tasks.push(
         probeClient.probeHead(context.planUrl, { epoch }).then(result => {
           if (!isFresh(result)) return;
-          if (result.kind === "session_expired") {
-            state.planSessionExpired = true;
+          state.planHeadKind = result.kind;
+          if (result.kind === "ok") {
+            state.planEnabled = true;
+          } else if (result.kind === "not_found") {
             state.planEnabled = false;
+          } else if (result.kind === "session_expired") {
+            state.planSessionExpired = true;
+            state.planEnabled = null;
           } else {
-            state.planEnabled = result.kind === "ok";
+            state.planEnabled = null;
           }
           renderAll();
         }),
@@ -681,6 +697,8 @@ export function initNavShell({
     state.singleReady = null;
     state.portalEnabled = null;
     state.planEnabled = null;
+    state.portalHeadKind = "idle";
+    state.planHeadKind = "idle";
     state.portalSessionExpired = false;
     state.planSessionExpired = false;
     state.scopeProbe = { kind: "idle", packs: [] };
@@ -693,11 +711,18 @@ export function initNavShell({
           state.healthKind = result.kind === "ok" && !validOk ? "app_unavailable" : result.kind;
           state.healthStatus = result.status ?? null;
 
-          const hasPortalBool = typeof result.portalEnabled === "boolean";
-          const hasPlanBool = typeof result.planEnabled === "boolean";
+          // 仅采信 service === "claimagent" 且非网关错误/登录失效响应中的显式布尔能力字段
+          const trustCapabilities = result.service === "claimagent"
+            && (result.kind === "ok" || result.kind === "app_unavailable");
+          const hasPortalBool = trustCapabilities && typeof result.portalEnabled === "boolean";
+          const hasPlanBool = trustCapabilities && typeof result.planEnabled === "boolean";
           if (hasPortalBool) state.portalEnabled = result.portalEnabled;
           if (hasPlanBool) state.planEnabled = result.planEnabled;
           renderAll();
+
+          if (result.kind === "session_expired") {
+            return undefined;
+          }
 
           if (!hasPortalBool || !hasPlanBool) {
             return runOptionalHeadProbes(epoch, {

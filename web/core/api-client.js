@@ -30,14 +30,24 @@ function normalizeTimeout(timeoutMs) {
     : DEFAULT_TIMEOUT_MS;
 }
 
-async function fetchWithTimeout(runFetch, url, method, timeoutMs, externalSignal) {
+function createTimeoutController(timeoutMs, externalSignal) {
   const controller = new AbortController();
   let timedOut = false;
-  const onExternalAbort = () => controller.abort();
+  let rejectAbort;
+  const abortPromise = new Promise((_, reject) => {
+    rejectAbort = reject;
+  });
+  // 提前吞掉未挂载竞争分支的 rejection，避免 unhandledRejection
+  abortPromise.catch(() => {});
+
+  const onExternalAbort = () => {
+    controller.abort();
+    rejectAbort(new Error("probe aborted"));
+  };
 
   if (externalSignal) {
     if (externalSignal.aborted) {
-      controller.abort();
+      onExternalAbort();
     } else if (typeof externalSignal.addEventListener === "function") {
       externalSignal.addEventListener("abort", onExternalAbort, { once: true });
     }
@@ -46,26 +56,33 @@ async function fetchWithTimeout(runFetch, url, method, timeoutMs, externalSignal
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
+    rejectAbort(new Error("probe timeout"));
   }, timeoutMs);
 
+  return {
+    signal: controller.signal,
+    isTimedOut: () => timedOut,
+    race: promise => Promise.race([promise, abortPromise]),
+    cleanup: () => {
+      clearTimeout(timer);
+      if (externalSignal && typeof externalSignal.removeEventListener === "function") {
+        externalSignal.removeEventListener("abort", onExternalAbort);
+      }
+    },
+  };
+}
+
+async function runWithTimeout(timeoutMs, externalSignal, task) {
+  const guard = createTimeoutController(timeoutMs, externalSignal);
   try {
-    return await runFetch(url, {
-      method,
-      credentials: "same-origin",
-      cache: "no-store",
-      redirect: "manual",
-      signal: controller.signal,
-    });
+    return await task(guard);
   } catch (error) {
-    if (timedOut) {
+    if (guard.isTimedOut()) {
       throw new Error("probe timeout");
     }
     throw error;
   } finally {
-    clearTimeout(timer);
-    if (externalSignal && typeof externalSignal.removeEventListener === "function") {
-      externalSignal.removeEventListener("abort", onExternalAbort);
-    }
+    guard.cleanup();
   }
 }
 
@@ -115,9 +132,107 @@ export function createProbeClient({ fetchImpl, timeoutMs } = {}) {
       };
     }
 
-    let response;
+    const effectiveTimeout = normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs);
+    let outcome;
     try {
-      response = await fetchWithTimeout(runFetch, url, "GET", normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs), opts?.signal);
+      outcome = await runWithTimeout(effectiveTimeout, opts?.signal, async (guard) => {
+        const response = await guard.race(runFetch(url, {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "manual",
+          signal: guard.signal,
+        }));
+
+        if (isSessionExpiredResponse(response)) {
+          return {
+            kind: "session_expired",
+            status: response.status || 0,
+            ok: false,
+            service: null,
+            planEnabled: null,
+            portalEnabled: null,
+          };
+        }
+
+        const status = typeof response.status === "number" ? response.status : 0;
+        const isJson = isJsonContentType(response);
+
+        if (status === 502 || status === 504) {
+          return {
+            kind: "gateway_unavailable",
+            status,
+            ok: false,
+            service: null,
+            planEnabled: null,
+            portalEnabled: null,
+          };
+        }
+
+        if (!isJson) {
+          return {
+            kind: status >= 500 || response.ok ? "gateway_unavailable" : "app_unavailable",
+            status,
+            ok: false,
+            service: null,
+            planEnabled: null,
+            portalEnabled: null,
+          };
+        }
+
+        let data = null;
+        try {
+          data = await guard.race(response.json());
+        } catch (error) {
+          if (guard.isTimedOut() || opts?.signal?.aborted) {
+            throw error;
+          }
+          return {
+            kind: "gateway_unavailable",
+            status,
+            ok: false,
+            service: null,
+            planEnabled: null,
+            portalEnabled: null,
+          };
+        }
+
+        const isObject = data !== null && typeof data === "object" && !Array.isArray(data);
+        if (!isObject) {
+          return {
+            kind: status >= 500 || response.ok ? "gateway_unavailable" : "app_unavailable",
+            status,
+            ok: false,
+            service: null,
+            planEnabled: null,
+            portalEnabled: null,
+          };
+        }
+
+        const service = readOptionalString(data, "service");
+        const planEnabled = readOptionalBoolean(data, "planEnabled");
+        const portalEnabled = readOptionalBoolean(data, "portalEnabled");
+
+        if (response.ok && data.ok === true && service === "claimagent") {
+          return {
+            kind: "ok",
+            status,
+            ok: true,
+            service,
+            planEnabled,
+            portalEnabled,
+          };
+        }
+
+        return {
+          kind: "app_unavailable",
+          status,
+          ok: false,
+          service,
+          planEnabled,
+          portalEnabled,
+        };
+      });
     } catch {
       return {
         epoch,
@@ -131,104 +246,10 @@ export function createProbeClient({ fetchImpl, timeoutMs } = {}) {
       };
     }
 
-    if (isSessionExpiredResponse(response)) {
-      return {
-        epoch,
-        stale: isStale(epoch),
-        kind: "session_expired",
-        status: response.status || 0,
-        ok: false,
-        service: null,
-        planEnabled: null,
-        portalEnabled: null,
-      };
-    }
-
-    const status = typeof response.status === "number" ? response.status : 0;
-    const isJson = isJsonContentType(response);
-
-    if (status === 502 || status === 504) {
-      return {
-        epoch,
-        stale: isStale(epoch),
-        kind: "gateway_unavailable",
-        status,
-        ok: false,
-        service: null,
-        planEnabled: null,
-        portalEnabled: null,
-      };
-    }
-
-    if (!isJson) {
-      return {
-        epoch,
-        stale: isStale(epoch),
-        kind: status >= 500 || response.ok ? "gateway_unavailable" : "app_unavailable",
-        status,
-        ok: false,
-        service: null,
-        planEnabled: null,
-        portalEnabled: null,
-      };
-    }
-
-    let data = null;
-    try {
-      data = await response.json();
-    } catch {
-      return {
-        epoch,
-        stale: isStale(epoch),
-        kind: "gateway_unavailable",
-        status,
-        ok: false,
-        service: null,
-        planEnabled: null,
-        portalEnabled: null,
-      };
-    }
-
-    const isObject = data !== null && typeof data === "object" && !Array.isArray(data);
-    if (!isObject) {
-      return {
-        epoch,
-        stale: isStale(epoch),
-        kind: status >= 500 || response.ok ? "gateway_unavailable" : "app_unavailable",
-        status,
-        ok: false,
-        service: null,
-        planEnabled: null,
-        portalEnabled: null,
-      };
-    }
-
-    const service = readOptionalString(data, "service");
-    const planEnabled = readOptionalBoolean(data, "planEnabled");
-    const portalEnabled = readOptionalBoolean(data, "portalEnabled");
-
-    if (response.ok && data.ok === true && service === "claimagent") {
-      return {
-        epoch,
-        stale: isStale(epoch),
-        kind: "ok",
-        status,
-        ok: true,
-        service,
-        planEnabled,
-        portalEnabled,
-      };
-    }
-
     return {
       epoch,
       stale: isStale(epoch),
-      kind: "app_unavailable",
-      status,
-      ok: false,
-      service,
-      planEnabled,
-      portalEnabled,
+      ...outcome,
     };
   }
 
@@ -240,43 +261,59 @@ export function createProbeClient({ fetchImpl, timeoutMs } = {}) {
       return { epoch, stale: isStale(epoch), kind: "unavailable", status: 0, packs: [] };
     }
 
-    let response;
+    const effectiveTimeout = normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs);
+    let outcome;
     try {
-      response = await fetchWithTimeout(runFetch, url, "GET", normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs), opts?.signal);
+      outcome = await runWithTimeout(effectiveTimeout, opts?.signal, async (guard) => {
+        const response = await guard.race(runFetch(url, {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "manual",
+          signal: guard.signal,
+        }));
+
+        if (isSessionExpiredResponse(response)) {
+          return { kind: "session_expired", status: response.status || 0, packs: [] };
+        }
+
+        const status = typeof response.status === "number" ? response.status : 0;
+        if (status === 403) {
+          return { kind: "forbidden", status: 403, packs: [] };
+        }
+
+        if (!response.ok || !isJsonContentType(response)) {
+          return { kind: "unavailable", status, packs: [] };
+        }
+
+        let data = null;
+        try {
+          data = await guard.race(response.json());
+        } catch (error) {
+          if (guard.isTimedOut() || opts?.signal?.aborted) {
+            throw error;
+          }
+          return { kind: "unavailable", status, packs: [] };
+        }
+
+        if (!Array.isArray(data?.packs)) {
+          return { kind: "unavailable", status, packs: [] };
+        }
+
+        return {
+          kind: "ok",
+          status,
+          packs: data.packs,
+        };
+      });
     } catch {
       return { epoch, stale: isStale(epoch), kind: "unavailable", status: 0, packs: [] };
-    }
-
-    if (isSessionExpiredResponse(response)) {
-      return { epoch, stale: isStale(epoch), kind: "session_expired", status: response.status || 0, packs: [] };
-    }
-
-    const status = typeof response.status === "number" ? response.status : 0;
-    if (status === 403) {
-      return { epoch, stale: isStale(epoch), kind: "forbidden", status: 403, packs: [] };
-    }
-
-    if (!response.ok || !isJsonContentType(response)) {
-      return { epoch, stale: isStale(epoch), kind: "unavailable", status, packs: [] };
-    }
-
-    let data = null;
-    try {
-      data = await response.json();
-    } catch {
-      return { epoch, stale: isStale(epoch), kind: "unavailable", status, packs: [] };
-    }
-
-    if (!Array.isArray(data?.packs)) {
-      return { epoch, stale: isStale(epoch), kind: "unavailable", status, packs: [] };
     }
 
     return {
       epoch,
       stale: isStale(epoch),
-      kind: "ok",
-      status,
-      packs: data.packs,
+      ...outcome,
     };
   }
 
@@ -286,9 +323,16 @@ export function createProbeClient({ fetchImpl, timeoutMs } = {}) {
       return { epoch, stale: isStale(epoch), kind: "unavailable", status: 0 };
     }
 
+    const effectiveTimeout = normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs);
     let response;
     try {
-      response = await fetchWithTimeout(runFetch, url, "HEAD", normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs), opts?.signal);
+      response = await runWithTimeout(effectiveTimeout, opts?.signal, guard => guard.race(runFetch(url, {
+        method: "HEAD",
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "manual",
+        signal: guard.signal,
+      })));
     } catch {
       return { epoch, stale: isStale(epoch), kind: "unavailable", status: 0 };
     }

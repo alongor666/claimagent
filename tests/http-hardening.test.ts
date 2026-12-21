@@ -36,6 +36,12 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
+function makeSocketPath(dir: string, name: string): string {
+  return process.platform === "win32"
+    ? `\\\\.\\pipe\\claimagent-hardening-${name}-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
+    : path.join(dir, `${name}.sock`);
+}
+
 async function startApp(app: express.Express): Promise<{ server: Server; origin: string }> {
   const server = createServer(app);
   openServers.push(server);
@@ -369,6 +375,14 @@ describe("受管静态缓存头与 /portal/ 回归", () => {
         expect(res.headers["x-content-type-options"], managedPath).toBe("nosniff");
         expect(res.headers.etag, managedPath).toBeUndefined();
         expect(res.headers["last-modified"], managedPath).toBeUndefined();
+
+        // 单独发送 If-None-Match: *，验证请求头剥离真实生效（若未剥离则 send 会返回 304）
+        const starRes = await httpGetRaw(`${origin}${managedPath}`, {
+          "If-None-Match": "*",
+        });
+        expect(starRes.status, `${managedPath} (If-None-Match: *)`).toBe(200);
+        expect(starRes.headers["cache-control"], `${managedPath} (If-None-Match: *)`).toBe("private, no-store");
+        expect(starRes.headers.etag, `${managedPath} (If-None-Match: *)`).toBeUndefined();
       }
 
       const portalFirst = await httpGetRaw(`${origin}/demos/claimagent/portal/`);
@@ -398,7 +412,7 @@ describe("受管静态缓存头与 /portal/ 回归", () => {
 describe("端点级错误处理与日志脱敏", () => {
   it("reopen_pack 移出外层 503 catch，仅 HttpClientError 返业务 JSON，未知异常上抛", async () => {
     const tmp = makeTempDir("claimagent-reopen-");
-    const socketPath = path.join(tmp, "platform.sock");
+    const socketPath = makeSocketPath(tmp, "platform");
     const authServer = createServer((_req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ success: true, data: { tokenType: "session", mustChangePassword: false, username: "mgr1" } }));
@@ -626,7 +640,7 @@ describe("端点级错误处理与日志脱敏", () => {
       const actual = await vi.importActual<typeof import("../src/group/journey")>("../src/group/journey");
       return {
         ...actual,
-        getJourney: () => ({ packId: "02" }),
+        getJourney: () => ({ packId: "02", events: [{ key: "joined" }], report: { safe: true, injury: false } }),
         registerAdapterPromise: () => {
           throw promiseErr;
         },
@@ -641,6 +655,8 @@ describe("端点级错误处理与日志脱敏", () => {
     const { createDemoCoreClaimPort } = await import("../src/adapters/demo/demo-ports");
     const { HttpClientError: FreshHttpClientError } = await import("../src/http-hardening");
     const { bootstrapDemoRoom } = await import("../src/group/agent");
+    const { openCoreStores } = await import("../src/core/ports");
+    const { resolveJourneyProposal } = await import("../src/group/core-bridge");
     const port = createDemoCoreClaimPort();
     const room = bootstrapDemoRoom({ scenarioKey: "C-DAY-001", title: "端口脱敏测试群", aiMode: "offline" }).room;
 
@@ -664,16 +680,69 @@ describe("端点级错误处理与日志脱敏", () => {
     });
     expect(unknown).toEqual({ ok: false, detail: "主动反馈约定登记失败" });
     expect(JSON.stringify(unknown)).not.toContain("DEMO_PORT_SECRET_LEAK");
+
+    // 经真实 core-bridge.resolveJourneyProposal 提案审批链执行 set_promise，验证回执与审计零泄露
+    const msg = groupStoreMod.appendMessage({
+      roomId: room.id,
+      senderRole: "customer",
+      senderName: "合成客户",
+      visibility: "all",
+      body: "请问什么时候反馈进度？",
+    }).message;
+    const proposalId = `prop_leak_${crypto.randomUUID().slice(0, 8)}`;
+    const nowMs = Date.now();
+    const stores = openCoreStores(storeMod.getDb());
+    stores.agentProposals.create({
+      proposalId,
+      caseId: room.caseId,
+      roomId: room.id,
+      diagnosis: "客户询问进度反馈时间",
+      suggestedBody: "收到，我已核实当前进度，稍后第一时间向您同步。",
+      actionsJson: JSON.stringify([{ type: "set_promise", label: "登记120秒反馈", params: { seconds: 120, requestId: crypto.randomUUID() } }]),
+      evidenceJson: JSON.stringify({
+        category: "status",
+        items: [],
+        confidence: "high",
+        riskFlags: [],
+        traceId: `tr_${crypto.randomUUID()}`,
+      }),
+      intervention: "advisor",
+      expiresOnMessageId: msg.id,
+      createdAt: nowMs,
+    });
+    const outcome = resolveJourneyProposal({
+      roomId: room.id,
+      proposalId,
+      action: "approve",
+      operatorId: "adj-1",
+      requestId: crypto.randomUUID(),
+    });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.skippedBundledActions).toEqual(["set_promise: 主动反馈约定登记失败"]);
+    expect(JSON.stringify(outcome)).not.toContain("DEMO_PORT_SECRET_LEAK");
     const auditRows = storeMod.getDb().prepare("SELECT * FROM group_audit_logs WHERE room_id = ?").all(room.id);
+    expect(JSON.stringify(auditRows)).toContain("主动反馈约定登记失败");
     expect(JSON.stringify(auditRows)).not.toContain("DEMO_PORT_SECRET_LEAK");
   });
 
-  it("令牌桥接、qualityManager、mirrorMediaRoute、v4-live-stage 与 plan 异步拒绝转发至全局错误处理器", async () => {
+  it("令牌桥接、qualityManager、mirrorMediaRoute、真实 v4-live-stage 与 plan 异步拒绝转发至全局错误处理器", async () => {
     const tmp = makeTempDir("claimagent-async-");
-    const socketPath = path.join(tmp, "platform.sock");
-    const authServer = createServer((_req, res) => {
+    const socketPath = makeSocketPath(tmp, "platform");
+    let authStatus = 200;
+    const authServer = createServer((req, res) => {
+      if (authStatus !== 200) {
+        res.writeHead(authStatus, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "auth unavailable" }));
+        return;
+      }
+      const isStage = typeof req.headers.cookie === "string" && req.headers.cookie.includes("sid=stage");
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ success: true, data: { tokenType: "session", mustChangePassword: false, username: "u01", id: "sub-01" } }));
+      res.end(JSON.stringify({
+        success: true,
+        data: isStage
+          ? { tokenType: "session", mustChangePassword: false, username: "stage-owner", id: "sub-stage" }
+          : { tokenType: "session", mustChangePassword: false, username: "u01", id: "sub-01" },
+      }));
     });
     openServers.push(authServer);
     authServer.listen(socketPath);
@@ -686,8 +755,19 @@ describe("端点级错误处理与日志脱敏", () => {
       seats: [{ packId: "02", customer: "u01", adjuster: "u02" }],
     }), { mode: 0o600 });
 
+    const stageCfgPath = path.join(tmp, "stage.json");
+    const ownerSubjectHash = crypto.createHash("sha256").update(JSON.stringify("sub-stage")).digest("hex");
+    writeFileSync(stageCfgPath, JSON.stringify({
+      session: { socketPath, path: "/api/auth/me", cookie: "sid" },
+      ownerSubjectHash,
+    }), { mode: 0o600 });
+
     const prevV3 = process.env.CLAIM_V3_CONFIG;
+    const prevStage = process.env.CLAIM_V4_LIVE_STAGE_CONFIG;
+    const prevHost = process.env.HOST;
     process.env.CLAIM_V3_CONFIG = v3CfgPath;
+    process.env.CLAIM_V4_LIVE_STAGE_CONFIG = stageCfgPath;
+    process.env.HOST = "127.0.0.1";
     process.env.DB_PATH = ":memory:";
 
     try {
@@ -721,24 +801,87 @@ describe("端点级错误处理与日志脱敏", () => {
         },
         advisorScriptDesk: () => undefined,
       }));
-      vi.doMock("../src/group/v4-live-stage", () => ({
-        mountLiveStage: (r: express.Router) => {
-          r.all("/api/v4/live-stage/sessions", asyncHandler(async () => {
-            await Promise.resolve();
-            throw new Error("STAGE_ASYNC_SECRET");
-          }));
-        },
-        authenticateLiveStage: async () => {
-          await Promise.resolve();
-          throw new Error("STAGE_GATE_SECRET");
-        },
-      }));
+      // 保留真实 mountLiveStage（不再 mock v4-live-stage），直测生产路由异步转发
+      vi.doUnmock("../src/group/v4-live-stage");
 
       const { mountV3Access } = await import("../src/group/v3-access");
+      const { mountLiveStage } = await import("../src/group/v4-live-stage");
       const { createPlanRouter } = await import("../src/plan");
 
       const app = express();
       app.use(createRequestIdMiddleware(["/demos/chat"]));
+
+      let armStageThrow = false;
+      let stageInjected = 0;
+      let identifyBridgeInjected = 0;
+      let bridgeMemberInjected = 0;
+
+      // 在真实 mountLiveStage await authenticateLiveStage 通过后的一次性开关点注入异常
+      // 备注：authenticateLiveStage 在内部调用 resolveProjectIdentity 后立即调用 isDedicatedSeat，
+      //       而 mountLiveStage 在 await 返回后紧接着读取 req.path / req.originalUrl
+      app.use((req, _res, next) => {
+        if (req.path === "/real-stage/api/v4/live-stage/sessions") {
+          let origUrl = req.originalUrl;
+          Object.defineProperty(req, "originalUrl", {
+            get() {
+              if (armStageThrow) {
+                armStageThrow = false;
+                stageInjected += 1;
+                throw new Error("STAGE_ASYNC_SECRET");
+              }
+              return origUrl;
+            },
+            set(value: string) {
+              origUrl = value;
+            },
+            configurable: true,
+          });
+        }
+        next();
+      });
+
+      const realStageRouter = express.Router();
+      mountLiveStage(realStageRouter, () => "b-async", () => {
+        armStageThrow = true;
+        return false;
+      });
+      app.use("/real-stage", realStageRouter);
+
+      // 令牌桥接定点注入中间件：不截断 db.prepare，让 authenticateToken + isV3Room 真实通过
+      app.use((req, res, next) => {
+        if (req.headers["x-inject-identify-bridge"] === "1") {
+          let fired = false;
+          const origStatus = res.status.bind(res);
+          res.status = ((code: number) => {
+            if (!fired && code === 503) {
+              fired = true;
+              identifyBridgeInjected += 1;
+              throw new Error("IDENTIFY_BRIDGE_ASYNC_SECRET");
+            }
+            return origStatus(code);
+          }) as typeof res.status;
+        }
+        if (req.headers["x-inject-bridge-member"] === "1") {
+          let fired = false;
+          let storedV3: unknown;
+          Object.defineProperty(res.locals, "v3", {
+            get() {
+              if (!fired) {
+                fired = true;
+                bridgeMemberInjected += 1;
+                throw new Error("BRIDGE_MEMBER_SECRET");
+              }
+              return storedV3;
+            },
+            set(val) {
+              storedV3 = val;
+            },
+            configurable: true,
+          });
+        }
+        next();
+      });
+
       const v3Router = express.Router();
       mountV3Access(v3Router, (req) => {
         const auth = req.header("authorization") ?? "";
@@ -750,16 +893,44 @@ describe("端点级错误处理与日志脱敏", () => {
       app.use("/demos/chat", v3Router);
 
       const planDb = new sqlite.DatabaseSync(":memory:");
+      let planAuthInjected = 0;
+      let planSubmitInjected = 0;
+      let planIdentityReject = false;
       const planRouter = createPlanRouter({
         db: planDb,
         config: {
           tableUrl: "https://doc.weixin.qq.com/smartsheet/test",
           webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=dummy",
-          fieldIds: {},
+          fieldIds: {
+            get selectedName(): string {
+              planSubmitInjected += 1;
+              throw new Error("PLAN_SUBMIT_ASYNC_SECRET");
+            },
+          },
           nameOptions: ["自拟名字"],
           session: { socketPath, path: "/api/auth/me", cookie: "sid" },
         },
-        identity: async () => "plan-user",
+        identity: async () => {
+          if (planIdentityReject) {
+            throw new Error("auth down");
+          }
+          return "plan-user";
+        },
+      });
+      app.use((req, res, next) => {
+        if (req.headers["x-inject-plan-auth"] === "1") {
+          let fired = false;
+          const origStatus = res.status.bind(res);
+          res.status = ((code: number) => {
+            if (!fired && code === 503) {
+              fired = true;
+              planAuthInjected += 1;
+              throw new Error("PLAN_AUTH_ASYNC_SECRET");
+            }
+            return origStatus(code);
+          }) as typeof res.status;
+        }
+        next();
       });
       app.use("/plan", planRouter);
 
@@ -767,87 +938,112 @@ describe("端点级错误处理与日志脱敏", () => {
       app.use(createGlobalErrorHandler({ log: (line) => logs.push(line) }));
       const { origin } = await startApp(app);
 
-      // qualityManager / mirrorMediaRoute / v4-live-stage 异步拒绝均返回脱敏 500
-      for (const [url, secret] of [
-        [`${origin}/demos/chat/api/v3/quality?view=manager`, "MANAGER_ASYNC_SECRET"],
-        [`${origin}/demos/chat/api/v3/quality?view=scope`, "OBS_ASYNC_SECRET"],
-        [`${origin}/demos/chat/api/v3/quality?view=script`, "SCRIPT_ASYNC_SECRET"],
-        [`${origin}/demos/chat/api/v3/mirror/media/MED-1?pack=02`, "MIRROR_MEDIA_SECRET"],
-        [`${origin}/demos/chat/api/v4/live-stage/sessions`, "STAGE_ASYNC_SECRET"],
+      // qualityManager / mirrorMediaRoute / 真实 v4-live-stage 异步拒绝均返回脱敏 500
+      for (const [url, secret, cookie] of [
+        [`${origin}/demos/chat/api/v3/quality?view=manager`, "MANAGER_ASYNC_SECRET", "sid=ok"],
+        [`${origin}/demos/chat/api/v3/quality?view=scope`, "OBS_ASYNC_SECRET", "sid=ok"],
+        [`${origin}/demos/chat/api/v3/quality?view=script`, "SCRIPT_ASYNC_SECRET", "sid=ok"],
+        [`${origin}/demos/chat/api/v3/mirror/media/MED-1?pack=02`, "MIRROR_MEDIA_SECRET", "sid=ok"],
+        [`${origin}/real-stage/api/v4/live-stage/sessions`, "STAGE_ASYNC_SECRET", "sid=stage"],
       ] as const) {
-        const res = await fetch(url);
-        expect(res.status, url).toBe(500);
-        expect(JSON.stringify(await res.json()), url).not.toContain(secret);
+        const res = await fetch(url, { headers: { cookie } });
+        const body = await res.json();
+        expect(res.status, `${url} -> ${JSON.stringify(body)}`).toBe(500);
+        expect(JSON.stringify(body), url).not.toContain(secret);
       }
+      expect(stageInjected).toBe(1);
 
-      // 令牌桥接：identify 经由 v3-access bridge 正常转发，遇到异常时返回脱敏 500
+      // 令牌桥接正常放行
       const bridgeRes = await fetch(`${origin}/demos/chat/api/bridge-probe`, {
         headers: { authorization: `Bearer ${v3Token}`, cookie: "sid=ok" },
       });
       expect(bridgeRes.status).toBe(200);
 
-      // 强制令牌桥接后的 DB 断言触发异常，确认经 asyncHandler 转发
-      vi.spyOn(storeMod.getDb(), "prepare").mockImplementationOnce(() => {
-        throw new Error("BRIDGE_DB_SECRET");
+      // 令牌桥接路径 1：identify 异步 catch 中抛错经 asyncHandler + 桥接 err 回调达全局 500
+      authStatus = 500;
+      const bridgeIdentifyErr = await fetch(`${origin}/demos/chat/api/bridge-probe`, {
+        headers: {
+          authorization: `Bearer ${v3Token}`,
+          cookie: "sid=ok",
+          "x-inject-identify-bridge": "1",
+        },
       });
-      const bridgeErr = await fetch(`${origin}/demos/chat/api/bridge-probe`, {
-        headers: { authorization: `Bearer ${v3Token}`, cookie: "sid=ok" },
-      });
-      expect(bridgeErr.status).toBe(500);
-      expect(JSON.stringify(await bridgeErr.json())).not.toContain("BRIDGE_DB_SECRET");
+      expect(identifyBridgeInjected).toBe(1);
+      expect(bridgeIdentifyErr.status).toBe(500);
+      expect(JSON.stringify(await bridgeIdentifyErr.json())).not.toContain("IDENTIFY_BRIDGE_ASYNC_SECRET");
+      authStatus = 200;
 
-      // plan.ts：非法 JSON 走 body-parser 400，且 router.use / submit 经 asyncHandler 转发异常
-      const planRes = await fetch(`${origin}/plan/api/submit`, {
+      // 令牌桥接路径 2：identify 成功后的桥接成员校验抛错达全局 500
+      const bridgeMemberErr = await fetch(`${origin}/demos/chat/api/bridge-probe`, {
+        headers: {
+          authorization: `Bearer ${v3Token}`,
+          cookie: "sid=ok",
+          "x-inject-bridge-member": "1",
+        },
+      });
+      expect(bridgeMemberInjected).toBeGreaterThanOrEqual(1);
+      expect(bridgeMemberErr.status).toBe(500);
+      expect(JSON.stringify(await bridgeMemberErr.json())).not.toContain("BRIDGE_MEMBER_SECRET");
+
+      // plan.ts L67 (router.use) 异步鉴权失败进入 catch 后抛错经 asyncHandler 达全局 500
+      planIdentityReject = true;
+      const planAuthErr = await fetch(`${origin}/plan/api/contract`, {
+        headers: { cookie: "sid=ok", "x-inject-plan-auth": "1" },
+      });
+      expect(planAuthInjected).toBe(1);
+      expect(planAuthErr.status).toBe(500);
+      expect(JSON.stringify(await planAuthErr.json())).not.toContain("PLAN_AUTH_ASYNC_SECRET");
+      planIdentityReject = false;
+
+      // plan.ts L88 (POST /api/submit) 非法 JSON 走 400
+      const planBadJson = await fetch(`${origin}/plan/api/submit`, {
         method: "POST",
         headers: { "content-type": "application/json", cookie: "sid=ok" },
         body: "{bad",
       });
-      expect(planRes.status).toBe(400);
+      expect(planBadJson.status).toBe(400);
 
-      // router.use 中 next 抛错或 res.locals.actor 异常时由 asyncHandler 接住，无未捕获拒绝
-      const planErrApp = express();
-      planErrApp.use(createRequestIdMiddleware(["/demos/chat"]));
-      const brokenPlanDb = new sqlite.DatabaseSync(":memory:");
-      const brokenPlanRouter = createPlanRouter({
-        db: brokenPlanDb,
-        config: {
-          tableUrl: "https://doc.weixin.qq.com/smartsheet/test",
-          webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=dummy",
-          fieldIds: {},
-          nameOptions: ["自拟名字"],
-          session: { socketPath, path: "/api/auth/me", cookie: "sid" },
-        },
-        identity: async () => {
-          return "plan-user";
-        },
-      });
-      planErrApp.use((req, res, next) => {
-        if (req.path === "/plan/api/contract") {
-          Object.defineProperty(res.locals, "actor", {
-            get() { throw new Error("PLAN_ASYNC_SECRET"); },
-            set() {},
-            configurable: true,
-          });
-        }
-        next();
-      });
-      planErrApp.use("/plan", brokenPlanRouter);
-      planErrApp.use(createGlobalErrorHandler({ log: (line) => logs.push(line) }));
-      const planErrServer = await startApp(planErrApp);
-      const planErrRes = await fetch(`${planErrServer.origin}/plan/api/contract`, {
+      // plan.ts L88 (POST /api/submit) 合法输入进入异步处理器并在 config.fieldIds 读取点抛错
+      const { fields: planFields } = await import("../src/plan").then(() => ({
+        fields: [
+          { key: "selectedName", value: "自拟名字" },
+        ],
+      }));
+      const contractRes = await fetch(`${origin}/plan/api/contract`, {
         headers: { cookie: "sid=ok" },
       });
-      expect(planErrRes.status).toBe(500);
-      expect(JSON.stringify(await planErrRes.json())).not.toContain("PLAN_ASYNC_SECRET");
-      brokenPlanDb.close();
+      expect(contractRes.status).toBe(200);
+      const contract = await contractRes.json() as { fields: Array<{ key: string; type: string; required?: boolean; requiredWhen?: unknown; options?: string[] }> };
+      const validBody: Record<string, string> = { requestId: crypto.randomUUID() };
+      for (const f of contract.fields) {
+        if (f.type === "single_select") validBody[f.key] = f.options?.[0] ?? "自拟名字";
+        else if (f.required || f.requiredWhen) validBody[f.key] = "合成必填测试内容";
+      }
+      void planFields;
+      const planSubmitErr = await fetch(`${origin}/plan/api/submit`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: "sid=ok" },
+        body: JSON.stringify(validBody),
+      });
+      expect(planSubmitInjected).toBe(1);
+      expect(planSubmitErr.status).toBe(500);
+      expect(JSON.stringify(await planSubmitErr.json())).not.toContain("PLAN_SUBMIT_ASYNC_SECRET");
 
-      expect(logs.join("\n")).not.toContain("MANAGER_ASYNC_SECRET");
-      expect(logs.join("\n")).not.toContain("BRIDGE_DB_SECRET");
-      expect(logs.join("\n")).not.toContain("PLAN_ASYNC_SECRET");
+      const allLogs = logs.join("\n");
+      expect(allLogs).not.toContain("MANAGER_ASYNC_SECRET");
+      expect(allLogs).not.toContain("STAGE_ASYNC_SECRET");
+      expect(allLogs).not.toContain("IDENTIFY_BRIDGE_ASYNC_SECRET");
+      expect(allLogs).not.toContain("BRIDGE_MEMBER_SECRET");
+      expect(allLogs).not.toContain("PLAN_AUTH_ASYNC_SECRET");
+      expect(allLogs).not.toContain("PLAN_SUBMIT_ASYNC_SECRET");
       planDb.close();
     } finally {
       if (prevV3 === undefined) delete process.env.CLAIM_V3_CONFIG;
       else process.env.CLAIM_V3_CONFIG = prevV3;
+      if (prevStage === undefined) delete process.env.CLAIM_V4_LIVE_STAGE_CONFIG;
+      else process.env.CLAIM_V4_LIVE_STAGE_CONFIG = prevStage;
+      if (prevHost === undefined) delete process.env.HOST;
+      else process.env.HOST = prevHost;
     }
   });
 });
