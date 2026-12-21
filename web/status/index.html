@@ -785,6 +785,10 @@
       if (scrollTop) window.scrollTo({ top: 0, behavior: "instant" });
     }
 
+    function phaseDisplayId(phase, idx) {
+      return Number.isInteger(phase?.id) ? phase.id : idx;
+    }
+
     function renderScreenOverview() {
       const d = state.data;
       if (!d) return;
@@ -792,6 +796,10 @@
       const currentIdx = phases.findIndex(p => p.id === d.currentPhase || p.status === "current");
       const current = currentIdx >= 0 ? phases[currentIdx] : phases[0];
       const currentOrder = currentIdx >= 0 ? currentIdx + 1 : 1;
+      const currentId = phaseDisplayId(current, currentIdx >= 0 ? currentIdx : 0);
+      const currentOrderNote = currentId === currentOrder
+        ? `共 ${phases.length} 个阶段`
+        : `第 ${currentOrder} / ${phases.length} 个阶段`;
       const doneCount = phases.filter(p => p.status === "done").length;
       const pct = Math.max(0, Math.min(100, Number(d.progress) || 0));
       const metrics = d.metrics || {};
@@ -821,8 +829,8 @@
         <div class="s1-cards">
           <article class="s1-card">
             <small>当前阶段</small>
-            <strong>第 ${esc(currentOrder)} / ${phases.length} 阶段</strong>
-            <span>${esc(current?.date || "日期未填")} · 正在推进收口</span>
+            <strong>阶段 ${esc(currentId)}</strong>
+            <span>${esc(current?.date || "日期未填")} · ${esc(currentOrderNote)} · 正在推进收口</span>
           </article>
           <article class="s1-card">
             <small>演练环境记录</small>
@@ -858,10 +866,11 @@
         const isCurrent = p.id === d.currentPhase || p.status === "current";
         const isActive = idx === state.phaseIdx;
         const mark = p.status === "done" ? "✓" : isCurrent ? "进行中" : "待开始";
+        const pId = phaseDisplayId(p, idx);
         return `
           <button type="button" class="phase-step ${isActive ? "active" : ""}" data-p-idx="${idx}" aria-pressed="${isActive ? "true" : "false"}">
             <div class="phase-step-top">
-              <span class="mono">第 ${idx + 1} 阶段</span>
+              <span class="mono">阶段 ${esc(pId)}</span>
               <span>${esc(mark)}</span>
             </div>
             <div class="phase-step-title">${esc(p.title)}</div>
@@ -879,13 +888,17 @@
 
       const p = phases[state.phaseIdx];
       if (!p) return;
+      const activeId = phaseDisplayId(p, state.phaseIdx);
+      const orderNote = activeId === state.phaseIdx + 1
+        ? ` / ${phases.length}`
+        : `（第 ${state.phaseIdx + 1} / ${phases.length} 个阶段）`;
       const st = phaseStatusMeta(p.status, p.id === d.currentPhase);
       const delivs = (p.deliverables || []).map(item => `<div class="deliv-card">${esc(item)}</div>`).join("");
 
       $("phase-detail").innerHTML = `
         <div class="phase-detail-head">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <span class="tag ink mono">第 ${state.phaseIdx + 1} 阶段</span>
+            <span class="tag ink mono">阶段 ${esc(activeId)}</span>
             <h2>${esc(p.title)}</h2>
             <span class="tag ${st.cls}">${esc(st.text)}</span>
           </div>
@@ -896,7 +909,7 @@
         <div class="deliv-grid">${delivs || `<div class="deliv-card">暂无登记产出</div>`}</div>`;
 
       $("phase-prev").disabled = state.phaseIdx === 0;
-      $("phase-status").textContent = `当前第 ${state.phaseIdx + 1} / ${phases.length} 阶段 · ${p.title}`;
+      $("phase-status").textContent = `当前阶段 ${activeId}${orderNote} · ${p.title}`;
       $("phase-next").textContent = state.phaseIdx < phases.length - 1
         ? `下一阶段：${phases[state.phaseIdx + 1].title} →`
         : "进入第 3 屏：最新动态与下一步 →";

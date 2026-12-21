@@ -470,6 +470,13 @@
   .nav-search-input { height: 30px; font-size: 12.5px; }
   .nav-icon-btn, .nav-topbar-link { min-height: 28px; padding: 0 8px; }
   .nav-health-bar { padding: 5px 12px; }
+  .nav-health-chips,
+  .filter-nav {
+    box-sizing: border-box;
+    padding-inline-end: 24px;
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
+  }
   .nav-main { padding: 10px 12px 22px; gap: 12px; }
   .exp-grid, .tools-grid { grid-template-columns: minmax(0, 1fr); }
   .nav-footer { padding: 10px 12px 20px; }
