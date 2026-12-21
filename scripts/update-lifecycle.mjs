@@ -12,6 +12,7 @@
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -320,6 +321,66 @@ export function inlineLocalStylesheets(html, baseDir) {
   );
 }
 
+let cachedEsbuild = null;
+
+function loadEsbuild() {
+  if (cachedEsbuild) return cachedEsbuild;
+  // 仅在打包引用本地 nav-app.js 的离线总导航页时惰性解析 tsx 锁定的 esbuild，
+  // 保证无 node_modules 的 status.yml 快照任务零外部依赖。
+  const req = createRequire(import.meta.url);
+  const tsxReq = createRequire(req.resolve("tsx"));
+  cachedEsbuild = tsxReq("esbuild");
+  return cachedEsbuild;
+}
+
+export function inlineNavAppBundle(html, baseDir) {
+  if (!baseDir) return html;
+  const resolvedBase = path.resolve(baseDir);
+  const rootPrefix = path.resolve(ROOT) + path.sep;
+  return html.replace(
+    /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=["']([^"']+)["'])[^>]*>\s*<\/script>/gi,
+    (match, src) => {
+      if (/^(https?:)?\/\//i.test(src) || src.startsWith("data:")) return match;
+      const cleanSrc = src.split(/[?#]/, 1)[0];
+      if (!/(?:^|\/)nav-app\.js$/i.test(cleanSrc)) return match;
+      const target = path.resolve(resolvedBase, cleanSrc);
+      if (!target.startsWith(rootPrefix) || !fs.existsSync(target)) {
+        throw new Error(`离线打包无法解析本地脚本入口：${src}`);
+      }
+      const esbuild = loadEsbuild();
+      const result = esbuild.buildSync({
+        absWorkingDir: ROOT,
+        entryPoints: [target],
+        bundle: true,
+        format: "iife",
+        platform: "browser",
+        target: "es2020",
+        write: false,
+        metafile: true,
+        legalComments: "none",
+        logLevel: "silent",
+      });
+      if (!result.outputFiles || result.outputFiles.length !== 1) {
+        throw new Error(`离线打包 ${src} 必须生成单一脚本产物`);
+      }
+      const outputEntries = Object.values(result.metafile?.outputs ?? {});
+      const externalImports = outputEntries.flatMap(entry =>
+        (entry.imports ?? []).filter(item => item.external),
+      );
+      if (externalImports.length > 0) {
+        const list = [...new Set(externalImports.map(item => item.path))].join(", ");
+        throw new Error(`离线打包 ${src} 含未内联外部依赖：${list}`);
+      }
+      const code = result.outputFiles[0].text;
+      if (/\bimport\.meta\b/.test(code)) {
+        throw new Error(`离线打包 ${src} 产物不得包含 import.meta`);
+      }
+      const safeCode = code.replace(/<\/script/gi, "<\\/script");
+      return `<script data-inlined-src="${src}">\n${safeCode}\n</script>`;
+    },
+  );
+}
+
 export function inlineLocalScripts(html, baseDir) {
   if (!baseDir) return html;
   const resolvedBase = path.resolve(baseDir);
@@ -401,8 +462,11 @@ export function renderOfflineSuite({
   if (!statusHtml.includes(STATUS_BOOTSTRAP_SLOT)) {
     throw new Error(`项目动态模板缺少注入槽位 ${STATUS_BOOTSTRAP_SLOT}`);
   }
-  const navOut = inlineLocalStylesheets(
-    rewriteInterPageLinks(markOfflineSuite(markOfflineBundle(stripPortalLoader(navHtml)))),
+  const navOut = inlineNavAppBundle(
+    inlineLocalStylesheets(
+      rewriteInterPageLinks(markOfflineSuite(markOfflineBundle(stripPortalLoader(navHtml)))),
+      navBaseDir,
+    ),
     navBaseDir,
   );
   const lifecycleOut = rewriteInterPageLinks(markOfflineSuite(renderStandaloneHtml({

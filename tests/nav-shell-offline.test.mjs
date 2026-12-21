@@ -1,0 +1,496 @@
+// 总导航双模应用壳与离线 IIFE 打包契约测试（依赖 route-registry.js 与 api-client.js，在汇合工作树实跑）
+import { readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+import { OFFLINE_FILES, renderOfflineSuite } from "../scripts/update-lifecycle.mjs";
+import { initNavShell } from "../web/core/nav-app.js";
+
+const read = path => readFileSync(path, "utf-8");
+
+function makeClassList(initial = []) {
+  const set = new Set(initial);
+  return {
+    add: (...names) => names.forEach(n => n && set.add(n)),
+    remove: (...names) => names.forEach(n => set.delete(n)),
+    contains: name => set.has(name),
+    toggle: (name, force) => {
+      const next = force === undefined ? !set.has(name) : Boolean(force);
+      if (next) set.add(name);
+      else set.delete(name);
+      return next;
+    },
+  };
+}
+
+function makeFakeElement(tag, { id = "", className = "", attrs = {}, dataset = {}, doc } = {}) {
+  const listeners = new Map();
+  const attrMap = new Map(Object.entries(attrs).map(([k, v]) => [k, String(v)]));
+  if (id) attrMap.set("id", id);
+  const el = {
+    tagName: tag.toUpperCase(),
+    id,
+    className,
+    dataset: { ...dataset },
+    style: {},
+    hidden: attrMap.has("hidden"),
+    inert: attrMap.has("inert"),
+    value: attrMap.get("value") ?? "",
+    isContentEditable: attrMap.has("contenteditable") && attrMap.get("contenteditable") !== "false",
+    classList: makeClassList(className.split(/\s+/).filter(Boolean)),
+    children: [],
+    parentNode: null,
+    _text: "",
+    get textContent() {
+      return this._text + this.children.map(c => c.textContent ?? "").join("");
+    },
+    set textContent(v) {
+      this._text = String(v ?? "");
+      this.children = [];
+    },
+    append(...nodes) {
+      for (const node of nodes) {
+        if (!node) continue;
+        if (typeof node === "string") {
+          this.children.push({ textContent: node, remove() {} });
+        } else {
+          node.parentNode = this;
+          this.children.push(node);
+        }
+      }
+    },
+    appendChild(child) {
+      this.append(child);
+      return child;
+    },
+    replaceChildren(...nodes) {
+      this.children = [];
+      this._text = "";
+      this.append(...nodes);
+    },
+    remove() {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.children.indexOf(this);
+      if (idx >= 0) this.parentNode.children.splice(idx, 1);
+      this.parentNode = null;
+    },
+    setAttribute(name, value) {
+      const s = String(value);
+      attrMap.set(name, s);
+      if (name === "id") this.id = s;
+      if (name === "inert") this.inert = true;
+      if (name === "hidden") this.hidden = true;
+    },
+    getAttribute(name) {
+      return attrMap.has(name) ? attrMap.get(name) : null;
+    },
+    hasAttribute(name) {
+      return attrMap.has(name);
+    },
+    removeAttribute(name) {
+      attrMap.delete(name);
+      if (name === "inert") this.inert = false;
+      if (name === "hidden") this.hidden = false;
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatchEvent(event) {
+      const ev = { target: this, preventDefault() { this.defaultPrevented = true; }, ...event };
+      for (const fn of listeners.get(ev.type) ?? []) fn(ev);
+      return ev;
+    },
+    click() {
+      this.dispatchEvent({ type: "click" });
+    },
+    focus() {
+      if (doc) doc.activeElement = this;
+    },
+    blur() {
+      if (doc && doc.activeElement === this) doc.activeElement = null;
+    },
+    closest(selector) {
+      if (selector === "[contenteditable]" && this.hasAttribute("contenteditable")) return this;
+      return this.parentNode?.closest?.(selector) ?? null;
+    },
+    querySelectorAll(selector) {
+      const out = [];
+      const match = node => {
+        if (!node || !node.tagName) return false;
+        if (selector === '[data-nav-badge="true"]') return node.dataset?.navBadge === "true";
+        if (selector === "strong") return node.tagName === "STRONG";
+        if (selector === "span") return node.tagName === "SPAN";
+        if (selector === ".filter-tab") return node.classList?.contains("filter-tab");
+        if (selector === "[data-group]") return "group" in (node.dataset ?? {});
+        if (selector === "[data-route-id]") return "routeId" in (node.dataset ?? {});
+        if (selector === "[data-portal]") return node.hasAttribute?.("data-portal");
+        if (selector === "[data-nav-single-status]") return node.hasAttribute?.("data-nav-single-status");
+        if (selector === "[data-nav-card]") return node.hasAttribute?.("data-nav-card");
+        if (selector === "a:not([aria-disabled='true']), button") {
+          return (node.tagName === "A" && node.getAttribute("aria-disabled") !== "true") || node.tagName === "BUTTON";
+        }
+        return false;
+      };
+      const visit = cur => {
+        for (const child of cur.children ?? []) {
+          if (match(child)) out.push(child);
+          visit(child);
+        }
+      };
+      visit(this);
+      return out;
+    },
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] ?? null;
+    },
+  };
+  return el;
+}
+
+function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const mediaListeners = new Set();
+  const docEl = makeFakeElement("html", { dataset: offlineBundle ? { offlineBundle: "true" } : {} });
+  const body = makeFakeElement("body");
+  docEl.append(body);
+
+  const byId = new Map();
+  const doc = {
+    documentElement: docEl,
+    body,
+    activeElement: null,
+    createElement(tag) {
+      return makeFakeElement(tag, { doc });
+    },
+    createTextNode(text) {
+      return { textContent: String(text), remove() {} };
+    },
+    getElementById(id) {
+      return byId.get(id) ?? null;
+    },
+    querySelector(sel) {
+      return body.querySelector(sel);
+    },
+    querySelectorAll(sel) {
+      return body.querySelectorAll(sel);
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn);
+    },
+    dispatchEvent(event) {
+      const ev = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...event };
+      for (const fn of docListeners.get(ev.type) ?? []) fn(ev);
+      return ev;
+    },
+  };
+
+  function reg(tag, opts = {}) {
+    const el = makeFakeElement(tag, { ...opts, doc });
+    if (el.id) byId.set(el.id, el);
+    return el;
+  }
+
+  const app = reg("div", { id: "nav-app", dataset: { sidebarCollapsed: "false" } });
+  const backdrop = reg("div", { id: "nav-backdrop", attrs: { hidden: "" } });
+  const sidebar = reg("aside", { id: "nav-sidebar", dataset: { drawerOpen: "false" } });
+  const sidebarCollapse = reg("button", { id: "nav-sidebar-collapse" });
+  const drawerClose = reg("button", { id: "nav-drawer-close" });
+  const sidebarNav = reg("nav", { id: "nav-sidebar-nav" });
+  sidebar.append(sidebarCollapse, drawerClose, sidebarNav);
+
+  const topbar = reg("header", { id: "nav-topbar" });
+  const sidebarToggle = reg("button", { id: "nav-sidebar-toggle" });
+  const searchInput = reg("input", { id: "nav-search" });
+  const searchKbd = reg("span", { id: "nav-search-kbd" });
+  const searchClear = reg("button", { id: "nav-search-clear", attrs: { hidden: "" } });
+  const envPill = reg("span", { id: "env-pill" });
+  const refreshBtn = reg("button", { id: "nav-refresh-btn" });
+  const themeToggle = reg("button", { id: "nav-theme-toggle" });
+  const portalLink = reg("a", { attrs: { href: "../portal/", "data-portal": "", hidden: "" }, dataset: { routeId: "collab-portal" } });
+  topbar.append(sidebarToggle, searchInput, searchKbd, searchClear, envPill, refreshBtn, themeToggle, portalLink);
+
+  const healthChips = reg("div", { id: "nav-health-chips" });
+  const main = reg("main", { id: "nav-main" });
+  const offlineBanner = reg("div", { id: "offline-banner", attrs: { hidden: "" } });
+  const authAlert = reg("div", { id: "nav-auth-alert", attrs: { hidden: "" } });
+  const recheckBtn = reg("button", { id: "nav-recheck-btn" });
+  authAlert.append(recheckBtn);
+  const searchStatus = reg("span", { id: "nav-search-status", attrs: { hidden: "" } });
+  const emptyState = reg("div", { id: "nav-empty-state", attrs: { hidden: "" } });
+  const emptyReset = reg("button", { id: "nav-empty-reset" });
+  emptyState.append(emptyReset);
+
+  const groupExp = reg("section", { dataset: { group: "experience" } });
+  const singleCard = reg("article", { attrs: { "data-nav-card": "" } });
+  const singleBadge = reg("span", { attrs: { "data-nav-single-status": "" } });
+  const singleV3 = reg("a", {
+    attrs: { "data-online-only": "true", "data-single-path": "v3.html", "aria-disabled": "true", tabindex: "-1" },
+    dataset: { routeId: "single-v3", singlePath: "v3.html" },
+  });
+  const v5Link = reg("a", {
+    attrs: { "data-online-only": "true", "data-v5-nav-link": "", "aria-disabled": "true", tabindex: "-1" },
+    dataset: { routeId: "v5-show" },
+  });
+  singleCard.append(singleBadge, singleV3, v5Link);
+  groupExp.append(singleCard);
+
+  const groupCollab = reg("section", { dataset: { group: "collab" } });
+  const planLink = reg("a", {
+    attrs: { href: "../plan/", "data-online-only": "true", "data-plan-link": "" },
+    dataset: { routeId: "plan-submit" },
+  });
+  planLink.setAttribute("data-nav-card", "");
+  groupCollab.append(planLink);
+
+  const dirList = reg("div", { id: "nav-dir-list" });
+  const dirCopyAll = reg("button", { id: "nav-dir-copy-all" });
+  const dirFeedback = reg("span", { id: "nav-dir-feedback" });
+  main.append(offlineBanner, authAlert, searchStatus, emptyState, groupExp, groupCollab, dirList, dirCopyAll, dirFeedback);
+
+  const footer = reg("footer", { id: "nav-footer" });
+  const footerAuth = reg("span", { id: "footer-auth" });
+  footer.append(footerAuth);
+  app.append(backdrop, sidebar, topbar, healthChips, main, footer);
+  body.append(app);
+
+  let isDesktop = desktop;
+  const mediaQuery = {
+    get matches() { return isDesktop; },
+    addEventListener(_type, fn) { mediaListeners.add(fn); },
+    removeEventListener(_type, fn) { mediaListeners.delete(fn); },
+  };
+  const win = {
+    innerWidth: desktop ? 1440 : 390,
+    location: { protocol: offlineBundle ? "file:" : "https:", pathname: "/demos/claimagent/nav/", origin: "https://example.test", port: "" },
+    matchMedia: () => mediaQuery,
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, new Set());
+      winListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      winListeners.get(type)?.delete(fn);
+    },
+    setDesktop(next) {
+      isDesktop = next;
+      win.innerWidth = next ? 1440 : 390;
+      for (const fn of mediaListeners) fn({ matches: next });
+      for (const fn of winListeners.get("resize") ?? []) fn();
+    },
+  };
+
+  const store = new Map();
+  const storage = {
+    getItem: k => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+
+  return {
+    doc,
+    win,
+    storage,
+    els: {
+      sidebar, topbar, main, footer, sidebarToggle, drawerClose,
+      searchInput, healthChips, authAlert, portalLink, planLink, singleV3, singleBadge, v5Link, offlineBanner,
+    },
+  };
+}
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+
+describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
+  it("web/nav/index.html 保留全部受保护锚点并移除重复 portal-link.js", () => {
+    const html = read("web/nav/index.html");
+    expect(html).toContain('<link rel="stylesheet" href="../status/status-shell.css">');
+    expect(html).toContain('<link rel="stylesheet" href="../core/design-tokens.css">');
+    expect(html).toContain('<link rel="stylesheet" href="../core/nav-shell.css">');
+    expect(html).toContain('href="../plan/" data-online-only="true" data-plan-link');
+    expect(html).toContain("支持经运维脚本（<code>reset.sh --clean</code>）随时复位重跑。");
+    expect(html).not.toContain("一键复位重跑");
+    expect(html).not.toContain("portal-link.js");
+    expect(html).not.toContain("v3-show.html");
+    expect(html).not.toContain('href="../"');
+    expect(html.match(/data-v5-nav-link/g) ?? []).toHaveLength(1);
+    expect(html.match(/data-single-path="/g) ?? []).toHaveLength(2);
+    expect(html).toContain('<script type="module" src="../core/nav-app.js"></script>');
+  });
+
+  it("renderOfflineSuite 同步返回三件套，将 nav-app.js 与样式内联为单一 IIFE（零 import.meta、零外链）", () => {
+    const navHtml = read("web/nav/index.html");
+    const lifecycleHtml = read("web/status/lifecycle.html");
+    const statusHtml = read("web/status/index.html");
+    const manifest = JSON.parse(read("web/status/lifecycle-manifest.json"));
+    const lifecycleData = JSON.parse(read("web/status/lifecycle-data.json"));
+    const statusData = JSON.parse(read("web/status/status.json"));
+
+    const suite = renderOfflineSuite({ navHtml, lifecycleHtml, statusHtml, manifest, lifecycleData, statusData });
+    // 严格同步契约：返回普通对象而非 Promise
+    expect(typeof suite?.then).toBe("undefined");
+    expect(Object.keys(suite).sort()).toEqual(Object.values(OFFLINE_FILES).sort());
+
+    const navOut = suite[OFFLINE_FILES.nav];
+    expect(navOut).toContain('data-offline-bundle="true"');
+    expect(navOut).toContain('data-offline-suite="true"');
+    expect(navOut).toContain('<style data-inlined-href="../status/status-shell.css">');
+    expect(navOut).toContain('<style data-inlined-href="../core/design-tokens.css">');
+    expect(navOut).toContain('<style data-inlined-href="../core/nav-shell.css">');
+    expect(navOut).toContain('<script data-inlined-src="../core/nav-app.js">');
+    expect(navOut).not.toMatch(/<script[^>]*\bsrc="\.\.\/core\/nav-app\.js"/);
+    expect(navOut).not.toContain("portal-link.js");
+    expect(navOut).not.toMatch(/\bimport\.meta\b/);
+    expect(navOut).not.toMatch(/<script[^>]*\bsrc=["']https?:/i);
+    expect(navOut).not.toMatch(/<link[^>]*\bhref=["']https?:/i);
+    expect(navOut).toContain(`./${OFFLINE_FILES.lifecycle}#screen=overview`);
+    expect(navOut).toContain(`./${OFFLINE_FILES.status}#screen=phases`);
+  });
+
+  it("nav-app.js 严格丢弃过期 epoch / stale 结果，防止慢响应覆盖新状态", async () => {
+    const dom = createFakeDom({ desktop: true });
+    let callNum = 0;
+    const deferred = [];
+    const fetchImpl = url => {
+      const round = callNum < 3 ? 1 : 2;
+      callNum += 1;
+      if (round === 1) {
+        return new Promise(resolve => {
+          deferred.push({ url, resolve });
+        });
+      }
+      if (url.includes("claimagent-v4-single")) return Promise.resolve(jsonResponse({ ok: true, service: "claimagent" }));
+      if (url.includes("view=scope")) return Promise.resolve(jsonResponse({ packs: ["02"] }));
+      return Promise.resolve(jsonResponse({ ok: true, service: "claimagent", planEnabled: true, portalEnabled: true }));
+    };
+
+    const shell = initNavShell({
+      win: dom.win,
+      doc: dom.doc,
+      storage: dom.storage,
+      fetchImpl,
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+
+    // 发起第 2 轮探测（使第 1 轮变为过期 epoch）
+    await shell.refresh();
+    expect(shell.state.singleReady).toBe(true);
+    expect(dom.els.portalLink.hidden).toBe(false);
+    expect(dom.els.v5Link.getAttribute("href")).toBe("../chat/v5-show.html");
+
+    // 晚到的第 1 轮返回负面状态，必须被彻底丢弃
+    for (const item of deferred) {
+      if (item.url.includes("view=scope")) item.resolve(jsonResponse({}, 403));
+      else item.resolve(jsonResponse({ ok: false, service: "other", planEnabled: false, portalEnabled: false }, 503));
+    }
+    await new Promise(r => setTimeout(r, 20));
+
+    expect(shell.state.singleReady).toBe(true);
+    expect(dom.els.singleV3.getAttribute("href")).toBe("../../chat-v4-single/v3.html");
+    expect(dom.els.portalLink.hidden).toBe(false);
+    expect(dom.els.planLink.getAttribute("href")).toBe("../plan/");
+    expect(dom.els.v5Link.getAttribute("href")).toBe("../chat/v5-show.html");
+    shell.destroy();
+  });
+
+  it("识别 opaqueredirect 为登录失效，区分健康字段异常与 V5 403 会话不可用", async () => {
+    const dom1 = createFakeDom({ desktop: true });
+    const shell1 = initNavShell({
+      win: dom1.win,
+      doc: dom1.doc,
+      storage: dom1.storage,
+      fetchImpl: async () => ({ type: "opaqueredirect", status: 0, ok: false, headers: new Headers() }),
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+    await shell1.ready;
+    expect(dom1.els.authAlert.hidden).toBe(false);
+    expect(dom1.els.portalLink.hidden).toBe(true);
+    expect(dom1.els.singleV3.getAttribute("href")).toBeNull();
+    expect(dom1.els.v5Link.textContent).toContain("登录已失效");
+    shell1.destroy();
+
+    const dom2 = createFakeDom({ desktop: true });
+    const shell2 = initNavShell({
+      win: dom2.win,
+      doc: dom2.doc,
+      storage: dom2.storage,
+      fetchImpl: async url => {
+        if (url.includes("view=scope")) return jsonResponse({}, 403);
+        if (url.includes("claimagent-v4-single")) return jsonResponse({ ok: true, service: "wrong" });
+        return jsonResponse({ ok: true, service: "wrong", planEnabled: false, portalEnabled: false });
+      },
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+    await shell2.ready;
+    expect(dom2.els.healthChips.textContent).toContain("应用未就绪");
+    expect(dom2.els.singleV3.getAttribute("href")).toBeNull();
+    expect(dom2.els.v5Link.textContent).toContain("当前会话不可用");
+    expect(dom2.els.v5Link.textContent).not.toContain("未启用");
+    expect(dom2.els.planLink.getAttribute("aria-disabled")).toBe("true");
+    shell2.destroy();
+  });
+
+  it("移动端抽屉施加 inert / Esc 归还焦点 / 跨断点收起，且 / 快捷键在输入态与 IME 组合态豁免", async () => {
+    const dom = createFakeDom({ desktop: false, offlineBundle: true });
+    const fetchSpy = vi.fn();
+    const shell = initNavShell({
+      win: dom.win,
+      doc: dom.doc,
+      storage: dom.storage,
+      fetchImpl: fetchSpy,
+      locationLike: { protocol: "file:", pathname: "/offline/ClaimAgent-总导航.html", offlineBundle: true },
+    });
+    await shell.ready;
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(dom.els.offlineBanner.hidden).toBe(false);
+
+    // 打开移动抽屉
+    dom.els.sidebarToggle.focus();
+    dom.els.sidebarToggle.click();
+    expect(dom.els.sidebar.dataset.drawerOpen).toBe("true");
+    expect(dom.els.topbar.inert).toBe(true);
+    expect(dom.els.main.inert).toBe(true);
+    expect(dom.els.footer.inert).toBe(true);
+    expect(dom.doc.activeElement).toBe(dom.els.drawerClose);
+
+    // Esc 关闭并归还焦点
+    dom.doc.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(dom.els.sidebar.dataset.drawerOpen).toBe("false");
+    expect(dom.els.topbar.inert).toBe(false);
+    expect(dom.els.main.inert).toBe(false);
+    expect(dom.els.footer.inert).toBe(false);
+    expect(dom.doc.activeElement).toBe(dom.els.sidebarToggle);
+
+    // 再打开并跨断点切到桌面，应自动收起并清理 inert
+    dom.els.sidebarToggle.click();
+    expect(dom.els.main.inert).toBe(true);
+    dom.win.setDesktop(true);
+    expect(dom.els.sidebar.dataset.drawerOpen).toBe("false");
+    expect(dom.els.main.inert).toBe(false);
+
+    // / 快捷键：常规态聚焦，输入态与 IME 态豁免
+    dom.doc.activeElement = null;
+    dom.doc.dispatchEvent({ type: "keydown", key: "/", isComposing: true, target: dom.doc.body });
+    expect(dom.doc.activeElement).toBeNull();
+
+    dom.doc.dispatchEvent({ type: "keydown", key: "/", isComposing: false, target: makeFakeElement("textarea") });
+    expect(dom.doc.activeElement).toBeNull();
+
+    const editable = makeFakeElement("div", { attrs: { contenteditable: "true" } });
+    dom.doc.dispatchEvent({ type: "keydown", key: "/", isComposing: false, target: editable });
+    expect(dom.doc.activeElement).toBeNull();
+
+    dom.doc.dispatchEvent({ type: "keydown", key: "/", isComposing: false, target: dom.doc.body });
+    expect(dom.doc.activeElement).toBe(dom.els.searchInput);
+
+    shell.destroy();
+  });
+});
