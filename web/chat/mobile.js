@@ -2044,7 +2044,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
         onRewrite: async (proposal, style) => {
           const result = await api(endpoint + "/actions", {
             method: "POST",
-            json: { action: "rewriteDraft", text: proposal.suggestedBody, style },
+            json: { action: "rewriteDraft", text: proposal.suggestedBody, style, proposalId: proposal.id },
           });
           if (!result?.ok || typeof result.rewritten !== "string") {
             throw new Error(result?.error || "改写暂不可用");

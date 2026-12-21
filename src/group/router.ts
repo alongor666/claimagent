@@ -25,6 +25,7 @@ import {
   getAdjusterProposalReceipt,
   getAdjusterProposalsPayload,
   onCustomerMessageGenerateProposal,
+  previewSingleCaseReferralRewrite,
   requestSingleCaseReferral,
   resolveJourneyProposal,
   type ProposalResolutionAction,
@@ -185,6 +186,13 @@ export function createGroupRouter(
       const style = req.body?.style === "warmer" || req.body?.style === "shorter" || req.body?.style === "polish"
         ? req.body.style : "polish";
       try {
+        if (typeof req.body?.proposalId === "string" && req.body.proposalId) {
+          const preview = previewSingleCaseReferralRewrite(session.roomId, res.locals.v3?.actor, req.body.proposalId, style);
+          if (preview && !preview.ok) return void res.status(preview.status).json({ error: preview.error });
+          if (preview) {
+            return void res.json({ ...preview, style, engine: "offline", summary: "保留本案适配网点和自主选择说明" });
+          }
+        }
         const result = await rewriteDraftText(room, text, style);
         return void res.json({ ok: true, rewritten: result.text, summary: result.summary, engine: result.engine, style });
       } catch (err) {
