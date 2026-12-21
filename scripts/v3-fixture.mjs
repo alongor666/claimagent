@@ -34,8 +34,9 @@ if (process.send && process.argv[2] === "--fixture") {
 }
 
 export async function fixture({ shared = false, port = 0, simulate, experience = false, improvement = false, scripts = false, vision = false, v5 = false,
-  liveStage = false, singleCaseRehearsal = false, singleCaseMounts = false, multiSeat04 = false } = {}) {
+  liveStage = false, singleCaseRehearsal = false, singleCasePack = "02", singleCaseMounts = false, multiSeat04 = false } = {}) {
   assert(!singleCaseMounts || (liveStage && singleCaseRehearsal));
+  assert(["02", "11"].includes(singleCasePack), "singleCasePack 仅支持 02 或 11");
   assert(Number.isInteger(port) && port >= 0 && port <= 65535);
   assert(!simulate || ["customer", "adjuster"].includes(simulate));
   assert(!(improvement || scripts) || experience);
@@ -44,11 +45,11 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
   const liveStageLogin = "stage-admin";
   let liveStageIdentityPause;
   const platform = createServer(async (req, res) => {
-    const id = /^demoSeat=([ca](?:0[1-9]|10)b?|manager|proposer|business|compliance|publisher|successor|other|simulator|stage-admin)$/.exec(req.headers.cookie || "")?.[1];
+    const id = /^demoSeat=([ca](?:0[1-9]|1[01])b?|manager|proposer|business|compliance|publisher|successor|other|simulator|stage-admin)$/.exec(req.headers.cookie || "")?.[1];
     if (!id) { res.writeHead(401).end(); return; }
     if (id === "manager" && !experience && !v5) { res.writeHead(401).end(); return; }
     const stageAccount = liveStage && id === liveStageLogin;
-    const isSeat = /^[ca](?:0[1-9]|10)b?$/.test(id);
+    const isSeat = /^[ca](?:0[1-9]|1[01])b?$/.test(id);
     if (!isSeat && id !== "manager" && !stageAccount && !scripts) { res.writeHead(401).end(); return; }
     if (stageAccount && liveStageIdentityPause) {
       const { entered, hold } = liveStageIdentityPause;
@@ -84,7 +85,7 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
       session: platformSession, batch,
       ...(v5 && { stopAfterIntakeConfirmation: true }),
       ...(singleCaseRehearsal && { singleCaseRehearsal: true, stopAfterIntakeConfirmation: false }),
-      seats: (singleCaseRehearsal ? ["02"] : packs).map(packId => {
+      seats: (singleCaseRehearsal ? [singleCasePack] : packs).map(packId => {
         const primary = "a" + (shared ? "01" : packId);
         const extras = extraAdjusters[packId] ?? [];
         return { packId, customer: "c" + packId, adjuster: primary,
@@ -146,8 +147,9 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
       port = probe.address().port;
       await new Promise(resolve => probe.close(resolve));
     }
-    const chatPath = singleCaseMounts ? "/demos/chat-v4-single" : "/demos/chat";
-    const appPath = singleCaseMounts ? "/demos/claimagent-v4-single" : "/demos/claimagent";
+    const mountSlug = singleCasePack === "11" ? "v4-injury" : "v4-single";
+    const chatPath = singleCaseMounts ? `/demos/chat-${mountSlug}` : "/demos/chat";
+    const appPath = singleCaseMounts ? `/demos/claimagent-${mountSlug}` : "/demos/claimagent";
     const base = "http://127.0.0.1:" + port + chatPath + "/";
     const start = () => fork(fileURLToPath(import.meta.url), ["--fixture", dir], {
       execArgv: ["--import", "tsx"],
