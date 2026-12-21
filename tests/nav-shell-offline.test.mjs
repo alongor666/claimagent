@@ -346,11 +346,11 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(navOut).toContain('<style data-inlined-href="../core/design-tokens.css">');
     expect(navOut).toContain('<style data-inlined-href="../core/nav-shell.css">');
     expect(navOut).toContain('<script data-inlined-src="../core/nav-app.js">');
-    expect(navOut).not.toMatch(/<script[^>]*\bsrc="\.\.\/core\/nav-app\.js"/);
+    expect(navOut).not.toMatch(/<script[^>]*\s+src="\.\.\/core\/nav-app\.js"/);
     expect(navOut).not.toContain("portal-link.js");
     expect(navOut).not.toMatch(/\bimport\.meta\b/);
-    expect(navOut).not.toMatch(/<script[^>]*\bsrc=["']https?:/i);
-    expect(navOut).not.toMatch(/<link[^>]*\bhref=["']https?:/i);
+    expect(navOut).not.toMatch(/<script[^>]*\s+src=["']https?:/i);
+    expect(navOut).not.toMatch(/<link[^>]*\s+href=["']https?:/i);
     expect(navOut).toContain(`./${OFFLINE_FILES.lifecycle}#screen=overview`);
     expect(navOut).toContain(`./${OFFLINE_FILES.status}#screen=phases`);
   });
