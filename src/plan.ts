@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, openSync, readFileSync } from "node:fs";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./group/v3-access-identity";
 import { asyncHandler } from "./http-hardening";
+import { resolveSqliteBusyTimeoutMs } from "./shutdown";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import express from "express";
@@ -48,7 +49,7 @@ function loadConfig(filename: string): PlanConfig {
 
 export function createPlanRouter({ db, config, identity, send = fetch, webRoot = path.resolve("web/plan") }: Options) {
   db.exec(`
-    PRAGMA busy_timeout = 3000;
+    PRAGMA busy_timeout = ${resolveSqliteBusyTimeoutMs()};
     CREATE TABLE IF NOT EXISTS plan_submissions (
       id TEXT PRIMARY KEY, user_hash TEXT NOT NULL, fingerprint TEXT NOT NULL,
       attempted_at INTEGER NOT NULL, record_id TEXT

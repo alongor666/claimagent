@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Request, Response } from "express";
+import { isDraining } from "../shutdown";
 import { getDb } from "../store";
 import { inGroupTransaction } from "./store";
 import { resolveCaseIdentity, resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
@@ -31,30 +32,32 @@ const sameSession = (a: PlatformSession, b: PlatformSession) =>
 // 演练席位只返回同案导航。提报、审核及建议仍须在工作台核验普通平台会话。
 export function advisorScriptDesk(roomId: string, seat: string, batch: string | undefined) {
   if (!batch) return undefined;
+  const queryPackId = () => (getDb().prepare(`SELECT v.pack_id FROM group_v3_rooms v
+    WHERE v.batch=? AND v.room_id=? AND v.active=1 AND (v.adjuster=?
+      OR EXISTS (SELECT 1 FROM group_v3_room_members m
+        WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
+    .get(batch, roomId, seat, seat) as { pack_id: string } | undefined)?.pack_id;
   if (isDemoDirectScriptMode()) {
     try {
-      const room = getDb().prepare(`SELECT v.pack_id FROM group_v3_rooms v
-        WHERE v.batch=? AND v.room_id=? AND v.active=1 AND (v.adjuster=?
-          OR EXISTS (SELECT 1 FROM group_v3_room_members m
-            WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
-        .get(batch, roomId, seat, seat) as { pack_id: string } | undefined;
-      return room?.pack_id;
+      return queryPackId();
     } catch {
       return undefined;
     }
   }
   if (!process.env.CLAIM_V3_SCRIPT_CONFIG) return undefined;
   try {
+    if (isDraining()) {
+      const policy = readScriptPolicy(batch, Date.now());
+      if (!policy || policy.disabled) return undefined;
+      const packId = queryPackId();
+      return policy.cases.find(row => row.id === packId && row.seat === seat)?.id;
+    }
     return inGroupTransaction(() => {
       const now = Date.now();
       const policy = enforceScriptPolicy(batch, readScriptPolicy(batch, now), now);
       if (!policy) return undefined;
-      const room = getDb().prepare(`SELECT v.pack_id FROM group_v3_rooms v
-        WHERE v.batch=? AND v.room_id=? AND v.active=1 AND (v.adjuster=?
-          OR EXISTS (SELECT 1 FROM group_v3_room_members m
-            WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
-        .get(batch, roomId, seat, seat);
-      return policy.cases.find(row => row.id === room?.pack_id && row.seat === seat)?.id;
+      const packId = queryPackId();
+      return policy.cases.find(row => row.id === packId && row.seat === seat)?.id;
     });
   } catch {
     return undefined;

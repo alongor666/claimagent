@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import express from "express";
 import QRCode from "qrcode";
 import { asyncHandler, classifyErrorCategory, isHttpClientError } from "../http-hardening";
+import { isDraining } from "../shutdown";
 import { getDb, listCases } from "../store";
 import type { PhotoMeta } from "../types";
 import {
@@ -162,7 +163,7 @@ export function createGroupRouter(
     const session = requireSession(req, res, { roomId: req.params.roomId });
     if (!session) return;
     const snapshot = journeyResponse(session, res);
-    if (snapshot.joined && req.query.peek !== "1") markV3Read(session, res.locals.v3?.actor);
+    if (snapshot.joined && req.query.peek !== "1" && !isDraining()) markV3Read(session, res.locals.v3?.actor);
     res.json(snapshot);
   });
 

@@ -16,6 +16,7 @@ import { getRoomSnapshot, initGroupStore } from "../../group/store";
 import { checkAssessmentLock, checkAcceptance, checkPhoto, fuseLevel, lowCarbonDecision } from "../../rules/engine";
 import { getCase, getDb, initStore, listCases } from "../../store";
 import { asyncHandler, isManagedStaticPath } from "../../http-hardening";
+import { isDraining, registerShutdownCleanup } from "../../shutdown";
 import { createDemoAssembly } from "./assembly";
 
 export interface HealthCapabilities {
@@ -110,9 +111,11 @@ export function mountDemoHttp(
       next();
     }, coreStatic);
     app.get(`${mount}/api/health`, (_req, res) => {
-      const ok = runtime.modelGateway.isReady();
+      const draining = isDraining();
+      const ok = !draining && runtime.modelGateway.isReady();
       res.status(ok ? 200 : 503).json({
         ok,
+        ...(draining ? { draining: true } : {}),
         service: "claimagent",
         env: runtime.env,
         base: mount,
@@ -177,9 +180,15 @@ export function mountDemoHttp(
     });
   });
 
+  const cleanups: Array<() => void> = [() => realtime.close()];
+  const runDemoCleanups = () => { for (const fn of cleanups.splice(0)) fn(); };
+  const unregisterShutdown = registerShutdownCleanup(runDemoCleanups);
+  server.on("close", () => { unregisterShutdown(); runDemoCleanups(); });
+
   const batch = activeV3Batch();
   if (batch) {
     const tick = () => {
+      if (isDraining()) return;
       try {
         scanV3Services(roomId => realtime.notifyRoom(roomId), batch);
       } catch {
@@ -188,12 +197,12 @@ export function mountDemoHttp(
     };
     tick();
     const timer = setInterval(tick, 1000).unref();
-    server.on("close", () => clearInterval(timer));
+    cleanups.push(() => clearInterval(timer));
   }
 
   let recoveringQuestions = false;
   const recoverQuestions = async () => {
-    if (recoveringQuestions) return;
+    if (isDraining() || recoveringQuestions) return;
     recoveringQuestions = true;
     try {
       await recoverV5Questions(roomId => realtime.notifyRoom(roomId));
@@ -205,22 +214,23 @@ export function mountDemoHttp(
   };
   void recoverQuestions();
   const recoverTimer = setInterval(recoverQuestions, 5000).unref();
-  server.on("close", () => clearInterval(recoverTimer));
+  cleanups.push(() => clearInterval(recoverTimer));
 
   const workOrderScan = setInterval(() => {
+    if (isDraining()) return;
     try {
       scanWorkOrders(roomId => realtime.notifyRoom(roomId));
     } catch {
       console.error("演练工单巡检失败");
     }
   }, 60_000).unref();
-  server.on("close", () => clearInterval(workOrderScan));
+  cleanups.push(() => clearInterval(workOrderScan));
 
   // 此巡检只生成提案。暂停时保留待执行触发器，普通工单与交接巡检继续运行。
   if (runtime.flags.proactiveWorkerEnabled && runtime.flags.proposalEngineEnabled) {
     let proactiveDraining = false;
     const proactiveScan = setInterval(() => {
-      if (proactiveDraining) return;
+      if (isDraining() || proactiveDraining) return;
       proactiveDraining = true;
       try {
         const db = getDb();
@@ -262,7 +272,7 @@ export function mountDemoHttp(
         proactiveDraining = false;
       }
     }, 5_000).unref();
-    server.on("close", () => clearInterval(proactiveScan));
+    cleanups.push(() => clearInterval(proactiveScan));
   }
 
   return runtime;
