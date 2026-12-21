@@ -454,6 +454,9 @@ function billDetails(state, review) {
   const content = el("div", "sheet-content");
   const billed = bill.items.reduce((total, item) => total + item.amount, 0);
   const deductions = bill.items.reduce((total, item) => total + item.deduction, 0);
+  const dualExposure = bill.dualExposure ?? (state.singleCase?.injuryExposure && state.singleCase?.propertyExposure
+    ? { propertyExposure: state.singleCase.propertyExposure, injuryExposure: state.singleCase.injuryExposure }
+    : null);
   const payload = {
     currency: "CNY",
     assessed: billed,
@@ -461,6 +464,7 @@ function billDetails(state, review) {
     payable: bill.total,
     payment: bill.payment,
     items: bill.items.map((item) => ({ ...item, payable: item.amount - item.deduction })),
+    ...(dualExposure ? { dualExposure } : {}),
   };
   const jsonText = JSON.stringify(payload, null, 2);
 
@@ -479,9 +483,12 @@ function billDetails(state, review) {
 
   const plainPane = el("div", "sheet-content");
   const total = el("div", "bill-total");
-  total.append(el("span", "", "最终应赔 · 合成账单"), el("strong", "", fmtMoney(bill.total)),
+  total.append(
+    el("span", "", dualExposure ? "车损线应赔（SYN-INSURED）· 合成账单" : "最终应赔 · 合成账单"),
+    el("strong", "", fmtMoney(bill.total)),
     el("p", "", `核定 ${fmtMoney(billed)} − 扣减 ${fmtMoney(deductions)} = 应赔 ${fmtMoney(bill.total)}`),
-    el("p", "", "付款状态 · " + bill.payment));
+    el("p", "", "付款状态 · " + bill.payment),
+  );
   if (state.events.some(event => event.key === "quickConfirm")) {
     total.append(el("small", "", "客户已确认快赔"));
   }
@@ -494,6 +501,31 @@ function billDetails(state, review) {
       el("p", "", item.basis));
     row.append(title, meta);
     plainPane.append(row);
+  }
+  if (dualExposure) {
+    const { propertyExposure, injuryExposure } = dualExposure;
+    const injuryBlock = el("details", "bill-row");
+    injuryBlock.open = true;
+    injuryBlock.append(
+      el("summary", "", `第三者人伤线（直赔 ${injuryExposure.recipientId}） ${fmtMoney(injuryExposure.totalPayable)}`),
+      (() => {
+        const meta = el("div", "bill-meta");
+        meta.append(
+          el("p", "", `伤者身份：${injuryExposure.injuredPartyLabel ?? "对方车辆乘员（第三者）"} · 禁止代位求偿`),
+          el("p", "", `医疗及营养费核定 ${fmtMoney(injuryExposure.medicalAndNutritionApproved)}：交强险医疗限额先赔 ${fmtMoney(injuryExposure.compulsoryMedicalPaid)} + 超额 ${fmtMoney(injuryExposure.commercialThirdPartyExcessBase)}×30% 三者险 ${fmtMoney(injuryExposure.commercialThirdPartyMedicalPaid)}`),
+          el("p", "", `误工/护理/交通费核定 ${fmtMoney(injuryExposure.lostIncomeNursingTransportApproved)}：交强险伤残限额内全赔 ${fmtMoney(injuryExposure.compulsoryDisabilityPaid)}`),
+          el("p", "", `直赔流向：依调解协议 ${injuryExposure.mediationAgreementId ?? "待签署"} 直赔第三者专户 ${injuryExposure.recipientId}（绝不打入被保险人个人账户）`),
+          ...(injuryExposure.directPayoutReceipt
+            ? [el("p", "", `第三者合成直赔回执：${injuryExposure.directPayoutReceipt.receiptId}`)]
+            : []),
+          el("p", "", injuryExposure.basis),
+        );
+        return meta;
+      })(),
+    );
+    const propNote = el("p", "muted",
+      `本车车损线（${propertyExposure.recipientId}）：本方 30% ${fmtMoney(propertyExposure.ownShareAmount)} + 对方 70% 代位先行 ${fmtMoney(propertyExposure.subrogationAdvanceAmount)} = ${fmtMoney(propertyExposure.totalPayable)}（追偿台账 ${propertyExposure.subrogationRef ?? "待登记"}）。`);
+    plainPane.append(injuryBlock, propNote);
   }
 
   const jsonPane = el("div", "sheet-content");
@@ -1889,9 +1921,15 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
       tasks.append(el("p", "notice", feedback[state.feedback]));
     }
     if (state.bill) {
+      const dual = state.bill.dualExposure;
       const card = button("", showBill, "bill");
-      card.append(el("span", "", "合成赔款账单"), el("strong", "", fmtMoney(state.bill.total)),
-        el("small", "", state.bill.payment + " · 查看明细 ›"));
+      card.append(
+        el("span", "", dual ? "双 Exposure 合成赔款账单" : "合成赔款账单"),
+        el("strong", "", dual
+          ? `车损 ${fmtMoney(dual.propertyExposure.totalPayable)} · 人伤直赔 ${fmtMoney(dual.injuryExposure.totalPayable)}`
+          : fmtMoney(state.bill.total)),
+        el("small", "", state.bill.payment + " · 查看明细 ›"),
+      );
       tasks.append(card);
       if (state.billReview) tasks.append(el("p", "notice", "账单异议 · " + state.billReview));
     }
@@ -1900,6 +1938,36 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
       const stepDeck = renderSingleCaseStepDeck();
       if (stepDeck) tasks.append(stepDeck);
       if (details.stageLabel) tasks.append(el("p", "notice v4-demo-notice", "本案当前 · " + details.stageLabel));
+      if (details.injuryCase) {
+        const ic = details.injuryCase;
+        tasks.append(el("p", "notice v4-demo-notice", "口径与合成声明 · 分流沿用单一总估损口径（见 ADR 0005） · 全程合成演练"));
+        if (ic.dispatch?.dispatchId) {
+          tasks.append(el("p", "notice v4-demo-notice", `双岗合成派单 · ${ic.dispatch.dispatchId}（${ic.dispatch.onsiteSurveyor} + ${ic.dispatch.injurySpecialist}）`));
+        }
+        if (ic.liability?.docId) {
+          tasks.append(el("p", "notice v4-demo-notice",
+            `合成事故认定书 · ${ic.liability.docId}` + (ic.liability.determination ? ` · ${ic.liability.determination}` : "")));
+        }
+        if (ic.subrogation?.subrogationId) {
+          tasks.append(el("p", "notice v4-demo-notice", `车损 70% 代位回执 · ${ic.subrogation.subrogationId}（先行 ¥${ic.subrogation.advanceAmount}）`));
+        }
+        if (ic.custody?.custodyId) {
+          tasks.append(el("p", "notice v4-demo-notice", `人伤无忧托管授权 · ${ic.custody.custodyId}`));
+        }
+        if (ic.hospitalVisit?.visitId) {
+          tasks.append(el("p", "notice v4-demo-notice", `模拟医院探视 · ${ic.hospitalVisit.visitId}（${ic.hospitalVisit.hospitalName}）`));
+        }
+        if (ic.medicalBills?.bundleId) {
+          tasks.append(el("p", "notice v4-demo-notice", `合成医疗票据组 · ${ic.medicalBills.bundleId}`));
+        }
+        if (ic.mediation?.agreementId) {
+          tasks.append(el("p", "notice v4-demo-notice", `合成调解协议 · ${ic.mediation.agreementId}`));
+        }
+        if (details.injuryExposure?.directPayoutReceipt?.receiptId) {
+          tasks.append(el("p", "notice v4-demo-notice",
+            `第三者人伤直赔回执 · ${details.injuryExposure.directPayoutReceipt.receiptId}（${details.injuryExposure.recipientId} · ${fmtMoney(details.injuryExposure.totalPayable)}）`));
+        }
+      }
       if (details.repairEvidenceId) tasks.append(el("p", "notice v4-demo-notice", "本案合成维修凭证 · " + details.repairEvidenceId));
       if (details.payment) tasks.append(el("p", "notice v4-demo-notice", "模拟付款流水 · " + details.payment.payoutId));
       if (details.receipt) tasks.append(el("p", "notice v4-demo-notice", "匹配的合成到账回执 · " + details.receipt.receiptId));
@@ -1976,7 +2044,7 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
         onRewrite: async (proposal, style) => {
           const result = await api(endpoint + "/actions", {
             method: "POST",
-            json: { action: "rewriteDraft", text: proposal.suggestedBody, style },
+            json: { action: "rewriteDraft", text: proposal.suggestedBody, style, proposalId: proposal.id },
           });
           if (!result?.ok || typeof result.rewritten !== "string") {
             throw new Error(result?.error || "改写暂不可用");
@@ -2145,9 +2213,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
         return;
       }
       if (step.kind === "proposal_approve") {
-        const proposal = (state.proposals || []).find(p => p.category === "repair_referral" && p.status === "pending");
+        const targetCategory = step.proposalCategory ?? "repair_referral";
+        const proposal = (state.proposals || []).find(p => p.category === targetCategory && p.status === "pending");
         if (!proposal) {
-          announce("当前没有待审的推荐提案，请查看下方协同提案栏");
+          announce(targetCategory === "subrogation"
+            ? "当前没有待审的代位求偿提案，请查看下方协同提案栏"
+            : "当前没有待审的推荐提案，请查看下方协同提案栏");
           return;
         }
         const key = "proposal:" + proposal.id;
@@ -2277,15 +2348,19 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
       if (current === generation && state) render(state, sequence);
     };
 
+    const prefix = view.stepPrefix ?? "#";
+    const total = view.totalStepsCount ?? 26;
+    const maxStep = String(total).padStart(2, "0");
+
     if (stepDeckCompact) {
-      deck.append(el("strong", "v4-step-title", `#${view.currentSubstepId}/26`));
+      deck.append(el("strong", "v4-step-title", `${prefix}${view.currentSubstepId}/${total}`));
       if (view.activeSubstep) {
         const step = view.activeSubstep;
-        const quickBtn = button(`点此推进 · #${step.id} ${step.label}`, () => void executeSingleCaseStep(step, quickBtn), "primary");
+        const quickBtn = button(`点此推进 · ${prefix}${step.id} ${step.label}`, () => void executeSingleCaseStep(step, quickBtn), "primary");
         quickBtn.classList.add("v4-step-btn", "v4-step-btn--active");
         quickBtn.dataset.singleStep = step.id;
-        quickBtn.title = `点此推进：#${step.id} ${step.label}`;
-        quickBtn.setAttribute("aria-label", `点此推进 #${step.id} ${step.label}`);
+        quickBtn.title = `点此推进：${prefix}${step.id} ${step.label}`;
+        quickBtn.setAttribute("aria-label", `点此推进 ${prefix}${step.id} ${step.label}`);
         quickBtn.disabled = Boolean(inFlightSingleStep);
         deck.append(quickBtn);
       } else {
@@ -2301,22 +2376,22 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
     const headActions = el("span", "v4-step-actions");
     headActions.append(toggleCompact, hideDeck);
     head.append(
-      el("strong", "v4-step-title", `单案同步步骤 · #${view.currentSubstepId} / 26`),
-      el("span", "v4-step-count", `已完成 ${view.completedStepsCount} / 26`),
+      el("strong", "v4-step-title", `单案同步步骤 · ${prefix}${view.currentSubstepId} / ${total}`),
+      el("span", "v4-step-count", `已完成 ${view.completedStepsCount} / ${total}`),
       headActions,
     );
     const bar = el("div", "v4-step-bar");
     const fill = el("i", "v4-step-bar-fill");
-    fill.style.width = `${Math.round((view.completedStepsCount / view.totalStepsCount) * 100)}%`;
+    fill.style.width = `${Math.round((view.completedStepsCount / total) * 100)}%`;
     bar.append(fill);
 
     const body = el("div", "v4-step-body");
     if (view.previousItem) {
-      body.append(el("span", "v4-step-pill v4-step-item--done", `✓ #${view.previousItem.id} ${view.previousItem.label}`));
+      body.append(el("span", "v4-step-pill v4-step-item--done", `✓ ${prefix}${view.previousItem.id} ${view.previousItem.label}`));
     }
     if (view.activeSubstep) {
       const step = view.activeSubstep;
-      const actionBtn = button(`#${step.id} ${step.label}`, () => void executeSingleCaseStep(step, actionBtn), "primary");
+      const actionBtn = button(`${prefix}${step.id} ${step.label}`, () => void executeSingleCaseStep(step, actionBtn), "primary");
       actionBtn.classList.add("v4-step-btn", "v4-step-btn--active");
       actionBtn.dataset.singleStep = step.id;
       actionBtn.disabled = Boolean(inFlightSingleStep);
@@ -2334,18 +2409,18 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
       }
     }
     if (view.nextItem) {
-      body.append(el("span", "v4-step-pill v4-step-item--upcoming", `下一步 #${view.nextItem.id} ${view.nextItem.label}`));
+      body.append(el("span", "v4-step-pill v4-step-item--upcoming", `下一步 ${prefix}${view.nextItem.id} ${view.nextItem.label}`));
     }
 
     const all = el("details", "v4-step-all");
     all.open = stepDeckOpen;
     all.addEventListener("toggle", () => { stepDeckOpen = all.open; });
-    all.append(el("summary", "", `展开全部 #01–#26 步骤清单（${view.completedStepsCount}/26）`));
+    all.append(el("summary", "", `展开全部 ${prefix}01–${prefix}${maxStep} 步骤清单（${view.completedStepsCount}/${total}）`));
     const list = el("ol", "v4-step-list");
     for (const item of view.items) {
       const li = el("li");
       const btn = el("button", `v4-step-item--${item.status}`,
-        `${item.status === "done" ? "✓ " : item.status === "active" ? "▶ " : ""}#${item.id} ${item.label}`);
+        `${item.status === "done" ? "✓ " : item.status === "active" ? "▶ " : ""}${prefix}${item.id} ${item.label}`);
       btn.type = "button";
       btn.disabled = true;
       btn.dataset.stepItem = item.id;
@@ -2412,6 +2487,20 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
             if (item.id === "verifyIntakeDocs") payload.documentId = state.intakeMaterials?.documents?.[documentKind]?.id;
           } else if (item.id === "verifyRepairEvidence") {
             payload.repairEvidenceId = state.singleCase?.repairEvidenceId;
+          } else if (item.id === "verifyLiability") {
+            payload.docId = state.singleCase?.injuryCase?.liability?.docId;
+          } else if (item.id === "confirmSubrogation") {
+            if (state.singleCase?.injuryCase?.subrogationAdvisedProposalId) {
+              payload.proposalId = state.singleCase.injuryCase.subrogationAdvisedProposalId;
+            }
+          } else if (item.id === "confirmInjuryCustody") {
+            if (state.singleCase?.injuryCase?.custody?.cardId) {
+              payload.cardId = state.singleCase.injuryCase.custody.cardId;
+            }
+          } else if (item.id === "verifyAndBroadcastExpenses") {
+            payload.bundleId = state.singleCase?.injuryCase?.medicalBills?.bundleId;
+          } else if (item.id === "signMediation") {
+            payload.proposalId = state.singleCase?.injuryCase?.mediation?.proposalId;
           } else if (item.id === "confirmRecipient") {
             Object.assign(payload, state.singleCase?.bill);
           } else if (state.v5Enabled && ["photo", "rephoto"].includes(item.id)) {
@@ -2475,7 +2564,12 @@ async function group(roomId, role, initialView, assigned, leave = lobby, inboxAp
       select.addEventListener("change", () => { submit.disabled = !select.checked; });
       const status = el("p", "muted");
       status.setAttribute("role", "status");
-      entry.append(el("p", "muted", "来源 · 合成结算模拟器"), detail, option, status, submit);
+      entry.append(el("p", "muted", "来源 · 合成结算模拟器"), detail);
+      if (state.singleCase.injuryExposure) {
+        entry.append(el("p", "muted",
+          `同步直赔说明：核验被保险人车损 ${fmtMoney(receipt.amount)}（${receipt.recipientId}）后，将同步登记第三者人伤 ${fmtMoney(state.singleCase.injuryExposure.totalPayable)} 直赔第三者专户（${state.singleCase.injuryExposure.recipientId}）合成回执。`));
+      }
+      entry.append(option, status, submit);
       entry.onsubmit = event => {
         event.preventDefault();
         if (select.checked) void sendAction(undefined, submit, status, receipt.receiptId);

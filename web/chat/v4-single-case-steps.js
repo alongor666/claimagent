@@ -1,5 +1,9 @@
-// V4 单案 #01–#26 双端同编号同步步骤引擎（纯函数 ES 模块，零浏览器全局依赖）。
-// 仅在 singleCaseRehearsal 态激活，与 scripts/audit-v4-single-case-evidence.mjs 的 26 个主步骤 1:1 对齐。
+// V4 单案双端同编号同步步骤引擎（纯函数 ES 模块，零浏览器全局依赖）。
+// 仅在 singleCaseRehearsal 态激活：
+// - 02 组（#01–#26）：与 scripts/audit-v4-single-case-evidence.mjs 的 26 个主步骤 1:1 对齐。
+// - 11 组（PI-01–PI-18）：按 packId === "11" 分发至 web/chat/v4-single-case-steps-injury.js，共享求值骨架。
+
+import { INJURY_CASE_PACK_ID, INJURY_CASE_SPEC } from "./v4-single-case-steps-injury.js";
 
 export const HANDOFF_REPLY = "我的知识不足以回答您的问题，已请专属理赔管家为您回复。";
 export const PHOTO_QUESTION_RE = /照片.*怎么拍|怎么拍.*照片/;
@@ -59,18 +63,18 @@ export const SINGLE_CASE_SUBSTEPS = Object.freeze([
   { id: "26", mainStep: "26", stepKey: "feedback-observe", actorRole: "customer", label: "一键提交四项五星满意评价", kind: "good_rating" },
 ]);
 
-const ROLE_LABELS = {
+export const ROLE_LABELS = Object.freeze({
   customer: "客户",
   adjuster: "理赔管家",
   observer: "项目超管",
   system: "后台模拟 / 安安 Agent",
-};
+});
 
-function findEvent(events, key) {
+export function findEvent(events, key) {
   return events.find(event => event?.key === key);
 }
 
-function findTalkProgress(messages, afterAt, matcher, validateAnswer) {
+export function findTalkProgress(messages, afterAt, matcher, validateAnswer) {
   const candidates = messages.filter(message =>
     message?.senderRole === "customer"
     && message?.visibility !== "internal"
@@ -101,8 +105,7 @@ function findTalkProgress(messages, afterAt, matcher, validateAnswer) {
 }
 
 function evaluateSubstep(step, ctx) {
-  const { awaitingReport, safetyChecked, events, messages, state, docs, singleCase } = ctx;
-  const has = key => Boolean(findEvent(events, key));
+  const { awaitingReport, safetyChecked, events, messages, state, docs, singleCase, has } = ctx;
   if (awaitingReport) {
     if (step.id === "01") return { done: Boolean(safetyChecked), waiting: false };
     if (step.id === "02") return { done: false, waiting: false };
@@ -243,21 +246,21 @@ export function compactStepWaitLabel(view, role, inFlight = false) {
   return role === "customer" ? "待管家" : "待客户";
 }
 
-export function deriveSingleCaseStepView({ role, awaitingReport = false, safetyChecked = false, state = null, inFlightSubstep = null }) {
-  if (!awaitingReport && !state?.singleCase) return null;
-
-  const events = Array.isArray(state?.events) ? state.events : [];
-  const messages = Array.isArray(state?.messages) ? state.messages : [];
-  const docs = state?.intakeMaterials?.documents ?? {};
-  const singleCase = state?.singleCase ?? null;
-  const has = key => Boolean(findEvent(events, key));
-
-  const ctx = { role, awaitingReport, safetyChecked, events, messages, state: state ?? {}, docs, singleCase };
-  const evaluations = SINGLE_CASE_SUBSTEPS.map(step => ({ step, ...evaluateSubstep(step, ctx) }));
-
-  // B4 保护态：理算账单出具（#22）之前若提前进入人工接管，在理赔管家认领并回复（humanReply）前
-  // 服务端暂不开放后续查勘/定损动作（见 src/group/journey.ts canSurvey）；此处暂停高亮下一步，避免误触 409。
-  const unexpectedHandover = !awaitingReport && !has("bill") && (state?.handover === true || (has("human") && !has("humanReply")));
+/** 公共单案步骤求值骨架：供 02 组（#01–#26）与 11 组（PI-01–PI-18）共享。 */
+export function evaluateSingleCaseStepSkeleton({
+  role,
+  packId = "02",
+  stepPrefix = "#",
+  totalStepsCount,
+  substeps,
+  evaluateSubstep: evalFn,
+  ctx,
+  guard = null,
+  guardWaitingReason = null,
+  completedMessage,
+  inFlightSubstep = null,
+}) {
+  const evaluations = substeps.map(step => ({ step, ...evalFn(step, ctx) }));
 
   let firstPendingIndex = evaluations.findIndex(entry => !entry.done);
   if (firstPendingIndex === -1) firstPendingIndex = evaluations.length;
@@ -266,7 +269,7 @@ export function deriveSingleCaseStepView({ role, awaitingReport = false, safetyC
   const currentEntry = allCompleted ? null : evaluations[firstPendingIndex];
 
   const completedMainSteps = new Set();
-  for (const stepNum of new Set(SINGLE_CASE_SUBSTEPS.map(step => step.mainStep))) {
+  for (const stepNum of new Set(substeps.map(step => step.mainStep))) {
     const group = evaluations.filter(entry => entry.step.mainStep === stepNum);
     if (group.every(entry => entry.done)) completedMainSteps.add(stepNum);
   }
@@ -284,10 +287,8 @@ export function deriveSingleCaseStepView({ role, awaitingReport = false, safetyC
       };
     }
     if (index === firstPendingIndex) {
-      if (unexpectedHandover) {
-        waitingReason = role === "adjuster"
-          ? "已提前触发人工接管：请先由理赔管家认领并回复客户；如需恢复标准 26 步单案签收流程，请复位单案重新开始。"
-          : "已提前触发人工接管，等待专属理赔管家认领并回复后继续；如需恢复标准 26 步单案签收流程，请联系主持人复位单案重新开始。";
+      if (guard && guardWaitingReason) {
+        waitingReason = guardWaitingReason;
         return {
           ...step,
           status: "waiting",
@@ -302,11 +303,11 @@ export function deriveSingleCaseStepView({ role, awaitingReport = false, safetyC
         return activeSubstep;
       }
       if (waiting) {
-        waitingReason = hint || step.waitingLabel || `正在等待${ROLE_LABELS[step.actorRole] ?? "系统"}完成 #${step.id}`;
+        waitingReason = hint || step.waitingLabel || `正在等待${ROLE_LABELS[step.actorRole] ?? "系统"}完成 ${stepPrefix}${step.id}`;
       } else if (isMyTurn && inFlightSubstep) {
-        waitingReason = `正在提交 #${step.id}，请等待回执…`;
+        waitingReason = `正在提交 ${stepPrefix}${step.id}，请等待回执…`;
       } else {
-        waitingReason = hint || `等待${ROLE_LABELS[step.actorRole] ?? "对方"}完成 #${step.id}「${step.label}」`;
+        waitingReason = hint || `等待${ROLE_LABELS[step.actorRole] ?? "对方"}完成 ${stepPrefix}${step.id}「${step.label}」`;
       }
       return {
         ...step,
@@ -323,23 +324,89 @@ export function deriveSingleCaseStepView({ role, awaitingReport = false, safetyC
     };
   });
 
-  const currentStepNumber = allCompleted ? "26" : currentEntry.step.mainStep;
+  const finalStepStr = String(totalStepsCount).padStart(2, "0");
+  const currentStepNumber = allCompleted ? finalStepStr : currentEntry.step.mainStep;
   const previousItem = firstPendingIndex > 0 ? items[firstPendingIndex - 1] : null;
   const nextItem = firstPendingIndex + 1 < items.length ? items[firstPendingIndex + 1] : null;
 
   return {
     role,
+    packId,
+    stepPrefix,
     currentStepNumber,
-    currentSubstepId: allCompleted ? "26" : currentEntry.step.id,
+    currentSubstepId: allCompleted ? finalStepStr : currentEntry.step.id,
     completedStepsCount: completedMainSteps.size,
-    totalStepsCount: 26,
+    totalStepsCount,
     allCompleted,
-    guard: unexpectedHandover ? "unexpected_handover" : null,
+    guard,
     activeSubstep,
-    waitingReason: allCompleted ? "✓ 全部 26 步已完成，可在管理席核对回访与四项关键回执。" : waitingReason,
+    waitingReason: allCompleted ? completedMessage : waitingReason,
     previousItem,
     currentItem: allCompleted ? null : items[firstPendingIndex],
     nextItem,
     items,
   };
+}
+
+export function deriveInjuryCaseStepView({ role, awaitingReport = false, safetyChecked = false, state = null, inFlightSubstep = null }) {
+  if (!awaitingReport && !state?.singleCase) return null;
+  const events = Array.isArray(state?.events) ? state.events : [];
+  const messages = Array.isArray(state?.messages) ? state.messages : [];
+  const docs = state?.intakeMaterials?.documents ?? {};
+  const singleCase = state?.singleCase ?? null;
+  const has = key => Boolean(findEvent(events, key));
+  const ctx = { role, awaitingReport, safetyChecked, events, messages, state: state ?? {}, docs, singleCase, has, findEvent, findTalkProgress };
+  return evaluateSingleCaseStepSkeleton({
+    role,
+    packId: INJURY_CASE_SPEC.packId,
+    stepPrefix: INJURY_CASE_SPEC.stepPrefix,
+    totalStepsCount: INJURY_CASE_SPEC.totalStepsCount,
+    substeps: INJURY_CASE_SPEC.substeps,
+    evaluateSubstep: INJURY_CASE_SPEC.evaluateSubstep,
+    ctx,
+    guard: null,
+    guardWaitingReason: null,
+    completedMessage: INJURY_CASE_SPEC.completedMessage,
+    inFlightSubstep,
+  });
+}
+
+export function deriveSingleCaseStepView({ role, packId = null, awaitingReport = false, safetyChecked = false, state = null, inFlightSubstep = null }) {
+  if (!awaitingReport && !state?.singleCase) return null;
+
+  const resolvedPackId = packId ?? state?.packId ?? state?.singleCase?.packId ?? "02";
+  if (resolvedPackId === INJURY_CASE_PACK_ID) {
+    return deriveInjuryCaseStepView({ role, awaitingReport, safetyChecked, state, inFlightSubstep });
+  }
+
+  const events = Array.isArray(state?.events) ? state.events : [];
+  const messages = Array.isArray(state?.messages) ? state.messages : [];
+  const docs = state?.intakeMaterials?.documents ?? {};
+  const singleCase = state?.singleCase ?? null;
+  const has = key => Boolean(findEvent(events, key));
+
+  const ctx = { role, awaitingReport, safetyChecked, events, messages, state: state ?? {}, docs, singleCase, has };
+
+  // B4 保护态：理算账单出具（#22）之前若提前进入人工接管，在理赔管家认领并回复（humanReply）前
+  // 服务端暂不开放后续查勘/定损动作（见 src/group/journey.ts canSurvey）；此处暂停高亮下一步，避免误触 409。
+  const unexpectedHandover = !awaitingReport && !has("bill") && (state?.handover === true || (has("human") && !has("humanReply")));
+  const guardWaitingReason = unexpectedHandover
+    ? (role === "adjuster"
+      ? "已提前触发人工接管：请先由理赔管家认领并回复客户；如需恢复标准 26 步单案签收流程，请复位单案重新开始。"
+      : "已提前触发人工接管，等待专属理赔管家认领并回复后继续；如需恢复标准 26 步单案签收流程，请联系主持人复位单案重新开始。")
+    : null;
+
+  return evaluateSingleCaseStepSkeleton({
+    role,
+    packId: "02",
+    stepPrefix: "#",
+    totalStepsCount: 26,
+    substeps: SINGLE_CASE_SUBSTEPS,
+    evaluateSubstep,
+    ctx,
+    guard: unexpectedHandover ? "unexpected_handover" : null,
+    guardWaitingReason,
+    completedMessage: "✓ 全部 26 步已完成，可在管理席核对回访与四项关键回执。",
+    inFlightSubstep,
+  });
 }

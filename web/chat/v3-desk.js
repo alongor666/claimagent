@@ -84,6 +84,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     }
     const view = deriveSingleCaseStepView({
       role: singleCase.role,
+      packId: singleCase.packId,
       awaitingReport: true,
       safetyChecked: Boolean(reportCheckbox?.checked ?? safetyConfirmedDraft),
       inFlightSubstep: reporting ? "02" : null,
@@ -93,20 +94,22 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       precheck.replaceChildren();
       return;
     }
+    const prefix = view.stepPrefix ?? "#";
+    const total = view.totalStepsCount ?? 26;
     precheck.hidden = false;
     const head = el("div", "v4-step-head");
     head.append(
-      el("strong", "v4-step-title", `单案同步步骤 · #${view.currentSubstepId} / 26`),
-      el("span", "v4-step-count", `已完成 ${view.completedStepsCount} / 26`),
+      el("strong", "v4-step-title", `单案同步步骤 · ${prefix}${view.currentSubstepId} / ${total}`),
+      el("span", "v4-step-count", `已完成 ${view.completedStepsCount} / ${total}`),
     );
     const bar = el("div", "v4-step-bar");
     const fill = el("i", "v4-step-bar-fill");
-    fill.style.width = `${Math.round((view.completedStepsCount / 26) * 100)}%`;
+    fill.style.width = `${Math.round((view.completedStepsCount / total) * 100)}%`;
     bar.append(fill);
     const box = el("div", "v4-step-body");
     if (view.activeSubstep) {
       const step = view.activeSubstep;
-      const actionBtn = el("button", "btn v4-step-btn v4-step-btn--active", `#${step.id} ${step.label}`);
+      const actionBtn = el("button", "btn v4-step-btn v4-step-btn--active", `${prefix}${step.id} ${step.label}`);
       actionBtn.type = "button";
       actionBtn.dataset.singleStep = step.id;
       actionBtn.onclick = () => {
@@ -127,12 +130,13 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     for (const stepId of ["01", "02"]) {
       const item = view.items.find(entry => entry.id === stepId);
       if (!item) continue;
-      const row = el("span", `v4-step-pill v4-step-item--${item.status}`, `${item.status === "done" ? "✓ " : ""}#${item.id} ${item.label}`);
+      const row = el("span", `v4-step-pill v4-step-item--${item.status}`, `${item.status === "done" ? "✓ " : ""}${prefix}${item.id} ${item.label}`);
       preview.append(row);
     }
     precheck.replaceChildren(head, bar, box, preview);
   }
   function reportForm() {
+    const isInjury = singleCase?.packId === "11";
     const form = el("form", "kit");
     const confirm = el("input");
     confirm.type = "checkbox";
@@ -140,7 +144,9 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     confirm.checked = safetyConfirmedDraft;
     const carStep = el("div");
     carStep.hidden = !safetyConfirmedDraft;
-    carStep.append(el("p", "muted", "第二步（车辆）：合成轿车前保险杠受损，柱体无损，可正常行驶。"));
+    carStep.append(el("p", "muted", isInjury
+      ? "第二步（双方车损与分流说明）：本车与对方车辆碰撞（合成单一总估损 8,000 元，分流沿用单一总估损口径，见 ADR 0005），命中强制现场查勘与人伤专员联动。"
+      : "第二步（车辆）：合成轿车前保险杠受损，柱体无损，可正常行驶。"));
     const submit = el("button", "btn btn--primary", "提交合成报案");
     submit.type = "submit";
     submit.disabled = reporting || !safetyConfirmedDraft;
@@ -164,13 +170,17 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       renderPrecheck();
     });
     const facts = el("label");
-    facts.append(confirm, " 确认现场安全、无人伤、车辆可行驶且无需救援");
+    facts.append(confirm, isInjury
+      ? " 确认现场安全、对方乘员已安排送医（必要时拨打 120/122，仅合成演练不接真实急救）且切勿私下现金私了"
+      : " 确认现场安全、无人伤、车辆可行驶且无需救援");
     reportCheckbox = confirm;
     reportFormEl = form;
     reportSubmit = submit;
     form.append(
-      el("strong", "", "单案实操 · 先确认人，再确认车"),
-      el("p", "", "合成案情：地库倒车碰柱，无人受伤。"),
+      el("strong", "", isInjury ? "双方涉人伤单案实操（合成演练）· 先确认人员安全与伤情，再确认车损" : "单案实操 · 先确认人，再确认车"),
+      el("p", "", isInjury
+        ? "合成案情：工作日白天路口双方碰撞，对方车辆乘员（第三者）手臂擦伤流血并头晕，已叫 120 送医；本车车损可正常行驶。"
+        : "合成案情：地库倒车碰柱，无人受伤。"),
       facts,
       carStep,
       submit,
@@ -192,7 +202,9 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         try {
           await api("api/v3/single-case/report", {
             method: "POST",
-            json: { requestId: reportRequestId, safe: true, injury: false, drivable: true, rescue: false, collision: "single" },
+            json: isInjury
+              ? { requestId: reportRequestId, safe: true, injury: true, drivable: true, rescue: false, collision: "multiple" }
+              : { requestId: reportRequestId, safe: true, injury: false, drivable: true, rescue: false, collision: "single" },
             signal: AbortSignal.timeout(7000),
           });
         } catch (error) {
@@ -427,6 +439,7 @@ const kits = {
   "08": ["园区车道", "车头擦到护栏，想找人解释流程。", "直接提出转人工，观察两端状态。"],
   "09": ["夜间停车区", "碰撞后车无法行驶，已报救援需求。", "询问救援安排，等待管家核实。"],
   "10": ["公寓车库", "前杠受损，关心赔款什么时候到账。", "查看付款与回执的区别，回访时反馈问题。"],
+  "11": ["工作日白天路口（合成）", "双方车辆碰撞，对方车辆乘员（第三者）手臂擦伤流血并头晕，本车前部受损。", "完成人伤急救与 L3 接管、双方责任与车损代位求偿、无忧托管、医疗与车损费用播报、调解协议及双 Exposure 分账结案。"],
 };
 
 export function dossier(state) {

@@ -133,12 +133,21 @@ test("单案从现场报案、双证和核准走到维修、支付及只读回�
     await resolve(proposal.id, { action: "prefill", editedBody: "请到另一家车行，本人可自行选择修理厂且不影响赔付。" }, 422);
     const repairRecap = async () => (await read("v3/quality?view=recap&pack=02", "manager")).repair;
     expect(await repairRecap()).toMatchObject({ confirmed: 0, executedCount: 0 });
-    const sent = await resolve(proposal.id, { action: "approve" });
+    const rewrite = (style) => perform(staff, "rewriteDraft", { proposalId: proposal.id, text: proposal.suggestedBody, style });
+    const rewrites = await Promise.all(["warmer", "polish", "shorter"].map(rewrite));
+    expect(new Set(rewrites.map(result => result.rewritten)).size).toBe(3);
+    for (const result of rewrites) {
+      expect(result.rewritten).not.toBe(proposal.suggestedBody);
+      expect(result.rewritten).toContain("您完全可以自主选择任意维修机构，无论是否选择合作修理厂均不影响您的正常理赔赔付");
+    }
+    const edited = { action: "edit_send", editedBody: rewrites[1].rewritten };
+    const sent = await resolve(proposal.id, edited);
     expect(sent.sentMessageId).toBeTruthy();
-    expect((await resolve(proposal.id, { action: "approve" })).sentMessageId).toBe(sent.sentMessageId);
+    expect((await resolve(proposal.id, edited)).sentMessageId).toBe(sent.sentMessageId);
     const choices = (await snapshot(customer)).singleCase.repairShops;
     expect(choices).toHaveLength(1);
-    expect((await snapshot(customer)).messages.find(message => message.id === sent.sentMessageId)?.body).toContain(choices[0].name);
+    expect((await snapshot(customer)).messages.find(message => message.id === sent.sentMessageId)?.body).toBe(edited.editedBody);
+    for (const result of rewrites) expect(result.rewritten).toContain(choices[0].name);
     expect(await repairRecap()).toMatchObject({ confirmed: 1, executedCount: 1, skippedCount: 0 });
     await perform(customer, "selectRepairShop", { shopId: choices[0].shopId });
     await perform(staff, "repairContact", { note: "模拟电话：已核对本案接车安排。" });

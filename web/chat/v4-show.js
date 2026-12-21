@@ -27,12 +27,12 @@ for (const key of ["session", "pack"]) {
 }
 byId("open-direct-mirror").href = liveUrl.href;
 const sandboxLink = byId("open-live-sandbox");
-if (sandboxLink && /^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(location.pathname)) {
+if (sandboxLink && /^\/demos\/chat(?:-v4-(?:single|injury))?(?:\/|$)/.test(location.pathname)) {
   sandboxLink.setAttribute("href", "../claimagent/status/lifecycle.html#screen=experience");
 }
 const switchSingleBtn = byId("switch-single-stage");
 const singleStageNotice = byId("single-stage-notice");
-const isOnSingleMount = /^\/demos\/(?:chat-v4-single|claimagent-v4-single\/chat)(?:\/|$)/.test(location.pathname);
+const isOnSingleMount = /^\/demos\/(?:chat-v4-(?:single|injury)|claimagent-v4-(?:single|injury)\/chat)(?:\/|$)/.test(location.pathname);
 if (switchSingleBtn) {
   if (isOnSingleMount) {
     switchSingleBtn.hidden = true;

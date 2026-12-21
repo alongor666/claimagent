@@ -11,9 +11,11 @@ import {
   listRoomProposals,
   markProposalPrefilled,
   recordProposalResolutionReceipt,
+  REPAIR_REFERRAL_STYLES,
   validateProposalOutbound,
   type ProposalStatsSummary,
   type ProposalView,
+  type RepairReferralStyle,
 } from "../core/proposal-engine";
 import type { QualityReviewSummary } from "../core/quality-judge";
 import { HttpClientError } from "../http-hardening";
@@ -71,6 +73,34 @@ export interface ResolveProposalOutcome {
 
 function makeCorePort() {
   return createDemoCoreClaimPort();
+}
+
+function matchingReferralShops(roomId: string, proposal: ProposalView) {
+  const shops = makeCorePort().listPartnerRepairShops(roomId).slice(0, 2);
+  const action = proposal.bundledActions.find(item => item.type === "schedule_repair_referral");
+  return JSON.stringify(action?.params.shopIds) === JSON.stringify(shops.map(shop => shop.shopId))
+    ? shops
+    : [];
+}
+
+export function previewSingleCaseReferralRewrite(
+  roomId: string, actor: string | undefined, proposalId: string, style: Exclude<RepairReferralStyle, "original">,
+) {
+  if (!getJourney(roomId)?.singleCaseRehearsal) return null;
+  const proposal = getRoomProposal(getDb(), roomId, proposalId);
+  if (proposal && proposal.category !== "repair_referral") return null;
+  if (!actor || actor !== currentV5Adjuster(roomId)) {
+    return { ok: false as const, status: 403, error: "正式推修须由当前获授权的理赔管家处置" };
+  }
+  const policy = singleCaseReferralPolicy(roomId);
+  if (!proposal?.singleCaseReferral || proposal.status !== "pending" || !policy?.allowed ||
+      proposal.singleCaseReferral.version !== policy.version ||
+      proposal.expiresOnMessageId !== getLatestCustomerMessageId(roomId)) {
+    return { ok: false as const, status: 409, error: "正式推修提案已变化，请重新核对" };
+  }
+  const shops = matchingReferralShops(roomId, proposal);
+  if (!shops.length) return { ok: false as const, status: 409, error: "本案适配网点已变化，请重新核对" };
+  return { ok: true as const, rewritten: formatRepairReferralBody(shops, style) };
 }
 
 export function requestSingleCaseReferral(roomId: string, actor: string | undefined, requestId: unknown): ResolveProposalOutcome {
@@ -306,10 +336,8 @@ export function resolveJourneyProposal(input: ResolveProposalInput): ResolveProp
           message: "对客说明与本案当前理算、核赔或付款回执不一致，请先核对办理进度。" };
       }
       if (dedicatedReferral) {
-        const candidates = makeCorePort().listPartnerRepairShops(input.roomId).slice(0, 2);
-        const action = existing.bundledActions.find(item => item.type === "schedule_repair_referral");
-        if (!candidates.length || JSON.stringify(action?.params.shopIds) !== JSON.stringify(candidates.map(shop => shop.shopId)) ||
-            body !== formatRepairReferralBody(candidates)) {
+        const candidates = matchingReferralShops(input.roomId, existing);
+        if (!candidates.length || !REPAIR_REFERRAL_STYLES.some(style => body === formatRepairReferralBody(candidates, style))) {
           return { ok: false, status: 422, code: "REPAIR_REFERRAL_BODY_MISMATCH", message: "正式推修正文须与本案适配网点和自主选择说明一致" };
         }
       }

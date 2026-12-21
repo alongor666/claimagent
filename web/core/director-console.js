@@ -68,45 +68,54 @@ function buildSimBannerText(out) {
   return `[模拟推进 +${out.hours}h · ${out.fuseLevel === "none" ? "正常" : out.fuseLevel} ${out.fuseLabel} · 仅供规则演示，不计入真实考核]`;
 }
 
-function resolveProbeTargets(pathname = location.pathname) {
-  if (/^\/demos\/claimagent-v4-single\/chat(?:\/|$)/.test(pathname)) {
+export function resolveProbeTargets(pathname = location.pathname) {
+  if (/^\/demos\/claimagent-v4-(?:single|injury)\/chat(?:\/|$)/.test(pathname)) {
     return [
       ["十组多案（8790）", "../../claimagent/api/health"],
       ["单案 26 步（8791）", "../../claimagent-v4-single/api/health"],
+      ["双方涉人伤 18 步（8792）", "../../claimagent-v4-injury/api/health"],
     ];
   }
-  if (/^\/demos\/chat-v4-single(?:\/|$)/.test(pathname)) {
+  if (/^\/demos\/chat-v4-(?:single|injury)(?:\/|$)/.test(pathname)) {
     return [
       ["十组多案（8790）", "../claimagent/api/health"],
       ["单案 26 步（8791）", "../claimagent-v4-single/api/health"],
+      ["双方涉人伤 18 步（8792）", "../claimagent-v4-injury/api/health"],
     ];
   }
   if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
     return [
       ["十组多案（8790）", "api/health"],
       ["单案 26 步（8791）", "../../claimagent-v4-single/api/health"],
+      ["双方涉人伤 18 步（8792）", "../../claimagent-v4-injury/api/health"],
     ];
   }
   if (/^\/demos\/chat(?:\/|$)/.test(pathname)) {
     return [
       ["十组多案（8790）", "/demos/chat/api/health"],
       ["单案 26 步（8791）", "/demos/claimagent-v4-single/api/health"],
+      ["双方涉人伤 18 步（8792）", "/demos/claimagent-v4-injury/api/health"],
     ];
   }
   return [
     ["十组多案（8790）", "api/health"],
     ["单案 26 步（8791）", "/demos/claimagent-v4-single/api/health"],
+    ["双方涉人伤 18 步（8792）", "/demos/claimagent-v4-injury/api/health"],
   ];
 }
 
-function resolveSingleChatBase(pathname = location.pathname) {
-  if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
-    return "../../chat-v4-single/";
-  }
-  if (/^\/demos\/(?:chat-v4-single|claimagent-v4-single\/chat)(?:\/|$)/.test(pathname)) {
+export function resolveSingleChatBase(pathname = location.pathname, variant = "single") {
+  const slug = variant === "injury" ? "v4-injury" : "v4-single";
+  const sameMount = variant === "injury"
+    ? /^\/demos\/(?:chat-v4-injury|claimagent-v4-injury\/chat)(?:\/|$)/
+    : /^\/demos\/(?:chat-v4-single|claimagent-v4-single\/chat)(?:\/|$)/;
+  if (sameMount.test(pathname)) {
     return "";
   }
-  return "../chat-v4-single/";
+  if (/^\/demos\/claimagent(?:-v4-(?:single|injury))?\/chat(?:\/|$)/.test(pathname)) {
+    return `../../chat-${slug}/`;
+  }
+  return `../chat-${slug}/`;
 }
 
 export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer } = {}) {
@@ -367,7 +376,8 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
     probeBtn.disabled = true;
     probeList.replaceChildren();
     const targets = resolveProbeTargets();
-    const singleChatBase = resolveSingleChatBase();
+    const singleChatBase = resolveSingleChatBase(location.pathname, "single");
+    const injuryChatBase = resolveSingleChatBase(location.pathname, "injury");
     for (const [label, url] of targets) {
       const item = make("li", "");
       try {
@@ -378,22 +388,26 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
           const data = await res.json().catch(() => null);
           healthy = data?.ok === true;
         }
+        const isIsolated = url.includes("claimagent-v4-single") || url.includes("claimagent-v4-injury");
         const status = healthy
           ? "在线可用"
           : res.ok
             ? "响应异常"
             : res.status === 401 || res.status === 403
               ? "需授权/无权限"
-              : url.includes("claimagent-v4-single") && [404, 502, 503].includes(res.status)
+              : isIsolated && [404, 502, 503].includes(res.status)
                 ? "按需启停（当前未开启）"
                 : `状态 ${res.status}`;
         item.textContent = `${label}：${status}`;
-        if (healthy && url.includes("claimagent-v4-single")) {
+        if (healthy && isIsolated) {
+          const isInjury = url.includes("claimagent-v4-injury");
+          const targetBase = isInjury ? injuryChatBase : singleChatBase;
+          const packId = isInjury ? "11" : "02";
           const links = make("span", "director-probe-links");
           const deskLink = make("a", "director-probe-link", "办理端");
-          deskLink.href = `${singleChatBase}v3.html`;
+          deskLink.href = `${targetBase}v3.html`;
           const stageLink = make("a", "director-probe-link", "超管投屏");
-          stageLink.href = `${singleChatBase}v4-live-stage.html?pack=02`;
+          stageLink.href = `${targetBase}v4-live-stage.html?pack=${packId}`;
           links.append(deskLink, stageLink);
           item.append(links);
         }
