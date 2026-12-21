@@ -416,7 +416,7 @@ async function run(browser, { embedded = false, keepOpen = false, singleCaseMoun
     mark("referral-request");
     let rewrittenReferral;
     if (embedded) {
-      const original = await proposals.locator(".proposal-bar__body").innerText();
+      const original = await staff.locator(".proposal-slot .proposal-bar__body").innerText();
       const rewriteResult = staff.waitForResponse(response => response.url().endsWith("/actions") &&
         response.request().method() === "POST" && response.request().postDataJSON().action === "rewriteDraft");
       await button(staff, "专业稳重").click();
