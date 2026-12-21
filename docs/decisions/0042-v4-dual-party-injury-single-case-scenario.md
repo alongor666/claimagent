@@ -1,7 +1,7 @@
-# 0041 · V4 双方事故涉人伤独立单案场景与多剧本单案引擎泛化
+# 0042 · V4 双方事故涉人伤独立单案场景与多剧本单案引擎泛化
 
 ```yaml
-id: 0041
+id: 0042
 date: 2026-12-21
 owner: alongor666
 status: accepted
@@ -73,5 +73,5 @@ status: accepted
 
 ## 关联
 
-- Issue / PR：#383（治理立项与三阶段总控卡，PR 1 治理立项）
+- Issue / PR：#383（治理立项与三阶段总控卡）、#385（阶段 1 治理子任务卡 `T-2026-PI01`）
 - 上位决策：[0005](0005-injury-estimate.md)、[0016](0016-unified-event-and-proposal-contract.md)、[0025](0025-v4-project-live-stage.md)、[0027](0027-v4-single-case-rehearsal.md)、[0034](0034-worktree-branch-session-isolation.md)、[0035](0035-v4-single-case-isolated-service-and-demo-engine.md)、[0036](0036-ultimate-unified-surface-and-caliber-consolidation.md)、[0040](0040-v3-pack-archive-reopen.md)

@@ -39,6 +39,7 @@ function createFakeNode(tagName, attrs = {}) {
     classList: createClassList(),
     children: [],
     parentNode: null,
+    get ownerDocument() { return globalThis.document; },
     _text: attrs.textContent ?? "",
     listeners: new Map(),
     get textContent() {
@@ -70,6 +71,10 @@ function createFakeNode(tagName, attrs = {}) {
           this.children.push(item);
         }
       }
+    },
+    appendChild(child) {
+      this.append(child);
+      return child;
     },
     before(...items) {
       if (!this.parentNode) return;
@@ -111,6 +116,9 @@ function createFakeNode(tagName, attrs = {}) {
       this.attributes.set(name, String(value));
       if (name === "href") this.href = String(value);
       if (name === "id") this.id = String(value);
+    },
+    hasAttribute(name) {
+      return this.attributes.has(name);
     },
     getAttribute(name) {
       if (name === "href") return this.href || null;
@@ -623,6 +631,7 @@ async function loadV4LiveStageModule() {
     .replaceAll('"./claim-overlay.js"', JSON.stringify(pathToFileURL(resolve("web/chat/claim-overlay.js")).href))
     .replaceAll('"./v5-mirror.js"', JSON.stringify(pathToFileURL(resolve("web/chat/v5-mirror.js")).href))
     .replaceAll('"./core/director-console.js"', JSON.stringify(pathToFileURL(resolve("web/core/director-console.js")).href))
+    .replaceAll('"./core/seat-identity.js"', JSON.stringify(pathToFileURL(resolve("web/core/seat-identity.js")).href))
     .replaceAll('"./manager-evidence.js"', JSON.stringify(pathToFileURL(resolve("web/chat/manager-evidence.js")).href));
   const dataUrl = "data:text/javascript;base64," + Buffer.from(resolved, "utf-8").toString("base64");
   return import(/* @vite-ignore */ dataUrl);

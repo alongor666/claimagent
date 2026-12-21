@@ -1,6 +1,7 @@
 import { apiUrl, el } from "./client.js";
 import { createClaimOverlay } from "./claim-overlay.js";
 import { createMirror } from "./v5-mirror.js";
+import { createSeatIdentity } from "./core/seat-identity.js";
 import { mountDirectorConsole } from "./core/director-console.js";
 import {
   applySimClockToRoot, evidenceButtons, evidenceDetails, evidenceSummary, evidenceViews, formatEvidenceTime,
@@ -198,6 +199,8 @@ const stageApi = "api/v4/live-stage/";
 
 export function mountLiveMirror(container, options = {}) {
   const root = el("section", "claim-live-mirror");
+  const identityNode = el("div", "seat-identity");
+  const viewer = createSeatIdentity(identityNode);
   const toolbar = el("div", "claim-live-toolbar");
   const sessionLabel = el("label", "", "场次");
   const session = el("select", "claim-live-session");
@@ -286,7 +289,7 @@ export function mountLiveMirror(container, options = {}) {
     if (hideChrome && focusInsideChrome) toggle.focus({ preventScroll: true });
   }
 
-  root.append(toggle, chrome, panels);
+  root.append(toggle, identityNode, chrome, panels);
   container.append(root);
 
   const onDocPointerDown = event => {
@@ -408,14 +411,21 @@ export function mountLiveMirror(container, options = {}) {
     userSession = session.value;
     userPack = undefined;
     showPacks();
+    showObserver();
   });
   pack.addEventListener("change", () => {
     connected = undefined;
     mirror.stop("案件已切换，请核对后确认");
     userPack = pack.value;
     connect.disabled = !pack.value;
+    showObserver();
   });
 
+  const showObserver = () => {
+    const title = catalog.find(item => item.id === session.value)?.title;
+    const scope = [title, pack.value && `${pack.value} 组`].filter(Boolean).join(" · ");
+    viewer.update({ role: "observer", scope, status: catalog.length ? "ready" : "unassigned" });
+  };
   const scope = packId => new URLSearchParams({ session: connected?.session ?? "", pack: packId });
   const mirror = createMirror({
     snapshotPath: (_view, packId) => stageApi + "snapshot?" + scope(packId),
@@ -423,6 +433,7 @@ export function mountLiveMirror(container, options = {}) {
     awaitingReport: (payload, packId) =>
       payload?.awaitingReport === true && payload.session === connected?.session && payload.pack === packId,
     onAwaitingReport() {
+      showObserver();
       stop.hidden = false;
     },
     project(payload, _view, packId) {
@@ -434,11 +445,13 @@ export function mountLiveMirror(container, options = {}) {
     clear: clearContent,
     status: message => { notice.textContent = message; },
     onFailure() {
+      viewer.update({ status: "checking" });
       connected = undefined;
       clearCatalog();
       if (entered && !document.hidden) void loadCatalog();
     },
     render(_view, data, media, payload) {
+      showObserver();
       current = { ...payload, caseId: data.caseId, title: data.title, stageLabel: data.stageLabel };
       mediaCurrent = media;
       const sessionTitle = catalog.find(item => item.id === payload.session)?.title ?? "合成演练";
@@ -501,6 +514,7 @@ export function mountLiveMirror(container, options = {}) {
     retry.setAttribute("aria-disabled", "true");
     notice.textContent = "正在核验场次访问权限…";
     let failure = "场次目录暂时不可用，请重新读取。";
+    let seatStatus = "unavailable";
     const timeout = setTimeout(() => controller.abort(), 2200);
     try {
       const response = await fetch(apiUrl(stageApi + "sessions"), {
@@ -508,8 +522,12 @@ export function mountLiveMirror(container, options = {}) {
       });
       if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400) || response.status === 401) {
         failure = "平台登录失效，请登录后重新读取场次。";
+        seatStatus = "unauthenticated";
       }
-      if (response.status === 403) failure = "当前会话没有项目超管权限，请核对后重新读取场次。";
+      if (response.status === 403) {
+        failure = "当前会话没有项目超管权限，请核对后重新读取场次。";
+        seatStatus = "unassigned";
+      }
       if (!response.ok || !response.headers.get("content-type")?.startsWith("application/json")) throw new Error("无法读取场次");
       const result = await response.json();
       if (!entered || document.hidden || catalogRequest !== controller) return;
@@ -522,6 +540,7 @@ export function mountLiveMirror(container, options = {}) {
       catalog = result.sessions;
       createOptions(session, catalog, userSession, "id", "选择场次");
       showPacks();
+      showObserver();
       notice.textContent = catalog.length ? "请与两部手机核对场次和案件" : "暂无获准演练场次";
       if (manualRetry && document.activeElement === retry) {
         (session.disabled ? notice : session).focus({ preventScroll: true });
@@ -531,6 +550,7 @@ export function mountLiveMirror(container, options = {}) {
       if (catalogRequest === controller && entered && !document.hidden) {
         clearCatalog();
         notice.textContent = failure;
+        viewer.update({ status: seatStatus });
         retry.hidden = false;
       }
     } finally {
@@ -543,6 +563,7 @@ export function mountLiveMirror(container, options = {}) {
   }
 
   function suspend() {
+    viewer.clear();
     catalogRequest?.abort();
     catalogRequest = undefined;
     connected = undefined;

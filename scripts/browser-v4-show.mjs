@@ -13,7 +13,9 @@ const liveOnly = process.env.V4_LIVE_ONLY === "1";
 const playbackOnly = !liveOnly && process.env.V4_PLAYBACK_ONLY === "1";
 let browser;
 const path = app.base + "v4-show.html";
+const origin = new URL(app.base).origin;
 const isLive = url => url.pathname.includes("/api/v4/live-stage/");
+const isCurrentUser = url => url.origin === origin && url.pathname === "/api/auth/me" && !url.search;
 const isSnapshot = url => url.pathname.endsWith("/api/v4/live-stage/snapshot");
 const errors = [];
 const viewport = { width: 430, height: 844 };
@@ -27,6 +29,8 @@ const headings = ["开发过程", "理赔演练", "开发复盘", "制作彩蛋"
 async function desktopLayout(page) {
   const toggle = page.locator(".claim-live-toggle");
   const chrome = page.locator(".claim-live-chrome");
+  await page.locator(".seat-identity").getByText("当前登录 · 合成观察员", { exact: true }).waitFor();
+  await page.locator(".seat-identity").getByText(/超管只读观察席/).waitFor();
   for (const size of [
     { width: 1280, height: 654 }, { width: 1280, height: 720 },
     { width: 1440, height: 900 }, { width: 1920, height: 1080 },
@@ -36,13 +40,14 @@ async function desktopLayout(page) {
     assert.equal(await chrome.isVisible(), false, "三端展示时顶部自动隐藏");
     assert.equal(await toggle.isVisible(), true, "保留浮窗折叠按钮");
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-    const { columns, toggleBox, documentWidth, documentHeight } = await page.locator(".claim-live-mirror").evaluate(root => {
+    const { columns, identityBox, toggleBox, documentWidth, documentHeight } = await page.locator(".claim-live-mirror").evaluate(root => {
       const rectangle = node => node.getBoundingClientRect().toJSON();
       return {
         columns: [...root.querySelectorAll(".claim-live-grid [data-pane]")].map(column => ({
           box: rectangle(column), role: column.dataset.pane,
           actions: [...column.querySelectorAll(".claim-frame-actions button:not([hidden])")].map(rectangle),
         })),
+        identityBox: rectangle(root.querySelector(".seat-identity")),
         toggleBox: rectangle(root.querySelector(".claim-live-toggle")),
         documentWidth: document.documentElement.scrollWidth,
         documentHeight: document.documentElement.scrollHeight,
@@ -54,6 +59,8 @@ async function desktopLayout(page) {
       inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
     assert.ok(documentWidth <= size.width + 1 && documentHeight <= size.height + 1);
     assert.ok(toggleBox.bottom <= client.top + 1 && toggleBox.right <= size.width - 28, "折叠按钮留在顶部留白处且不遮挡三栏");
+    assert.ok(identityBox.height > 0 && identityBox.bottom <= client.top + 1 && identityBox.right < toggleBox.left,
+      "观察人身份完整留在投屏顶部，不遮挡控制按钮或三栏");
     for (const { box: panel, role, actions } of columns) {
       assert.ok(Math.abs(panel.width - (size.width - 120) / 3) <= 1 &&
         Math.abs(panel.height - (size.height - 60)) <= 1,
@@ -166,6 +173,12 @@ async function open(who, size, base = app.base) {
       return createOscillator.call(this);
     };
   });
+  if (who === app.liveStageLogin) {
+    await page.route(isCurrentUser, route => route.fulfill({ json: {
+      success: true,
+      data: { displayName: "合成观察员", tokenType: "session", mustChangePassword: false },
+    } }));
+  }
   if (who) await page.context().addCookies([{ name: "demoSeat", value: who, url: base }]);
   return page;
 }
@@ -811,7 +824,10 @@ try {
     await result(manager).waitFor();
     app.revokeLiveStage();
     await expectCleared(manager);
-    assert.ok(outbound.every(request => request.method() === "GET" && isLive(new URL(request.url()))));
+    assert.ok(outbound.every(request => {
+      const url = new URL(request.url());
+      return request.method() === "GET" && url.origin === origin && (isLive(url) || isCurrentUser(url));
+    }));
     assert.ok(outbound.some(request => isSnapshot(new URL(request.url()))));
 
     const unauthorized = await open("c02", viewport);

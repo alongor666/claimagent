@@ -2,9 +2,11 @@ import { el } from "./client.js";
 import { cases as replayCases, demandSummary as replayDemandSummary, measure as replayMeasure, measures as replayMeasures } from "./manager-data.js";
 import { improvementPanel } from "./manager-improvements.js";
 import { mountDirectorConsole } from "./core/director-console.js";
+import { createSeatIdentity } from "./core/seat-identity.js";
 import { renderRuleLab } from "./rule-lab.js";
 
 const byId = id => document.getElementById(id);
+const viewer = createSeatIdentity(byId("seat-identity"));
 const setText = (id, value) => { byId(id).textContent = value; };
 const formatter = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium",
@@ -36,6 +38,7 @@ function state(label) {
 }
 
 function clearSnapshot(label) {
+  viewer.clear();
   clearTimeout(expiry);
   snapshot = undefined;
   lastAsOf = 0;
@@ -366,19 +369,28 @@ async function refresh() {
       authStopped = true;
       clearTimeout(timer);
       clearSnapshot("登录已失效。请重新登录平台后查看。");
+      viewer.update({ status: "unauthenticated" });
     } else if (response.status === 403) {
       authStopped = true;
       clearTimeout(timer);
       clearSnapshot("当前会话无法查看实时管理数据。");
+      viewer.update({ status: "unassigned" });
     } else if (!response.ok) {
       clearSnapshot("数据暂不可用，实时记录已清除。");
+      viewer.update({ status: "unavailable" });
     } else {
       authStopped = false;
       const result = await response.json();
-      if (pending === request && !document.hidden) render(result);
+      if (pending === request && !document.hidden) {
+        render(result);
+        viewer.update({ role: "manager", scope: "当前合成批次", status: "ready" });
+      }
     }
   } catch {
-    if (pending === request && !document.hidden) clearSnapshot("实时数据读取中断，正在重试。");
+    if (pending === request && !document.hidden) {
+      clearSnapshot("实时数据读取中断，正在重试。");
+      viewer.update({ status: "unavailable" });
+    }
   } finally {
     clearTimeout(timeout);
     if (pending === request) {
