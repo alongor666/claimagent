@@ -1,5 +1,5 @@
 import { el, createApiClient, generateSyntheticClaimPhoto } from "./client.js";
-import { createSeatIdentity } from "./core/seat-identity.js";
+import { createSeatIdentity, formatSeatScope } from "./core/seat-identity.js";
 import { stages } from "./case-info.js";
 import { deriveUrgencyBand, renderNbaInboxItem, sortByNbaPriority } from "./core/nba-inbox.js";
 export { feedbackForm } from "./v3-quality.js";
@@ -280,7 +280,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     if (!viewer || document.hidden) return;
     const roles = new Set(rows.map(row => row.role));
     const role = singleCase?.role ?? active?.role ?? (roles.size === 1 ? roles.values().next().value : rows.length ? "participant" : undefined);
-    const scope = singleCase ? "独立单案 · 02 组" : active?.packId ? `${active.packId} 组` : "当前演练批次";
+    const scope = formatSeatScope({ singleCase, packId: active?.packId ?? rows[0]?.packId });
     viewer.update({ role, scope, status: role ? "ready" : "unassigned" });
   }
   async function readDesk() {

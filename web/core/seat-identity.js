@@ -5,6 +5,12 @@ const STATUSES = new Set(['checking', 'ready', 'unassigned', 'unauthenticated', 
 const NOOP = Object.freeze({ update() {}, clear() {}, refresh: () => Promise.resolve() });
 const clean = (v, max) => (typeof v === 'string' ? Array.from(v.replace(/[\u0000-\u001F\u007F-\u009F]/g, '').trim()).slice(0, max).join('') : '');
 
+export function formatSeatScope({ singleCase, packId, fallback = '当前演练批次' } = {}) {
+  const resolvedPack = clean(singleCase?.packId || packId, 16);
+  if (singleCase) return resolvedPack ? `独立单案 · ${resolvedPack} 组` : '独立单案';
+  return resolvedPack ? `${resolvedPack} 组` : fallback;
+}
+
 export function createSeatIdentity(element, options) {
   if (!element || typeof element.querySelector !== 'function') return NOOP;
   const fetchFn = options?.fetch ?? ((...args) => globalThis.fetch(...args));
