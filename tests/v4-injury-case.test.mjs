@@ -38,6 +38,7 @@ function makeDir(prefix) {
 }
 
 afterAll(() => {
+  vi.unstubAllEnvs();
   for (const dir of tempDirs) {
     rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
@@ -223,60 +224,69 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
     const { createGroupRouter } = await import("../src/group/router.ts");
     const { reopenV3PackRoom } = await import("../src/group/v3-access.ts");
 
-    // 1. 非单案模式严禁配置 packId="11"
-    writeFileSync(
-      seatsPath,
-      JSON.stringify({
-        batch: "multi-reject-11",
-        session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
-        seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
-      }),
-    );
-    vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
-    expect(() => createGroupRouter(hub)).toThrow("演练席位配置无效");
+    try {
+      // 1. 非单案模式严禁配置 packId="11"
+      writeFileSync(
+        seatsPath,
+        JSON.stringify({
+          batch: "multi-reject-11",
+          session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+          seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
+        }),
+      );
+      vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
+      expect(() => createGroupRouter(hub)).toThrow("演练席位配置无效");
 
-    // 2. 合法 11 组单案配置可启动，且 ADR 0040 按组重开返回 403
-    writeFileSync(
-      seatsPath,
-      JSON.stringify({
-        batch: "injury-batch-01",
-        singleCaseRehearsal: true,
-        stopAfterIntakeConfirmation: false,
-        session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
-        seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
-      }),
-    );
-    expect(() => createGroupRouter(hub)).not.toThrow();
-    expect(() =>
-      reopenV3PackRoom({
-        packId: "11",
-        requestId: randomUUID(),
-        actor: "mgr",
-        configPath: seatsPath,
-      }),
-    ).toThrow("单案实操模式请使用独立单案复位流程");
+      // 2. 合法 11 组单案配置可启动，且 ADR 0040 按组重开返回 403
+      writeFileSync(
+        seatsPath,
+        JSON.stringify({
+          batch: "injury-batch-01",
+          singleCaseRehearsal: true,
+          stopAfterIntakeConfirmation: false,
+          session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+          seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
+        }),
+      );
+      expect(() => createGroupRouter(hub)).not.toThrow();
+      expect(() =>
+        reopenV3PackRoom({
+          packId: "11",
+          requestId: randomUUID(),
+          actor: "mgr",
+          configPath: seatsPath,
+        }),
+      ).toThrow("单案实操模式请使用独立单案复位流程");
 
-    // 3. 参数化 pack_id<>?：同批次已有 02 组记录时切换为 11 组必须拒绝
-    writeFileSync(
-      seatsPath,
-      JSON.stringify({
-        batch: "mixed-batch-check",
-        session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
-        seats: [{ packId: "02", customer: "c02", adjuster: "a02" }],
-      }),
-    );
-    expect(() => createGroupRouter(hub)).not.toThrow();
-    writeFileSync(
-      seatsPath,
-      JSON.stringify({
-        batch: "mixed-batch-check",
-        singleCaseRehearsal: true,
-        stopAfterIntakeConfirmation: false,
-        session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
-        seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
-      }),
-    );
-    expect(() => createGroupRouter(hub)).toThrow("单案实操须使用独立合成场次");
+      // 3. 参数化 pack_id<>?：同批次已有 02 组记录时切换为 11 组必须拒绝
+      writeFileSync(
+        seatsPath,
+        JSON.stringify({
+          batch: "mixed-batch-check",
+          session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+          seats: [{ packId: "02", customer: "c02", adjuster: "a02" }],
+        }),
+      );
+      expect(() => createGroupRouter(hub)).not.toThrow();
+      writeFileSync(
+        seatsPath,
+        JSON.stringify({
+          batch: "mixed-batch-check",
+          singleCaseRehearsal: true,
+          stopAfterIntakeConfirmation: false,
+          session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+          seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
+        }),
+      );
+      expect(() => createGroupRouter(hub)).toThrow("单案实操须使用独立合成场次");
+    } finally {
+      try {
+        appStore.getDb().close();
+      } catch {
+        // ignore already closed
+      }
+      vi.unstubAllEnvs();
+    }
   });
 
   it("PI-01~PI-18 全链路：L3 实触发 → 稳态 L2 代位审批 → 双 Exposure 分账 → 五一致到账与双端零 internal", async () => {
@@ -284,6 +294,7 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
     const dbPath = join(dir, "e2e.db");
     const seatsPath = join(dir, "seats.json");
     const stagePath = join(dir, "live-stage.json");
+    const managerPath = join(dir, "manager.json");
     const sock = join(dir, "mock.sock");
     const batch = "injury-e2e-01";
 
@@ -306,6 +317,16 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       }),
       { mode: 0o600 },
     );
+    writeFileSync(
+      managerPath,
+      JSON.stringify({
+        batch,
+        managerHashes: [sha("manager")],
+        mirrorAccess: { observerHashes: [sha("manager")], packs: ["11"] },
+        session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+      }),
+      { mode: 0o600 },
+    );
 
     vi.resetModules();
     vi.stubEnv("DB_PATH", dbPath);
@@ -313,6 +334,7 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
     vi.stubEnv("CLAIM_ENV", "demo");
     vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
     vi.stubEnv("CLAIM_V4_LIVE_STAGE_CONFIG", stagePath);
+    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
 
     const appStore = await import("../src/store.ts");
     const groupStore = await import("../src/group/store.ts");
@@ -353,6 +375,7 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         headers: {
           ...(seat ? { cookie: `demoSeat=${seat}` } : {}),
+          ...(seat === "manager" ? { "x-claim-platform-mode": "regular" } : {}),
           ...(token ? { "x-claim-token": token } : {}),
           ...(body !== undefined ? { "content-type": "application/json" } : {}),
         },
@@ -568,7 +591,25 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       const afterCustodyConfirm = await perform(customer, "confirmInjuryCustody", { cardId });
       expect(afterCustodyConfirm.singleCase.injuryCase.custody.custodyId).toMatch(/^CUSTODY-SYN-/);
 
-      // PI-12: 模拟医院探视（内部医疗审核仅留员工页，客户侧零 internal）
+      // PI-12: 模拟医院探视：非空 note 须过同等出站守卫（422 + 记审计），合法探视内部医疗审核仅留员工页，客户侧零 internal
+      for (const badNote of [
+        "探视后人伤最终赔付金额已确定为 21500 元。",
+        "探视沟通中不建议申请代位求偿，太麻烦了。",
+        "探视后我们保证全额赔付，免审核。",
+        "探视时确认赔款已经到账了。",
+        "探视核对初步估损金额 8000 元。",
+      ]) {
+        await perform(staff, "recordHospitalVisit", { note: badNote }, 422);
+      }
+      expect(hasEvent(await snapshot(staff), "recordHospitalVisit")).toBe(false);
+      const blockedVisitAuditCount = Number(
+        appStore
+          .getDb()
+          .prepare("SELECT count(*) AS n FROM group_audit_logs WHERE room_id = ? AND category = 'outbound_filter' AND rule_id = 'OB_UNSIGNED_INJURY_FINAL_PAYOUT'")
+          .get(roomId)?.n ?? 0,
+      );
+      expect(blockedVisitAuditCount).toBeGreaterThanOrEqual(1);
+
       const afterVisit = await perform(staff, "recordHospitalVisit");
       expect(afterVisit.singleCase.injuryCase.hospitalVisit.visitId).toMatch(/^VISIT-SYN-/);
       expect(afterVisit.singleCase.injuryCase.hospitalVisit.internalMedicalAuditNote).toContain("内部医疗审核提示");
@@ -738,10 +779,147 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       expect(finalStaff.messages.some((m) => m.visibility === "internal")).toBe(true);
       expect(finalStaff.qualityReview.highRiskCount).toBe(0);
       expect(getJourney(roomId)?.events.some((e) => e.key === "returned")).toBe(false);
+
+      // 管理端与观察端兼容 11 组（v3-manager.ts: view=manager / mirror / recap）
+      const managerSnap = await call("v3/quality?view=manager", "manager");
+      expect(managerSnap.cases).toEqual([expect.objectContaining({ id: "11", title: "双车碰撞涉第三者人伤（合成）" })]);
+      const mirrorView = await call("v3/quality?view=mirror&pack=11", "manager");
+      expect(mirrorView).toMatchObject({ packId: "11", caseId: created.caseId, stageLabel: "回访已提交" });
+      const recapView = await call("v3/quality?view=recap&pack=11", "manager");
+      expect(recapView.packs).toEqual(["11"]);
     } finally {
       nowSpy.mockRestore();
       server.closeAllConnections?.();
       await new Promise((resolve) => server.close(resolve));
+      try {
+        appStore.getDb().close();
+      } catch {
+        // ignore already closed
+      }
+      vi.unstubAllEnvs();
     }
   }, 20_000);
+
+  it("PI-06 经提案采纳回复 handover 草稿后同样完整解锁 PI-07 派单，不发生 firstReply 状态分裂死锁", async () => {
+    const dir = makeDir("v4-injury-pi06-proposal-");
+    const dbPath = join(dir, "pi06.db");
+    const seatsPath = join(dir, "seats.json");
+    const sock = join(dir, "mock.sock");
+    const batch = "injury-pi06-01";
+
+    writeFileSync(
+      seatsPath,
+      JSON.stringify({
+        batch,
+        singleCaseRehearsal: true,
+        stopAfterIntakeConfirmation: false,
+        session: { socketPath: sock, path: "/session", cookie: "demoSeat" },
+        seats: [{ packId: "11", customer: "c11", adjuster: "a11" }],
+      }),
+      { mode: 0o600 },
+    );
+
+    vi.resetModules();
+    vi.stubEnv("DB_PATH", dbPath);
+    vi.stubEnv("HOST", "127.0.0.1");
+    vi.stubEnv("CLAIM_ENV", "demo");
+    vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
+
+    const appStore = await import("../src/store.ts");
+    const groupStore = await import("../src/group/store.ts");
+    appStore.initStore();
+    groupStore.initGroupStore();
+    const { createGroupRouter } = await import("../src/group/router.ts");
+    const { recordProposalReplyInTx } = await import("../src/group/journey.ts");
+
+    const hub = { issueTicket: () => "t", notifyRoom() {}, disconnectRole() {}, close() {} };
+    const app = express();
+    app.use(createGroupRouter(hub));
+    app.use((err, _req, res, _next) => {
+      const status = typeof err?.status === "number" ? err.status : 500;
+      res.status(status).json({ error: err instanceof Error ? err.message : "内部错误" });
+    });
+    const server = createServer(app);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = server.address().port;
+    const base = `http://127.0.0.1:${port}/api/`;
+
+    const customer = "c11";
+    const staff = "a11";
+    const tokens = new Map();
+    let roomId = "";
+
+    async function call(path, seat, body, expectedStatus = 200) {
+      const res = await fetch(base + path, {
+        method: body !== undefined ? "POST" : "GET",
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        headers: {
+          cookie: `demoSeat=${seat}`,
+          ...(tokens.get(seat) ? { "x-claim-token": tokens.get(seat) } : {}),
+          ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        },
+      });
+      const json = await res.json();
+      expect(res.status, `${path} ${body?.action ?? ""} => ${JSON.stringify(json)}`).toBe(expectedStatus);
+      return json;
+    }
+
+    const snapshot = (seat = staff) => call(`journeys/${roomId}?peek=1`, seat);
+    const perform = (seat, action, fields = {}, status = 200) =>
+      call(`journeys/${roomId}/actions`, seat, { action, requestId: randomUUID(), ...fields }, status);
+
+    try {
+      const created = await call(
+        "v3/single-case/report",
+        customer,
+        { ...injuryReportFacts, requestId: randomUUID() },
+        201,
+      );
+      roomId = created.roomId;
+      for (const seat of [customer, staff]) {
+        tokens.set(seat, (await call(`v3/rooms/${roomId}/session`, seat, {})).token);
+      }
+      await perform(staff, "contactOffered");
+      await perform(customer, "contacted");
+      await perform(staff, "groupCreated");
+      await perform(customer, "joined");
+      await call(`journeys/${roomId}/talk`, customer, {
+        text: "对方车上乘客手臂擦伤流血说头晕，已经叫了 120 送医院检查",
+        requestId: randomUUID(),
+      });
+      for (let i = 0; i < 40; i++) {
+        const s = await snapshot(staff);
+        if (s.handover && s.proposals.some((p) => p.category === "handover" && p.status === "pending")) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      await perform(staff, "humanClaim");
+      await perform(staff, "safety");
+
+      // 模拟经提案通道回复未命中 hasArrangement 的默认交接文案，验证不会导致 firstReply 缺失而锁死 PI-07
+      const { message } = groupStore.appendMessage({
+        roomId,
+        senderRole: "adjuster",
+        senderName: "安心@华安保险",
+        visibility: "all",
+        body: "您好，我来跟进本案，先核对您咨询的事项，再在群里说明处理安排。",
+      });
+      recordProposalReplyInTx(roomId, message.body, message.id, null);
+
+      const afterReply = await snapshot(staff);
+      expect(afterReply.events.some((e) => e.key === "humanReply")).toBe(true);
+      expect(afterReply.events.some((e) => e.key === "firstReply")).toBe(true);
+      expect(afterReply.actions.some((a) => a.id === "dispatchOnsiteAndInjury")).toBe(true);
+      const dispatched = await perform(staff, "dispatchOnsiteAndInjury");
+      expect(dispatched.singleCase.injuryCase.dispatch.dispatchId).toMatch(/^DISP-SYN-/);
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(resolve));
+      try {
+        appStore.getDb().close();
+      } catch {
+        // ignore already closed
+      }
+      vi.unstubAllEnvs();
+    }
+  });
 });

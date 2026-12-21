@@ -349,7 +349,8 @@ function allowed(run: Journey, role: GroupRole): Action[] {
     else if (!done("billReviewDone") && (!done("human") || done("humanReply"))) options.push("billReviewDone");
   }
 
-  const canSurvey = done("firstReply") && ((run.report.safe && !run.report.injury) || done("safety"))
+  const canSurvey = (done("firstReply") || (injurySingle && done("humanReply")))
+    && ((run.report.safe && !run.report.injury) || done("safety"))
     && (!mustRescue(run) || done("rescueDone")) && (!done("human") || done("humanReply"));
 
   if (canSurvey) {
@@ -579,6 +580,76 @@ function welcomeMessage(run: Journey, needsHandover: boolean): string {
   return lines.join("\n");
 }
 
+interface OutboundAuditEntry {
+  roomId: string;
+  ruleId: string;
+  summary: string;
+  detail: Record<string, unknown>;
+}
+
+function checkAdjusterOutboundSafe(
+  room: GroupRoomRecord,
+  run: Journey | null,
+  body: string,
+): { ok: true } | { ok: false; reason: string; audit?: OutboundAuditEntry } {
+  if (run?.stopAfterIntakeConfirmation !== undefined && isConcreteRepairRecommendation(body)) {
+    return { ok: false, reason: "具体维修网点推荐须经核准并由正式推修提案发送" };
+  }
+  if (singleCaseSettlementConflict(singleCaseSettlementStage(run), body)) {
+    return { ok: false, reason: "对客说明与本案当前理算、核赔或付款回执不一致，请先核对办理进度。" };
+  }
+  if (claimsReceipt(body) && run?.packId && !has(run, "receipt")) {
+    return { ok: false, reason: "尚未收到到账回执，请先核实后再告知客户已到账。" };
+  }
+  const injuryMediationSigned = (room.facts.hasInjury || run?.report.injury)
+    ? Boolean(run && has(run, "signMediation"))
+    : undefined;
+  const verdict = filterOutboundText(body, {
+    assessmentApproved: room.assessmentApproved,
+    injuryMediationSigned,
+  });
+  if (!verdict.allowed) {
+    return {
+      ok: false,
+      reason: verdict.reason ?? "命中对客信息黑名单",
+      audit: {
+        roomId: room.id,
+        ruleId: verdict.ruleId ?? "OB_BLOCKED",
+        summary: `对客出站过滤器拦截外发：${verdict.reason}`,
+        detail: { senderRole: "adjuster", matched: verdict.matched ?? null, preview: body.slice(0, 80) },
+      },
+    };
+  }
+  if (run?.singleCaseRehearsal && PROHIBITED_PROMISE_PATTERN.test(compactForGuardrail(body))) {
+    return {
+      ok: false,
+      reason: "禁止使用“肯定全额赔/免审核/保证赔付”等越权承诺表述",
+      audit: {
+        roomId: room.id,
+        ruleId: "OB_PROHIBITED_PROMISE",
+        summary: "禁止使用“肯定全额赔/免审核/保证赔付”等越权承诺表述",
+        detail: { senderRole: "adjuster", preview: body.slice(0, 80) },
+      },
+    };
+  }
+  return { ok: true };
+}
+
+function assertAdjusterOutboundSafe(
+  room: GroupRoomRecord,
+  run: Journey | null,
+  body: string,
+  auditSink?: { value: OutboundAuditEntry | null },
+): void {
+  const checked = checkAdjusterOutboundSafe(room, run, body);
+  if (checked.ok) return;
+  if (checked.audit) {
+    if (auditSink) auditSink.value = checked.audit;
+    else appendAuditLog({ ...checked.audit, category: "outbound_filter", effect: "deny" });
+  }
+  reject(422, checked.reason);
+}
+
 function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: string, mediaIds?: string[],
   source?: Simulation): { ok: boolean; messageId?: string } {
   const run = getJourney(room.id);
@@ -588,45 +659,27 @@ function post(room: GroupRoomRecord, role: Actor, body: string, requestId?: stri
       senderStandIn: source === "客户代演" || run?.standIn === "customer" ? "customer_stand_in" : "real" });
     return { ok: true, messageId: message.id };
   }
-  if (role === "adjuster" && run?.stopAfterIntakeConfirmation !== undefined && isConcreteRepairRecommendation(body)) {
-    return reject(422, "具体维修网点推荐须经核准并由正式推修提案发送");
-  }
-  if (role === "adjuster" && singleCaseSettlementConflict(singleCaseSettlementStage(run), body)) {
-    return reject(422, "对客说明与本案当前理算、核赔或付款回执不一致，请先核对办理进度。");
-  }
-  if (role === "adjuster" && claimsReceipt(body)) {
-    if (run?.packId && !has(run, "receipt")) reject(422, "尚未收到到账回执，请先核实后再告知客户已到账。");
-  }
-  const injuryMediationSigned = (room.facts.hasInjury || run?.report.injury)
-    ? Boolean(run && has(run, "signMediation"))
-    : undefined;
-  if (role === "adjuster" || role === "agent") {
-    const extraVerdict = filterOutboundText(body, {
+  if (role === "adjuster") {
+    assertAdjusterOutboundSafe(room, run, body);
+  } else {
+    const injuryMediationSigned = (room.facts.hasInjury || run?.report.injury)
+      ? Boolean(run && has(run, "signMediation"))
+      : undefined;
+    const verdict = filterOutboundText(body, {
       assessmentApproved: room.assessmentApproved,
       injuryMediationSigned,
     });
-    if (!extraVerdict.allowed) {
+    if (!verdict.allowed) {
       appendAuditLog({
         roomId: room.id,
         category: "outbound_filter",
-        ruleId: extraVerdict.ruleId ?? "OB_BLOCKED",
+        ruleId: verdict.ruleId ?? "OB_BLOCKED",
         effect: "deny",
-        summary: `对客出站过滤器拦截外发：${extraVerdict.reason}`,
-        detail: { senderRole: role, matched: extraVerdict.matched ?? null, preview: body.slice(0, 80) },
+        summary: `对客出站过滤器拦截外发：${verdict.reason}`,
+        detail: { senderRole: role, matched: verdict.matched ?? null, preview: body.slice(0, 80) },
       });
-      if (role !== "agent") return reject(422, extraVerdict.reason ?? "命中对客信息黑名单");
+      if (role !== "agent") return reject(422, verdict.reason ?? "命中对客信息黑名单");
       return { ok: false };
-    }
-    if (role === "adjuster" && run?.singleCaseRehearsal && PROHIBITED_PROMISE_PATTERN.test(compactForGuardrail(body))) {
-      appendAuditLog({
-        roomId: room.id,
-        category: "outbound_filter",
-        ruleId: "OB_PROHIBITED_PROMISE",
-        effect: "deny",
-        summary: "禁止使用“肯定全额赔/免审核/保证赔付”等越权承诺表述",
-        detail: { senderRole: role, preview: body.slice(0, 80) },
-      });
-      return reject(422, "禁止使用“肯定全额赔/免审核/保证赔付”等越权承诺表述");
     }
   }
   const sent = sendCustomerSafeMessage(room, { senderRole: role,
@@ -896,7 +949,9 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
       !/^[a-f0-9-]{36}$/i.test(requestId)) return reject(400, "流程操作无效");
   if (controls[action][0] !== role) return reject(403, "当前角色不能办理此任务");
 
-  return inGroupTransaction(() => {
+  const blockedAudit: { value: OutboundAuditEntry | null } = { value: null };
+  try {
+    return inGroupTransaction(() => {
     const run = getJourney(roomId);
     const room = getRoom(roomId);
     if (!run || !room) return reject(404, "演练案件不存在");
@@ -973,13 +1028,15 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
         if (needsHandover) handover(getRoom(roomId)!, run, "合成案件需要人工安全或重案处理");
         break;
       }
+      case "recordHospitalVisit":
+        if (note) assertAdjusterOutboundSafe(room, run, note, blockedAudit);
+        // fall through to unified injury single-case executor
       case "dispatchOnsiteAndInjury":
       case "submitLiabilityDoc":
       case "verifyLiability":
       case "confirmSubrogation":
       case "offerInjuryCustody":
       case "confirmInjuryCustody":
-      case "recordHospitalVisit":
       case "submitMedicalBills":
       case "verifyAndBroadcastExpenses":
       case "proposeMediation":
@@ -1302,7 +1359,12 @@ function performAction(roomId: string, role: GroupRole, input: Record<string, un
     }
     dispatchWorkOrders(run);
     save(roomId, run);
-  });
+    });
+  } finally {
+    if (blockedAudit.value) {
+      appendAuditLog({ ...blockedAudit.value, category: "outbound_filter", effect: "deny" });
+    }
+  }
 }
 
 export function projectWorkOrders(run: Journey, observedAt = Date.now()) {
@@ -1875,7 +1937,9 @@ export function recordProposalReplyInTx(
   if (!run || run.stopAfterIntakeConfirmation === undefined) return;
   const firstHandoff = run.events.find(event => event.key === "human");
   if (firstHandoff && !has(run, "humanReply")) record(run, "humanReply", "adjuster");
-  if (!has(run, "firstReply") && hasArrangement(body)) record(run, "firstReply", "adjuster");
+  if (!has(run, "firstReply") && (hasArrangement(body) || (isInjurySingleCase(run) && has(run, "humanReply")))) {
+    record(run, "firstReply", "adjuster");
+  }
   if (proposal?.category === "subrogation" && isInjurySingleCase(run)) {
     const single = run.singleCaseDetails ??= {};
     single.injuryCase = {
