@@ -1,0 +1,31 @@
+# ClaimAgent V4 双方涉人伤单案完全隔离服务 systemd 模板（纯脱敏占位符，ADR 0042）。
+# 部署前须在受控环境中将模型网关地址与密钥文件路径替换为实际值。
+# 与现役 8790 十组常驻服务（/opt/claimagent）及 8791 单方车损单案服务（/opt/claimagent-v4-single）完全物理隔离。
+
+[Unit]
+Description=ClaimAgent V4 Dual-Party Injury Isolated Rehearsal (8792)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/claimagent-v4-injury
+Environment=NODE_ENV=production
+Environment=CLAIM_ENV=demo
+Environment=HOST=127.0.0.1
+Environment=PORT=8792
+Environment=BASE_PATH=/demos/claimagent-v4-injury
+Environment=CHAT_BASE_PATH=/demos/chat-v4-injury
+Environment=DB_PATH=/opt/claimagent-v4-injury/data/v4-injury.db
+Environment=CLAIM_V3_CONFIG=/opt/claimagent-v4-injury/ops/seats.json
+Environment=CLAIM_V4_LIVE_STAGE_CONFIG=/opt/claimagent-v4-injury/ops/v4-live-stage.json
+Environment=CLAIM_VISION_DEMO=1
+Environment="CLAIM_KNOWLEDGE_KEY_FILE=/etc/claimagent/model-gateway.key"
+Environment="CLAIM_KNOWLEDGE_MODEL=<model-id>"
+Environment="CLAIM_KNOWLEDGE_BASE=https://model-gateway.example.invalid/v1"
+Environment="CLAIM_KNOWLEDGE_AUTO_TOPICS=查勘照片|材料清单|定损与核损|争议复核|赔款支付"
+ExecStart=/usr/local/bin/node /opt/claimagent-v4-injury/server.cjs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

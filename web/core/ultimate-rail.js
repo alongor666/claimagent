@@ -28,8 +28,8 @@ export function resolveRailTargets({ pathname = "/", protocol = "https:", offlin
   }
 
   const p = String(pathname || "/");
-  // 8791 单案专服不启用 CLAIM_V3_MANAGER_CONFIG（ADR 0035），管理总控与导览跨服指向 8790 常驻入口
-  if (/^\/demos\/chat-v4-single(?:\/|$)/.test(p)) {
+  // 8791 / 8792 单案专服不启用 CLAIM_V3_MANAGER_CONFIG（ADR 0035 / ADR 0042），管理总控与导览跨服指向 8790 常驻入口
+  if (/^\/demos\/chat-v4-(?:single|injury)(?:\/|$)/.test(p)) {
     return {
       offline: false,
       stage: "v4-live-stage.html",
@@ -39,7 +39,7 @@ export function resolveRailTargets({ pathname = "/", protocol = "https:", offlin
       showDirector: true,
     };
   }
-  if (/^\/demos\/claimagent-v4-single\/chat(?:\/|$)/.test(p)) {
+  if (/^\/demos\/claimagent-v4-(?:single|injury)\/chat(?:\/|$)/.test(p)) {
     return {
       offline: false,
       stage: "v4-live-stage.html",
@@ -49,7 +49,7 @@ export function resolveRailTargets({ pathname = "/", protocol = "https:", offlin
       showDirector: true,
     };
   }
-  if (/^\/demos\/claimagent-v4-single\/status(?:\/|$)/.test(p)) {
+  if (/^\/demos\/claimagent-v4-(?:single|injury)\/status(?:\/|$)/.test(p)) {
     return {
       offline: false,
       stage: "../chat/v4-live-stage.html",
@@ -59,7 +59,7 @@ export function resolveRailTargets({ pathname = "/", protocol = "https:", offlin
       showDirector: true,
     };
   }
-  if (/^\/demos\/claimagent-v4-single\/(?:nav|workbuddy|plan)(?:\/|$)/.test(p)) {
+  if (/^\/demos\/claimagent-v4-(?:single|injury)\/(?:nav|workbuddy|plan)(?:\/|$)/.test(p)) {
     return {
       offline: false,
       stage: "../chat/v4-live-stage.html",
@@ -69,7 +69,7 @@ export function resolveRailTargets({ pathname = "/", protocol = "https:", offlin
       showDirector: true,
     };
   }
-  if (/^\/demos\/claimagent-v4-single(?:\/|$)/.test(p)) {
+  if (/^\/demos\/claimagent-v4-(?:single|injury)(?:\/|$)/.test(p)) {
     return {
       offline: false,
       stage: "chat/v4-live-stage.html",
