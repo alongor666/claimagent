@@ -122,3 +122,31 @@ it("助手失败时不放行，顾问及风控复核岗按同案凭证恢复并�
   expect(history).toContain("未作欺诈认定");
   expect(history).toContain("当案顾问接手");
 });
+
+it.each([
+  ["risk-missing", ["补件回执", "跨案，已排除"], ["SIM-02 报案原件", "末位 8"]],
+  ["risk-original-missing", ["SIM-02 报案原件", "待调取"], ["SIM-02 补件回执", "末位 8"]],
+])("风控复核凭证不足时保留同案依据并禁止确认差异（%s）", (fault, excludedEvidence, retainedEvidence) => {
+  const session = createManagement();
+  for (const id of ["inspect", "audio-deny", "correct", fault]) session.act(id);
+
+  const blocked = session.view();
+  expect(blocked.facts).toEqual(expect.arrayContaining([
+    excludedEvidence,
+    retainedEvidence,
+    ["核查状态", "待核实，无法确认差异原因"],
+  ]));
+  expect(blocked.actions.map(action => action.id)).toEqual(["recover"]);
+  session.act("risk-review");
+  expect(session.view()).toEqual(blocked);
+
+  session.act("recover");
+  expect(session.view().facts).toEqual(expect.arrayContaining([
+    ["SIM-02 报案原件", "末位 8"],
+    ["SIM-02 补件回执", "末位 8"],
+    ["核查状态", "待风控岗复核"],
+  ]));
+  expect(session.view().history.at(-1)).toContain("仍须人工核查");
+  session.act("risk-review");
+  expect(session.view().history.at(-1)).toContain("未作欺诈认定");
+});
