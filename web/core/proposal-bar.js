@@ -15,6 +15,7 @@ const CATEGORY_LABEL = {
   knowledge: "知识答疑",
   takeover_assist: "接管后辅助",
   repair_guidance: "维修办理指引",
+  subrogation: "车损代位求偿指引（零拒绝）",
 };
 
 const STYLE_OPTIONS = [

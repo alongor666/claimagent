@@ -86,6 +86,39 @@ function singleCaseReceipts(data) {
   const details = data.evidence.singleCase;
   if (!details) return null;
   const rows = [];
+  const ic = details.injuryCase;
+  if (ic?.dispatch?.dispatchId) {
+    rows.push(row("双岗合成派单（现场+人伤）", ic.dispatch.dispatchedAt,
+      [ic.dispatch.onsiteSurveyor, ic.dispatch.injurySpecialist].filter(Boolean).join(" + "), ic.dispatch.dispatchId));
+  }
+  if (ic?.liability?.docId) {
+    rows.push(row("合成《事故认定书》", ic.liability.verifiedAt ?? ic.liability.submittedAt,
+      ic.liability.determination ?? "已提交待核验", ic.liability.docId));
+  }
+  if (ic?.subrogation?.subrogationId) {
+    rows.push(row("车损 70% 代位求偿回执", ic.subrogation.confirmedAt,
+      `本车车损对方主责先行 ¥${ic.subrogation.advanceAmount}`, ic.subrogation.subrogationId));
+  }
+  if (ic?.custody?.custodyId) {
+    rows.push(row("人伤无忧托管合成授权", ic.custody.confirmedAt, "全程合成不承诺真实垫付", ic.custody.custodyId));
+  }
+  if (ic?.hospitalVisit?.visitId) {
+    rows.push(row("模拟医院探视回执", ic.hospitalVisit.recordedAt,
+      [ic.hospitalVisit.hospitalName, ic.hospitalVisit.injuryStatus].filter(Boolean).join(" · "), ic.hospitalVisit.visitId));
+  }
+  if (ic?.medicalBills?.bundleId) {
+    rows.push(row("合成医疗票据组", ic.medicalBills.verifiedAt ?? ic.medicalBills.submittedAt,
+      ic.medicalBills.verifiedAt ? "已核验" : "待核验", ic.medicalBills.bundleId));
+  }
+  if (ic?.expenseBroadcast?.broadcastId) {
+    rows.push(row("阶段费用透明播报（含车损 R4）", ic.expenseBroadcast.broadcastAt,
+      `人伤核验 ¥${ic.expenseBroadcast.injuryMedicalApproved + ic.expenseBroadcast.injuryOtherApproved} · 车损 R4 ¥${ic.expenseBroadcast.propertyApproved}`,
+      ic.expenseBroadcast.broadcastId));
+  }
+  if (ic?.mediation?.agreementId) {
+    rows.push(row("合成三方诉前调解协议", ic.mediation.signedAt,
+      `人伤直赔 ¥${ic.mediation.injuryPayable} · 车损 ¥${ic.mediation.propertyPayable}`, ic.mediation.agreementId));
+  }
   if (details.referral) rows.push(row("合作网点推荐", undefined, "理赔管家已发送", details.referral.messageId));
   if (details.repairEvidenceId) rows.push(row("合成维修凭证", undefined, "", details.repairEvidenceId));
   if (details.payment) rows.push(row("模拟付款流水", undefined, "", details.payment.payoutId));
@@ -94,7 +127,39 @@ function singleCaseReceipts(data) {
     rows.push(row("匹配的合成到账回执", settledAt,
       source === "synthetic_settlement" ? "合成结算模拟器" : "历史合成回执", receiptId));
   }
+  if (details.injuryExposure?.directPayoutReceipt) {
+    const direct = details.injuryExposure.directPayoutReceipt;
+    rows.push(row("第三者人伤合成直赔回执", direct.settledAt,
+      `直赔 ${direct.recipientId} · ¥${direct.amount.toLocaleString("zh-CN")}（不打入被保险人账户）`, direct.receiptId));
+  }
   return rows.length ? card("同案关键回执", rows, "") : null;
+}
+
+function dualExposureCard(data) {
+  const details = data.evidence?.singleCase;
+  if (!details?.injuryCase && !details?.injuryExposure && !details?.propertyExposure) return null;
+  const rows = [
+    row("分流与演练声明", undefined, "分流沿用单一总估损口径，见 ADR 0005 · 全程合成演练"),
+  ];
+  const ie = details.injuryExposure;
+  const pe = details.propertyExposure;
+  if (ie) {
+    rows.push(row(
+      `人伤线（第三者 · 禁止代位）¥${ie.totalPayable.toLocaleString("zh-CN")}`,
+      ie.directPayoutReceipt?.settledAt,
+      `交强险医疗 ¥${ie.compulsoryMedicalPaid} + 三者险超额 30% ¥${ie.commercialThirdPartyMedicalPaid} + 交强险伤残 ¥${ie.compulsoryDisabilityPaid} → 直赔 ${ie.recipientId}`,
+      ie.directPayoutReceipt?.receiptId ?? ie.mediationAgreementId,
+    ));
+  }
+  if (pe) {
+    rows.push(row(
+      `车损线（本车 · 适用代位）¥${pe.totalPayable.toLocaleString("zh-CN")}`,
+      pe.r4ApprovedAt,
+      `本方 30% 车损 ¥${pe.ownShareAmount} + 对方 70% 代位先行 ¥${pe.subrogationAdvanceAmount} → 赔付 ${pe.recipientId}`,
+      pe.subrogationRef,
+    ));
+  }
+  return card("双 Exposure 分账明细（合成演练）", rows, "");
 }
 
 function highestFuseLevel(workOrders = []) {
@@ -330,6 +395,8 @@ export function evidenceSummary(data) {
   if (materialProgress) box.append(materialProgress);
   const pendingProposals = pendingProposalsCard(data);
   if (pendingProposals) box.append(pendingProposals);
+  const dualExposure = dualExposureCard(data);
+  if (dualExposure) box.append(dualExposure);
   const receipts = singleCaseReceipts(data);
   if (receipts) box.append(receipts);
   box.append(promisesCard(evidence.promises, asOf, 1),
@@ -349,6 +416,8 @@ export function evidenceDetails(data, view) {
     const insights = insightsCard(data, false);
     if (insights) box.append(insights);
     if (evidence.intakeReceipt) box.append(intakeReceiptCard(evidence.intakeReceipt));
+    const dualExposure = dualExposureCard(data);
+    if (dualExposure) box.append(dualExposure);
     const receipts = singleCaseReceipts(data);
     if (receipts) box.append(receipts);
     box.append(promisesCard(evidence.promises, asOf, Infinity),

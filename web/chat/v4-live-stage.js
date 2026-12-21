@@ -44,7 +44,7 @@ function frame(instance, role, title, description) {
   return { box, simBanner, stream, footer, dialog, overlay };
 }
 
-function materialContent(pane) {
+function materialContent(pane, singleCase) {
   const body = el("div", "claim-caseboard");
   const list = el("dl", "claim-material-status");
   for (const [key, label] of Object.entries(progressLabels)) {
@@ -53,11 +53,31 @@ function materialContent(pane) {
     list.append(el("dt", "", label), el("dd", "", (progressStates[item?.status] ?? "待提交") + (at ? " · " + at : "")));
   }
   body.append(el("h3", "", pane.progress.intakeConfirmed ? "收单已确认" : "材料与收单"), list);
+  const ic = singleCase?.injuryCase;
+  if (ic) {
+    const injuryList = el("dl", "claim-material-status");
+    const add = (label, value) => injuryList.append(el("dt", "", label), el("dd", "", value));
+    add("口径声明", "分流沿用单一总估损口径，见 ADR 0005 · 合成演练");
+    add("双岗派单", ic.dispatch?.dispatchId ? `${ic.dispatch.dispatchId} · 已派单` : "待派单");
+    add("事故认定书", ic.liability?.verifiedAt ? `${ic.liability.docId} · ${ic.liability.determination}` : ic.liability?.docId ? `${ic.liability.docId} · 待核验` : "待提交");
+    add("车损代位", ic.subrogation?.subrogationId ? `${ic.subrogation.subrogationId} · 先行 ¥${ic.subrogation.advanceAmount}` : "待确认");
+    add("无忧托管", ic.custody?.custodyId ? `${ic.custody.custodyId} · 已授权` : ic.custody?.cardId ? "已发卡待确认" : "待发起");
+    add("模拟探视", ic.hospitalVisit?.visitId ? `${ic.hospitalVisit.visitId} · ${ic.hospitalVisit.hospitalName}` : "待登记");
+    add("医疗票据", ic.medicalBills?.verifiedAt ? `${ic.medicalBills.bundleId} · 已核验` : ic.medicalBills?.bundleId ? `${ic.medicalBills.bundleId} · 待核验` : "待提交");
+    add("三方调解", ic.mediation?.agreementId ? `${ic.mediation.agreementId} · 已签署` : ic.mediation?.proposalId ? `${ic.mediation.proposalId} · 待签署` : "待发起");
+    if (singleCase.injuryExposure) {
+      add("人伤线直赔", `¥${singleCase.injuryExposure.totalPayable.toLocaleString("zh-CN")} → ${singleCase.injuryExposure.recipientId}${singleCase.injuryExposure.directPayoutReceipt ? `（${singleCase.injuryExposure.directPayoutReceipt.receiptId}）` : ""}`);
+    }
+    if (singleCase.propertyExposure) {
+      add("车损线赔付", `¥${singleCase.propertyExposure.totalPayable.toLocaleString("zh-CN")}（含代位 ¥${singleCase.propertyExposure.subrogationAdvanceAmount.toLocaleString("zh-CN")}）→ ${singleCase.propertyExposure.recipientId}`);
+    }
+    body.append(el("h3", "", "双方涉人伤关键进度（合成演练）"), injuryList);
+  }
   return body;
 }
 
-function staffContent(pane) {
-  const body = materialContent(pane);
+function staffContent(pane, singleCase) {
+  const body = materialContent(pane, singleCase);
   const hints = (pane.internalHints ?? []).filter(hint => hint.ref || hint.topic);
   if (hints.length) {
     body.append(el("h3", "", "岗位知识参考"));
@@ -366,12 +386,12 @@ export function mountLiveMirror(container, options = {}) {
   customer.footer.append(action("资料与进度", opener => {
     if (!current) return;
     mediaOverlays.delete(customer);
-    customer.overlay.open({ title: "资料与进度", content: materialContent(current.mirror.customerPane), opener, view: "materials" });
+    customer.overlay.open({ title: "资料与进度", content: materialContent(current.mirror.customerPane, current.evidence?.singleCase), opener, view: "materials" });
   }));
   staff.footer.append(action("案件与工具", opener => {
     if (!current) return;
     mediaOverlays.delete(staff);
-    staff.overlay.open({ title: "案件与工具", content: staffContent(current.mirror.staffPane), opener, view: "staffTools" });
+    staff.overlay.open({ title: "案件与工具", content: staffContent(current.mirror.staffPane, current.evidence?.singleCase), opener, view: "staffTools" });
   }));
   evidenceButtons(management.footer, (view, opener) => {
     if (current) management.overlay.open({ title: evidenceViews[view], content: evidenceDetails(current, view), opener, view });
@@ -455,7 +475,8 @@ export function mountLiveMirror(container, options = {}) {
       current = { ...payload, caseId: data.caseId, title: data.title, stageLabel: data.stageLabel };
       mediaCurrent = media;
       const sessionTitle = catalog.find(item => item.id === payload.session)?.title ?? "合成演练";
-      heading.textContent = [sessionTitle, payload.pack + " 组", data.caseId, data.stageLabel].filter(Boolean).join(" · ");
+      const caliberTag = payload.evidence?.singleCase?.injuryCase ? "合成演练 · 分流沿用单一总估损口径（ADR 0005）" : "";
+      heading.textContent = [sessionTitle, payload.pack + " 组", data.caseId, data.stageLabel, caliberTag].filter(Boolean).join(" · ");
       const wasActive = liveActive;
       rolePicker.hidden = grid.hidden = false;
       stop.hidden = false;
@@ -496,10 +517,10 @@ export function mountLiveMirror(container, options = {}) {
         }
       }
       if (customer.dialog.dataset.view === "materials") {
-        customer.overlay.replaceContent(materialContent(data.customerPane));
+        customer.overlay.replaceContent(materialContent(data.customerPane, current.evidence?.singleCase));
       }
       if (staff.dialog.dataset.view === "staffTools") {
-        staff.overlay.replaceContent(staffContent(data.staffPane));
+        staff.overlay.replaceContent(staffContent(data.staffPane, current.evidence?.singleCase));
       }
       const view = management.dialog.dataset.view;
       if (view) management.overlay.replaceContent(evidenceDetails(current, view));

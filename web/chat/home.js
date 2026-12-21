@@ -41,8 +41,8 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   }
 
   function resolveClaimagentBase() {
-    // 生产主挂载在 /demos/chat/ 或 /demos/chat-v4-single/ 时，兄弟目录位于 ../claimagent/ 下，而非 ../。
-    const isStandaloneChat = /^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(location.pathname);
+    // 生产主挂载在 /demos/chat/、/demos/chat-v4-single/ 或 /demos/chat-v4-injury/ 时，兄弟目录位于 ../claimagent/ 下，而非 ../。
+    const isStandaloneChat = /^\/demos\/chat(?:-v4-(?:single|injury))?(?:\/|$)/.test(location.pathname);
     if (!isStandaloneChat) return;
     for (const anchor of document.querySelectorAll("a[data-claimagent-path]")) {
       anchor.setAttribute("href", "../claimagent/" + (anchor.dataset.claimagentPath || ""));
@@ -69,17 +69,17 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   }
 
   function resolveSingleHealthUrl(pathname = location.pathname) {
-    if (/^\/demos\/claimagent(?:-v4-single)?\/chat(?:\/|$)/.test(pathname)) {
+    if (/^\/demos\/claimagent(?:-v4-(?:single|injury))?\/chat(?:\/|$)/.test(pathname)) {
       return "../../claimagent-v4-single/api/health";
     }
-    if (/^\/demos\/chat(?:-v4-single)?(?:\/|$)/.test(pathname)) {
+    if (/^\/demos\/chat(?:-v4-(?:single|injury))?(?:\/|$)/.test(pathname)) {
       return "../claimagent-v4-single/api/health";
     }
     return "../claimagent-v4-single/api/health";
   }
 
   function resolveSingleChatBase(pathname = location.pathname) {
-    if (/^\/demos\/claimagent\/chat(?:\/|$)/.test(pathname)) {
+    if (/^\/demos\/claimagent(?:-v4-injury)?\/chat(?:\/|$)/.test(pathname)) {
       return "../../chat-v4-single/";
     }
     if (/^\/demos\/(?:chat-v4-single|claimagent-v4-single\/chat)(?:\/|$)/.test(pathname)) {
