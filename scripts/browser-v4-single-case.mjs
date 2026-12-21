@@ -505,6 +505,8 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     assert.equal(evidence("good")?.role, "customer");
     assert.equal(final.evidence.singleCase.referral.messageId, sending.sentMessageId);
     assert.equal(final.evidence.singleCase.referral.source, "staff");
+    assert.equal(final.evidence.singleCase.repairEvidenceId, submittedRepair.singleCase.repairEvidenceId);
+    assert.equal(final.evidence.singleCase.payment.payoutId, receipt.singleCase.payment.payoutId);
     assert.equal(final.evidence.singleCase.receipt.receiptId, receipt.singleCase.receipt.receiptId);
     assert.equal(evidence("receipt")?.source, "合成结算模拟器");
     assert.equal(evidence("photoCheck")?.source, "视觉模型");
@@ -537,8 +539,16 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     const limitMs = embedded ? 300_000 : null;
     if (limitMs) assert.ok(elapsedMs <= limitMs, "同案实操超时 " + elapsedMs + "ms");
 
+    const { repairEvidenceId, payment, receipt: settlement } = final.evidence.singleCase;
     const result = { caseId: report.caseId, elapsedMs, steps, reportId: report.reportId, visibility: "independent synthetic platform sessions",
+      evidenceVersion: 2,
       entry, mount, limitMs,
+      trace: {
+        caseId: final.mirror.caseId, report: evidence("reported"), close: evidence("closed"), repairEvidenceId,
+        payment: { caseId: payment.caseId, payoutId: payment.payoutId, billVersion: payment.billVersion, amount: payment.amount },
+        receipt: { caseId: settlement.caseId, receiptId: settlement.receiptId, payoutId: settlement.payoutId,
+          billVersion: settlement.billVersion, amount: settlement.amount, source: settlement.source, settledAt: settlement.settledAt },
+      },
       evidence: {
         knowledge: final.mirror.customerPane.messages.find(message => message.body?.includes(sampleAnswer))?.id,
         photos: { panorama: first.intakeMaterials.panorama.mediaId, glare: first.intakeMaterials.closeup.mediaId,
@@ -548,7 +558,7 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
         intake: evidence("intakeConfirmed"), notifications: [evidence("approved"), evidence("bill"), evidence("payout"), evidence("receipt")],
         feedback: evidence("good"),
       } };
-    verifySingleCaseEvidence(result);
+    verifySingleCaseEvidence(result, { requireTraceable: true });
     console.log(`${embedded ? "路演内嵌计时" : "独立镜像不限时"} ${mount} · ${report.caseId} · ${steps.length} 步 · ${elapsedMs} ms · 管理席回访可见`);
     if (keepOpen) {
       await observer.bringToFront();

@@ -29,15 +29,34 @@ function syntheticRun() {
   };
 }
 
+function traceableRun() {
+  const run = syntheticRun();
+  const payment = { caseId: run.caseId, payoutId: "PAY-SYN-01", billVersion: "BILL-SYN-01", amount: 123 };
+  run.evidenceVersion = 2;
+  run.trace = {
+    caseId: run.caseId,
+    report: { key: "reported", role: "customer", at: 100, eventId: run.reportId },
+    close: { key: "closed", role: "adjuster", at: 600 },
+    repairEvidenceId: "REPAIR-SYN-01",
+    payment,
+    receipt: { ...payment, receiptId: "RCPT-SYN-01", source: "synthetic_settlement", settledAt: 450 },
+  };
+  const { vision, intake, notifications, takeover, feedback } = run.evidence;
+  [vision, intake, ...takeover].forEach(event => { event.at = 200; });
+  notifications.forEach((event, index) => { event.at = 300 + index * 75; });
+  feedback.at = 700;
+  return run;
+}
+
 describe("V4 单案彩排回执完整性", () => {
   it("接受 26 步稳定标识和按原说明归档的旧记录", () => {
     const current = syntheticRun();
     expect(current.steps).toHaveLength(26);
     expect(current.steps[8]).toMatchObject({ id: "photo-retake", label: "只补一张近照，原全景保留" });
-    expect(verifySingleCaseEvidence(current)).toBe("按步骤标识复验");
+    expect(verifySingleCaseEvidence(current)).toBe("按步骤标识复验，旧产物缺少完整同案回执");
     const legacy = { ...current, steps: current.steps.map(({ id: _id, ...step }) => step) };
     legacy.steps[0].elapsedMs = null;
-    expect(verifySingleCaseEvidence(legacy)).toBe("按原步骤说明复验");
+    expect(verifySingleCaseEvidence(legacy)).toBe("按原步骤说明复验，旧产物缺少完整同案回执");
   });
 
   it("拒绝同样为 26 条却重复步骤掩盖漏步的新旧回执", () => {
@@ -80,13 +99,13 @@ describe("V4 单案彩排回执完整性", () => {
   it("按固定挂载区分内嵌 300 秒与独立不限时，拒绝产物自行放宽限时", () => {
     const standalone = syntheticRun();
     standalone.elapsedMs = standalone.steps.at(-1).elapsedMs = 300_001;
-    expect(verifySingleCaseEvidence(standalone)).toBe("按步骤标识复验");
+    expect(verifySingleCaseEvidence(standalone)).toContain("按步骤标识复验");
     const embedded = { ...standalone, entry: "v4-show.html", mount: "/demos/claimagent/chat/", limitMs: 400_000 };
     expect(() => verifySingleCaseEvidence(embedded)).toThrow("内嵌路线超过 300 秒");
     embedded.elapsedMs = embedded.steps.at(-1).elapsedMs = 300_000;
     expect(() => verifySingleCaseEvidence(embedded)).toThrow("产物记载的限时与入口不匹配");
     embedded.limitMs = 300_000;
-    expect(verifySingleCaseEvidence(embedded)).toBe("按步骤标识复验");
+    expect(verifySingleCaseEvidence(embedded)).toContain("按步骤标识复验");
     embedded.mount = "/demos/chat/";
     expect(() => verifySingleCaseEvidence(embedded)).toThrow("入口和挂载不匹配");
     const isolatedStandalone = {
@@ -96,7 +115,7 @@ describe("V4 单案彩排回执完整性", () => {
       limitMs: null,
     };
     isolatedStandalone.elapsedMs = isolatedStandalone.steps.at(-1).elapsedMs = 300_001;
-    expect(verifySingleCaseEvidence(isolatedStandalone)).toBe("按步骤标识复验");
+    expect(verifySingleCaseEvidence(isolatedStandalone)).toContain("按步骤标识复验");
     const isolatedEmbedded = {
       ...syntheticRun(),
       entry: "v4-show.html",
@@ -104,7 +123,7 @@ describe("V4 单案彩排回执完整性", () => {
       limitMs: 300_000,
     };
     isolatedEmbedded.elapsedMs = isolatedEmbedded.steps.at(-1).elapsedMs = 300_000;
-    expect(verifySingleCaseEvidence(isolatedEmbedded)).toBe("按步骤标识复验");
+    expect(verifySingleCaseEvidence(isolatedEmbedded)).toContain("按步骤标识复验");
     isolatedEmbedded.elapsedMs = isolatedEmbedded.steps.at(-1).elapsedMs = 300_001;
     expect(() => verifySingleCaseEvidence(isolatedEmbedded)).toThrow("内嵌路线超过 300 秒");
     isolatedStandalone.mount = "/demos/other/";
@@ -130,5 +149,35 @@ describe("V4 单案彩排回执完整性", () => {
     const missingHandoff = syntheticRun();
     missingHandoff.evidence.takeover.pop();
     expect(() => verifySingleCaseEvidence(missingHandoff)).toThrow("缺少人工交接回执");
+  });
+
+  it("从新产物复算同案、事件来源和合成结算，系统自动事件可凭案号、节点和时间回查", () => {
+    expect(verifySingleCaseEvidence(traceableRun(), { requireTraceable: true }))
+      .toBe("按步骤标识复验，同案回执可追溯");
+  });
+
+  it("严格复验拒绝降级到缺失完整回执的旧格式", () => {
+    expect(() => verifySingleCaseEvidence(syntheticRun(), { requireTraceable: true }))
+      .toThrow("缺少可追溯回执版本");
+    const current = traceableRun();
+    delete current.evidenceVersion;
+    expect(() => verifySingleCaseEvidence(current)).toThrow("缺少可追溯回执版本");
+  });
+
+  it.each([
+    [run => { run.trace.caseId = "SYN-OTHER"; }, "管理席回执与报案不是同案"],
+    [run => { run.trace.report.eventId = "SYN-OTHER-REPORT"; }, "管理席报案事件与客户报案回执不匹配"],
+    [run => { delete run.evidence.takeover[1].at; }, "事件缺少有效时间或编号"],
+    [run => { run.evidence.takeover[1].eventId = " "; }, "事件缺少有效时间或编号"],
+    [run => { delete run.trace.repairEvidenceId; }, "缺少维修凭证"],
+    [run => { run.trace.receipt.caseId = "SYN-OTHER"; }, "模拟付款或合成到账回执串案"],
+    [run => { run.trace.receipt.payoutId = "PAY-SYN-02"; }, "合成到账回执与模拟付款流水"],
+    [run => { run.trace.receipt.amount += 1; }, "合成到账回执与模拟付款流水"],
+    [run => { delete run.trace.receipt.source; }, "合成到账回执缺少独立结算来源"],
+    [run => { run.trace.receipt.settledAt = 50; }, "合成到账回执缺少独立结算来源"],
+  ])("拒绝无法追溯的合成回执 %#", (mutate, message) => {
+    const run = traceableRun();
+    mutate(run);
+    expect(() => verifySingleCaseEvidence(run)).toThrow(message);
   });
 });
