@@ -31,20 +31,31 @@ function syntheticRun() {
 
 function traceableRun() {
   const run = syntheticRun();
-  const payment = { caseId: run.caseId, payoutId: "PAY-SYN-01", billVersion: "BILL-SYN-01", amount: 123 };
-  run.evidenceVersion = 2;
+  const bill = { caseId: run.caseId, billVersion: "BILL-SYN-01", recipientId: "SYN-INSURED", amount: 123 };
+  const payment = { ...bill, payoutId: "PAY-SYN-01" };
+  const receipt = { ...payment, receiptId: "RCPT-SYN-01", source: "synthetic_settlement", settledAt: 4500 };
+  run.evidenceVersion = 3;
   run.trace = {
     caseId: run.caseId,
     report: { key: "reported", role: "customer", at: 100, eventId: run.reportId },
-    close: { key: "closed", role: "adjuster", at: 600 },
+    close: { key: "closed", role: "adjuster", at: 4800, eventId: "SYN-CLOSE" },
     repairEvidenceId: "REPAIR-SYN-01",
-    payment,
-    receipt: { ...payment, receiptId: "RCPT-SYN-01", source: "synthetic_settlement", settledAt: 450 },
+    bill, payment, receipt,
+    handling: {
+      repairCaseId: run.caseId, repairEvidenceId: "REPAIR-SYN-01", settlementCaseId: run.caseId,
+      selectedReceiptId: receipt.receiptId, receiptRequestId: "SYN-VERIFY",
+      bill: { ...bill }, payment: { ...payment }, receipt: { ...receipt },
+    },
   };
   const { vision, intake, notifications, takeover, feedback } = run.evidence;
-  [vision, intake, ...takeover].forEach(event => { event.at = 200; });
-  notifications.forEach((event, index) => { event.at = 300 + index * 75; });
-  feedback.at = 700;
+  Object.assign(vision, { at: 200, role: "agent" });
+  Object.assign(intake, { at: 250, role: "system" });
+  takeover.forEach((event, index) => Object.assign(event, { at: 375 + index * 10, eventId: "SYN-" + event.key }));
+  notifications.forEach((event, index) => Object.assign(event, {
+    at: [300, 350, 500, 4600][index], role: "adjuster",
+    eventId: ["SYN-APPROVE", bill.billVersion, "SYN-PAYOUT", "SYN-VERIFY"][index],
+  }));
+  Object.assign(feedback, { at: 5000, eventId: "SYN-FEEDBACK" });
   return run;
 }
 
@@ -162,6 +173,11 @@ describe("V4 单案彩排回执完整性", () => {
     const current = traceableRun();
     delete current.evidenceVersion;
     expect(() => verifySingleCaseEvidence(current)).toThrow("缺少可追溯回执版本");
+    const olderTrace = traceableRun();
+    olderTrace.evidenceVersion = 2;
+    delete olderTrace.trace.handling;
+    expect(verifySingleCaseEvidence(olderTrace)).toContain("旧产物缺少完整同案回执");
+    expect(() => verifySingleCaseEvidence(olderTrace, { requireTraceable: true })).toThrow("缺少可追溯回执版本");
   });
 
   it.each([
@@ -175,6 +191,15 @@ describe("V4 单案彩排回执完整性", () => {
     [run => { run.trace.receipt.amount += 1; }, "合成到账回执与模拟付款流水"],
     [run => { delete run.trace.receipt.source; }, "合成到账回执缺少独立结算来源"],
     [run => { run.trace.receipt.settledAt = 50; }, "合成到账回执缺少独立结算来源"],
+    [run => { run.trace.repairEvidenceId = "REPAIR-SUBSTITUTED"; }, "管理席维修凭证与客户提交回执不匹配"],
+    [run => { run.trace.receipt.receiptId = "RCPT-SUBSTITUTED"; }, "管理席到账回执与顾问所选编号不匹配"],
+    [run => { run.evidence.notifications[1].eventId = "BILL-SUBSTITUTED"; }, "管理席账单事件编号"],
+    [run => { run.trace.handling.bill.amount += 1; }, "管理席账单与办理端账单不匹配"],
+    [run => { run.evidence.notifications[1].at = 501; }, "单案事件时序与办理流程不符"],
+    [run => { run.evidence.notifications[1].at = 4801; }, "单案事件时序与办理流程不符"],
+    [run => { run.trace.close.simulatedBy = "顾问代演"; }, "办理席事件不得以代演签收"],
+    [run => { delete run.evidence.notifications[0].eventId; }, "事件缺少有效时间或编号"],
+    [run => { run.trace.receipt.settledAt = 4499; }, "合成到账回执缺少独立结算来源"],
   ])("拒绝无法追溯的合成回执 %#", (mutate, message) => {
     const run = traceableRun();
     mutate(run);

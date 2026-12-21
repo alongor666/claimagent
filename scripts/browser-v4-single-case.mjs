@@ -539,15 +539,19 @@ async function run(browser, { embedded = false, keepOpen = false } = {}) {
     const limitMs = embedded ? 300_000 : null;
     if (limitMs) assert.ok(elapsedMs <= limitMs, "同案实操超时 " + elapsedMs + "ms");
 
-    const { repairEvidenceId, payment, receipt: settlement } = final.evidence.singleCase;
+    const { repairEvidenceId, bill, payment, receipt: settlement } = final.evidence.singleCase;
     const result = { caseId: report.caseId, elapsedMs, steps, reportId: report.reportId, visibility: "independent synthetic platform sessions",
-      evidenceVersion: 2,
+      evidenceVersion: 3,
       entry, mount, limitMs,
       trace: {
         caseId: final.mirror.caseId, report: evidence("reported"), close: evidence("closed"), repairEvidenceId,
-        payment: { caseId: payment.caseId, payoutId: payment.payoutId, billVersion: payment.billVersion, amount: payment.amount },
-        receipt: { caseId: settlement.caseId, receiptId: settlement.receiptId, payoutId: settlement.payoutId,
-          billVersion: settlement.billVersion, amount: settlement.amount, source: settlement.source, settledAt: settlement.settledAt },
+        bill, payment, receipt: settlement,
+        handling: {
+          repairCaseId: submittedRepair.caseId, repairEvidenceId: submittedRepair.singleCase.repairEvidenceId,
+          settlementCaseId: receipt.caseId, selectedReceiptId: submittedReceipt.receiptId,
+          receiptRequestId: submittedReceipt.requestId,
+          bill: receipt.singleCase.bill, payment: receipt.singleCase.payment, receipt: receipt.singleCase.receipt,
+        },
       },
       evidence: {
         knowledge: final.mirror.customerPane.messages.find(message => message.body?.includes(sampleAnswer))?.id,
