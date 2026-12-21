@@ -3,7 +3,7 @@ import { createClaimOverlay } from "./claim-overlay.js";
 import { createMirror } from "./v5-mirror.js";
 import { mountDirectorConsole } from "./core/director-console.js";
 import {
-  evidenceButtons, evidenceDetails, evidenceSummary, evidenceViews, formatEvidenceTime,
+  applySimClockToRoot, evidenceButtons, evidenceDetails, evidenceSummary, evidenceViews, formatEvidenceTime,
 } from "./manager-evidence.js";
 
 const sourceLabels = { customer_stand_in: "客户代演", adjuster_stand_in: "顾问代演", backend_sim: "后台模拟", unknown: "来源待核实" };
@@ -26,17 +26,21 @@ function frame(instance, role, title, description) {
   const base = el("div", "claim-frame-base");
   const head = el("header", "claim-frame-head");
   head.append(el("h2", "", title), el("span", "", description));
+  const simBanner = el("p", "claim-sim-banner");
+  simBanner.dataset.simPaneBanner = role;
+  simBanner.setAttribute("role", "status");
+  simBanner.hidden = true;
   const stream = el("div", "claim-frame-scroll");
   stream.tabIndex = 0;
   stream.setAttribute("aria-label", title + "记录");
   const footer = el("nav", "claim-frame-actions");
   footer.setAttribute("aria-label", title + "查看选项");
-  base.append(head, stream, footer);
+  base.append(head, simBanner, stream, footer);
   const dialog = el("dialog", "claim-overlay");
   dialog.id = "claim-stage-" + instance + "-" + role;
   box.append(base, dialog);
   const overlay = createClaimOverlay(dialog, { background: [base] });
-  return { box, stream, footer, dialog, overlay };
+  return { box, simBanner, stream, footer, dialog, overlay };
 }
 
 function materialContent(pane) {
@@ -297,8 +301,40 @@ export function mountLiveMirror(container, options = {}) {
     applyChromeState(true, false);
     toggle.focus({ preventScroll: true });
   };
+  const applySimClock = detail => {
+    const state = applySimClockToRoot(management.stream, detail);
+    applySimClockToRoot(management.dialog, detail);
+    if (!state.simulated) {
+      delete root.dataset.simHours;
+      delete root.dataset.simFuse;
+      for (const pane of columns) {
+        pane.simBanner.hidden = true;
+        pane.simBanner.textContent = "";
+        pane.simBanner.className = "claim-sim-banner";
+      }
+      return;
+    }
+    const levelText = state.fuseLevel === "none" ? "正常" : state.fuseLevel;
+    root.dataset.simHours = String(state.hours);
+    root.dataset.simFuse = state.fuseLevel;
+    const copyByRole = {
+      customer: `[模拟推进 +${state.hours}h · ${state.fuseLabel}] 当前为前端演示态，不改变真实时效。`,
+      desk: `[模拟推进 +${state.hours}h · 管家时效 ${levelText} · ${state.fuseLabel}] 模拟态提示，零写库。`,
+      manager: `[模拟推进 +${state.hours}h · 熔断预览 ${levelText}] 纯前端模拟态，不计入真实考核。`,
+    };
+    for (const pane of columns) {
+      const role = pane.box.dataset.pane;
+      pane.simBanner.className = `claim-sim-banner is-${state.fuseLevel}`;
+      pane.simBanner.textContent = copyByRole[role] ?? copyByRole.manager;
+      pane.simBanner.hidden = false;
+    }
+  };
+  const onSimClock = event => applySimClock(event?.detail);
   document.addEventListener("pointerdown", onDocPointerDown);
   document.addEventListener("keydown", onDocKeyDown);
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("claimagent:sim-clock", onSimClock);
+  }
 
   const director = document.querySelector("[data-director-trigger]")
     ? null
@@ -540,8 +576,12 @@ export function mountLiveMirror(container, options = {}) {
       suspend();
       mirror.destroy();
       director?.destroy();
+      applySimClock(null);
       document.removeEventListener("pointerdown", onDocPointerDown);
       document.removeEventListener("keydown", onDocKeyDown);
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("claimagent:sim-clock", onSimClock);
+      }
       document.removeEventListener("visibilitychange", onStageVisibility);
       window.removeEventListener("pagehide", suspend);
       window.removeEventListener("pageshow", onStagePageShow);

@@ -145,6 +145,80 @@ function pendingProposalsCard(data) {
   return card("待办协同提案摘要", rows, "暂无待办协同提案");
 }
 
+let activeSimClock = null;
+
+export function formatSimFuseState(detail) {
+  const hours = Math.max(0, Math.min(30, Number(detail?.hours) || 0));
+  const simulated = Boolean(detail?.simulated) && hours > 0;
+  if (!simulated) return { simulated: false, hours: 0, fuseLevel: "none", fuseLabel: "正常时效" };
+  const rawLevel = String(detail?.fuseLevel ?? "");
+  const fuseLevel = ["L1", "L2", "L3"].includes(rawLevel)
+    ? rawLevel
+    : hours > 24
+      ? "L3"
+      : hours >= 18
+        ? "L2"
+        : hours >= 3
+          ? "L1"
+          : "none";
+  const defaultLabel = { none: "正常时效", L1: "一级预警（3h）", L2: "二级升级（18h）", L3: "三级熔断（>24h）" }[fuseLevel];
+  const fuseLabel = typeof detail?.fuseLabel === "string" && detail.fuseLabel.trim() ? detail.fuseLabel.trim() : defaultLabel;
+  const text = fuseLevel === "none" ? `[模拟] +${hours}h 正常` : `[模拟] ${fuseLevel}`;
+  const modifier = fuseLevel === "L3"
+    ? " is-danger is-fuse-l3"
+    : fuseLevel === "L2"
+      ? " is-danger"
+      : fuseLevel === "L1"
+        ? " is-warn"
+        : " is-sim-normal";
+  return {
+    simulated: true,
+    hours,
+    fuseLevel,
+    fuseLabel,
+    text,
+    className: "claim-insight-pill" + modifier,
+    title: `模拟推进 +${hours}h · ${fuseLabel}（纯前端演示，不写库）`,
+  };
+}
+
+function applyFusePillState(pill, state) {
+  if (!pill) return;
+  if (!("realText" in pill.dataset)) {
+    pill.dataset.realText = pill.textContent ?? "";
+  }
+  if (!("realClass" in pill.dataset)) {
+    pill.dataset.realClass = pill.className ?? "claim-insight-pill";
+  }
+  if (state?.simulated) {
+    pill.textContent = state.text;
+    pill.className = state.className;
+    pill.dataset.simActive = "true";
+    pill.setAttribute("title", state.title);
+  } else {
+    pill.textContent = pill.dataset.realText;
+    pill.className = pill.dataset.realClass;
+    delete pill.dataset.simActive;
+    if (typeof pill.removeAttribute === "function") pill.removeAttribute("title");
+  }
+}
+
+export function applySimClockToRoot(root, detail) {
+  const state = formatSimFuseState(detail);
+  activeSimClock = state.simulated ? state : null;
+  if (!root || typeof root.querySelectorAll !== "function") return state;
+  for (const pill of root.querySelectorAll("[data-fuse-pill]")) {
+    applyFusePillState(pill, state);
+  }
+  return state;
+}
+
+if (typeof window !== "undefined" && typeof document !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("claimagent:sim-clock", event => {
+    applySimClockToRoot(document, event?.detail);
+  });
+}
+
 function insightsCard(data, compact = true) {
   const insights = data.insights;
   if (!insights) return null;
@@ -168,7 +242,13 @@ function insightsCard(data, compact = true) {
   clockPill.append(clockVal);
   const adoptPill = el("span", "claim-insight-pill", `提案采纳 ${rate}`);
   const guardPill = el("span", "claim-insight-pill" + (intercepts.length ? " is-warn" : ""), `门禁拦截 ${intercepts.length} 次`);
-  const fusePill = el("span", "claim-insight-pill" + (fuse.score >= 2 ? " is-danger" : fuse.score === 1 ? " is-warn" : ""), `熔断 ${fuse.level}`);
+  const realFuseClass = "claim-insight-pill" + (fuse.score >= 2 ? " is-danger" : fuse.score === 1 ? " is-warn" : "");
+  const realFuseText = `熔断 ${fuse.level}`;
+  const fusePill = el("span", realFuseClass, realFuseText);
+  fusePill.dataset.fusePill = "";
+  fusePill.dataset.realText = realFuseText;
+  fusePill.dataset.realClass = realFuseClass;
+  if (activeSimClock?.simulated) applyFusePillState(fusePill, activeSimClock);
   pills.append(clockPill, adoptPill, guardPill, fusePill);
   section.append(pills);
 
