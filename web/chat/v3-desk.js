@@ -299,12 +299,14 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         } else if (rows.length === 1) await choose(rows[0]);
       }
     } catch (error) {
-      if (error.status === 401 || error.status === 403 || error instanceof SyntaxError) {
+      const authRejected = error.status === 401 || error.status === 403 || error instanceof SyntaxError;
+      const transientBusy = Boolean(active) && [429, 502, 503, 504].includes(error.status);
+      if (authRejected) {
         waitingReportRole = reportRequestId = undefined;
         authStopped = true;
         clearTimeout(pollTimer);
       }
-      if (error.status || error instanceof SyntaxError) clear();
+      if (!transientBusy && (error.status || error instanceof SyntaxError)) clear();
       status.dataset.offline = "1";
       delete status.dataset.emptyState;
       status.replaceChildren();
@@ -312,7 +314,8 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         statusActions.replaceChildren();
         statusActions.hidden = true;
       }
-      const message = error.status === 503 && waitingReportRole ? "暂时无法核对报案，请刷新。" :
+      const message = transientBusy ? "平台会话核验繁忙，保持当前会话并自动重试…" :
+        error.status === 503 && waitingReportRole ? "暂时无法核对报案，请刷新。" :
         error.status === 503 || error.status === 404 ? "本环境尚未启用体验席位。可返回演练中心参加双人实时对练。" :
         error.status === 403 ? "当前账号未分配本批次演练席位，请使用演练专席账号或前往管理看板。" :
         error.status === 401 || error instanceof SyntaxError ? "请重新登录平台。" : "分配刷新失败，请重试。";
@@ -369,7 +372,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
   function scheduleRefresh() {
     clearTimeout(pollTimer);
     if (authStopped) return;
-    const delay = singleCase?.awaitingReport ? 1500 : 4500;
+    const delay = singleCase?.awaitingReport ? 1500 : (singleCase && active ? 15000 : 4500);
     pollTimer = setTimeout(async () => {
       if (authStopped) return;
       if (!document.hidden) await refresh();
