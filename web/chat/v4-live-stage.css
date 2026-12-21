@@ -25,6 +25,27 @@ body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active=
   padding: 0 var(--claim-stage-gap);
 }
 
+/* 模拟时钟推进 >0h 时给页面与悬浮控制条让出水印高度，0h 时零影响 */
+body.claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
+body.has-ultimate-rail.claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
+body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone {
+  padding-top: 62px;
+}
+
+body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+  inset-block-start: 64px;
+}
+
+@media (max-width: 960px), (max-height: 540px) {
+  body.has-ultimate-rail.claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
+  body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone {
+    padding-top: 32px;
+  }
+  body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+    inset-block-start: 36px;
+  }
+}
+
 .claim-live-mirror,
 .claim-frame {
   color: #263947;
@@ -563,6 +584,15 @@ body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active=
   .claim-frame-actions, .claim-frame-head, .claim-case-head, .claim-evidence-card, .claim-live-chrome, .claim-live-toggle {
     background: #f8fbfc;
   }
+  :is(html.theme-dark, body.theme-dark) :is(.claim-frame-actions, .claim-frame-head, .claim-case-head, .claim-evidence-card) {
+    background: #1D212A;
+  }
+  :is(html.theme-dark, body.theme-dark) .claim-live-chrome {
+    background: #171A21;
+  }
+  :is(html.theme-dark, body.theme-dark) .claim-live-toggle {
+    background: #1C1F27;
+  }
 }
 
 /* AI 决策透视胶囊、因果微脉冲与投影暗场皮肤（ADR 0036） */
@@ -591,6 +621,39 @@ body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active=
   background: var(--ca-danger-soft, #FFEBEB);
   color: var(--ca-danger, #D70015);
 }
+.claim-insight-pill.is-fuse-l3 {
+  background: #1D1D1F;
+  color: #FFFFFF;
+}
+.claim-insight-pill.is-sim-normal {
+  background: var(--ca-accent-customer-soft, #E9F6F0);
+  color: var(--ca-accent-customer, #0A8754);
+}
+.claim-sim-banner {
+  margin: 0;
+  padding: .28rem .65rem;
+  border-bottom: 1px solid var(--frame-line);
+  font-size: var(--ca-meta, .75rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+.claim-sim-banner.is-none {
+  background: var(--ca-accent-customer-soft, #E9F6F0);
+  color: var(--ca-accent-customer, #0A8754);
+}
+.claim-sim-banner.is-L1 {
+  background: var(--ca-warn-soft, #FFF4E5);
+  color: #8A3D00;
+}
+.claim-sim-banner.is-L2 {
+  background: var(--ca-danger-soft, #FFEBEB);
+  color: var(--ca-danger, #D70015);
+}
+.claim-sim-banner.is-L3 {
+  background: #1D1D1F;
+  color: #FFFFFF;
+}
 
 @keyframes claim-causal-pulse {
   0% { box-shadow: 0 0 0 0 rgba(0, 113, 227, 0.36); }
@@ -602,33 +665,77 @@ body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active=
   border-radius: 10px;
 }
 
-.theme-dark .claim-stage-page,
-.theme-dark.claim-stage-page,
-.theme-dark .claim-live-mirror {
+:is(html.theme-dark, body.theme-dark) .claim-stage-page,
+:is(html.theme-dark, body.theme-dark).claim-stage-page,
+:is(html.theme-dark, body.theme-dark) .v4-live-mode,
+:is(html.theme-dark, body.theme-dark).v4-live-mode,
+:is(html.theme-dark, body.theme-dark) .claim-live-mirror {
   background: var(--ca-bg-canvas, #0E1014);
   color: var(--ca-ink-primary, #F5F5F7);
   color-scheme: dark;
 }
-.theme-dark .claim-live-chrome,
-.theme-dark .claim-live-toolbar,
-.theme-dark .claim-live-status,
-.theme-dark .claim-live-case {
+:is(html.theme-dark, body.theme-dark) .claim-live-chrome {
+  background: rgba(23, 26, 33, 0.92);
+  border-color: rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  padding: 4px 10px;
   color: var(--ca-ink-secondary, #A1A1A6);
 }
-.theme-dark .claim-live-case {
+:is(html.theme-dark, body.theme-dark) .claim-live-toolbar,
+:is(html.theme-dark, body.theme-dark) .claim-live-status,
+:is(html.theme-dark, body.theme-dark) .claim-live-case {
+  background: transparent;
+  color: var(--ca-ink-secondary, #A1A1A6);
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-toolbar label {
+  color: #E5E5EA;
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-case {
   color: var(--ca-ink-primary, #F5F5F7);
 }
-.theme-dark .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
-  background: rgba(23, 26, 33, 0.94);
+:is(html.theme-dark, body.theme-dark) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+  background: rgba(23, 26, 33, 0.96);
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
 }
-.theme-dark .claim-live-toolbar select,
-.theme-dark .claim-live-toolbar button,
-.theme-dark .claim-frame select {
+:is(html.theme-dark, body.theme-dark) .claim-live-toolbar select,
+:is(html.theme-dark, body.theme-dark) .claim-live-toolbar button,
+:is(html.theme-dark, body.theme-dark) .claim-frame select {
   background: #222630;
   color: #F5F5F7;
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.2);
+  color-scheme: dark;
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-toolbar select option,
+:is(html.theme-dark, body.theme-dark) .claim-frame select option {
+  background: #171A21;
+  color: #F5F5F7;
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-toolbar button:not(:disabled):hover,
+:is(html.theme-dark, body.theme-dark) .claim-live-toolbar select:not(:disabled):hover {
+  background: #2C313D;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-toolbar button:disabled,
+:is(html.theme-dark, body.theme-dark) .claim-live-toolbar select:disabled {
+  opacity: 0.55;
+}
+:is(html.theme-dark, body.theme-dark) .claim-insight-pill.is-fuse-l3,
+:is(html.theme-dark, body.theme-dark) .claim-sim-banner.is-L3 {
+  background: #D70015;
+  color: #FFFFFF;
+}
+:is(html.theme-dark, body.theme-dark) .claim-sim-banner.is-L1 {
+  background: #3A260D;
+  color: #FFD180;
+}
+:is(html.theme-dark, body.theme-dark) .claim-sim-banner.is-L2 {
+  background: #421B1D;
+  color: #FF8A80;
+}
+:is(html.theme-dark, body.theme-dark) .claim-sim-banner.is-none {
+  background: rgba(48, 185, 127, 0.2);
+  color: #8BE0B5;
 }
 .theme-dark .claim-live-toggle {
   background: rgba(28, 31, 39, 0.9);

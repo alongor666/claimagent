@@ -47,6 +47,26 @@ function make(tag, className, text) {
 }
 
 export const WORKBUDDY_CMD = "node scripts/demo-v4-single-case.mjs --target local --mode both --pace demo";
+export const RESET_8791_CMD = "sudo /opt/claimagent-v4-single/ops/reset.sh --clean";
+export const SIM_CLOCK_EVENT = "claimagent:sim-clock";
+
+function emitSimClock(out) {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function" || typeof CustomEvent !== "function") {
+    return;
+  }
+  window.dispatchEvent(new CustomEvent(SIM_CLOCK_EVENT, {
+    detail: {
+      hours: out.hours,
+      fuseLevel: out.fuseLevel,
+      fuseLabel: out.fuseLabel,
+      simulated: out.simulatedWatermark,
+    },
+  }));
+}
+
+function buildSimBannerText(out) {
+  return `[模拟推进 +${out.hours}h · ${out.fuseLevel === "none" ? "正常" : out.fuseLevel} ${out.fuseLabel} · 仅供规则演示，不计入真实考核]`;
+}
 
 function resolveProbeTargets(pathname = location.pathname) {
   if (/^\/demos\/claimagent-v4-single\/chat(?:\/|$)/.test(pathname)) {
@@ -104,13 +124,103 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   closeBtn.onclick = () => dialog.close();
   head.append(make("h2", "", "⌘K 导演控制台 · 零写库沙盒"), closeBtn);
 
-  const body = make("div", "director-console__body");
+  const simBanner = make("div", "director-sim-banner");
+  simBanner.dataset.directorSimBanner = "";
+  simBanner.setAttribute("role", "status");
+  simBanner.hidden = true;
 
-  // 1. 规则实验舱
+  const tabDefs = [
+    { id: "rules", label: "规则对照实验室" },
+    { id: "clock", label: "0–30h 模拟时钟" },
+    { id: "session", label: "场次与录屏衔接" },
+  ];
+  const tabList = make("div", "director-tabs");
+  tabList.setAttribute("role", "tablist");
+  tabList.setAttribute("aria-label", "导演控制台页签");
+
+  const body = make("div", "director-console__body");
+  const panels = new Map();
+  const tabButtons = new Map();
+  let activeTab = "rules";
+
+  function selectTab(tabId, focusTab = false) {
+    if (!panels.has(tabId)) return;
+    activeTab = tabId;
+    for (const def of tabDefs) {
+      const selected = def.id === tabId;
+      const btn = tabButtons.get(def.id);
+      const panel = panels.get(def.id);
+      btn.setAttribute("aria-selected", String(selected));
+      btn.tabIndex = selected ? 0 : -1;
+      panel.hidden = !selected;
+      if (selected && focusTab && typeof btn.focus === "function") {
+        btn.focus();
+      }
+    }
+  }
+
+  for (const def of tabDefs) {
+    const tabBtn = make("button", "director-tab", def.label);
+    tabBtn.type = "button";
+    tabBtn.id = `director-tab-${def.id}`;
+    tabBtn.dataset.directorTab = def.id;
+    tabBtn.setAttribute("role", "tab");
+    tabBtn.setAttribute("aria-controls", `director-panel-${def.id}`);
+    tabBtn.setAttribute("aria-selected", String(def.id === activeTab));
+    tabBtn.tabIndex = def.id === activeTab ? 0 : -1;
+    tabBtn.onclick = () => selectTab(def.id);
+
+    const panel = make("section", "director-panel");
+    panel.id = `director-panel-${def.id}`;
+    panel.dataset.directorPanel = def.id;
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tabBtn.id);
+    panel.hidden = def.id !== activeTab;
+
+    tabButtons.set(def.id, tabBtn);
+    panels.set(def.id, panel);
+    tabList.append(tabBtn);
+    body.append(panel);
+  }
+
+  tabList.addEventListener("keydown", event => {
+    const idx = tabDefs.findIndex(def => def.id === activeTab);
+    if (idx < 0) return;
+    let nextIdx = idx;
+    if (event.key === "ArrowRight") nextIdx = (idx + 1) % tabDefs.length;
+    else if (event.key === "ArrowLeft") nextIdx = (idx - 1 + tabDefs.length) % tabDefs.length;
+    else if (event.key === "Home") nextIdx = 0;
+    else if (event.key === "End") nextIdx = tabDefs.length - 1;
+    else return;
+    event.preventDefault();
+    selectTab(tabDefs[nextIdx].id, true);
+  });
+
+  // 1. 规则对照实验室
   const ruleCard = make("section", "director-card");
   ruleCard.append(make("h3", "", "规则实验舱（Dry-run 零写库）"));
-  const amountRow = make("div", "director-row");
   let state = { amount: 4999, approved: true, photoAuthentic: true, samePerson: false, hours: 0 };
+  let lastHours = 0;
+
+  const amountHead = make("div", "director-amount-head");
+  const amountValue = make("output", "director-amount-value", `${state.amount.toLocaleString("zh-CN")} 元`);
+  amountValue.dataset.ruleAmountValue = "";
+  amountHead.append(make("span", "", "定损金额连续滑块（1,000–15,000 元）"), amountValue);
+
+  const amountSlider = make("input", "director-slider");
+  amountSlider.type = "range";
+  amountSlider.min = "1000";
+  amountSlider.max = "15000";
+  amountSlider.step = "1";
+  amountSlider.value = String(state.amount);
+  amountSlider.setAttribute("aria-label", "模拟定损金额");
+  amountSlider.dataset.ruleAmountSlider = "";
+  amountSlider.oninput = () => {
+    state.amount = Math.max(1000, Math.min(15000, Number(amountSlider.value) || 1000));
+    refreshDryRun();
+  };
+
+  const amountRow = make("div", "director-row");
   const amountButtons = [4999, 5000, 5001, 10000].map(value => {
     const btn = make("button", "director-btn", `${value.toLocaleString("zh-CN")} 元`);
     btn.type = "button";
@@ -118,6 +228,7 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
     btn.setAttribute("aria-pressed", String(state.amount === value));
     btn.onclick = () => {
       state.amount = value;
+      amountSlider.value = String(value);
       refreshDryRun();
     };
     amountRow.append(btn);
@@ -152,12 +263,13 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
 
   const resultBox = make("div", "director-result");
   resultBox.dataset.directorRuleResult = "";
-  ruleCard.append(amountRow, toggleRow, resultBox);
+  ruleCard.append(amountHead, amountSlider, amountRow, toggleRow, resultBox);
   if (!readOnlyStage && ruleLabContainer) {
     ruleCard.append(ruleLabContainer);
   }
+  panels.get("rules").append(ruleCard);
 
-  // 2. 0–30h 模拟时钟与不可隐藏水印
+  // 2. 0–30h 模拟时钟与不可隐藏水印 + ADR 0035 复位说明
   const clockCard = make("section", "director-card");
   clockCard.append(make("h3", "", "0–30 小时模拟时钟与三级熔断"));
   const slider = make("input", "director-slider");
@@ -169,6 +281,17 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   slider.setAttribute("aria-label", "模拟推进小时数");
   slider.dataset.directorClock = "";
   const fuseLine = make("p", "director-muted");
+  const clockResetBtn = make("button", "director-btn", "恢复 0 小时（正常）");
+  clockResetBtn.type = "button";
+  clockResetBtn.dataset.directorClockReset = "";
+  clockResetBtn.onclick = () => {
+    state.hours = 0;
+    slider.value = "0";
+    refreshDryRun();
+  };
+  const clockActionRow = make("div", "director-row");
+  clockActionRow.append(clockResetBtn);
+
   const watermark = make("div", "sim-watermark");
   watermark.dataset.simWatermark = "";
   watermark.hidden = true;
@@ -177,12 +300,41 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
     state.hours = Number(slider.value);
     refreshDryRun();
   };
-  clockCard.append(slider, fuseLine, make("p", "director-muted", "推进 > 0h 时顶部强制挂载不可隐藏琥珀色 [模拟推进] 水印，不污染真实考核。"));
+  clockCard.append(
+    slider,
+    fuseLine,
+    clockActionRow,
+    make("p", "director-muted", "推进 > 0h 时页面顶部与弹窗内同步挂载不可隐藏琥珀色 [模拟推进] 水印，并纯前端联动三端视图；归零后复原，不写库、不污染真实考核。"),
+  );
+
+  const resetInfoCard = make("section", "director-card director-card--readonly");
+  resetInfoCard.append(make("h3", "", "单案隔离服（8791）复位说明（只读）"));
+  resetInfoCard.append(make("p", "director-muted", `单案隔离服（8791）复位至待报案初态须经运维脚本 ${RESET_8791_CMD} 执行，公网不暴露删库接口。`));
+  const copyResetBtn = make("button", "director-btn", "复制 8791 复位命令");
+  copyResetBtn.type = "button";
+  copyResetBtn.dataset.directorCopyReset = "";
+  const resetCode = make("code", "director-code", RESET_8791_CMD);
+  copyResetBtn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(RESET_8791_CMD);
+      copyResetBtn.textContent = "已复制复位命令";
+    } catch {
+      copyResetBtn.textContent = "请手动复制下方命令";
+    }
+  };
+  const resetRow = make("div", "director-row");
+  resetRow.append(copyResetBtn, resetCode);
+  resetInfoCard.append(resetRow);
+  panels.get("clock").append(clockCard, resetInfoCard);
 
   function refreshDryRun() {
     const out = evaluateDryRunRule(state);
+    amountValue.textContent = `${out.amount.toLocaleString("zh-CN")} 元`;
+    if (amountSlider.value !== String(out.amount)) {
+      amountSlider.value = String(out.amount);
+    }
     for (const btn of amountButtons) {
-      btn.setAttribute("aria-pressed", String(Number(btn.dataset.ruleAmount) === state.amount));
+      btn.setAttribute("aria-pressed", String(Number(btn.dataset.ruleAmount) === out.amount));
     }
     resultBox.replaceChildren(
       make("div", "", `路径：${out.trackLabel}（${out.ruleId}）`),
@@ -192,14 +344,20 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
     );
     const badge = make("span", `director-fuse director-fuse--${out.fuseLevel}`, `${out.fuseLevel} · ${out.fuseLabel}`);
     fuseLine.replaceChildren(`模拟推进 +${out.hours} 小时 · `, badge);
+    clockResetBtn.disabled = out.hours === 0;
+    const bannerText = out.simulatedWatermark ? buildSimBannerText(out) : "";
     watermark.hidden = !out.simulatedWatermark;
-    if (out.simulatedWatermark) {
-      watermark.textContent = `[模拟推进 +${out.hours}h · ${out.fuseLevel} ${out.fuseLabel} · 仅供规则演示，不计入真实考核]`;
+    simBanner.hidden = !out.simulatedWatermark;
+    watermark.textContent = bannerText;
+    simBanner.textContent = bannerText;
+    if (out.hours !== lastHours) {
+      lastHours = out.hours;
+      emitSimClock(out);
     }
   }
   refreshDryRun();
 
-  // 3. 双服场次预探测
+  // 3. 场次与录屏衔接（双服按需 GET 预探测 + 暗场切换 + WorkBuddy 命令）
   const probeCard = make("section", "director-card");
   probeCard.append(make("h3", "", "双服场次预探测（仅按需 GET）"));
   const probeBtn = make("button", "director-btn", "探测可用场次");
@@ -246,9 +404,10 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
     }
     probeBtn.disabled = false;
   };
-  probeCard.append(probeBtn, probeList);
+  const probeRow = make("div", "director-row");
+  probeRow.append(probeBtn);
+  probeCard.append(probeRow, probeList);
 
-  // 4. 投影暗场开关与 WorkBuddy 指令
   const stageCard = make("section", "director-card");
   stageCard.append(make("h3", "", "投影外观与自动录屏"));
   const darkBtn = make("button", "director-btn", "切换投影暗场");
@@ -260,9 +419,17 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
     document.documentElement.classList.toggle("theme-dark");
     syncDark();
   };
+  const Observer = typeof MutationObserver === "function" ? MutationObserver : null;
+  let themeObserver = null;
+  if (Observer && document.documentElement) {
+    themeObserver = new Observer(() => syncDark());
+    if (typeof themeObserver.observe === "function") {
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    }
+  }
   const copyBtn = make("button", "director-btn", "复制 WorkBuddy 录屏命令");
   copyBtn.type = "button";
-  const copyHint = make("span", "director-muted", WORKBUDDY_CMD);
+  const copyHint = make("code", "director-code", WORKBUDDY_CMD);
   copyBtn.onclick = async () => {
     try {
       await navigator.clipboard.writeText(WORKBUDDY_CMD);
@@ -274,13 +441,14 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   const actionRow = make("div", "director-row");
   actionRow.append(darkBtn, copyBtn);
   stageCard.append(actionRow, copyHint);
+  panels.get("session").append(probeCard, stageCard);
 
-  body.append(ruleCard, clockCard, probeCard, stageCard);
-  dialog.append(head, body);
+  dialog.append(head, simBanner, tabList, body);
   document.body.append(watermark, trigger, dialog);
 
   const openConsole = () => {
     if (!dialog.open) {
+      syncDark();
       dialog.showModal();
       trigger.setAttribute("aria-expanded", "true");
     }
@@ -302,8 +470,15 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   return {
     open: openConsole,
     close: () => dialog.close(),
+    selectTab,
     destroy() {
       document.removeEventListener("keydown", onKeyDown);
+      themeObserver?.disconnect?.();
+      if (state.hours > 0) {
+        state.hours = 0;
+        lastHours = 0;
+        emitSimClock(evaluateDryRunRule(state));
+      }
       watermark.remove();
       trigger.remove();
       dialog.remove();
