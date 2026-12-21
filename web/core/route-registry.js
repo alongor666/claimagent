@@ -183,7 +183,7 @@ const CLAIMAGENT_NAV_PATH_RE = /^(\/demos\/claimagent(?:-v4-single)?)\/nav(?:\/|
 const UNAVAILABLE_HEALTH_KINDS = new Set(["app_unavailable", "gateway_unavailable", "network_error"]);
 
 const access = (state, label, interactive = false) => ({ state, label, interactive });
-const disabledHref = { href: null, disabled: true };
+const disabledHref = () => ({ href: null, disabled: true });
 
 function readPort(locationLike) {
   if (locationLike?.port !== undefined && locationLike?.port !== null && String(locationLike.port).trim() !== "") {
@@ -245,24 +245,24 @@ export function resolveNavContext(locationLike = {}) {
  * 解析路由在当前上下文下的目标链接；离线不可用或缺失基址时返回禁用态。
  */
 export function resolveRouteHref(route, context) {
-  if (!route || !context) return disabledHref;
+  if (!route || !context) return disabledHref();
 
   if (context.mode === "offline-file") {
     return !route.onlineOnly && typeof route.offlineHref === "string" && route.offlineHref
       ? { href: route.offlineHref, disabled: false }
-      : disabledHref;
+      : disabledHref();
   }
 
-  if (route.hrefKind === "portal") return context.portalUrl ? { href: context.portalUrl, disabled: false } : disabledHref;
-  if (route.hrefKind === "plan") return context.planUrl ? { href: context.planUrl, disabled: false } : disabledHref;
+  if (route.hrefKind === "portal") return context.portalUrl ? { href: context.portalUrl, disabled: false } : disabledHref();
+  if (route.hrefKind === "plan") return context.planUrl ? { href: context.planUrl, disabled: false } : disabledHref();
   if (route.hrefKind === "single8791") {
-    if (!context.singleBaseUrl) return disabledHref;
+    if (!context.singleBaseUrl) return disabledHref();
     const rel = typeof route.relativePath === "string" ? route.relativePath.replace(/^\/+/, "") : "";
     return { href: `${context.singleBaseUrl}${rel}`, disabled: false };
   }
   return typeof route.relativePath === "string" && route.relativePath
     ? { href: route.relativePath, disabled: false }
-    : disabledHref;
+    : disabledHref();
 }
 
 function evaluateToggleGate(enabled, probeKind, healthKind) {

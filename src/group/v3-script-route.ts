@@ -31,7 +31,7 @@ const sameSession = (a: PlatformSession, b: PlatformSession) =>
 
 // 演练席位只返回同案导航。提报、审核及建议仍须在工作台核验普通平台会话。
 export function advisorScriptDesk(roomId: string, seat: string, batch: string | undefined) {
-  if (!batch) return undefined;
+  if (!batch || isDraining()) return undefined;
   const queryPackId = () => (getDb().prepare(`SELECT v.pack_id FROM group_v3_rooms v
     WHERE v.batch=? AND v.room_id=? AND v.active=1 AND (v.adjuster=?
       OR EXISTS (SELECT 1 FROM group_v3_room_members m
@@ -46,12 +46,6 @@ export function advisorScriptDesk(roomId: string, seat: string, batch: string | 
   }
   if (!process.env.CLAIM_V3_SCRIPT_CONFIG) return undefined;
   try {
-    if (isDraining()) {
-      const policy = readScriptPolicy(batch, Date.now());
-      if (!policy || policy.disabled) return undefined;
-      const packId = queryPackId();
-      return policy.cases.find(row => row.id === packId && row.seat === seat)?.id;
-    }
     return inGroupTransaction(() => {
       const now = Date.now();
       const policy = enforceScriptPolicy(batch, readScriptPolicy(batch, now), now);
@@ -66,6 +60,7 @@ export function advisorScriptDesk(roomId: string, seat: string, batch: string | 
 
 export async function scriptQuality(req: Request, res: Response, batch: string | undefined, session?: PlatformSession) {
   res.set("Cache-Control", "no-store");
+  if (isDraining()) return void res.status(503).json({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
   const unavailable = () => res.status(403).json({ error: "当前会话无法使用话术工作台" });
   if (!batch || !["127.0.0.1", "::1"].includes(process.env.HOST ?? "127.0.0.1") ||
       req.get("x-claim-platform-mode") !== "regular") return void unavailable();

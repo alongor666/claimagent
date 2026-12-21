@@ -39,30 +39,53 @@ function makeDir(prefix) {
 }
 
 async function closeTestResources({ server, getDb }) {
+  const errors = [];
   if (server) {
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
+    try {
+      server.closeAllConnections?.();
+      if (server.listening) await new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    } catch (err) {
+      console.error("[v4-injury-case] 关闭测试服务失败:", err);
+      errors.push(err);
+    }
   }
   await new Promise((resolve) => setTimeout(resolve, 0));
+  let db;
   try {
-    const db = getDb();
+    db = getDb?.();
+  } catch {
+    db = undefined;
+  }
+  if (db) {
     try {
       db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    } catch {
-      // ignore readonly / non-WAL / already closed
+    } catch (err) {
+      console.error("[v4-injury-case] WAL checkpoint 失败:", err);
     }
-    db.close();
-  } catch {
-    // ignore already closed or uninitialized
+    try {
+      db.close();
+    } catch (err) {
+      console.error("[v4-injury-case] 关闭测试数据库失败:", err);
+      errors.push(err);
+    }
   }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, "关闭测试资源失败");
 }
 
 afterAll(async () => {
   vi.unstubAllEnvs();
+  const errors = [];
   for (const dir of tempDirs) {
-    await rm(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 150 });
+    try {
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (err) {
+      errors.push(err);
+    }
   }
-});
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, "清理测试临时目录失败");
+}, 30_000);
 
 const injuryReportFacts = {
   safe: true,
@@ -233,18 +256,19 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
     const sock = join(dir, "mock.sock");
     const hub = { issueTicket: () => "t", notifyRoom() {}, disconnectRole() {}, close() {} };
 
-    vi.resetModules();
-    vi.stubEnv("DB_PATH", dbPath);
-    vi.stubEnv("CLAIM_ENV", "demo");
-    vi.stubEnv("CLAIM_V3_PACK_REOPEN_ENABLED", "1");
-    const appStore = await import("../src/store.ts");
-    const groupStore = await import("../src/group/store.ts");
-    appStore.initStore();
-    groupStore.initGroupStore();
-    const { createGroupRouter } = await import("../src/group/router.ts");
-    const { reopenV3PackRoom } = await import("../src/group/v3-access.ts");
-
+    let appStore;
     try {
+      vi.resetModules();
+      vi.stubEnv("DB_PATH", dbPath);
+      vi.stubEnv("CLAIM_ENV", "demo");
+      vi.stubEnv("CLAIM_V3_PACK_REOPEN_ENABLED", "1");
+      appStore = await import("../src/store.ts");
+      const groupStore = await import("../src/group/store.ts");
+      appStore.initStore();
+      groupStore.initGroupStore();
+      const { createGroupRouter } = await import("../src/group/router.ts");
+      const { reopenV3PackRoom } = await import("../src/group/v3-access.ts");
+
       // 1. 非单案模式严禁配置 packId="11"
       writeFileSync(
         seatsPath,
@@ -300,7 +324,7 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       );
       expect(() => createGroupRouter(hub)).toThrow("单案实操须使用独立合成场次");
     } finally {
-      await closeTestResources({ getDb: () => appStore.getDb() });
+      await closeTestResources({ getDb: () => appStore?.getDb() });
       vi.unstubAllEnvs();
     }
   });
@@ -344,86 +368,88 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       { mode: 0o600 },
     );
 
-    vi.resetModules();
-    vi.stubEnv("DB_PATH", dbPath);
-    vi.stubEnv("HOST", "127.0.0.1");
-    vi.stubEnv("CLAIM_ENV", "demo");
-    vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
-    vi.stubEnv("CLAIM_V4_LIVE_STAGE_CONFIG", stagePath);
-    vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
-
-    const appStore = await import("../src/store.ts");
-    const groupStore = await import("../src/group/store.ts");
-    appStore.initStore();
-    groupStore.initGroupStore();
-    const { createGroupRouter } = await import("../src/group/router.ts");
-    const { createDemoCoreClaimPort } = await import("../src/adapters/demo/demo-ports.ts");
-    const { scanV3Services, getJourney } = await import("../src/group/journey.ts");
-    const { reconcileProactiveTriggers } = await import("../src/group/proactive-bridge.ts");
-
-    const hub = { issueTicket: () => "t", notifyRoom() {}, disconnectRole() {}, close() {} };
-    const app = express();
-    app.use(createGroupRouter(hub));
-    app.use((err, _req, res, _next) => {
-      const status = typeof err?.status === "number" ? err.status : 500;
-      res.status(status).json({ error: err instanceof Error ? err.message : "内部错误" });
-    });
-    const server = createServer(app);
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const port = server.address().port;
-    const base = `http://127.0.0.1:${port}/api/`;
-
-    let virtualNow = Date.now();
-    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => virtualNow);
-    const advanceMs = (ms) => {
-      virtualNow += ms;
-    };
-
-    const customer = "c11";
-    const staff = "a11";
-    const owner = "stage-owner";
-    const tokens = new Map();
-    let roomId = "";
-
-    const rawFetch = (path, seat, body, token = tokens.get(seat), method) =>
-      fetch(base + path, {
-        method: method ?? (body !== undefined ? "POST" : "GET"),
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        headers: {
-          ...(seat ? { cookie: `demoSeat=${seat}` } : {}),
-          ...(seat === "manager" ? { "x-claim-platform-mode": "regular" } : {}),
-          ...(token ? { "x-claim-token": token } : {}),
-          ...(body !== undefined ? { "content-type": "application/json" } : {}),
-        },
-      });
-
-    async function call(path, seat, body, expectedStatus = 200, token, method) {
-      const res = await rawFetch(path, seat, body, token, method);
-      const json = await res.json();
-      expect(res.status, `${path} ${body?.action ?? ""} => ${JSON.stringify(json)}`).toBe(expectedStatus);
-      return json;
-    }
-
-    const report = (seat, body, status = 201) => call("v3/single-case/report", seat, body, status);
-    const snapshot = (seat = staff) => call(`journeys/${roomId}?peek=1`, seat);
-    const perform = (seat, action, fields = {}, status = 200) =>
-      call(`journeys/${roomId}/actions`, seat, { action, requestId: randomUUID(), ...fields }, status);
-    const talk = (seat, text, status = 200) =>
-      call(`journeys/${roomId}/talk`, seat, { text, requestId: randomUUID() }, status);
-    const resolveProp = (proposalId, resolution, status = 200) =>
-      perform(staff, "resolveProposal", { proposalId, resolution }, status);
-    const hasEvent = (state, key) => state.events.some((e) => e.key === key);
-
-    async function waitFor(predicate, label) {
-      for (let i = 0; i < 40; i++) {
-        const state = await snapshot(staff);
-        if (predicate(state)) return state;
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      throw new Error(`等待状态超时: ${label}`);
-    }
-
+    let appStore;
+    let server;
+    let nowSpy;
     try {
+      vi.resetModules();
+      vi.stubEnv("DB_PATH", dbPath);
+      vi.stubEnv("HOST", "127.0.0.1");
+      vi.stubEnv("CLAIM_ENV", "demo");
+      vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
+      vi.stubEnv("CLAIM_V4_LIVE_STAGE_CONFIG", stagePath);
+      vi.stubEnv("CLAIM_V3_MANAGER_CONFIG", managerPath);
+
+      appStore = await import("../src/store.ts");
+      const groupStore = await import("../src/group/store.ts");
+      appStore.initStore();
+      groupStore.initGroupStore();
+      const { createGroupRouter } = await import("../src/group/router.ts");
+      const { createDemoCoreClaimPort } = await import("../src/adapters/demo/demo-ports.ts");
+      const { scanV3Services, getJourney } = await import("../src/group/journey.ts");
+      const { reconcileProactiveTriggers } = await import("../src/group/proactive-bridge.ts");
+
+      const hub = { issueTicket: () => "t", notifyRoom() {}, disconnectRole() {}, close() {} };
+      const app = express();
+      app.use(createGroupRouter(hub));
+      app.use((err, _req, res, _next) => {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        res.status(status).json({ error: err instanceof Error ? err.message : "内部错误" });
+      });
+      server = createServer(app);
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const port = server.address().port;
+      const base = `http://127.0.0.1:${port}/api/`;
+
+      let virtualNow = Date.now();
+      nowSpy = vi.spyOn(Date, "now").mockImplementation(() => virtualNow);
+      const advanceMs = (ms) => {
+        virtualNow += ms;
+      };
+
+      const customer = "c11";
+      const staff = "a11";
+      const owner = "stage-owner";
+      const tokens = new Map();
+      let roomId = "";
+
+      const rawFetch = (path, seat, body, token = tokens.get(seat), method) =>
+        fetch(base + path, {
+          method: method ?? (body !== undefined ? "POST" : "GET"),
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+          headers: {
+            ...(seat ? { cookie: `demoSeat=${seat}` } : {}),
+            ...(seat === "manager" ? { "x-claim-platform-mode": "regular" } : {}),
+            ...(token ? { "x-claim-token": token } : {}),
+            ...(body !== undefined ? { "content-type": "application/json" } : {}),
+          },
+        });
+
+      async function call(path, seat, body, expectedStatus = 200, token, method) {
+        const res = await rawFetch(path, seat, body, token, method);
+        const json = await res.json();
+        expect(res.status, `${path} ${body?.action ?? ""} => ${JSON.stringify(json)}`).toBe(expectedStatus);
+        return json;
+      }
+
+      const report = (seat, body, status = 201) => call("v3/single-case/report", seat, body, status);
+      const snapshot = (seat = staff) => call(`journeys/${roomId}?peek=1`, seat);
+      const perform = (seat, action, fields = {}, status = 200) =>
+        call(`journeys/${roomId}/actions`, seat, { action, requestId: randomUUID(), ...fields }, status);
+      const talk = (seat, text, status = 200) =>
+        call(`journeys/${roomId}/talk`, seat, { text, requestId: randomUUID() }, status);
+      const resolveProp = (proposalId, resolution, status = 200) =>
+        perform(staff, "resolveProposal", { proposalId, resolution }, status);
+      const hasEvent = (state, key) => state.events.some((e) => e.key === key);
+
+      async function waitFor(predicate, label) {
+        for (let i = 0; i < 40; i++) {
+          const state = await snapshot(staff);
+          if (predicate(state)) return state;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        throw new Error(`等待状态超时: ${label}`);
+      }
       // PI-01: 待报案页 rooms 返 packId: "11"，live-stage 见 awaitingReport
       expect(await call("v3/rooms", customer)).toMatchObject({
         rooms: [],
@@ -804,8 +830,8 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       const recapView = await call("v3/quality?view=recap&pack=11", "manager");
       expect(recapView.packs).toEqual(["11"]);
     } finally {
-      nowSpy.mockRestore();
-      await closeTestResources({ server, getDb: () => appStore.getDb() });
+      nowSpy?.mockRestore();
+      await closeTestResources({ server, getDb: () => appStore?.getDb() });
       vi.unstubAllEnvs();
     }
   }, 20_000);
@@ -829,56 +855,58 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       { mode: 0o600 },
     );
 
-    vi.resetModules();
-    vi.stubEnv("DB_PATH", dbPath);
-    vi.stubEnv("HOST", "127.0.0.1");
-    vi.stubEnv("CLAIM_ENV", "demo");
-    vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
-
-    const appStore = await import("../src/store.ts");
-    const groupStore = await import("../src/group/store.ts");
-    appStore.initStore();
-    groupStore.initGroupStore();
-    const { createGroupRouter } = await import("../src/group/router.ts");
-    const { recordProposalReplyInTx } = await import("../src/group/journey.ts");
-
-    const hub = { issueTicket: () => "t", notifyRoom() {}, disconnectRole() {}, close() {} };
-    const app = express();
-    app.use(createGroupRouter(hub));
-    app.use((err, _req, res, _next) => {
-      const status = typeof err?.status === "number" ? err.status : 500;
-      res.status(status).json({ error: err instanceof Error ? err.message : "内部错误" });
-    });
-    const server = createServer(app);
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const port = server.address().port;
-    const base = `http://127.0.0.1:${port}/api/`;
-
-    const customer = "c11";
-    const staff = "a11";
-    const tokens = new Map();
-    let roomId = "";
-
-    async function call(path, seat, body, expectedStatus = 200) {
-      const res = await fetch(base + path, {
-        method: body !== undefined ? "POST" : "GET",
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        headers: {
-          cookie: `demoSeat=${seat}`,
-          ...(tokens.get(seat) ? { "x-claim-token": tokens.get(seat) } : {}),
-          ...(body !== undefined ? { "content-type": "application/json" } : {}),
-        },
-      });
-      const json = await res.json();
-      expect(res.status, `${path} ${body?.action ?? ""} => ${JSON.stringify(json)}`).toBe(expectedStatus);
-      return json;
-    }
-
-    const snapshot = (seat = staff) => call(`journeys/${roomId}?peek=1`, seat);
-    const perform = (seat, action, fields = {}, status = 200) =>
-      call(`journeys/${roomId}/actions`, seat, { action, requestId: randomUUID(), ...fields }, status);
-
+    let appStore;
+    let server;
     try {
+      vi.resetModules();
+      vi.stubEnv("DB_PATH", dbPath);
+      vi.stubEnv("HOST", "127.0.0.1");
+      vi.stubEnv("CLAIM_ENV", "demo");
+      vi.stubEnv("CLAIM_V3_CONFIG", seatsPath);
+
+      appStore = await import("../src/store.ts");
+      const groupStore = await import("../src/group/store.ts");
+      appStore.initStore();
+      groupStore.initGroupStore();
+      const { createGroupRouter } = await import("../src/group/router.ts");
+      const { recordProposalReplyInTx } = await import("../src/group/journey.ts");
+
+      const hub = { issueTicket: () => "t", notifyRoom() {}, disconnectRole() {}, close() {} };
+      const app = express();
+      app.use(createGroupRouter(hub));
+      app.use((err, _req, res, _next) => {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        res.status(status).json({ error: err instanceof Error ? err.message : "内部错误" });
+      });
+      server = createServer(app);
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const port = server.address().port;
+      const base = `http://127.0.0.1:${port}/api/`;
+
+      const customer = "c11";
+      const staff = "a11";
+      const tokens = new Map();
+      let roomId = "";
+
+      async function call(path, seat, body, expectedStatus = 200) {
+        const res = await fetch(base + path, {
+          method: body !== undefined ? "POST" : "GET",
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+          headers: {
+            cookie: `demoSeat=${seat}`,
+            ...(tokens.get(seat) ? { "x-claim-token": tokens.get(seat) } : {}),
+            ...(body !== undefined ? { "content-type": "application/json" } : {}),
+          },
+        });
+        const json = await res.json();
+        expect(res.status, `${path} ${body?.action ?? ""} => ${JSON.stringify(json)}`).toBe(expectedStatus);
+        return json;
+      }
+
+      const snapshot = (seat = staff) => call(`journeys/${roomId}?peek=1`, seat);
+      const perform = (seat, action, fields = {}, status = 200) =>
+        call(`journeys/${roomId}/actions`, seat, { action, requestId: randomUUID(), ...fields }, status);
+
       const created = await call(
         "v3/single-case/report",
         customer,
@@ -922,7 +950,7 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
       const dispatched = await perform(staff, "dispatchOnsiteAndInjury");
       expect(dispatched.singleCase.injuryCase.dispatch.dispatchId).toMatch(/^DISP-SYN-/);
     } finally {
-      await closeTestResources({ server, getDb: () => appStore.getDb() });
+      await closeTestResources({ server, getDb: () => appStore?.getDb() });
       vi.unstubAllEnvs();
     }
   });

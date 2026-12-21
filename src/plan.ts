@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, openSync, readFileSync } from "node:fs";
 import { resolveIdentity, validPlatformSession, type PlatformSession } from "./group/v3-access-identity";
 import { asyncHandler } from "./http-hardening";
-import { resolveSqliteBusyTimeoutMs } from "./shutdown";
+import { resolveSqliteBusyTimeoutMs, trackInflightTask } from "./shutdown";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import express from "express";
@@ -153,8 +153,13 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
       return;
     }
 
-    const confirmed = () => res.json({ status: "written", receipt: id });
-    const uncertain = () => res.status(202).json({ status: "pending", receipt: id, message: "汇总表尚未确认写入。若稍后查询仍未确认，请保留草稿和提交编号，联系管理员核对。" });
+    const canWrite = () => !res.headersSent && !res.destroyed && !res.writableEnded;
+    const confirmed = () => { if (canWrite()) res.json({ status: "written", receipt: id }); };
+    const uncertain = () => {
+      if (canWrite()) {
+        res.status(202).json({ status: "pending", receipt: id, message: "汇总表尚未确认写入。若稍后查询仍未确认，请保留草稿和提交编号，联系管理员核对。" });
+      }
+    };
 
     if (existing) {
       if (existing.record_id) confirmed();
@@ -162,30 +167,38 @@ export function createPlanRouter({ db, config, identity, send = fetch, webRoot =
       return;
     }
 
-    try {
-      const upstream = await send(config.webhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ add_records: [{ values }] }),
-        signal: AbortSignal.timeout(10_000),
-        redirect: "error",
-      });
-      const result = upstream.ok ? await upstream.json() : null;
-      if (rejectedWriteCodes.has(result?.errcode)) {
-        release.run(id);
+    const task = trackInflightTask((async (): Promise<"written" | "rejected" | "pending"> => {
+      try {
+        const upstream = await send(config.webhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ add_records: [{ values }] }),
+          signal: AbortSignal.timeout(10_000),
+          redirect: "error",
+        });
+        const result = upstream.ok ? await upstream.json() : null;
+        if (rejectedWriteCodes.has(result?.errcode)) {
+          release.run(id);
+          return "rejected";
+        }
+        const recordId = result?.add_records?.length === 1 ? result.add_records[0]?.record_id : undefined;
+        if (result?.errcode === 0 && typeof recordId === "string" && recordId.trim()) {
+          record.run(recordId, id);
+          return "written";
+        }
+      } catch {
+        // 连接中断或确认落盘失败时，只保留待核对状态，避免再次新增。
+      }
+      return "pending";
+    })());
+
+    const outcome = await task;
+    if (outcome === "written") confirmed();
+    else if (outcome === "rejected") {
+      if (canWrite()) {
         res.status(502).json({ status: "rejected", message: "智能表格拒绝了本次写入，草稿已保留，请联系管理员或稍后重试。" });
-        return;
       }
-      const recordId = result?.add_records?.length === 1 ? result.add_records[0]?.record_id : undefined;
-      if (result?.errcode === 0 && typeof recordId === "string" && recordId.trim()) {
-        record.run(recordId, id);
-        confirmed();
-        return;
-      }
-    } catch {
-      // 连接中断或确认落盘失败时，只保留待核对状态，避免再次新增。
-    }
-    uncertain();
+    } else uncertain();
   }));
   router.use(express.static(webRoot, { maxAge: 0, cacheControl: false }));
   return router;

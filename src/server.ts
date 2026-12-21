@@ -104,16 +104,21 @@ async function launch() {
   attachGracefulShutdown({
     server,
     closeDbs: () => {
-      closeStore();
+      const errors: unknown[] = [];
+      try { closeStore(); } catch (err) { errors.push(err); }
       for (const db of planDbs) {
-        try { db.close(); } catch {}
+        try { db.close(); } catch (err) { errors.push(err); }
       }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length > 1) throw new AggregateError(errors, "关闭数据库失败");
     },
     deadlineMs: 3500,
   });
 
   server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => {
-    console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);
+    const addr = server.address();
+    const boundPort = typeof addr === "object" && addr ? addr.port : PORT;
+    console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${boundPort}${BASE || "/"}`);
   });
 }
 

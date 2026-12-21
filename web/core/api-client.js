@@ -35,7 +35,9 @@ function createTimeoutController(timeoutMs, externalSignal) {
   };
   if (externalSignal) {
     if (externalSignal.aborted) onExternalAbort();
-    else externalSignal.addEventListener?.("abort", onExternalAbort, { once: true });
+    else if (typeof externalSignal.addEventListener === "function") {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
   }
   const timer = setTimeout(() => {
     timedOut = true;
@@ -49,7 +51,9 @@ function createTimeoutController(timeoutMs, externalSignal) {
     race: promise => Promise.race([promise, abortPromise]),
     cleanup: () => {
       clearTimeout(timer);
-      externalSignal?.removeEventListener?.("abort", onExternalAbort);
+      if (typeof externalSignal?.removeEventListener === "function") {
+        externalSignal.removeEventListener("abort", onExternalAbort);
+      }
     },
   };
 }

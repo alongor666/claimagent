@@ -181,7 +181,13 @@ export function mountDemoHttp(
   });
 
   const cleanups: Array<() => void> = [() => realtime.close()];
-  const runDemoCleanups = () => { for (const fn of cleanups.splice(0)) fn(); };
+  const runDemoCleanups = () => {
+    for (const fn of cleanups.splice(0)) {
+      try { fn(); } catch (err) {
+        console.error("[demo] 清理回调失败:", err instanceof Error ? err.message : String(err));
+      }
+    }
+  };
   const unregisterShutdown = registerShutdownCleanup(runDemoCleanups);
   server.on("close", () => { unregisterShutdown(); runDemoCleanups(); });
 

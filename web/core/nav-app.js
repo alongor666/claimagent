@@ -115,6 +115,7 @@ export function initNavShell({
   const sortedGroups = [...NAV_GROUPS].sort((a, b) => a.order - b.order);
   const probeClient = createProbeClient({ fetchImpl, timeoutMs });
   const copyTimers = new Map();
+  let destroyed = false, copySeq = 0;
   let activeEpoch = 0, lastTrigger = null, dirDirty = true;
   let lastAnchorSig = "", lastHealthSig = "", lastSidebarSig = "", lastDirSig = "";
 
@@ -136,20 +137,37 @@ export function initNavShell({
   const portalAnchors = [...doc.querySelectorAll("[data-portal]")];
   const singleBadge = doc.querySelector("[data-nav-single-status]");
 
-  // 启动时一次性预索引搜索文本与主链接，输入零 querySelectorAll
+  const isInteractiveLink = link => Boolean(link && !link.hasAttribute("aria-disabled") && link.getAttribute("href"));
+  const buildRouteSearchText = (node, route) => {
+    const parts = [node.textContent || ""];
+    if (route) parts.push(route.title, route.summary, route.relativePath, ...(route.keywords ?? []));
+    return parts.join(" ").toLowerCase();
+  };
+
+  // 启动时一次性预索引搜索文本与主/子链接，输入零 querySelectorAll
   const groupIndex = [...doc.querySelectorAll("[data-group]")].map(grp => ({
     el: grp,
     groupId: grp.dataset.group,
     cards: [...grp.querySelectorAll("[data-nav-card]")].map(card => {
-      const rids = [...card.querySelectorAll("[data-route-id]")].map(n => n.dataset.routeId);
-      if (card.dataset.routeId) rids.push(card.dataset.routeId);
+      const linkNodes = card.tagName === "A" && card.dataset.routeId
+        ? [card]
+        : [...card.querySelectorAll("a[data-route-id]")];
+      const links = linkNodes.map(node => ({
+        el: node,
+        searchText: buildRouteSearchText(node, routeMap.get(node.dataset.routeId)),
+      }));
       const parts = [card.textContent || ""];
-      for (const id of rids) {
-        const r = routeMap.get(id);
+      for (const node of linkNodes) {
+        const r = routeMap.get(node.dataset.routeId);
         if (r) parts.push(r.title, r.summary, r.relativePath, ...(r.keywords ?? []));
       }
-      const primaryLink = card.tagName === "A" ? card : [...card.querySelectorAll("[data-route-id]")].find(n => n.tagName === "A") ?? null;
-      return { el: card, searchText: parts.join(" ").toLowerCase(), primaryLink };
+      const ownParts = [];
+      for (const child of card.querySelectorAll("h3, p, strong, .pill")) {
+        if (!child.closest?.("a[data-route-id]")) ownParts.push(child.textContent || "");
+      }
+      const cardOwnText = (card.tagName === "A" ? parts : ownParts).join(" ").toLowerCase();
+      const primaryLink = card.tagName === "A" ? card : linkNodes[0] ?? null;
+      return { el: card, searchText: parts.join(" ").toLowerCase(), cardOwnText, primaryLink, links };
     }),
   }));
 
@@ -220,18 +238,28 @@ export function initNavShell({
   const getDirPath = r => (state.offline && r.offlineHref ? r.offlineHref
     : r.hrefKind === "single8791" && context.singleBaseUrl ? `${context.singleBaseUrl}${r.relativePath}` : r.relativePath);
 
-  const flashCopied = (btn, restoreLabel) => {
+  const clearCopied = (btn, restoreLabel) => {
     if (!btn) return;
+    const prev = copyTimers.get(btn);
+    if (prev) { clearTimeout(prev); copyTimers.delete(btn); }
+    btn.textContent = restoreLabel;
+    btn.classList?.remove?.("is-copied");
+    delete btn.dataset.copied;
+  };
+
+  const flashCopied = (btn, restoreLabel) => {
+    if (destroyed || !btn) return;
     const prev = copyTimers.get(btn);
     if (prev) clearTimeout(prev);
     btn.textContent = "已复制 ✓";
     btn.classList?.add?.("is-copied");
     btn.dataset.copied = "true";
     copyTimers.set(btn, setTimeout(() => {
+      copyTimers.delete(btn);
+      if (destroyed) return;
       btn.textContent = restoreLabel;
       btn.classList?.remove?.("is-copied");
       delete btn.dataset.copied;
-      copyTimers.delete(btn);
     }, COPY_RESET_MS));
   };
 
@@ -411,7 +439,7 @@ export function initNavShell({
     applyFilterAndSearch();
   };
 
-  const isFresh = r => Boolean(r && r.stale !== true && r.epoch === activeEpoch);
+  const isFresh = r => Boolean(!destroyed && r && r.stale !== true && r.epoch === activeEpoch);
 
   async function runOptionalHeadProbes(epoch, { checkPortal, checkPlan }) {
     const probe = (url, key) => probeClient.probeHead(url, { epoch }).then(res => {
@@ -428,6 +456,7 @@ export function initNavShell({
   }
 
   async function runProbes() {
+    if (destroyed) return;
     if (state.offline) { renderAll(); return; }
     const epoch = probeClient.nextEpoch();
     activeEpoch = epoch;
@@ -468,7 +497,7 @@ export function initNavShell({
         }) : null,
       ].filter(Boolean));
     } finally {
-      if (epoch === activeEpoch) el.refreshBtn?.removeAttribute("aria-busy");
+      if (!destroyed && epoch === activeEpoch) el.refreshBtn?.removeAttribute("aria-busy");
     }
   }
 
@@ -488,14 +517,22 @@ export function initNavShell({
   });
   el.dirList?.addEventListener("click", async ev => {
     const btn = ev.target?.closest?.("button[data-copy-path]");
-    if (!btn) return;
-    const ok = await writeClipboardText(doc, nav, btn.dataset.copyPath);
+    if (!btn || destroyed) return;
+    const seq = ++copySeq;
+    const pathText = btn.dataset.copyPath;
+    const ok = await writeClipboardText(doc, nav, pathText);
+    if (destroyed || seq !== copySeq) return;
     if (ok) flashCopied(btn, "复制");
-    if (el.dirFeedback) el.dirFeedback.textContent = ok ? `已复制路径：${btn.dataset.copyPath}` : `复制受限，请手动复制：${btn.dataset.copyPath}`;
+    else clearCopied(btn, "复制");
+    if (el.dirFeedback) el.dirFeedback.textContent = ok ? `已复制路径：${pathText}` : `复制受限，请手动复制：${pathText}`;
   });
   el.dirCopyAll?.addEventListener("click", async () => {
+    if (destroyed) return;
+    const seq = ++copySeq;
     const ok = await writeClipboardText(doc, nav, NAV_ROUTES.map(r => `${r.title}\t${getDirPath(r)}`).join("\n"));
+    if (destroyed || seq !== copySeq) return;
     if (ok) flashCopied(el.dirCopyAll, "复制全部路径");
+    else clearCopied(el.dirCopyAll, "复制全部路径");
     if (el.dirFeedback) el.dirFeedback.textContent = ok ? `已复制全部 ${NAV_ROUTES.length} 条相对路径` : "剪贴板不可用，请展开逐条手动复制";
   });
   el.searchInput?.addEventListener("input", () => { state.query = el.searchInput.value; applyFilterAndSearch(); });
@@ -505,9 +542,23 @@ export function initNavShell({
       if (state.query) { ev.preventDefault(); state.query = ""; el.searchInput.value = ""; applyFilterAndSearch(); }
       else el.searchInput.blur?.();
     } else if (ev.key === "Enter" && state.query.trim()) {
-      const hit = groupIndex.filter(g => !g.el.hidden).flatMap(g => g.cards)
-        .find(c => !c.el.hidden && c.primaryLink && !c.primaryLink.hasAttribute("aria-disabled") && c.primaryLink.getAttribute("href"));
-      if (hit) { ev.preventDefault(); hit.primaryLink.focus?.(); hit.primaryLink.click?.(); }
+      const q = state.query.trim().toLowerCase();
+      let target = null;
+      for (const grp of groupIndex) {
+        if (grp.el.hidden) continue;
+        for (const card of grp.cards) {
+          if (card.el.hidden) continue;
+          const matchedLinks = card.links.filter(l => l.searchText.includes(q));
+          if (matchedLinks.length) {
+            target = matchedLinks.find(l => isInteractiveLink(l.el))?.el ?? null;
+          } else if (card.cardOwnText.includes(q) && isInteractiveLink(card.primaryLink)) {
+            target = card.primaryLink;
+          }
+          if (target) break;
+        }
+        if (target) break;
+      }
+      if (target) { ev.preventDefault(); target.focus?.(); target.click?.(); }
     }
   });
   el.searchClear?.addEventListener("click", () => { state.query = ""; if (el.searchInput) { el.searchInput.value = ""; el.searchInput.focus?.(); } applyFilterAndSearch(); });
@@ -564,6 +615,8 @@ export function initNavShell({
   return {
     context, state, ready, refresh: () => runProbes(), getActiveEpoch: () => activeEpoch,
     destroy() {
+      destroyed = true;
+      activeEpoch += 1;
       for (const timer of copyTimers.values()) clearTimeout(timer);
       copyTimers.clear();
       doc.removeEventListener("keydown", onKeyDown);

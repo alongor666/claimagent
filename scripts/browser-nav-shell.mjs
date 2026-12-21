@@ -50,7 +50,7 @@ async function assertNoOverflow(page, label) {
     if (document.documentElement.scrollWidth > vw + 0.5) {
       issues.push(`documentElement.scrollWidth=${document.documentElement.scrollWidth} > vw=${vw}`);
     }
-    const selectors = "[data-nav-card], .feat-card, .part-card, .entry-card, .tool-card, .nav-directory";
+    const selectors = "[data-nav-card], .feat-card, .part-card, .entry-card, .tool-card, .nav-directory, .nav-dir-row, .nav-dir-path, .nav-dir-row .pill, .nav-dir-row button[data-copy-path]";
     for (const el of document.querySelectorAll(selectors)) {
       const rect = el.getBoundingClientRect();
       if (!rect.width && !rect.height) continue;
@@ -359,9 +359,16 @@ try {
   await offlinePage.locator('a[href*="' + OFFLINE_FILES.nav + '"]').first().click();
   await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.nav));
 
+  const ensureDirOpen = async page => {
+    const open = await page.evaluate(() => Boolean(document.getElementById("nav-directory")?.open));
+    if (!open) await page.locator("#nav-directory > summary").click();
+    await page.waitForFunction(() => document.querySelectorAll(".nav-dir-row").length >= 15);
+  };
+
   // 手机 390×844 抽屉 inert / Esc / 焦点归还 / 跨断点收起 + 防裁切断言
   await offlinePage.setViewportSize({ width: 390, height: 844 });
   await offlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
+  await ensureDirOpen(offlinePage);
   const offlineMobileReport = await assertNoOverflow(offlinePage, "offline-390x844");
   assert.equal(offlineMobileReport.envHidden, true, "移动端顶栏应隐藏 #env-pill");
   await offlinePage.locator("#nav-sidebar-toggle").click();
@@ -398,7 +405,15 @@ try {
   const onlineErrors = [];
   onlinePage.on("pageerror", err => onlineErrors.push(err.message));
 
+  const waitChip = (page, text) => page.waitForFunction(
+    expected => document.getElementById("nav-health-chips")?.textContent?.includes(expected),
+    text,
+  );
   await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
+  await waitChip(onlinePage, "主服务 8790 · 在线");
+  await waitChip(onlinePage, "单案 8791 · 在线");
+  await waitChip(onlinePage, "V5 观察 · 已授权 (1)");
+  await waitChip(onlinePage, "方案收集 · 已启用");
   await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
   assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), "../../chat-v4-single/");
   assert.equal(await onlinePage.locator("[data-v5-nav-link]").getAttribute("href"), "../chat/v5-show.html");
@@ -407,6 +422,7 @@ try {
   await assertNoOverflow(onlinePage, "online-1440x900");
   await onlinePage.setViewportSize({ width: 390, height: 844 });
   await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
+  await ensureDirOpen(onlinePage);
   const onlineMobileReport = await assertNoOverflow(onlinePage, "online-390x844");
   assert.equal(onlineMobileReport.envHidden, true, "在线移动端顶栏应隐藏 #env-pill");
   await onlinePage.setViewportSize({ width: 1440, height: 900 });
@@ -418,11 +434,14 @@ try {
   assert.ok((await onlinePage.title()).includes("理赔演练中心"), `8791 入口 title 不符: ${await onlinePage.title()}`);
   assert.ok((await onlinePage.locator("h1").first().textContent())?.includes("理赔演练中心"));
   await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
+  await waitChip(onlinePage, "单案 8791 · 在线");
   await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
 
   mockMode = "bad-health";
   await onlinePage.locator("#nav-refresh-btn").click();
-  await onlinePage.waitForFunction(() => document.getElementById("nav-health-chips")?.textContent?.includes("应用未就绪"));
+  await waitChip(onlinePage, "主服务 8790 · 应用未就绪");
+  await waitChip(onlinePage, "单案 8791 · 离线/未挂载");
+  await waitChip(onlinePage, "V5 观察 · 当前会话不可用");
   assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), null);
   const v5Text = await onlinePage.locator("[data-v5-nav-link]").textContent();
   assert.ok(v5Text?.includes("当前会话不可用") && !v5Text.includes("未启用"), `V5 403 文案错误: ${v5Text}`);
@@ -430,6 +449,9 @@ try {
   // 真实 302 重定向 → 浏览器 redirect:"manual" 产生 opaqueredirect
   mockMode = "redirect";
   await onlinePage.locator("#nav-refresh-btn").click();
+  await waitChip(onlinePage, "主服务 8790 · 登录已失效");
+  await waitChip(onlinePage, "单案 8791 · 登录已失效");
+  await waitChip(onlinePage, "V5 观察 · 登录已失效");
   await onlinePage.waitForFunction(() => !document.getElementById("nav-auth-alert").hidden);
   assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), null);
   assert.equal(await onlinePage.locator("[data-portal]").isHidden(), true);
@@ -439,6 +461,9 @@ try {
   console.log("browser-nav-shell verification PASSED (offline file:// zero external requests, dual-viewport, AA contrast, drawer inert/Esc, IME /, 302 opaqueredirect, health validation).");
 } finally {
   await browser?.close();
-  server?.close();
+  if (server) {
+    server.closeAllConnections?.();
+    await new Promise(r => server.close(r));
+  }
   rmSync(tempDir, { recursive: true, force: true });
 }

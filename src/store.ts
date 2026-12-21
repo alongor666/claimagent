@@ -36,6 +36,7 @@ function seedRows(): CaseRecord[] {
 }
 
 export function initStore(): void {
+  if (db) closeStore();
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   db = new DatabaseSync(DB_PATH);
   db.exec(`PRAGMA busy_timeout = ${resolveSqliteBusyTimeoutMs()};`);
