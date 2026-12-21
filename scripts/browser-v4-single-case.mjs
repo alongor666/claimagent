@@ -414,6 +414,18 @@ async function run(browser, { embedded = false, keepOpen = false, singleCaseMoun
     const proposals = staff.locator(".proposal-panel");
     await proposals.locator(".proposal-panel__summary").click();
     mark("referral-request");
+    let rewrittenReferral;
+    if (embedded) {
+      const original = await proposals.locator(".proposal-bar__body").innerText();
+      const rewriteResult = staff.waitForResponse(response => response.url().endsWith("/actions") &&
+        response.request().method() === "POST" && response.request().postDataJSON().action === "rewriteDraft");
+      await button(staff, "专业稳重").click();
+      const preview = await rewriteResult;
+      assert.ok(preview.ok(), await preview.text());
+      ({ rewritten: rewrittenReferral } = await preview.json());
+      assert.notEqual(rewrittenReferral, original);
+      await visible(staff, "已生成「专业稳重」改写，点击发送将记录为改写采纳");
+    }
     const referralResponse = staff.waitForResponse(response => response.url().endsWith("/actions") &&
       response.request().method() === "POST" && response.request().postDataJSON().action === "resolveProposal");
     await button(staff, "采纳并发送给客户").click();
@@ -422,6 +434,10 @@ async function run(browser, { embedded = false, keepOpen = false, singleCaseMoun
     const sending = await sent.json();
     assert.ok(sending.sentMessageId);
     await visible(customer, "完全可以自主选择任意维修机构");
+    if (rewrittenReferral) {
+      assert.equal(sent.request().postDataJSON().resolution.editedBody, rewrittenReferral);
+      await visible(customer, rewrittenReferral);
+    }
     mark("referral-send");
     await action(customer, "selectRepairShop", { selector: '[data-shop-id="SHOP-SYN-01"]' });
     await action(staff, "repairContact", { note: "本场模拟电话已核对接车时段和交接地点。" });

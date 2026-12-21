@@ -865,11 +865,23 @@ export function generateProposal(
   return getRoomProposal(db, input.roomId, selectedId)!;
 }
 
-export function formatRepairReferralBody(shops: ReturnType<CoreClaimPort["listPartnerRepairShops"]>) {
+export const REPAIR_REFERRAL_STYLES = ["original", "warmer", "polish", "shorter"] as const;
+export type RepairReferralStyle = typeof REPAIR_REFERRAL_STYLES[number];
+
+export function formatRepairReferralBody(
+  shops: ReturnType<CoreClaimPort["listPartnerRepairShops"]>,
+  style: RepairReferralStyle = "original",
+) {
   const shopLines = shops.length
     ? shops.map(s => `${s.name}（${s.district}，约 ${s.distanceKm}km，质保 ${s.warrantyMonths} 个月）`).join("；")
     : "就近认证合作修理厂（请顾问核对本地区合作清单）";
-  return `您好，供您参考就近合作修理厂：${shopLines}。特别说明：您完全可以自主选择任意维修机构，无论是否选择合作修理厂均不影响您的正常理赔赔付。`;
+  const introduction: Record<RepairReferralStyle, string> = {
+    original: "您好，供您参考就近合作修理厂",
+    warmer: "您好，维修地点您可以慢慢选，附近这些合作修理厂可供参考",
+    polish: "您好，现向您提供本案适配的就近合作修理厂信息，供您参考",
+    shorter: "就近合作修理厂供参考",
+  };
+  return `${introduction[style]}：${shopLines}。特别说明：您完全可以自主选择任意维修机构，无论是否选择合作修理厂均不影响您的正常理赔赔付。`;
 }
 
 /**
