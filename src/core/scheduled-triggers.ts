@@ -86,6 +86,13 @@ export function openScheduledTriggers(db: DatabaseSync) {
       AND status = 'leased' AND lease_token = ? AND lease_until > ?
     RETURNING trigger_id
   `);
+  const defer = db.prepare(`
+    UPDATE scheduled_triggers
+    SET status = 'pending', due_at = ?, lease_token = NULL, lease_until = NULL
+    WHERE trigger_id = ? AND case_id = ? AND room_id = ?
+      AND status = 'leased' AND lease_token = ? AND lease_until > ?
+    RETURNING trigger_id
+  `);
 
   return {
     schedule(trigger: ScheduledTrigger): "scheduled" | "duplicate" {
@@ -125,6 +132,10 @@ export function openScheduledTriggers(db: DatabaseSync) {
     // 完成可与本地领域事件同事务提交。正式渠道的回执另由发送方处理。
     complete(lease: TriggerLease, wallNow: number): boolean {
       return Boolean(finish.get(wallNow, lease.triggerId, lease.caseId, lease.roomId, lease.leaseToken, wallNow));
+    },
+
+    defer(lease: TriggerLease, wallNow: number, dueAt: number): boolean {
+      return Boolean(defer.get(dueAt, lease.triggerId, lease.caseId, lease.roomId, lease.leaseToken, wallNow));
     },
   };
 }

@@ -97,6 +97,18 @@ it("重开库后可以回收到期认领，旧认领和已完成任务均不能�
   expect(reopened.claimDue(trigger, { ...times, wallNow: 1200 })).toBeUndefined();
 });
 
+it("延期必须持有有效租约，释放后仅到新时点才可再次认领", () => {
+  const store = openScheduledTriggers(db);
+  store.schedule(trigger);
+  const first = store.claimDue(trigger, times)!;
+  expect(store.defer(first, 1050, 2000)).toBe(false);
+  const next = store.claimDue(trigger, { ...times, wallNow: 1050 })!;
+  expect(store.defer(first, 1051, 2000)).toBe(false);
+  expect(store.defer(next, 1051, 2000)).toBe(true);
+  expect(store.claimDue(trigger, { ...times, wallNow: 1999 })).toBeUndefined();
+  expect(store.claimDue(trigger, { ...times, wallNow: 2000 })?.triggerId).toBe(trigger.triggerId);
+});
+
 it("触发完成与领域事件参加同一个事务，可以一起回滚", () => {
   const store = openScheduledTriggers(db);
   const events = openDomainEvents(db);
