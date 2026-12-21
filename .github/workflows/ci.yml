@@ -76,7 +76,7 @@ jobs:
       - name: Replay V4 single-case synthetic evidence
         env:
           V4_SINGLE_CASE_EVIDENCE_FILE: ${{ runner.temp }}/v4-single-case-evidence.json
-        run: node scripts/audit-v4-single-case-evidence.mjs "$V4_SINGLE_CASE_EVIDENCE_FILE"
+        run: node scripts/audit-v4-single-case-evidence.mjs --require-traceable "$V4_SINGLE_CASE_EVIDENCE_FILE"
 
       - name: Upload V4 single-case synthetic evidence
         uses: actions/upload-artifact@v4
