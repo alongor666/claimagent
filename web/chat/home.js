@@ -7,7 +7,10 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   const card = document.querySelector("#simulation");
   const label = card?.querySelector("b");
   const identityNode = document.querySelector("#seat-identity");
-  const viewer = identityNode && import("./core/seat-identity.js").then(({ createSeatIdentity }) => createSeatIdentity(identityNode));
+  const viewer = identityNode && import("./core/seat-identity.js").then(({ createSeatIdentity, formatSeatScope }) => ({
+    identity: createSeatIdentity(identityNode),
+    formatSeatScope,
+  }));
   let probeRevision = 0;
 
   async function checkMovie() {
@@ -190,8 +193,9 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       const rejected = [roomsRes, scopeRes, managerRes];
       const status = role ? "ready" : roomsRes.ok || rejected.some(result => result.status === 403) ? "unassigned" :
         rejected.some(result => result.status === 401) ? "unauthenticated" : "unavailable";
-      const scope = roomsRes.data?.singleCase ? "独立单案 · 02 组" : "当前演练批次";
-      void viewer.then(identity => {
+      const fallbackPackId = Array.isArray(rooms) && rooms.length === 1 ? rooms[0]?.packId : undefined;
+      void viewer.then(({ identity, formatSeatScope }) => {
+        const scope = formatSeatScope({ singleCase: roomsRes.data?.singleCase, packId: fallbackPackId });
         if (revision === probeRevision && !document.hidden) identity.update({ role, scope, status });
       });
     }
@@ -200,7 +204,7 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   resolveClaimagentBase();
   void checkMovie();
   if (viewer) {
-    const clearViewer = () => { ++probeRevision; void viewer.then(identity => identity.clear()); };
+    const clearViewer = () => { ++probeRevision; void viewer.then(({ identity }) => identity.clear()); };
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) clearViewer();
       else void probeRoleAndServices();
