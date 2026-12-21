@@ -51,6 +51,12 @@ function clearSnapshot(label) {
   setText("receipt-basis", "");
   setText("customer-needs-basis", "");
   renderImprovement();
+  const reopenHost = byId("pack-reopen-host");
+  if (reopenHost) {
+    reopenHost.hidden = true;
+    reopenHost.replaceChildren();
+    delete reopenHost.dataset.key;
+  }
   for (const id of ["groups", "detail", "queue", "measures", "ratings", "needs", "customer-needs-rates"]) byId(id).replaceChildren();
   const recapBody = byId("recap-tab-body");
   if (recapBody) recapBody.replaceChildren();
@@ -123,6 +129,85 @@ function renderSelected() {
       ...(experience.rating ? [`${({ invited: "邀评后评分", independent: "自主评分", unverified: "评分关联待取证" })[experience.rating.linkage]} · ${evidenceLabel(experience.rating)}`] : []),
     ], "暂无反馈、邀评或评分回执。"),
   ] : [];
+  let reopenHost = byId("pack-reopen-host");
+  if (!reopenHost) {
+    reopenHost = el("div");
+    reopenHost.id = "pack-reopen-host";
+    detail.after(reopenHost);
+  }
+  const reopenKey = snapshot.packReopenEnabled === true ? item.id : "";
+  if (reopenHost.dataset.key !== reopenKey) {
+    reopenHost.dataset.key = reopenKey;
+    reopenHost.replaceChildren();
+    reopenHost.hidden = !reopenKey;
+    if (reopenKey) {
+      const disclosure = el("details");
+      disclosure.dataset.section = "pack-reopen";
+      disclosure.append(el("summary", "", "归档并重开本组（演练专用）"));
+      const tip = el("p", "", "将当前 " + item.id + " 群归档（历史消息、媒体与审计保留），并同组新开一间待首拍房间。不影响其他群组。");
+      const form = el("form");
+      const input = el("input");
+      input.type = "text";
+      input.placeholder = "请输入群号 " + item.id + " 以确认";
+      input.setAttribute("aria-label", "确认重开群号");
+      const reasonInput = el("input");
+      reasonInput.type = "text";
+      reasonInput.maxLength = 200;
+      reasonInput.placeholder = "重开原因（选填）";
+      reasonInput.setAttribute("aria-label", "重开原因");
+      const submit = el("button", "", "确认归档并重开 " + item.id + " 群");
+      submit.type = "submit";
+      const statusNode = el("p");
+      statusNode.setAttribute("role", "status");
+      let requestId = crypto.randomUUID();
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        const confirmPackId = input.value.trim();
+        if (confirmPackId !== item.id) {
+          statusNode.textContent = "请输入与当前群号一致的 " + item.id + "。";
+          return;
+        }
+        submit.disabled = true;
+        statusNode.textContent = "正在归档旧房并新开一轮…";
+        try {
+          const response = await fetch("api/v3/quality?view=manager", {
+            method: "POST",
+            credentials: "same-origin",
+            redirect: "manual",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json", "X-Claim-Reopen-Pack": "1" },
+            body: JSON.stringify({
+              action: "reopen_pack",
+              packId: item.id,
+              confirmPackId,
+              requestId,
+              reason: reasonInput.value.trim() || "经理看板彩排重演",
+            }),
+            signal: AbortSignal.timeout(8000),
+          });
+          const body = await response.json().catch(() => ({}));
+          if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") {
+            refresh();
+            throw new Error(body.error || "无权执行按组重开。");
+          }
+          if (!response.ok) throw new Error(body.error || "按组重开失败，请稍后重试。");
+          requestId = crypto.randomUUID();
+          input.value = "";
+          reasonInput.value = "";
+          statusNode.textContent = "已重开 " + item.id + " 群（新案号 " + (body.caseId || "-") + "）。";
+          refresh();
+        } catch (error) {
+          statusNode.textContent = error.name === "TimeoutError" ? "请求超时，可使用原请求重试。" : error.message;
+        } finally {
+          submit.disabled = false;
+        }
+      };
+      form.append(tip, input, reasonInput, submit, statusNode);
+      disclosure.append(form);
+      reopenHost.append(disclosure);
+    }
+  }
   detail.replaceChildren(
     el("h3", "", item.id + " 群 · " + item.title), el("p", "", status),
     el("p", "", "及时回应 · " + (item.requestedAt === null ? "尚无请求" : item.simulated ? "含代演，单列" :

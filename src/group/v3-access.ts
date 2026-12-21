@@ -9,7 +9,7 @@ import type { QualityFinding, QualityFindingStatus } from "../core/quality-judge
 import { getDb } from "../store";
 import { buildJourneyQualityReview } from "./core-bridge";
 import { getJourney, journeyQualitySnapshot, journeySnapshot, releaseV5Claim, setStandIn, startJourney } from "./journey";
-import { authenticateToken, containsV5PrivateText, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens, settleQuestionResolution } from "./store";
+import { appendAuditLog, authenticateToken, containsV5PrivateText, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens, settleQuestionResolution } from "./store";
 import type { AuthSession, GroupRole } from "./types";
 import { messageDraftKey, resolveIdentity, resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { v3Packs } from "./v3-packs";
@@ -94,6 +94,25 @@ function syncRoomMembers(roomId: string, customers: string[], adjusters: string[
   for (const name of adjusters) insert.run(roomId, "adjuster", hash(name));
 }
 
+function createPackRoom(batch: string, seat: Seat, stopAfterIntakeConfirmation?: boolean): string {
+  const db = getDb();
+  const { packId, simulate } = seat;
+  const customers = seatCustomers(seat);
+  const adjusters = seatAdjusters(seat);
+  const { scenario, collision } = v3Packs[packId];
+  const { roomId } = startJourney({ scenario, packId, requestId: randomUUID(), collision,
+    safe: true, injury: false, drivable: scenario !== "night", rescue: scenario === "night" },
+  stopAfterIntakeConfirmation);
+  // 旧演练建案生成的双角色凭据不用于 V3。
+  revokeRoleTokens(roomId, "customer");
+  revokeRoleTokens(roomId, "adjuster");
+  db.prepare("INSERT INTO group_v3_rooms (room_id,batch,pack_id,customer,adjuster,active) VALUES (?,?,?,?,?,1)")
+    .run(roomId, batch, packId, hash(customers[0]), hash(adjusters[0]));
+  syncRoomMembers(roomId, customers, adjusters);
+  if (simulate) setStandIn(roomId, simulate);
+  return roomId;
+}
+
 // 启动时由受控配置分配，浏览器不得自行声明账号、角色或案件归属。
 function provision(config: Config | null) {
   const batch = config?.batch ?? "";
@@ -114,7 +133,8 @@ function provision(config: Config | null) {
       const adjusters = seatAdjusters(seat);
       const customer = customers[0];
       const adjuster = adjusters[0];
-      const old = db.prepare("SELECT * FROM group_v3_rooms WHERE batch=? AND pack_id=?").get(batch, packId);
+      // 按组归档重开后可能存在历史行，重启时仅取最新一轮房间（ADR 0040）。
+      const old = db.prepare("SELECT * FROM group_v3_rooms WHERE batch=? AND pack_id=? ORDER BY rowid DESC LIMIT 1").get(batch, packId);
       if (old) {
         const run = getJourney(String(old.room_id));
         if (Boolean(run?.singleCaseRehearsal) !== Boolean(config?.singleCaseRehearsal)) {
@@ -136,17 +156,7 @@ function provision(config: Config | null) {
         continue;
       }
       if (config?.singleCaseRehearsal) continue;
-      const { scenario, collision } = v3Packs[packId];
-      const { roomId } = startJourney({ scenario, packId, requestId: randomUUID(), collision,
-        safe: true, injury: false, drivable: scenario !== "night", rescue: scenario === "night" },
-      config?.stopAfterIntakeConfirmation);
-      // 旧演练建案生成的双角色凭据不用于 V3。
-      revokeRoleTokens(roomId, "customer");
-      revokeRoleTokens(roomId, "adjuster");
-      db.prepare("INSERT INTO group_v3_rooms (room_id,batch,pack_id,customer,adjuster) VALUES (?,?,?,?,?)")
-        .run(roomId, batch, packId, hash(customer), hash(adjuster));
-      syncRoomMembers(roomId, customers, adjusters);
-      if (simulate) setStandIn(roomId, simulate);
+      createPackRoom(batch, seat, config?.stopAfterIntakeConfirmation);
     }
     db.prepare(`UPDATE group_tokens SET revoked_at=? WHERE revoked_at IS NULL
       AND room_id IN (SELECT room_id FROM group_v3_rooms WHERE active=0)`).run(Date.now());
@@ -170,7 +180,7 @@ function submitSingleCase(config: Config, body: Record<string, unknown>) {
     && Object.entries(singleCaseReport).every(([key, value]) => body[key] === value);
   return inGroupTransaction(() => {
     const existing = db.prepare(`SELECT v.room_id, j.report_id FROM group_v3_rooms v
-      JOIN group_journeys j USING(room_id) WHERE v.batch=? AND v.pack_id=?`)
+      JOIN group_journeys j USING(room_id) WHERE v.batch=? AND v.pack_id=? AND v.active=1`)
       .get(config.batch, seat.packId);
     if (existing) {
       if (!validFacts || existing.report_id !== requestId) {
@@ -271,11 +281,132 @@ function overview({ room_id, role, pack_id }: Membership, actor: string) {
 
 let activeBatch: string | undefined;
 let activeStopAfterIntake = false;
+let activeSingleCase = false;
+let notifyRoomHook: ((roomId: string) => void) | undefined;
 
 export function getBatchPolicy(batch: string) {
   return { stopAfterIntakeConfirmation: batch === activeBatch && activeStopAfterIntake };
 }
 export function activeV3Batch() { return activeBatch; }
+export function isSingleCaseV3Batch() { return activeSingleCase; }
+export function isPackReopenEnabled() {
+  return process.env.CLAIM_ENV !== "prod" && process.env.CLAIM_V3_PACK_REOPEN_ENABLED === "1";
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+export function reopenV3PackRoom(input: {
+  packId: string;
+  requestId: string;
+  actor: string;
+  reason?: string;
+  configPath?: string;
+  notifyRoom?: (roomId: string) => void;
+}) {
+  if (process.env.CLAIM_ENV === "prod") {
+    throw Object.assign(new Error("生产环境禁止按组归档重开"), { status: 403 });
+  }
+  const path = input.configPath ?? process.env.CLAIM_V3_CONFIG;
+  if (!path) {
+    throw Object.assign(new Error("当前环境未启用分组演练"), { status: 503 });
+  }
+  const config = loadConfig(path);
+  if (config.singleCaseRehearsal) {
+    throw Object.assign(new Error("单案实操模式请使用独立单案复位流程"), { status: 403 });
+  }
+  const packId = typeof input.packId === "string" ? input.packId.trim() : "";
+  if (!Object.hasOwn(v3Packs, packId)) {
+    throw Object.assign(new Error("无效的演练群号"), { status: 400 });
+  }
+  const seat = config.seats.find(item => item.packId === packId);
+  if (!seat) {
+    throw Object.assign(new Error("当前批次未配置该演练群号"), { status: 404 });
+  }
+  const requestId = typeof input.requestId === "string" ? input.requestId.trim().toLowerCase() : "";
+  if (!UUID_PATTERN.test(requestId)) {
+    throw Object.assign(new Error("重开请求编号无效"), { status: 400 });
+  }
+  const actor = typeof input.actor === "string" ? input.actor.trim() : "";
+  if (!actor || actor.length > 128) {
+    throw Object.assign(new Error("操作者标识无效"), { status: 400 });
+  }
+  const reason = (typeof input.reason === "string" ? input.reason.trim() : "") || "彩排重演";
+  if (reason.length > 200) {
+    throw Object.assign(new Error("重开原因过长"), { status: 400 });
+  }
+
+  const db = getDb();
+  const result = inGroupTransaction(() => {
+    const existing = db.prepare(
+      "SELECT batch, pack_id, previous_room_id, new_room_id FROM group_v3_pack_reopens WHERE request_id=?",
+    ).get(requestId) as { batch: string; pack_id: string; previous_room_id: string | null; new_room_id: string } | undefined;
+    if (existing) {
+      if (existing.batch !== config.batch || existing.pack_id !== packId) {
+        throw Object.assign(new Error("重开请求编号已用于其他场次或群组"), { status: 409 });
+      }
+      const room = getRoom(existing.new_room_id);
+      return {
+        batch: config.batch,
+        packId,
+        previousRoomId: existing.previous_room_id,
+        roomId: existing.new_room_id,
+        caseId: room?.caseId ?? "",
+        reused: true,
+      };
+    }
+
+    const old = db.prepare(
+      "SELECT room_id FROM group_v3_rooms WHERE batch=? AND pack_id=? AND active=1",
+    ).get(config.batch, packId) as { room_id: string } | undefined;
+    const previousRoomId = old ? String(old.room_id) : null;
+    const now = Date.now();
+    if (previousRoomId) {
+      db.prepare("UPDATE group_v3_rooms SET active=0 WHERE room_id=?").run(previousRoomId);
+      db.prepare("UPDATE group_tokens SET revoked_at=? WHERE revoked_at IS NULL AND room_id=?")
+        .run(now, previousRoomId);
+      releaseV5Claim(previousRoomId);
+      const pending = db.prepare(
+        "SELECT customer_message_id FROM group_question_resolutions WHERE room_id=? AND resolution_type='pending'",
+      ).all(previousRoomId) as Array<{ customer_message_id: string }>;
+      for (const question of pending) {
+        settleQuestionResolution({
+          roomId: previousRoomId,
+          customerMessageId: String(question.customer_message_id),
+          resolutionType: "expired",
+          reason: "pack_reopened",
+        });
+      }
+    }
+
+    const newRoomId = createPackRoom(config.batch, seat, config.stopAfterIntakeConfirmation);
+    db.prepare(`INSERT INTO group_v3_pack_reopens
+      (request_id, batch, pack_id, previous_room_id, new_room_id, actor, reason, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(requestId, config.batch, packId, previousRoomId, newRoomId, actor, reason, now);
+    appendAuditLog({
+      roomId: newRoomId,
+      category: "route",
+      ruleId: "V3_PACK_REOPEN",
+      effect: "reopen",
+      summary: "按组归档旧房并新开一轮",
+      detail: { batch: config.batch, packId, previousRoomId, newRoomId, actor, reason },
+    });
+    const newRoom = getRoom(newRoomId)!;
+    return {
+      batch: config.batch,
+      packId,
+      previousRoomId,
+      roomId: newRoomId,
+      caseId: newRoom.caseId,
+      reused: false,
+    };
+  });
+
+  if (!result.reused && result.previousRoomId) {
+    (input.notifyRoom ?? notifyRoomHook)?.(result.previousRoomId);
+  }
+  return result;
+}
 
 const FINDING_SEVERITY: Record<QualityFindingStatus, number> = { pass: 0, warn: 1, high_risk: 2 };
 
@@ -355,13 +486,19 @@ function summarizeAdjusterQuality(db: ReturnType<typeof getDb>, roomIds: readonl
   return { qualityReview, proposalStats };
 }
 
-export function mountV3Access(router: express.Router, bearer: (req: express.Request) => string) {
+export function mountV3Access(
+  router: express.Router,
+  bearer: (req: express.Request) => string,
+  notifyRoom?: (roomId: string) => void,
+) {
   const db = getDb();
   const path = process.env.CLAIM_V3_CONFIG;
   const config = path ? loadConfig(path) : null;
   provision(config);
   activeBatch = config?.batch;
   activeStopAfterIntake = config?.stopAfterIntakeConfirmation ?? false;
+  activeSingleCase = Boolean(config?.singleCaseRehearsal);
+  notifyRoomHook = notifyRoom;
   initV3Experience(activeBatch);
   const singleSeat = config?.singleCaseRehearsal ? config.seats[0] : undefined;
   const singleCustomer = singleSeat ? seatCustomers(singleSeat)[0] : undefined;

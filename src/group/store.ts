@@ -157,8 +157,18 @@ export function initGroupStore(dbInput?: DatabaseSync): void {
       pack_id TEXT NOT NULL,
       customer TEXT NOT NULL,
       adjuster TEXT NOT NULL,
-      active INTEGER NOT NULL DEFAULT 1,
-      UNIQUE (batch, pack_id)
+      active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS group_v3_pack_reopens (
+      request_id TEXT PRIMARY KEY,
+      batch TEXT NOT NULL,
+      pack_id TEXT NOT NULL,
+      previous_room_id TEXT,
+      new_room_id TEXT NOT NULL REFERENCES group_v3_rooms(room_id),
+      actor TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      created_at INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS group_v3_room_members (
@@ -336,6 +346,48 @@ export function initGroupStore(dbInput?: DatabaseSync): void {
   if (!messageColumns.some((column) => column.name === "sender_stand_in")) {
     db.exec("ALTER TABLE group_messages ADD COLUMN sender_stand_in TEXT");
   }
+  // 幂等迁移：老库表级 UNIQUE (batch, pack_id) 演进为仅约束活跃房的部分唯一索引（ADR 0040）。
+  const v3RoomsDef = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='group_v3_rooms'",
+  ).get() as { sql?: string } | undefined;
+  if (v3RoomsDef?.sql && /UNIQUE\s*\(\s*batch\s*,\s*pack_id\s*\)/i.test(v3RoomsDef.sql)) {
+    const fkRow = db.prepare("PRAGMA foreign_keys").get() as { foreign_keys?: number } | undefined;
+    const hadFk = Number(fkRow?.foreign_keys ?? 0) === 1;
+    if (hadFk) db.exec("PRAGMA foreign_keys = OFF");
+    try {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        db.exec(`
+          CREATE TABLE group_v3_rooms_new (
+            room_id TEXT PRIMARY KEY REFERENCES group_journeys(room_id),
+            batch TEXT NOT NULL,
+            pack_id TEXT NOT NULL,
+            customer TEXT NOT NULL,
+            adjuster TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1
+          );
+          INSERT INTO group_v3_rooms_new (room_id, batch, pack_id, customer, adjuster, active)
+          SELECT room_id, batch, pack_id, customer, adjuster, active FROM group_v3_rooms;
+          DROP TABLE group_v3_rooms;
+          ALTER TABLE group_v3_rooms_new RENAME TO group_v3_rooms;
+        `);
+        db.exec("COMMIT");
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
+      const fkIssues = db.prepare("PRAGMA foreign_key_check").all();
+      if (fkIssues.length > 0) {
+        throw new Error("group_v3_rooms 迁移外键校验失败");
+      }
+    } finally {
+      if (hadFk) db.exec("PRAGMA foreign_keys = ON");
+    }
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_group_v3_rooms_active_batch_pack
+      ON group_v3_rooms (batch, pack_id) WHERE active = 1;
+  `);
 }
 
 function rowToRoom(row: Record<string, unknown>): GroupRoomRecord {

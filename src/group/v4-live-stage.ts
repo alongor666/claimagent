@@ -72,7 +72,7 @@ export async function authenticateLiveStage(req: Request, res: Response,
 
 function listSessions(activeBatch: string | undefined, singleCasePack?: string) {
   const rows = getDb().prepare(`SELECT batch AS session, pack_id AS packId, active FROM group_v3_rooms
-    ORDER BY active DESC, batch, pack_id`).all() as unknown as Pick<StageRoom, "session" | "packId" | "active">[];
+    ORDER BY active DESC, batch, pack_id, rowid DESC`).all() as unknown as Pick<StageRoom, "session" | "packId" | "active">[];
   const sessions = new Map<string, { id: string; title: string; active: boolean; cases: { pack: string; title: string }[] }>();
   for (const { session, packId, active } of rows) {
     if (!validSession(session) || !Object.hasOwn(v3Packs, packId)) continue;
@@ -82,7 +82,9 @@ function listSessions(activeBatch: string | undefined, singleCasePack?: string) 
       sessions.set(session, entry);
     }
     entry.active ||= active === 1 && session === activeBatch;
-    entry.cases.push({ pack: packId, title: v3Packs[packId].title });
+    if (!entry.cases.some(item => item.pack === packId)) {
+      entry.cases.push({ pack: packId, title: v3Packs[packId].title });
+    }
   }
   if (activeBatch && singleCasePack && !sessions.has(activeBatch)) {
     sessions.set(activeBatch, { id: activeBatch, title: activeBatch, active: true,
@@ -119,7 +121,7 @@ export function mountLiveStage(router: Router, getBatch: () => string | undefine
           return;
         }
         const room = getDb().prepare(`SELECT room_id AS roomId, pack_id AS packId, active, batch AS session
-          FROM group_v3_rooms WHERE batch=? AND pack_id=?`).get(session, pack) as StageRoom | undefined;
+          FROM group_v3_rooms WHERE batch=? AND pack_id=? ORDER BY active DESC, rowid DESC LIMIT 1`).get(session, pack) as StageRoom | undefined;
         if (!room) {
           if (path === "/api/v4/live-stage/snapshot" && session === batch && pack === singleCasePack) {
             res.json({ session, pack, awaitingReport: true });
