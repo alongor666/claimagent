@@ -83,6 +83,24 @@ async function verifyIntake(panel) {
     assert.equal(await panel.locator('[data-action="assembly"]').count(), 0);
     await act("recover-" + port);
   }
+  await act("assembly");
+  assert.match(await fact.innerText(), /正式接入待授权和联验/);
+  await act("assign");
+  await act("outside");
+  assert.match(await panel.locator("#sim-block").innerText(), /未读取另一合成案/);
+  await act("recover-outside");
+  await act("draft");
+  await act("observer");
+  assert.match(await panel.locator("#sim-block").innerText(), /观察席只能查看回执/);
+  await act("recover-observer");
+  await act("stale");
+  assert.match(await panel.locator("#sim-block").innerText(), /原提案已过期/);
+  assert.equal(await panel.locator('[data-action="review"]').count(), 0);
+  await act("recover-stale");
+  await act("draft");
+  assert.match(await fact.innerText(), /本案合成提案 2/);
+  await act("review");
+  await act("receipt");
 
   await tabs.nth(1).click();
   for (const id of ["choose", "appointment", "inspect-handoff", "observer-write"]) await act(id);

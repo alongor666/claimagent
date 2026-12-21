@@ -44,7 +44,7 @@ export function createRepair() {
 
   function record(id, source, description) {
     const receiptId = `${source}-${caseId}-${id.toUpperCase()}`;
-    receipts.push({ id, source, receiptId });
+    receipts.push({ id, source, receiptId, description });
     history.push(`${description}，回执 ${receiptId}。`);
     return receiptId;
   }
@@ -92,7 +92,9 @@ export function createRepair() {
     const current = steps[cursor];
     const lastShopReceipt = receipts.findLast(({ source }) => source === "SHOP");
     let actions = [];
-    if (issue?.quality) {
+    if (issue?.conflict) {
+      actions = [primary("retry-original-proof", "按原内容重传合成凭证")];
+    } else if (issue?.quality) {
       actions = [primary("review-quality", "顾问登记返修并请求质量复核")];
     } else if (issue?.reviewing) {
       actions = [primary("resolve-quality", "模拟质量岗复查并获客户确认无需返修")];
@@ -115,6 +117,9 @@ export function createRepair() {
       }
       if (channel === "shop") {
         actions.push(risk("revoke", "模拟撤销网点授权"), risk("disable", "模拟停用网点接入"));
+        if (current.id === "verify" && lastShopReceipt?.id === "proof") {
+          actions.push(risk("conflicting-proof", "模拟同编号凭证内容变更"));
+        }
         if (lastShopReceipt) actions.push(secondary("repeat", "重放最近网点回执"));
       }
     }
@@ -144,6 +149,15 @@ export function createRepair() {
   function block(reason, phone = false) {
     issue = { reason, phone };
     history.push(reason);
+  }
+
+  function replayReceipt(receipt, description) {
+    if (receipt.description !== description) {
+      block(`同一回执 ${receipt.receiptId} 的内容不一致，已拒绝覆盖原凭证。请按原内容重传后继续核验。`);
+      issue.conflict = receipt;
+      return;
+    }
+    block(`重复回传返回原回执 ${receipt.receiptId}，阶段保持原样。`);
   }
 
   function act(id) {
@@ -209,8 +223,19 @@ export function createRepair() {
         block("网点接入已停用。已接收回执保留，后续进度等待顾问登记。", true);
         return;
       case "repeat": {
-        const { receiptId } = receipts.findLast(({ source }) => source === "SHOP");
-        block(`重复回传返回原回执 ${receiptId}，阶段保持原样。`);
+        const receipt = receipts.findLast(({ source }) => source === "SHOP");
+        replayReceipt(receipt, receipt.description);
+        return;
+      }
+      case "conflicting-proof": {
+        const receipt = receipts.findLast(({ source }) => source === "SHOP");
+        replayReceipt(receipt, "模拟网点换交另一份合成维修凭证");
+        return;
+      }
+      case "retry-original-proof": {
+        const receipt = issue.conflict;
+        history.push(`合成原凭证重传获原回执 ${receipt.receiptId}，恢复顾问核验。`);
+        issue = null;
         return;
       }
       case "stale": {

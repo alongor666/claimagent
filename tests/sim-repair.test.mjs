@@ -174,3 +174,37 @@ test("同案逐席核对获准回执，观察只读，客户收件与顾问发�
   repair.act("inspect-handoff");
   expect(progression(repair).客户收件核对).toBe("CUSTOMER-SIM-02-DELIVERED");
 });
+
+test("同编号变更内容时原凭证保持唯一，按原内容重传后才恢复顾问核验", () => {
+  const repair = createRepair();
+  for (const id of ["choose", "appointment", "pickup", "start", "progress", "complete", "proof"]) {
+    completeStep(repair, id);
+  }
+  const before = repair.view();
+  repair.act("conflicting-proof");
+  expect(repair.view().blocked).toContain("同一回执 SHOP-SIM-02-PROOF 的内容不一致");
+  expect(repair.view().facts).toEqual(before.facts);
+  const blocked = repair.view();
+  for (const id of ["verify", "notify", "resume", "proof"]) repair.act(id);
+  expect(repair.view()).toEqual(blocked);
+  repair.act("inspect-handoff");
+  repair.act("view-advisor");
+  expect(repair.view().facts.filter(([label]) => label === "维修凭证交接"))
+    .toEqual([["维修凭证交接", "SHOP-SIM-02-PROOF"]]);
+  expect(progression(repair)).not.toHaveProperty("顾问核验凭证");
+  repair.act("back-to-repair");
+  expect(repair.view()).toEqual(blocked);
+  completeStep(repair, "retry-original-proof");
+  expect(repair.view().blocked).toBe("");
+  expect(repair.view().facts).toEqual(before.facts);
+  for (const id of ["verify", "notify", "delivered"]) completeStep(repair, id);
+  repair.act("inspect-handoff");
+  repair.act("view-advisor");
+  expect(repair.view().facts.filter(([label]) => label === "维修凭证交接"))
+    .toEqual([["维修凭证交接", "SHOP-SIM-02-PROOF"]]);
+  expect(progression(repair)).toMatchObject({
+    顾问核验凭证: "ADVISOR-SIM-02-VERIFY",
+    客户通知: "ADVISOR-SIM-02-NOTIFY",
+    客户收件核对: "CUSTOMER-SIM-02-DELIVERED",
+  });
+});

@@ -290,9 +290,10 @@ async function verifyFeedbackReloadFocus(page, reply) {
   }
 }
 
-async function run(browser, { embedded = false, keepOpen = false } = {}) {
-  const app = await fixture({ liveStage: true, singleCaseRehearsal: true, vision: true });
-  const base = embedded ? app.base.replace("/demos/chat/", "/demos/claimagent/chat/") : app.base;
+async function run(browser, { embedded = false, keepOpen = false, singleCaseMounts = false } = {}) {
+  const app = await fixture({ liveStage: true, singleCaseRehearsal: true, vision: true, singleCaseMounts });
+  const embeddedPath = singleCaseMounts ? "/demos/claimagent-v4-single/chat/" : "/demos/claimagent/chat/";
+  const base = embedded ? new URL(embeddedPath, app.base).href : app.base;
   const mount = new URL(base).pathname;
   const entry = embedded ? "v4-show.html" : "v4-live-stage.html";
   const query = new URLSearchParams({ session: app.liveStageSession, pack: "02" });
@@ -603,6 +604,10 @@ try {
   if (!recoveryOnly) {
     const runs = [await run(browser)];
     runs.push(await run(browser, { embedded: true, keepOpen: preview }));
+    if (!preview) {
+      runs.push(await run(browser, { singleCaseMounts: true }));
+      runs.push(await run(browser, { singleCaseMounts: true, embedded: true }));
+    }
     if (process.env.V4_SINGLE_CASE_EVIDENCE_FILE) {
       await writeFile(process.env.V4_SINGLE_CASE_EVIDENCE_FILE, JSON.stringify(runs, null, 2) + "\n");
     }

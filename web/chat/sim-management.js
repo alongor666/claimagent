@@ -72,17 +72,43 @@ const stages = [
     title: "人工复核反欺诈提示",
     detail: "风险助手只比对本案车牌末位，差异仅作待核实提示，不构成欺诈认定。客户仅见材料核验进度。",
     next: "模拟风控复核岗核对本案原件与补件回执，不自动拒赔或改变赔付。",
-    facts: [["初次录入", "末位 3"], ["原件与补件", "末位均为 8"], ["岗位待办", "核实车牌录入差异"]],
+    facts: [
+      ["初次录入", "末位 3"],
+      ["SIM-02 报案原件", "末位 8"],
+      ["SIM-02 补件回执", "末位 8"],
+      ["核查状态", "待风控岗复核"],
+      ["岗位待办", "核实车牌录入差异"],
+    ],
     label: "风控复核岗确认录入差异",
     record: "风控复核岗比对原件与补件，确认仅为录入差异，未作欺诈认定。",
-    failures: [{
-      id: "risk-missing",
-      label: "模拟补件回执跨案",
-      reason: "风险助手拒绝引用他案补件，疑点待人工核实。",
-      facts: [["初次录入", "末位 3"], ["补件", "跨案，已排除"], ["核查状态", "待核实"]],
-      recoverLabel: "复核岗调取同案合成补件",
-      recovered: "风控复核岗已取得同案补件，仍须人工核查。",
-    }],
+    failures: [
+      {
+        id: "risk-missing",
+        label: "模拟补件回执跨案",
+        reason: "风险助手拒绝引用他案补件。缺少同案补件，疑点待人工核实。",
+        facts: [
+          ["初次录入", "末位 3"],
+          ["SIM-02 报案原件", "末位 8"],
+          ["补件回执", "跨案，已排除"],
+          ["核查状态", "待核实，无法确认差异原因"],
+        ],
+        recoverLabel: "复核岗调取同案合成补件",
+        recovered: "风控复核岗已取得同案补件，仍须人工核查。",
+      },
+      {
+        id: "risk-original-missing",
+        label: "模拟无法调取报案原件",
+        reason: "风险助手只取得本案补件。缺少报案原件，疑点待人工核实。",
+        facts: [
+          ["初次录入", "末位 3"],
+          ["SIM-02 报案原件", "待调取"],
+          ["SIM-02 补件回执", "末位 8"],
+          ["核查状态", "待核实，无法确认差异原因"],
+        ],
+        recoverLabel: "复核岗调取同案合成原件",
+        recovered: "风控复核岗已取得同案原件，仍须人工核查。",
+      },
+    ],
   },
   {
     id: "handoff",
@@ -177,32 +203,93 @@ const stages = [
   },
 ];
 
+const audioTouchpoints = {
+  "audio-phone": {
+    label: "电话报案",
+    source: "SIM-02 预置合成电话音频和离线转写",
+    purpose: "核对报案时的查勘意向",
+  },
+  "audio-advisor": {
+    label: "顾问侧会话",
+    source: "SIM-02 预置合成会话摘要",
+    purpose: "核对会话中的客户摘要和查勘意向",
+  },
+};
+
 export function createManagement() {
   let index = 0;
   let interrupted;
   const history = [];
+  let touchpoint = "audio-phone";
+  let audioBasis;
+  const consentIndex = stages.findIndex(stage => stage.id === "audio-consent");
+  const audioSessions = Object.fromEntries(Object.keys(audioTouchpoints).map(id => [
+    id, { index: consentIndex, interrupted: undefined, receipts: [] },
+  ]));
+
+  function receipt(event, role, basis) {
+    audioSessions[touchpoint].receipts.push({ touchpoint, event, role, ...(basis ? { basis } : {}) });
+  }
 
   function view() {
     const stage = stages[index];
     const actions = [];
+    const reviewAudioBasis = stage.id === "correct" && !interrupted ? audioBasis : undefined;
     if (interrupted) {
       actions.push({ id: "recover", label: interrupted.recoverLabel, kind: "primary" });
     } else {
-      if (stage.id) actions.push({ id: stage.id, label: stage.label, kind: "primary" });
-      for (const { id, label } of stage.failures ?? []) actions.push({ id, label, kind: "risk" });
+      if (stage.id) {
+        let label = stage.label;
+        if (stage.id === "check" && touchpoint === "audio-advisor") label = "结束摘要核对，转人工复核";
+        if (reviewAudioBasis) label = "核对" + reviewAudioBasis + "依据并确认客户意向";
+        actions.push({ id: stage.id, label, kind: "primary" });
+      }
+      for (const { id, label } of stage.failures ?? []) {
+        if (id !== "audio-timeout" || touchpoint === "audio-phone") actions.push({ id, label, kind: "risk" });
+      }
       if (stage.id === "audio-consent") actions.push({ id: "audio-deny", label: "拒绝录音，改人工核对", kind: "secondary" });
     }
     if (stage.id === "check") actions.push({ id: "audio-revoke", label: "撤回授权，改人工核对", kind: "secondary" });
+    const inAudio = stage.id === "audio-consent" || stage.id === "check";
+    const phone = touchpoint === "audio-phone";
+    const source = audioTouchpoints[touchpoint];
+    const receipts = audioSessions[touchpoint].receipts;
+    if (inAudio) {
+      for (const [id, option] of Object.entries(audioTouchpoints)) {
+        if (id !== touchpoint) actions.push({ id, label: "切换到" + option.label, kind: "secondary" });
+      }
+      actions.push({ id: "audio-missing", label: "模拟凭证缺失，转人工", kind: "secondary" });
+    }
+    const stageFacts = !phone && stage.id === "check"
+      ? [["授权", "仅限本次合成核对"], ["待核对摘要", "客户有现场查勘意向，须以独立确认回执为准"]]
+      : interrupted?.facts ?? stage.facts;
+    const title = !phone && inAudio
+      ? stage.id === "check" ? "核对顾问侧会话摘要" : "确认顾问侧会话录音使用范围"
+      : stage.title;
+    const detail = !phone && inAudio
+      ? "顾问侧会话仅使用预置合成摘要。仅当案顾问可凭独立回执核实。"
+      : stage.detail;
     return {
-      ...(stage.id === "check" && !interrupted ? { audio: spokenSource } : {}),
-      title: stage.title,
-      detail: interrupted ? "办理记录已保留，当前步骤暂停。" : stage.detail,
+      ...(phone && stage.id === "check" && !interrupted ? { audio: spokenSource } : {}),
+      title,
+      detail: interrupted ? "办理记录已保留，当前步骤暂停。" : detail,
       blocked: interrupted?.reason ?? stage.blocked ?? "",
-      next: interrupted?.recoverLabel ?? stage.next,
-      facts: [["案件", "SIM-02 · 合成演练"], ...(interrupted?.facts ?? stage.facts)]
+      next: interrupted?.recoverLabel ?? (!phone && stage.id === "check"
+        ? "由当案顾问凭独立客户确认回执核实会话摘要和查勘意向。"
+        : stage.next),
+      facts: [
+        ["案件", "SIM-02 · 合成演练"],
+        ...(inAudio || receipts.length ? [
+          ["录音触点", source.label], ["合成来源", source.source], ["用途", source.purpose],
+          ...receipts.map(({ event, role }) => ["合成回执", event + " · " + role]),
+        ] : []),
+        ...stageFacts,
+        ...(reviewAudioBasis ? [["待当案顾问核对", reviewAudioBasis + "依据与独立客户确认回执"]] : []),
+      ]
         .map(([label, value]) => [label, value]),
       actions,
       history: [...history],
+      audioReceipts: receipts.map(item => ({ ...item })),
     };
   }
 
@@ -210,7 +297,19 @@ export function createManagement() {
     const stage = stages[index];
     if (!view().actions.some(action => action.id === id)) return;
     const failure = stage.failures?.find(item => item.id === id);
-    if (id === "audio-deny" || id === "audio-revoke") {
+    if (id in audioTouchpoints) {
+      Object.assign(audioSessions[touchpoint], { index, interrupted });
+      touchpoint = id;
+      ({ index, interrupted } = audioSessions[touchpoint]);
+      return;
+    }
+    if (id === "audio-missing") {
+      receipt("凭证缺失转人工", "演练记录");
+      interrupted = undefined;
+      history.push("凭证缺失，已隐藏核对内容，转当案顾问人工核实。");
+      index = stages.findIndex(item => item.id === "correct");
+    } else if (id === "audio-deny" || id === "audio-revoke") {
+      receipt(id === "audio-deny" ? "拒绝" : "撤回", "合成客户");
       interrupted = undefined;
       history.push(id === "audio-deny" ? "客户拒绝录音，改由顾问人工核对。" : "客户撤回授权，已停止展示转写，改由顾问人工核对。");
       index = stages.findIndex(item => item.id === "correct");
@@ -221,7 +320,19 @@ export function createManagement() {
       interrupted = failure;
       history.push(failure.reason);
     } else {
-      history.push(stage.record);
+      if (id === "audio-consent") receipt("同意", "合成客户");
+      if (id === "check") audioBasis = touchpoint === "audio-phone" ? "电话转写" : "会话摘要";
+      if (id === "correct") {
+        const event = audioBasis ? "已核对" + audioBasis + "依据并核实客户意向" : "已核实客户意向";
+        receipt(event, "当案顾问", audioBasis);
+      }
+      if (touchpoint === "audio-advisor" && id === "audio-consent") {
+        history.push("客户同意仅为本案沟通意向核对使用合成摘要。");
+      } else if (touchpoint === "audio-advisor" && id === "check") {
+        history.push("已结束本次摘要核对，待当案顾问确认客户意向。");
+      } else {
+        history.push(stage.record);
+      }
       index += 1;
     }
   }
