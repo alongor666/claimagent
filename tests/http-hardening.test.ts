@@ -1,5 +1,5 @@
 import http, { createServer, type Server } from "node:http";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -729,7 +729,15 @@ describe("端点级错误处理与日志脱敏", () => {
     const tmp = makeTempDir("claimagent-async-");
     const socketPath = makeSocketPath(tmp, "platform");
     let authStatus = 200;
+    let hangAuth = false;
+    const pendingAuthResponses: http.ServerResponse[] = [];
+    let notifyAuthHung: (() => void) | null = null;
     const authServer = createServer((req, res) => {
+      if (hangAuth) {
+        pendingAuthResponses.push(res);
+        notifyAuthHung?.();
+        return;
+      }
       if (authStatus !== 200) {
         res.writeHead(authStatus, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "auth unavailable" }));
@@ -815,6 +823,28 @@ describe("端点级错误处理与日志脱敏", () => {
       let stageInjected = 0;
       let identifyBridgeInjected = 0;
       let bridgeMemberInjected = 0;
+      type LifecycleEntry = { event: "finish" | "close"; listener: (...args: unknown[]) => void };
+      const spyLifecycle = (target: EventEmitter) => {
+        const registered: LifecycleEntry[] = [], removed: LifecycleEntry[] = [];
+        const origOnce = target.once.bind(target), origOff = target.off.bind(target);
+        target.once = ((event: string | symbol, listener: (...args: unknown[]) => void) => {
+          if (event === "finish" || event === "close") registered.push({ event, listener });
+          return origOnce(event, listener);
+        }) as typeof target.once;
+        target.off = ((event: string | symbol, listener: (...args: unknown[]) => void) => {
+          if (event === "finish" || event === "close") removed.push({ event, listener });
+          return origOff(event, listener);
+        }) as typeof target.off;
+        return { registered, removed };
+      };
+      const sharedListener = (registered: LifecycleEntry[]) => {
+        const finishSet = new Set(registered.filter((x) => x.event === "finish").map((x) => x.listener));
+        const shared = [...finishSet].filter((fn) => registered.some((x) => x.event === "close" && x.listener === fn));
+        expect(shared).toHaveLength(1);
+        return shared[0]!;
+      };
+      let bridgeProbeCalls = 0;
+      let bridgeTrace: (ReturnType<typeof spyLifecycle> & { res: express.Response; finished: Promise<void> }) | null = null;
 
       // 在真实 mountLiveStage await authenticateLiveStage 通过后的一次性开关点注入异常
       // 备注：authenticateLiveStage 在内部调用 resolveProjectIdentity 后立即调用 isDedicatedSeat，
@@ -849,6 +879,11 @@ describe("端点级错误处理与日志脱敏", () => {
 
       // 令牌桥接定点注入中间件：不截断 db.prepare，让 authenticateToken + isV3Room 真实通过
       app.use((req, res, next) => {
+        if (req.headers["x-spy-bridge-listeners"] === "1") {
+          const trace = spyLifecycle(res);
+          const finished = new Promise<void>((resolve) => { res.on("finish", () => setImmediate(resolve)); });
+          bridgeTrace = { ...trace, res, finished };
+        }
         if (req.headers["x-inject-identify-bridge"] === "1") {
           let fired = false;
           const origStatus = res.status.bind(res);
@@ -887,9 +922,15 @@ describe("端点级错误处理与日志脱敏", () => {
         const auth = req.header("authorization") ?? "";
         return auth.startsWith("Bearer ") ? auth.slice(7) : "";
       });
+      const bridgeLayer = v3Router.stack.at(-1) as { route?: unknown; handle: express.RequestHandler } | undefined;
+      expect(bridgeLayer?.route).toBeUndefined();
+      expect(typeof bridgeLayer?.handle).toBe("function");
       const roomRow = storeMod.getDb().prepare("SELECT room_id FROM group_v3_rooms WHERE batch='b-async' LIMIT 1").get() as { room_id: string };
       const v3Token = groupStoreActual.issueRoleToken(roomRow.room_id, "customer", "合成客户").token;
-      v3Router.get("/api/bridge-probe", (_req, res) => res.json({ ok: true }));
+      v3Router.get("/api/bridge-probe", (_req, res) => {
+        bridgeProbeCalls += 1;
+        res.json({ ok: true });
+      });
       app.use("/demos/chat", v3Router);
 
       const planDb = new sqlite.DatabaseSync(":memory:");
@@ -959,11 +1000,84 @@ describe("端点级错误处理与日志脱敏", () => {
       });
       expect(bridgeRes.status).toBe(200);
 
-      // identify 直接响应 401 时桥接 Promise 经 finish 结算且不挂起
+      // identify 直接响应 401 时桥接 Promise 经 finish 结算、监听完整摘除且下游未执行
+      const probeCallsBefore401 = bridgeProbeCalls;
+      bridgeTrace = null;
       const bridgeNoCookie = await fetch(`${origin}/demos/chat/api/bridge-probe`, {
-        headers: { authorization: `Bearer ${v3Token}` },
+        headers: { authorization: `Bearer ${v3Token}`, "x-spy-bridge-listeners": "1" },
       });
       expect(bridgeNoCookie.status).toBe(401);
+      expect(bridgeTrace).not.toBeNull();
+      const trace401 = bridgeTrace!;
+      await trace401.finished;
+      const bridgeFn401 = sharedListener(trace401.registered);
+      expect(trace401.removed.some((x) => x.event === "finish" && x.listener === bridgeFn401)).toBe(true);
+      expect(trace401.removed.some((x) => x.event === "close" && x.listener === bridgeFn401)).toBe(true);
+      expect(trace401.res.listeners("finish")).not.toContain(bridgeFn401);
+      expect(trace401.res.listeners("close")).not.toContain(bridgeFn401);
+      expect(bridgeProbeCalls).toBe(probeCallsBefore401);
+
+      // 令牌桥接连接提前 close + 重复 finish：仅结算一次、立即清理监听且无 unhandledRejection
+      const unhandledRejections: unknown[] = [];
+      const onUnhandledRejection = (reason: unknown) => { unhandledRejections.push(reason); };
+      process.on("unhandledRejection", onUnhandledRejection);
+      hangAuth = true;
+      const authHung = new Promise<void>((resolve) => { notifyAuthHung = resolve; });
+      try {
+        const fakeRes = Object.assign(new EventEmitter(), { locals: {} as Record<string, unknown>, status: vi.fn(), json: vi.fn() });
+        fakeRes.status.mockReturnValue(fakeRes);
+        fakeRes.json.mockReturnValue(fakeRes);
+        const traceB = spyLifecycle(fakeRes);
+        const identifyCallbackReached = new Promise<void>((resolve) => {
+          let storedV3: unknown;
+          Object.defineProperty(fakeRes.locals, "v3", {
+            configurable: true,
+            get: () => storedV3,
+            set: (value: unknown) => { storedV3 = value; setImmediate(resolve); },
+          });
+        });
+        const fakeReq = {
+          headers: { authorization: `Bearer ${v3Token}`, cookie: "sid=hang" },
+          header: (name: string) => name.toLowerCase() === "authorization" ? `Bearer ${v3Token}` : undefined,
+        } as unknown as express.Request;
+        const fakeNext = vi.fn();
+
+        bridgeLayer!.handle(fakeReq, fakeRes as unknown as express.Response, fakeNext);
+        const bridgeFnB = sharedListener(traceB.registered);
+        expect(fakeRes.listenerCount("finish")).toBe(1);
+        expect(fakeRes.listenerCount("close")).toBe(1);
+
+        fakeRes.emit("close");
+        expect(traceB.removed.filter((x) => x.event === "finish" && x.listener === bridgeFnB)).toHaveLength(1);
+        expect(traceB.removed.filter((x) => x.event === "close" && x.listener === bridgeFnB)).toHaveLength(1);
+        expect(fakeRes.listenerCount("finish")).toBe(0);
+        expect(fakeRes.listenerCount("close")).toBe(0);
+
+        // 补发 finish 及放行挂起鉴权后均不得二次清理或调用 next/status
+        fakeRes.emit("finish");
+        expect(traceB.removed).toHaveLength(2);
+        await authHung;
+        hangAuth = false;
+        while (pendingAuthResponses.length > 0) {
+          const authRes = pendingAuthResponses.pop()!;
+          authRes.writeHead(200, { "content-type": "application/json" });
+          authRes.end(JSON.stringify({ success: true, data: { tokenType: "session", mustChangePassword: false, username: "u01", id: "sub-01" } }));
+        }
+        await identifyCallbackReached;
+        expect(traceB.removed).toHaveLength(2);
+        expect(fakeNext).not.toHaveBeenCalled();
+        expect(fakeRes.status).not.toHaveBeenCalled();
+        expect(unhandledRejections).toEqual([]);
+      } finally {
+        hangAuth = false;
+        notifyAuthHung = null;
+        while (pendingAuthResponses.length > 0) {
+          const authRes = pendingAuthResponses.pop()!;
+          authRes.writeHead(503, { "content-type": "application/json" });
+          authRes.end(JSON.stringify({ error: "auth closed" }));
+        }
+        process.off("unhandledRejection", onUnhandledRejection);
+      }
 
       // 令牌桥接路径 1：identify 异步 catch 中抛错经 asyncHandler + 桥接 err 回调达全局 500
       authStatus = 500;

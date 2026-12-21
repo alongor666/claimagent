@@ -3,56 +3,42 @@
 const DEFAULT_TIMEOUT_MS = 5000;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-function isRedirectResponse(response) {
-  return Boolean(response && (response.type === "opaqueredirect" || REDIRECT_STATUSES.has(response.status)));
-}
+const isRedirectResponse = res => Boolean(res && (res.type === "opaqueredirect" || REDIRECT_STATUSES.has(res.status)));
+const isSessionExpired = res => isRedirectResponse(res) || res?.status === 401;
+const isJsonContent = res => (res?.headers?.get?.("content-type") || "").toLowerCase().includes("application/json");
+const optBool = (data, key) => (typeof data?.[key] === "boolean" ? data[key] : null);
+const optStr = (data, key) => (typeof data?.[key] === "string" ? data[key] : null);
+const normalizeTimeout = ms => (typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? ms : DEFAULT_TIMEOUT_MS);
 
-function isSessionExpiredResponse(response) {
-  return isRedirectResponse(response) || response?.status === 401;
-}
-
-function isJsonContentType(response) {
-  const ct = (response?.headers?.get?.("content-type") || "").toLowerCase();
-  return ct.includes("application/json");
-}
-
-function readOptionalBoolean(data, key) {
-  return typeof data?.[key] === "boolean" ? data[key] : null;
-}
-
-function readOptionalString(data, key) {
-  return typeof data?.[key] === "string" ? data[key] : null;
-}
-
-function normalizeTimeout(timeoutMs) {
-  return typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0
-    ? timeoutMs
-    : DEFAULT_TIMEOUT_MS;
-}
+const healthOutcome = (kind, status = 0, extra = {}) => ({
+  kind,
+  status,
+  ok: false,
+  service: null,
+  planEnabled: null,
+  portalEnabled: null,
+  ...extra,
+});
+const scopeOutcome = (kind, status = 0, packs = []) => ({ kind, status, packs });
+const headOutcome = (kind, status = 0) => ({ kind, status });
 
 function createTimeoutController(timeoutMs, externalSignal) {
   const controller = new AbortController();
   let timedOut = false;
   let rejectAbort;
-  const abortPromise = new Promise((_, reject) => {
-    rejectAbort = reject;
-  });
-  // 提前吞掉未挂载竞争分支的 rejection，避免 unhandledRejection
+  const abortPromise = new Promise((_, reject) => { rejectAbort = reject; });
   abortPromise.catch(() => {});
 
   const onExternalAbort = () => {
     controller.abort();
     rejectAbort(new Error("probe aborted"));
   };
-
   if (externalSignal) {
-    if (externalSignal.aborted) {
-      onExternalAbort();
-    } else if (typeof externalSignal.addEventListener === "function") {
+    if (externalSignal.aborted) onExternalAbort();
+    else if (typeof externalSignal.addEventListener === "function") {
       externalSignal.addEventListener("abort", onExternalAbort, { once: true });
     }
   }
-
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -65,31 +51,26 @@ function createTimeoutController(timeoutMs, externalSignal) {
     race: promise => Promise.race([promise, abortPromise]),
     cleanup: () => {
       clearTimeout(timer);
-      if (externalSignal && typeof externalSignal.removeEventListener === "function") {
+      if (typeof externalSignal?.removeEventListener === "function") {
         externalSignal.removeEventListener("abort", onExternalAbort);
       }
     },
   };
 }
 
-async function runWithTimeout(timeoutMs, externalSignal, task) {
-  const guard = createTimeoutController(timeoutMs, externalSignal);
+async function readJsonSafely(guard, response, externalSignal) {
   try {
-    return await task(guard);
+    return { ok: true, data: await guard.race(response.json()) };
   } catch (error) {
-    if (guard.isTimedOut()) {
-      throw new Error("probe timeout");
-    }
-    throw error;
-  } finally {
-    guard.cleanup();
+    if (guard.isTimedOut() || externalSignal?.aborted) throw error;
+    return { ok: false, data: null };
   }
 }
 
 /**
  * 创建总导航探测客户端。
- * 责任边界：本模块维护单调 latestEpoch 并标记 stale = requestEpoch < latestEpoch；
- * 消费端（如 nav-app.js）在任何状态或 DOM 更新前须丢弃 stale === true || epoch !== activeEpoch 的结果。
+ * 维护单调 latestEpoch 并标记 stale = requestEpoch < latestEpoch；
+ * 消费端在更新状态或 DOM 前须丢弃 stale === true || epoch !== activeEpoch 的结果。
  */
 export function createProbeClient({ fetchImpl, timeoutMs } = {}) {
   const runFetch = typeof fetchImpl === "function"
@@ -98,263 +79,94 @@ export function createProbeClient({ fetchImpl, timeoutMs } = {}) {
   const resolvedTimeoutMs = normalizeTimeout(timeoutMs);
   let latestEpoch = 0;
 
-  function nextEpoch() {
+  const nextEpoch = () => {
     latestEpoch += 1;
     return latestEpoch;
-  }
-
-  function resolveEpoch(opts) {
+  };
+  const resolveEpoch = opts => {
     if (opts && Number.isInteger(opts.epoch) && opts.epoch >= 0) {
-      if (opts.epoch > latestEpoch) {
-        latestEpoch = opts.epoch;
-      }
+      if (opts.epoch > latestEpoch) latestEpoch = opts.epoch;
       return opts.epoch;
     }
     return nextEpoch();
-  }
+  };
+  const finish = (epoch, outcome) => ({ epoch, stale: epoch < latestEpoch, ...outcome });
 
-  function isStale(requestEpoch) {
-    return requestEpoch < latestEpoch;
-  }
-
-  async function probeHealth(url, opts = {}) {
+  async function runProbe(url, opts, { method = "GET", fallback, parse }) {
     const epoch = resolveEpoch(opts);
-    if (typeof url !== "string" || !url) {
-      return {
-        epoch,
-        stale: isStale(epoch),
-        kind: "network_error",
-        status: 0,
-        ok: false,
-        service: null,
-        planEnabled: null,
-        portalEnabled: null,
-      };
-    }
+    if (typeof url !== "string" || !url) return finish(epoch, fallback("error", 0));
 
-    const effectiveTimeout = normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs);
-    let outcome;
+    const guard = createTimeoutController(normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs), opts?.signal);
     try {
-      outcome = await runWithTimeout(effectiveTimeout, opts?.signal, async (guard) => {
-        const response = await guard.race(runFetch(url, {
-          method: "GET",
-          credentials: "same-origin",
-          cache: "no-store",
-          redirect: "manual",
-          signal: guard.signal,
-        }));
-
-        if (isSessionExpiredResponse(response)) {
-          return {
-            kind: "session_expired",
-            status: response.status || 0,
-            ok: false,
-            service: null,
-            planEnabled: null,
-            portalEnabled: null,
-          };
-        }
-
-        const status = typeof response.status === "number" ? response.status : 0;
-        const isJson = isJsonContentType(response);
-
-        if (status === 502 || status === 504) {
-          return {
-            kind: "gateway_unavailable",
-            status,
-            ok: false,
-            service: null,
-            planEnabled: null,
-            portalEnabled: null,
-          };
-        }
-
-        if (!isJson) {
-          return {
-            kind: status >= 500 || response.ok ? "gateway_unavailable" : "app_unavailable",
-            status,
-            ok: false,
-            service: null,
-            planEnabled: null,
-            portalEnabled: null,
-          };
-        }
-
-        let data = null;
-        try {
-          data = await guard.race(response.json());
-        } catch (error) {
-          if (guard.isTimedOut() || opts?.signal?.aborted) {
-            throw error;
-          }
-          return {
-            kind: "gateway_unavailable",
-            status,
-            ok: false,
-            service: null,
-            planEnabled: null,
-            portalEnabled: null,
-          };
-        }
-
-        const isObject = data !== null && typeof data === "object" && !Array.isArray(data);
-        if (!isObject) {
-          return {
-            kind: status >= 500 || response.ok ? "gateway_unavailable" : "app_unavailable",
-            status,
-            ok: false,
-            service: null,
-            planEnabled: null,
-            portalEnabled: null,
-          };
-        }
-
-        const service = readOptionalString(data, "service");
-        const planEnabled = readOptionalBoolean(data, "planEnabled");
-        const portalEnabled = readOptionalBoolean(data, "portalEnabled");
-
-        if (response.ok && data.ok === true && service === "claimagent") {
-          return {
-            kind: "ok",
-            status,
-            ok: true,
-            service,
-            planEnabled,
-            portalEnabled,
-          };
-        }
-
-        return {
-          kind: "app_unavailable",
-          status,
-          ok: false,
-          service,
-          planEnabled,
-          portalEnabled,
-        };
-      });
-    } catch {
-      return {
-        epoch,
-        stale: isStale(epoch),
-        kind: "network_error",
-        status: 0,
-        ok: false,
-        service: null,
-        planEnabled: null,
-        portalEnabled: null,
-      };
-    }
-
-    return {
-      epoch,
-      stale: isStale(epoch),
-      ...outcome,
-    };
-  }
-
-  async function probeScope(url, opts = {}) {
-    // 强制关闭请求合并（coalesce: false），确保角色/会话切换后每次探测直达服务端
-    void opts?.coalesce;
-    const epoch = resolveEpoch(opts);
-    if (typeof url !== "string" || !url) {
-      return { epoch, stale: isStale(epoch), kind: "unavailable", status: 0, packs: [] };
-    }
-
-    const effectiveTimeout = normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs);
-    let outcome;
-    try {
-      outcome = await runWithTimeout(effectiveTimeout, opts?.signal, async (guard) => {
-        const response = await guard.race(runFetch(url, {
-          method: "GET",
-          credentials: "same-origin",
-          cache: "no-store",
-          redirect: "manual",
-          signal: guard.signal,
-        }));
-
-        if (isSessionExpiredResponse(response)) {
-          return { kind: "session_expired", status: response.status || 0, packs: [] };
-        }
-
-        const status = typeof response.status === "number" ? response.status : 0;
-        if (status === 403) {
-          return { kind: "forbidden", status: 403, packs: [] };
-        }
-
-        if (!response.ok || !isJsonContentType(response)) {
-          return { kind: "unavailable", status, packs: [] };
-        }
-
-        let data = null;
-        try {
-          data = await guard.race(response.json());
-        } catch (error) {
-          if (guard.isTimedOut() || opts?.signal?.aborted) {
-            throw error;
-          }
-          return { kind: "unavailable", status, packs: [] };
-        }
-
-        if (!Array.isArray(data?.packs)) {
-          return { kind: "unavailable", status, packs: [] };
-        }
-
-        return {
-          kind: "ok",
-          status,
-          packs: data.packs,
-        };
-      });
-    } catch {
-      return { epoch, stale: isStale(epoch), kind: "unavailable", status: 0, packs: [] };
-    }
-
-    return {
-      epoch,
-      stale: isStale(epoch),
-      ...outcome,
-    };
-  }
-
-  async function probeHead(url, opts = {}) {
-    const epoch = resolveEpoch(opts);
-    if (typeof url !== "string" || !url) {
-      return { epoch, stale: isStale(epoch), kind: "unavailable", status: 0 };
-    }
-
-    const effectiveTimeout = normalizeTimeout(opts?.timeoutMs ?? resolvedTimeoutMs);
-    let response;
-    try {
-      response = await runWithTimeout(effectiveTimeout, opts?.signal, guard => guard.race(runFetch(url, {
-        method: "HEAD",
+      const response = await guard.race(runFetch(url, {
+        method,
         credentials: "same-origin",
         cache: "no-store",
         redirect: "manual",
         signal: guard.signal,
-      })));
+      }));
+      if (isSessionExpired(response)) {
+        return finish(epoch, fallback("session_expired", response.status || 0));
+      }
+      const status = typeof response.status === "number" ? response.status : 0;
+      const outcome = await parse(response, status, guard);
+      return finish(epoch, outcome);
     } catch {
-      return { epoch, stale: isStale(epoch), kind: "unavailable", status: 0 };
+      return finish(epoch, fallback("error", 0));
+    } finally {
+      guard.cleanup();
     }
-
-    if (isSessionExpiredResponse(response)) {
-      return { epoch, stale: isStale(epoch), kind: "session_expired", status: response.status || 0 };
-    }
-
-    const status = typeof response.status === "number" ? response.status : 0;
-    if (status === 200) {
-      return { epoch, stale: isStale(epoch), kind: "ok", status: 200 };
-    }
-    if (status === 404) {
-      return { epoch, stale: isStale(epoch), kind: "not_found", status: 404 };
-    }
-    return { epoch, stale: isStale(epoch), kind: "unavailable", status };
   }
 
-  return {
-    nextEpoch,
-    probeHealth,
-    probeScope,
-    probeHead,
-  };
+  function probeHealth(url, opts = {}) {
+    return runProbe(url, opts, {
+      fallback: (type, status) => healthOutcome(type === "session_expired" ? type : "network_error", status),
+      parse: async (response, status, guard) => {
+        if (status === 502 || status === 504) return healthOutcome("gateway_unavailable", status);
+        if (!isJsonContent(response)) {
+          return healthOutcome(status >= 500 || response.ok ? "gateway_unavailable" : "app_unavailable", status);
+        }
+        const parsed = await readJsonSafely(guard, response, opts?.signal);
+        if (!parsed.ok) return healthOutcome("gateway_unavailable", status);
+        const data = parsed.data;
+        if (data === null || typeof data !== "object" || Array.isArray(data)) {
+          return healthOutcome(status >= 500 || response.ok ? "gateway_unavailable" : "app_unavailable", status);
+        }
+        const service = optStr(data, "service");
+        const planEnabled = optBool(data, "planEnabled");
+        const portalEnabled = optBool(data, "portalEnabled");
+        const ok = Boolean(response.ok && data.ok === true && service === "claimagent");
+        return healthOutcome(ok ? "ok" : "app_unavailable", status, { ok, service, planEnabled, portalEnabled });
+      },
+    });
+  }
+
+  function probeScope(url, opts = {}) {
+    // 强制关闭请求合并，确保角色/会话切换后每次探测直达服务端
+    void opts?.coalesce;
+    return runProbe(url, opts, {
+      fallback: (type, status) => scopeOutcome(type === "session_expired" ? type : "unavailable", status),
+      parse: async (response, status, guard) => {
+        if (status === 403) return scopeOutcome("forbidden", 403);
+        if (!response.ok || !isJsonContent(response)) return scopeOutcome("unavailable", status);
+        const parsed = await readJsonSafely(guard, response, opts?.signal);
+        if (!parsed.ok || !Array.isArray(parsed.data?.packs)) return scopeOutcome("unavailable", status);
+        return scopeOutcome("ok", status, parsed.data.packs);
+      },
+    });
+  }
+
+  function probeHead(url, opts = {}) {
+    return runProbe(url, opts, {
+      method: "HEAD",
+      fallback: (type, status) => headOutcome(type === "session_expired" ? type : "unavailable", status),
+      parse: async (_response, status) => {
+        if (status === 200) return headOutcome("ok", 200);
+        if (status === 404) return headOutcome("not_found", 404);
+        return headOutcome("unavailable", status);
+      },
+    });
+  }
+
+  return { nextEpoch, probeHealth, probeScope, probeHead };
 }

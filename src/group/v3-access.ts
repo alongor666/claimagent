@@ -7,6 +7,7 @@ import { openCoreStores } from "../core/ports";
 import { readProposalStatsForRoom, type ProposalStatsSummary } from "../core/proposal-engine";
 import type { QualityFinding, QualityFindingStatus } from "../core/quality-judge";
 import { asyncHandler, HttpClientError } from "../http-hardening";
+import { isDraining } from "../shutdown";
 import { getDb } from "../store";
 import { buildJourneyQualityReview } from "./core-bridge";
 import { getJourney, journeyQualitySnapshot, journeySnapshot, releaseV5Claim, setStandIn, startJourney } from "./journey";
@@ -240,7 +241,7 @@ export function reservedReport(requestId: unknown): boolean {
 }
 
 export function markV3Read(session: AuthSession, actor?: string) {
-  if (!isV3Room(session.roomId)) return;
+  if (isDraining() || !isV3Room(session.roomId)) return;
   const room = getDb().prepare("SELECT customer, adjuster FROM group_v3_rooms WHERE room_id=?")
     .get(session.roomId) as { customer: string; adjuster: string } | undefined;
   if (!room) return;
