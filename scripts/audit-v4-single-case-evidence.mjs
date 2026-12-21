@@ -85,7 +85,7 @@ function verifyTrace(run) {
     "合成到账回执缺少独立结算来源或有效到账时间");
   assert.ok(isOrdered([trace.report.at, evidence.vision.at, evidence.intake.at, approved.at, billPublished.at,
     payout.at, receipt.settledAt, receiptVerified.at, trace.close.at, evidence.feedback.at]) &&
-    isOrdered(evidence.takeover.map(event => event.at)), "单案事件时序与办理流程不符");
+    isOrdered([...evidence.takeover, payout].map(event => event.at)), "单案事件时序与办理流程不符");
   assert.deepEqual(receipt, handling.receipt, "管理席到账回执与办理端回执不匹配");
 }
 
