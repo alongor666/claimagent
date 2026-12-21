@@ -17,12 +17,18 @@ import { checkAssessmentLock, checkAcceptance, checkPhoto, fuseLevel, lowCarbonD
 import { getCase, getDb, initStore, listCases } from "../../store";
 import { createDemoAssembly } from "./assembly";
 
+export interface HealthCapabilities {
+  planEnabled?: boolean;
+  portalEnabled?: () => boolean;
+}
+
 export function mountDemoHttp(
   app: express.Express,
   server: http.Server,
   router: express.Router,
   base: string,
   chatBase: string,
+  capabilities?: HealthCapabilities,
 ) {
   initStore();
   initGroupStore();
@@ -95,6 +101,8 @@ export function mountDemoHttp(
         service: "claimagent",
         env: runtime.env,
         base: mount,
+        ...(typeof capabilities?.planEnabled === "boolean" ? { planEnabled: capabilities.planEnabled } : {}),
+        ...(typeof capabilities?.portalEnabled === "function" ? { portalEnabled: capabilities.portalEnabled() } : {}),
         now: new Date(runtime.clock.wallNow()).toISOString(),
       });
     });
