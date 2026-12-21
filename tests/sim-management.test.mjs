@@ -201,3 +201,34 @@ it("触点切换不继承授权、摘录或结构化回执", () => {
     { touchpoint: "audio-phone", event: "同意", role: "合成客户" },
   ]);
 });
+
+it.each([
+  ["audio-phone", "电话转写"],
+  ["audio-advisor", "会话摘要"],
+])("授权后顾问凭独立回执核对触点依据与客户意向（%s）", (touchpoint, basis) => {
+  const session = createManagement();
+  session.act("inspect");
+  if (touchpoint === "audio-advisor") session.act(touchpoint);
+  session.act("audio-consent");
+  session.act("check");
+  expect(session.view().facts).toContainEqual(["待当案顾问核对", basis + "依据与独立客户确认回执"]);
+  expect(session.view().actions[0].label).toBe("核对" + basis + "依据并确认客户意向");
+
+  session.act("profile-missing");
+  session.act("correct");
+  expect(session.view().audioReceipts).toEqual([{ touchpoint, event: "同意", role: "合成客户" }]);
+  session.act("recover");
+  session.act("correct");
+  expect(session.view().audioReceipts.at(-1)).toEqual({
+    touchpoint, event: "已核对" + basis + "依据并核实客户意向", role: "当案顾问", basis,
+  });
+  expectAudioEvidenceHidden(session.view());
+});
+
+it("拒绝使用顾问侧会话后只留当案顾问意向确认回执", () => {
+  const session = createManagement();
+  for (const action of ["inspect", "audio-advisor", "audio-deny", "correct"]) session.act(action);
+  expect(session.view().audioReceipts.at(-1)).toEqual({
+    touchpoint: "audio-advisor", event: "已核实客户意向", role: "当案顾问",
+  });
+});

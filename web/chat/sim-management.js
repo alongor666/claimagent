@@ -221,25 +221,27 @@ export function createManagement() {
   let interrupted;
   const history = [];
   let touchpoint = "audio-phone";
+  let audioBasis;
   const consentIndex = stages.findIndex(stage => stage.id === "audio-consent");
   const audioSessions = Object.fromEntries(Object.keys(audioTouchpoints).map(id => [
     id, { index: consentIndex, interrupted: undefined, receipts: [] },
   ]));
 
-  function receipt(event, role) {
-    audioSessions[touchpoint].receipts.push({ touchpoint, event, role });
+  function receipt(event, role, basis) {
+    audioSessions[touchpoint].receipts.push({ touchpoint, event, role, ...(basis ? { basis } : {}) });
   }
 
   function view() {
     const stage = stages[index];
     const actions = [];
+    const reviewAudioBasis = stage.id === "correct" && !interrupted ? audioBasis : undefined;
     if (interrupted) {
       actions.push({ id: "recover", label: interrupted.recoverLabel, kind: "primary" });
     } else {
       if (stage.id) {
-        const label = stage.id === "check" && touchpoint === "audio-advisor"
-          ? "结束摘要核对，转人工复核"
-          : stage.label;
+        let label = stage.label;
+        if (stage.id === "check" && touchpoint === "audio-advisor") label = "结束摘要核对，转人工复核";
+        if (reviewAudioBasis) label = "核对" + reviewAudioBasis + "依据并确认客户意向";
         actions.push({ id: stage.id, label, kind: "primary" });
       }
       for (const { id, label } of stage.failures ?? []) {
@@ -282,6 +284,7 @@ export function createManagement() {
           ...receipts.map(({ event, role }) => ["合成回执", event + " · " + role]),
         ] : []),
         ...stageFacts,
+        ...(reviewAudioBasis ? [["待当案顾问核对", reviewAudioBasis + "依据与独立客户确认回执"]] : []),
       ]
         .map(([label, value]) => [label, value]),
       actions,
@@ -318,7 +321,11 @@ export function createManagement() {
       history.push(failure.reason);
     } else {
       if (id === "audio-consent") receipt("同意", "合成客户");
-      if (id === "correct") receipt("已核实客户意向", "当案顾问");
+      if (id === "check") audioBasis = touchpoint === "audio-phone" ? "电话转写" : "会话摘要";
+      if (id === "correct") {
+        const event = audioBasis ? "已核对" + audioBasis + "依据并核实客户意向" : "已核实客户意向";
+        receipt(event, "当案顾问", audioBasis);
+      }
       if (touchpoint === "audio-advisor" && id === "audio-consent") {
         history.push("客户同意仅为本案沟通意向核对使用合成摘要。");
       } else if (touchpoint === "audio-advisor" && id === "check") {
