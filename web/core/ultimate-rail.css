@@ -133,9 +133,17 @@ body.has-ultimate-rail .hub-topbar {
   top: 34px;
 }
 
+/* 顶部悬浮轨已提供 ⌘K 导演台入口时，桌面宽屏隐藏右下角重复浮动按钮；窄/矮屏顶轨隐藏时自动回退显示 */
+body.has-ultimate-rail:has(.ultimate-rail [data-rail-director-btn]) .director-trigger {
+  display: none;
+}
+
 @media (max-width: 960px), (max-height: 540px) {
   body.has-ultimate-rail.claim-stage-page .ultimate-rail {
     display: none;
+  }
+  body.has-ultimate-rail.claim-stage-page:has(.ultimate-rail [data-rail-director-btn]) .director-trigger {
+    display: inline-flex;
   }
 }
 

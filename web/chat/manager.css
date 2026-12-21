@@ -82,7 +82,9 @@ dd { margin:0 0 10px; color:var(--quiet); }
   box-shadow: var(--ca-shadow-card, 0 2px 12px rgba(0, 0, 0, 0.05));
 }
 .manager-workspace .panel { border-radius: var(--ca-radius-card, 16px); }
-.manager-workspace :where(button, blockquote, #improvement-panel select, .script-field :is(input, select)) {
+.manager-workspace :where(button, blockquote),
+.manager-workspace #improvement-panel select,
+.manager-workspace .script-field :is(input, select) {
   background: var(--ca-bg-chip, #F2F2F7);
   color: var(--ink);
   border-color: var(--ca-line-strong, rgba(0, 0, 0, 0.12));
@@ -223,7 +225,9 @@ dd { margin:0 0 10px; color:var(--quiet); }
   background: var(--ca-bg-chip, #262B36);
   color: var(--ink);
 }
-:is(.theme-dark .manager-workspace, .manager-workspace.theme-dark) :where(button, blockquote, #improvement-panel select, .script-field :is(input, select)) {
+:is(.theme-dark .manager-workspace, .manager-workspace.theme-dark) :where(button, blockquote),
+:is(.theme-dark .manager-workspace, .manager-workspace.theme-dark) #improvement-panel select,
+:is(.theme-dark .manager-workspace, .manager-workspace.theme-dark) .script-field :is(input, select) {
   background: var(--ca-bg-chip, #262B36);
   color: var(--ink);
   border-color: var(--ca-line-strong, rgba(255, 255, 255, 0.18));

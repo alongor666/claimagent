@@ -39,8 +39,14 @@ try {
   await stage.evaluate(() => window.dispatchEvent(new Event("focus")));
   assert.equal(await stage.locator(".claim-live-grid").isVisible(), true);
 
-  // ⌘K 导演控制台：4999→10000 规则对照、R4/R8 勾选框同行左对齐、0–30h 水印强制挂起、暗场切换
-  await stage.locator("[data-director-trigger]").click();
+  // ⌘K 导演控制台：桌面宽屏有顶部悬浮轨时只显示 1 个 ⌘K 按钮，点击顶部按钮可打开导演台
+  const visibleDirectorBtns = await stage.evaluate(() =>
+    [...document.querySelectorAll("[data-director-trigger], [data-rail-director-btn]")]
+      .filter(el => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0)
+      .length,
+  );
+  assert.equal(visibleDirectorBtns, 1, `三端镜像宽屏仅应显示 1 个 ⌘K 导演台按钮，实测 ${visibleDirectorBtns}`);
+  await stage.locator("[data-rail-director-btn]").click();
   const consoleDialog = stage.locator("dialog.director-console");
   await consoleDialog.waitFor({ state: "visible" });
   const checkAlign = await consoleDialog.evaluate(() =>
@@ -109,6 +115,17 @@ try {
   assert.ok(topnavGap >= 12, `管理总控顶栏导航 gap 应 >= 12px，实测 ${topnavGap}`);
   const tabBorderColor = await manager.evaluate(() => getComputedStyle(document.querySelector('.manager-tabs button[aria-selected="true"]')).borderTopColor);
   assert.equal(tabBorderColor, "rgb(0, 113, 227)", `激活 Tab 应带主色描边，实测 ${tabBorderColor}`);
+  const selectBg = await manager.evaluate(() =>
+    [...document.querySelectorAll(".script-field select, #improvement-panel select")]
+      .map(el => getComputedStyle(el).backgroundColor),
+  );
+  assert.ok(selectBg.length > 0 && selectBg.every(bg => bg !== "rgb(23, 47, 70)"), `浅色管理工作台下拉框不应回落深蓝底，实测 ${JSON.stringify(selectBg)}`);
+  const managerDirectorBtns = await manager.evaluate(() =>
+    [...document.querySelectorAll("[data-director-trigger], [data-rail-director-btn]")]
+      .filter(el => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0)
+      .length,
+  );
+  assert.equal(managerDirectorBtns, 1, `管理总控宽屏仅应显示 1 个 ⌘K 导演台按钮，实测 ${managerDirectorBtns}`);
   const kpiCount = await manager.locator("#measures article").count();
   assert.equal(kpiCount, 6, `管理总控 KPI 应为整齐 6 格等宽，实测 ${kpiCount}`);
   const ratingText = await manager.locator("#ratings").textContent();
