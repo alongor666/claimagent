@@ -21,7 +21,11 @@
     "lifecycle:bundle": "node scripts/update-lifecycle.mjs --no-fetch --bundle dist/lifecycle-standalone.html",
     "test:browser": "node scripts/browser-smoke.mjs",
     "test:browser:chat": "node scripts/browser-chat-smoke.mjs",
-    "test:browser:journey": "node scripts/browser-journey.mjs"
+    "test:browser:journey": "node scripts/browser-journey.mjs",
+    "portal:check": "node scripts/portal-sync.mjs check",
+    "portal:update": "node scripts/portal-sync.mjs update",
+    "portal:deploy": "node scripts/portal-sync.mjs deploy",
+    "portal:sync": "node scripts/portal-sync.mjs sync"
   },
   "dependencies": {
     "express": "^4.21.2",

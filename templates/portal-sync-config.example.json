@@ -1,0 +1,41 @@
+{
+  "projectTitle": "ClaimAgent 协作门户（示例配置）",
+  "baselineDir": "private/portal/baseline",
+  "statusPath": "web/status/status.json",
+  "lifecyclePath": "web/status/lifecycle-data.json",
+  "contacts": [
+    {
+      "role": "IT 支持（示例）",
+      "name": "示例联系人甲",
+      "channel": "内部协作群（示例）"
+    },
+    {
+      "role": "AI 开发支持（示例）",
+      "name": "示例联系人乙",
+      "channel": "内部协作群（示例）"
+    },
+    {
+      "role": "业务口径联系人（示例）",
+      "name": "示例联系人丙",
+      "channel": "内部协作群（示例）"
+    }
+  ],
+  "principles": [
+    "线上真实运行，业务数据全程采用示例/合成输入。",
+    "所有变更走分支、评审与自动化门禁，严禁直接修改线上静态目录。",
+    "需岗位判断与对外承诺的事项由授权角色人工确认并留痕。"
+  ],
+  "decisions": [
+    "示例议题一：待业务签核的规则阈值维持冻结，改动前须新增决策记录。",
+    "示例议题二：门户协作入口仅在显式启用配置下开放，复用平台登录态。"
+  ],
+  "deploy": {
+    "host": "<ssh-host-alias>",
+    "remotePortalDir": "/opt/claimagent/web/portal",
+    "remoteManifestPath": "/opt/claimagent/ops/status-drift/manifest.json",
+    "remoteDriftCheckPath": "/opt/claimagent/ops/status-drift/check.py",
+    "remoteReleasesDir": "/opt/claimagent/ops/releases",
+    "remoteStatusPath": "/opt/claimagent/web/status/status.json",
+    "remoteLifecyclePath": "/opt/claimagent/web/status/lifecycle-data.json"
+  }
+}
