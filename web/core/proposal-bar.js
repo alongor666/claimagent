@@ -100,10 +100,11 @@ export function renderProposalBar(container, options) {
   );
 
   const summary = node("p", "proposal-bar__summary", proposal.intentSummary);
-  let activeStyle = selectedStyleByProposal.get(proposal.id) || "original";
+  const getActiveStyle = () => selectedStyleByProposal.get(proposal.id) || "original";
   const getActiveText = () => {
-    if (activeStyle === "original") return proposal.suggestedBody;
-    return rewriteCache.get(`${proposal.id}:${activeStyle}`) || proposal.suggestedBody;
+    const style = getActiveStyle();
+    if (style === "original") return proposal.suggestedBody;
+    return rewriteCache.get(`${proposal.id}:${style}`) || proposal.suggestedBody;
   };
   const body = node("blockquote", "proposal-bar__body", getActiveText());
   card.append(head, summary);
@@ -117,15 +118,14 @@ export function renderProposalBar(container, options) {
       const btn = node("button", "proposal-styles__btn", label);
       btn.type = "button";
       btn.dataset.rewriteStyle = styleKey;
-      btn.setAttribute("aria-pressed", String(activeStyle === styleKey));
+      btn.setAttribute("aria-pressed", String(getActiveStyle() === styleKey));
       btn.onclick = async () => {
         if (busy) return;
         const buttons = [...styleRow.querySelectorAll("button")];
         if (styleKey === "original") {
-          activeStyle = "original";
-          selectedStyleByProposal.set(proposal.id, activeStyle);
+          selectedStyleByProposal.set(proposal.id, "original");
           statusByProposal.delete(proposal.id);
-          buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === activeStyle)));
+          buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === "original")));
           body.textContent = proposal.suggestedBody;
           statusLine.textContent = "";
           return;
@@ -133,10 +133,9 @@ export function renderProposalBar(container, options) {
         const cacheKey = `${proposal.id}:${styleKey}`;
         if (rewriteCache.has(cacheKey)) {
           const nextStatus = `已切换至「${label}」草稿`;
-          activeStyle = styleKey;
-          selectedStyleByProposal.set(proposal.id, activeStyle);
+          selectedStyleByProposal.set(proposal.id, styleKey);
           statusByProposal.set(proposal.id, nextStatus);
-          buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === activeStyle)));
+          buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === styleKey)));
           body.textContent = rewriteCache.get(cacheKey);
           statusLine.textContent = nextStatus;
           return;
@@ -152,8 +151,7 @@ export function renderProposalBar(container, options) {
           const trimmed = rewritten.trim();
           const nextStatus = `已生成「${label}」改写，点击发送将记录为改写采纳`;
           rewriteCache.set(cacheKey, trimmed);
-          activeStyle = styleKey;
-          selectedStyleByProposal.set(proposal.id, activeStyle);
+          selectedStyleByProposal.set(proposal.id, styleKey);
           statusByProposal.set(proposal.id, nextStatus);
           const liveCard = resolveLiveCard();
           const liveBody = liveCard?.querySelector(".proposal-bar__body");
@@ -166,7 +164,7 @@ export function renderProposalBar(container, options) {
         } finally {
           const liveCard = resolveLiveCard();
           const liveButtons = liveCard?.querySelectorAll(".proposal-styles__btn") ?? [];
-          const pressedStyle = selectedStyleByProposal.get(proposal.id) || "original";
+          const pressedStyle = getActiveStyle();
           liveButtons.forEach(b => {
             b.disabled = false;
             b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === pressedStyle));
@@ -210,8 +208,9 @@ export function renderProposalBar(container, options) {
   const controls = node("div", "proposal-bar__actions");
   const statusLine = node("small", "proposal-bar__status");
   statusLine.setAttribute("role", "status");
+  const initialStyle = getActiveStyle();
   const savedStatus = statusByProposal.get(proposal.id);
-  if (savedStatus && activeStyle !== "original" && rewriteCache.has(`${proposal.id}:${activeStyle}`)) {
+  if (savedStatus && initialStyle !== "original" && rewriteCache.has(`${proposal.id}:${initialStyle}`)) {
     statusLine.textContent = savedStatus;
   }
 
@@ -264,9 +263,10 @@ export function renderProposalBar(container, options) {
     approveBtn.type = "button";
     approveBtn.dataset.proposalAction = "approve";
     approveBtn.onclick = () => {
-      if (activeStyle !== "original" && rewriteCache.has(`${proposal.id}:${activeStyle}`)) {
+      const style = getActiveStyle();
+      if (style !== "original" && rewriteCache.has(`${proposal.id}:${style}`)) {
         const editedBody = getActiveText();
-        return runAction(`edit_send:${activeStyle}`, requestId => ({ action: "edit_send", editedBody, requestId }));
+        return runAction(`edit_send:${style}`, requestId => ({ action: "edit_send", editedBody, requestId }));
       }
       return runAction("approve", requestId => ({ action: "approve", requestId }));
     };
