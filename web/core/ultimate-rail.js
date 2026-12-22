@@ -463,8 +463,8 @@ export function resolveCodexShellModel({
     for (const item of ws.items) {
       let visible = true;
       if (item.capabilityGate === "seat") visible = caps ? caps.seat === true || (ctx.instance === "main" && view === "desk") : true;
-      else if (item.capabilityGate === "liveStage") visible = caps ? caps.liveStage === true || (ctx.instance === "main" && view === "stage" && !isV5) : true;
-      else if (item.capabilityGate === "observer") visible = caps ? caps.observer === true || isV5 : false;
+      else if (item.capabilityGate === "liveStage") visible = caps ? caps.liveStage === true || (ctx.instance === "main" && view === "stage" && !isV5) : (ctx.instance === "main" && view === "stage" && !isV5);
+      else if (item.capabilityGate === "observer") visible = caps ? caps.observer === true || isV5 : isV5;
 
       const rawPath = item.smartDefault
         ? (caps?.liveStage === true ? item.stagePath : item.deskPath)
@@ -605,7 +605,7 @@ export function resolveCodexShellModel({
         id: "session-stage", railView: "stage", label: "三端大屏",
         href: joinTarget("current", stageQuery, ctx),
         active: view === "stage" && !isV5,
-        visible: caps ? caps.liveStage === true || (view === "stage" && !isV5) : true,
+        visible: caps ? caps.liveStage === true || (view === "stage" && !isV5) : (view === "stage" && !isV5),
       },
       {
         id: "session-manager", railView: "manager", label: "管理看板",
@@ -930,29 +930,29 @@ export function mountUltimateRail(options = {}) {
     const local = state.localCapabilities;
     const main = state.mainCapabilities;
     if (initialCtx.instance === "main") {
-      state.capabilities = local ? { ...local } : (main ? { ...main } : null);
-    } else if (!local && !main) {
+      // 8790 主服严格以本服权威结论为准，绝不以 sessionStorage 缓存提前放行高权入口
+      state.capabilities = local ? { ...local } : null;
+    } else if (!local) {
+      // 8791/8792 单案专服在本服 capabilities 未验证前严禁盲信缓存（杜绝换号闪现未授权链接）
       state.capabilities = null;
     } else {
       // 8791/8792 单案专服不配 CLAIM_V3_MANAGER_CONFIG（ADR 0035 / ADR 0042）：
       // 1) 已有校验通过的 8790 能力结论时优先取其 manager/observer；
       // 2) 冷启动尚未拿到 8790 且本服已验证超管（liveStage===true && singleCaseRehearsal===true）时直接放行跨服管理与观察入口；
       // 3) 非超管严禁凭本服推断 manager/observer，杜绝向无权席闪现未授权链接。
-      const provisionalSuper = !main && local?.liveStage === true && local?.singleCaseRehearsal === true;
-      const manager = main ? Boolean(main.manager) : (local?.manager === true || provisionalSuper);
-      const observer = main ? Boolean(main.observer) : (local?.observer === true || provisionalSuper);
+      const provisionalSuper = !main && local.liveStage === true && local.singleCaseRehearsal === true;
+      const manager = main ? Boolean(main.manager) : (local.manager === true || provisionalSuper);
+      const observer = main ? Boolean(main.observer) : (local.observer === true || provisionalSuper);
       state.capabilities = {
         ...(main || {}),
-        ...(local || {}),
+        ...local,
         manager,
         observer,
-        liveStage: local ? Boolean(local.liveStage) : Boolean(main?.liveStage),
-        seat: local ? Boolean(local.seat) : Boolean(main?.seat),
+        liveStage: Boolean(local.liveStage),
+        seat: Boolean(local.seat),
       };
     }
-    if (state.capabilities) {
-      state.identity.role = deriveRoleLabel(state.capabilities, initialCtx.offline);
-    }
+    state.identity.role = deriveRoleLabel(state.capabilities, initialCtx.offline);
   };
 
   const persistMainCapsCache = caps => {
@@ -978,35 +978,42 @@ export function mountUltimateRail(options = {}) {
     }
   };
 
-  // 同标签页 sessionStorage 安全回填（仅在线态；离线自动跳过；按 viewer 与 liveStage 双重校验防串号闪显）
-  if (!initialCtx.offline && sessionStore) {
+  // 仅允许在 8791/8792 单案专服且本服 localCapabilities 已验证后，按 liveStage + viewer 严格核验回填 8790 缓存
+  const hydrateValidatedSessionMainCaps = () => {
+    if (initialCtx.offline || initialCtx.instance === "main" || !sessionStore || !state.localCapabilities) return;
+    if (state.mainCapabilities && !state.mainCapsFromCache) return;
     const cachedCaps = readSessionJson(sessionStore, SESSION_CAPS_KEY, SESSION_CAPS_TTL_MS);
-    if (cachedCaps?.capabilities && typeof cachedCaps.capabilities === "object" && typeof cachedCaps.capabilities.liveStage === "boolean") {
-      const knownViewer = getKnownViewer();
-      const cachedViewer = cleanDisplayText(cachedCaps.viewer || "", 48);
-      const viewerMismatch = Boolean(cachedViewer && knownViewer && cachedViewer !== knownViewer);
-      const liveStageMismatch = Boolean(
-        state.localCapabilities
-        && typeof state.localCapabilities.liveStage === "boolean"
-        && cachedCaps.capabilities.liveStage !== state.localCapabilities.liveStage,
-      );
-      if (viewerMismatch || liveStageMismatch) {
-        clearSessionCache(sessionStore);
-      } else {
-        state.mainCapabilities = { ...cachedCaps.capabilities };
-        state.mainCapsFromCache = true;
-        state.cachedViewer = cachedViewer;
-        state.authenticated = true;
-      }
+    if (!cachedCaps?.capabilities || typeof cachedCaps.capabilities !== "object" || typeof cachedCaps.capabilities.liveStage !== "boolean") return;
+    if (typeof state.localCapabilities.liveStage !== "boolean") return;
+
+    const knownViewer = getKnownViewer();
+    const cachedViewer = cleanDisplayText(cachedCaps.viewer || "", 48);
+    const viewerMismatch = Boolean(cachedViewer && knownViewer && cachedViewer !== knownViewer);
+    const liveStageMismatch = cachedCaps.capabilities.liveStage !== state.localCapabilities.liveStage;
+    if (viewerMismatch || liveStageMismatch) {
+      invalidateSessionCache();
+      return;
     }
-    if (autoPeers && !(win.__CLAIMAGENT_SERVICES__ && typeof win.__CLAIMAGENT_SERVICES__ === "object")) {
-      const cachedSvc = readSessionJson(sessionStore, SESSION_SERVICES_KEY, SESSION_SERVICES_TTL_MS);
-      if (cachedSvc?.services && typeof cachedSvc.services === "object") {
-        for (const key of ["main", "single", "injury"]) {
-          if (key === initialCtx.instance) continue;
-          const val = cachedSvc.services[key];
-          if (val === "online" || val === "offline") state.services[key] = val;
-        }
+
+    // 超管经本服 liveStage===true 核验可直接复用；非超管须 viewer 显式同名命中方可复用缓存，否则等待 8790 实时回包
+    const verifiedSuper = state.localCapabilities.liveStage === true && cachedCaps.capabilities.liveStage === true;
+    const verifiedSameViewer = Boolean(knownViewer && cachedViewer && knownViewer === cachedViewer);
+    if (!verifiedSuper && !verifiedSameViewer) return;
+
+    state.mainCapabilities = { ...cachedCaps.capabilities };
+    state.mainCapsFromCache = true;
+    state.cachedViewer = cachedViewer;
+  };
+
+  // 若 8791/8792 页面已预注入 __CLAIMAGENT_CAPABILITIES__，立即做严格校验回填；否则保持 fail-closed 等待本服回包
+  hydrateValidatedSessionMainCaps();
+  if (!initialCtx.offline && sessionStore && autoPeers && !(win.__CLAIMAGENT_SERVICES__ && typeof win.__CLAIMAGENT_SERVICES__ === "object")) {
+    const cachedSvc = readSessionJson(sessionStore, SESSION_SERVICES_KEY, SESSION_SERVICES_TTL_MS);
+    if (cachedSvc?.services && typeof cachedSvc.services === "object") {
+      for (const key of ["main", "single", "injury"]) {
+        if (key === initialCtx.instance) continue;
+        const val = cachedSvc.services[key];
+        if (val === "online" || val === "offline") state.services[key] = val;
       }
     }
   }
@@ -1627,8 +1634,8 @@ export function mountUltimateRail(options = {}) {
         state.mainCapabilities = { ...preloadedCaps };
         state.mainCapsFromCache = false;
         persistMainCapsCache(preloadedCaps);
-      } else if (state.mainCapsFromCache && state.mainCapabilities?.liveStage !== preloadedCaps.liveStage) {
-        invalidateSessionCache();
+      } else {
+        hydrateValidatedSessionMainCaps();
       }
       state.authenticated = true;
       recomputeCapabilities();
@@ -1638,6 +1645,7 @@ export function mountUltimateRail(options = {}) {
         if (res.status === 401 || (res.ok && res.data?.authenticated === false)) {
           state.authenticated = false;
           invalidateSessionCache();
+          renderModel();
           return;
         }
         const caps = res.ok && res.data?.ok === true && res.data?.authenticated === true && res.data?.capabilities
@@ -1649,8 +1657,8 @@ export function mountUltimateRail(options = {}) {
           state.mainCapabilities = { ...caps };
           state.mainCapsFromCache = false;
           persistMainCapsCache(caps);
-        } else if (state.mainCapsFromCache && state.mainCapabilities?.liveStage !== caps.liveStage) {
-          invalidateSessionCache();
+        } else {
+          hydrateValidatedSessionMainCaps();
         }
         state.authenticated = true;
         if (win) win.__CLAIMAGENT_CAPABILITIES__ = { ...caps };

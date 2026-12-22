@@ -838,7 +838,83 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
     expect(injuryHubEnv.doc.querySelector('[data-segment-id="session-manager"]').hidden).toBe(false);
     expect(injuryHubEnv.sessionStorage.getItem(SESSION_CAPS_KEY)).toBeTruthy();
 
-    // 5. P2-4c：同标签页 sessionStorage 缓存安全校验——暖跳转即刻可见；换号/401/viewer 失配立即清空，离线零读写
+    // 5. P2-4c & Evo-P1-1 回归锁：同标签页 sessionStorage 缓存安全校验——
+    // 5a) 8790 主服（如 /status/）绝不提前用超管 sessionStorage 缓存放行高权入口：超管写入缓存后，同标签页切普通办理席打开 /status/，在 fetch 返回前 0 闪现
+    const staleSuperMap = new Map([
+      [SESSION_CAPS_KEY, JSON.stringify({ capabilities: { manager: true, observer: true, liveStage: true, seat: false }, viewer: "合成超管甲", ts: Date.now() })],
+      [SESSION_SERVICES_KEY, JSON.stringify({ services: { main: "online", single: "online", injury: "online" }, ts: Date.now() })],
+    ]);
+    let resolveStatusCaps;
+    const statusSwitchEnv = createFakeEnv({
+      pathname: "/demos/claimagent/status/index.html",
+      dataset: { ultimateView: "guide", shellMode: "expanded" },
+      storageMap: new Map(),
+      sessionStorageMap: staleSuperMap,
+    });
+    mountUltimateRail({
+      document: statusSwitchEnv.doc,
+      window: statusSwitchEnv.win,
+      storage: statusSwitchEnv.storage,
+      sessionStorage: statusSwitchEnv.sessionStorage,
+      probePeers: true,
+      fetch: url => {
+        if (url.includes("view=capabilities")) return new Promise(r => { resolveStatusCaps = r; });
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, service: "claimagent" }), { status: 200, headers: { "content-type": "application/json" } }));
+      },
+    });
+    // fetch 返回前（首屏）：严格 0 闪现管理总控 / V5 / 三端大屏 / 超管角色
+    expect(statusSwitchEnv.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(true);
+    expect(statusSwitchEnv.doc.querySelector('[data-codex-ws-item="main-v5"]').hidden).toBe(true);
+    expect(statusSwitchEnv.doc.querySelector('[data-codex-ws-item="main-stage"]').hidden).toBe(true);
+    expect(statusSwitchEnv.doc.querySelector("[data-codex-user-role]").textContent).not.toBe("超管只读观察席");
+    resolveStatusCaps(new Response(JSON.stringify({
+      ok: true,
+      authenticated: true,
+      capabilities: { manager: false, observer: false, liveStage: false, seat: true },
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    await new Promise(r => setTimeout(r, 15));
+    expect(statusSwitchEnv.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(true);
+    expect(statusSwitchEnv.doc.querySelector('[data-codex-ws-item="main-v5"]').hidden).toBe(true);
+    expect(statusSwitchEnv.doc.querySelector('[data-codex-ws-item="main-stage"]').hidden).toBe(true);
+    expect(statusSwitchEnv.doc.querySelector("[data-codex-user-role]").textContent).toBe("一线办理席");
+
+    // 5b) 8791 单案专服在 localCapabilities === null 时同样严禁盲信 sessionStorage 缓存（首屏 0 闪现）
+    const coldSingleSwitchMap = new Map([
+      [SESSION_CAPS_KEY, JSON.stringify({ capabilities: { manager: true, observer: true, liveStage: true, seat: false }, viewer: "合成超管甲", ts: Date.now() })],
+    ]);
+    let resolveSingleSwitchCaps;
+    const coldSingleSwitchEnv = createFakeEnv({
+      pathname: "/demos/chat-v4-single/index.html",
+      dataset: { ultimateView: "hub", shellMode: "expanded" },
+      storageMap: new Map(),
+      sessionStorageMap: coldSingleSwitchMap,
+    });
+    mountUltimateRail({
+      document: coldSingleSwitchEnv.doc,
+      window: coldSingleSwitchEnv.win,
+      storage: coldSingleSwitchEnv.storage,
+      sessionStorage: coldSingleSwitchEnv.sessionStorage,
+      probePeers: false,
+      fetch: url => {
+        if (url.includes("view=capabilities")) return new Promise(r => { resolveSingleSwitchCaps = r; });
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, service: "claimagent" }), { status: 200, headers: { "content-type": "application/json" } }));
+      },
+    });
+    expect(coldSingleSwitchEnv.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(true);
+    expect(coldSingleSwitchEnv.doc.querySelector('[data-codex-ws-item="main-v5"]').hidden).toBe(true);
+    expect(coldSingleSwitchEnv.doc.querySelector('[data-codex-ws-item="main-stage"]').hidden).toBe(true);
+    expect(coldSingleSwitchEnv.doc.querySelector("[data-codex-user-role]").textContent).not.toBe("超管只读观察席");
+    // 本服返回非超管办理席（liveStage:false ≠ 缓存 liveStage:true）必须立即清空旧缓存并维持隐藏
+    resolveSingleSwitchCaps(new Response(JSON.stringify({
+      ok: true,
+      authenticated: true,
+      capabilities: { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: true, singleCasePackId: "02" },
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    await new Promise(r => setTimeout(r, 15));
+    expect(coldSingleSwitchEnv.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(true);
+    expect(coldSingleSwitchMap.has(SESSION_CAPS_KEY)).toBe(false);
+
+    // 5c) 8791 单案专服在本服 __CLAIMAGENT_CAPABILITIES__ 已确认超管（liveStage:true）时，安全核验后立即合并 8790 缓存（零干等跳动）
     const warmMap = new Map(injuryHubEnv.sessionStorage.getItem(SESSION_CAPS_KEY)
       ? [[SESSION_CAPS_KEY, injuryHubEnv.sessionStorage.getItem(SESSION_CAPS_KEY)], [SESSION_SERVICES_KEY, JSON.stringify({ services: { main: "online", single: "online", injury: "online" }, ts: Date.now() })]]
       : []);
@@ -848,28 +924,30 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
       storageMap: new Map(),
       sessionStorageMap: warmMap,
     });
+    warmSingleEnv.win.__CLAIMAGENT_CAPABILITIES__ = { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true, singleCasePackId: "02" };
     mountUltimateRail({
       document: warmSingleEnv.doc,
       window: warmSingleEnv.win,
       storage: warmSingleEnv.storage,
       sessionStorage: warmSingleEnv.sessionStorage,
       probePeers: true,
-      fetch: () => new Promise(() => {}), // 尚未回包前已零闪隐呈现
+      fetch: () => new Promise(() => {}), // 8790 尚未回包，经本服 liveStage:true 校验后已零闪隐呈现
     });
     expect(warmSingleEnv.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(false);
     expect(warmSingleEnv.doc.querySelector('[data-codex-ws-item="main-v5"]').hidden).toBe(false);
 
-    // 账号切换（缓存为 liveStage:true，但本服返回 liveStage:false 办理席）必须立即清缓存并隐藏未授权入口
+    // 5d) 预注入超管但 DOM viewer 失配（合成顾问甲 ≠ 合成超管甲）必须立即清缓存
     const switchedMap = new Map([
-      [SESSION_CAPS_KEY, JSON.stringify({ capabilities: { manager: true, observer: true, liveStage: true, seat: false }, viewer: "合成超管甲", ts: Date.now() })],
+      [SESSION_CAPS_KEY, JSON.stringify({ capabilities: { manager: true, observer: true, liveStage: false, seat: false }, viewer: "合成经理甲", ts: Date.now() })],
     ]);
     const switchedEnv = createFakeEnv({
       pathname: "/demos/chat-v4-single/index.html",
       dataset: { ultimateView: "hub", shellMode: "expanded" },
       storageMap: new Map(),
       sessionStorageMap: switchedMap,
-      hasSeatIdentity: true, // DOM 已显示「合成顾问甲」≠「合成超管甲」
+      hasSeatIdentity: true, // DOM 已显示「合成顾问甲」≠「合成经理甲」
     });
+    switchedEnv.win.__CLAIMAGENT_CAPABILITIES__ = { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: true, singleCasePackId: "02" };
     mountUltimateRail({
       document: switchedEnv.doc,
       window: switchedEnv.win,

@@ -900,8 +900,8 @@ export function resolveShellModel({
     for (const item of ws.items) {
       let visible = true;
       if (item.capabilityGate === "seat") visible = caps ? caps.seat === true || (ctx.instance === "main" && view === "desk") : true;
-      else if (item.capabilityGate === "liveStage") visible = caps ? caps.liveStage === true || (ctx.instance === "main" && view === "stage" && !isV5) : true;
-      else if (item.capabilityGate === "observer") visible = caps ? caps.observer === true || isV5 : false;
+      else if (item.capabilityGate === "liveStage") visible = caps ? caps.liveStage === true || (ctx.instance === "main" && view === "stage" && !isV5) : (ctx.instance === "main" && view === "stage" && !isV5);
+      else if (item.capabilityGate === "observer") visible = caps ? caps.observer === true || isV5 : isV5;
 
       const rawPath = item.smartDefault
         ? (caps?.liveStage === true ? item.stagePath : item.deskPath)
@@ -1056,7 +1056,7 @@ export function resolveShellModel({
         label: "三端大屏",
         href: resolveTargetHref("current", stageQuery, ctx),
         active: view === "stage" && !isV5,
-        visible: caps ? caps.liveStage === true || (view === "stage" && !isV5) : true,
+        visible: caps ? caps.liveStage === true || (view === "stage" && !isV5) : (view === "stage" && !isV5),
       },
       {
         id: "session-manager",
