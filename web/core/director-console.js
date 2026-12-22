@@ -126,6 +126,7 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
   trigger.setAttribute("aria-expanded", "false");
 
   const dialog = make("dialog", "director-console");
+  dialog.id = "director-console";
   dialog.setAttribute("aria-label", "导演控制台");
   const head = make("header", "director-console__head");
   const closeBtn = make("button", "director-btn", "关闭");
@@ -468,6 +469,15 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
     }
   };
   dialog.addEventListener("close", () => trigger.setAttribute("aria-expanded", "false"));
+  dialog.addEventListener("click", event => {
+    if (event.target !== dialog || typeof dialog.getBoundingClientRect !== "function") return;
+    if (typeof event.clientX !== "number" || typeof event.clientY !== "number") return;
+    const rect = dialog.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return;
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+      dialog.close();
+    }
+  });
   trigger.addEventListener("click", event => {
     event.stopPropagation();
     openConsole();

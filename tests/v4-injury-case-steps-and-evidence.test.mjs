@@ -9,7 +9,7 @@ import {
 } from "../web/chat/v4-single-case-steps.js";
 import { INJURY_CASE_SUBSTEPS } from "../web/chat/v4-single-case-steps-injury.js";
 import { proposalCategoryLabel } from "../web/core/proposal-bar.js";
-import { resolveRailTargets } from "../web/core/ultimate-rail.js";
+import { resolveCodexShellModel, resolveRailTargets } from "../web/core/ultimate-rail.js";
 import { resolveProbeTargets, resolveSingleChatBase } from "../web/core/director-console.js";
 import {
   injuryCaseSteps,
@@ -368,6 +368,26 @@ describe("ADR 0042 · 跨服导航、提案标签、待报案文案与 8792 脱�
     ]);
     expect(resolveSingleChatBase("/demos/chat-v4-injury/v4-live-stage.html", "injury")).toBe("");
     expect(resolveSingleChatBase("/demos/claimagent/chat/v4-live-stage.html", "injury")).toBe("../../chat-v4-injury/");
+
+    // Codex 应用壳 8792 跨服契约：面包屑、11 组智能落点与管理总控跨服指回 8790
+    const injuryStageModel = resolveCodexShellModel({
+      pathname: "/demos/chat-v4-injury/v4-live-stage.html",
+      protocol: "https:",
+      capabilities: { manager: true, observer: false, liveStage: true, seat: false },
+      services: { main: "online", single: "online", injury: "online" },
+    });
+    expect(injuryStageModel.breadcrumbs.map(b => b.label)).toEqual(["人伤单案 (8792)", "11 组 · 双方涉人伤"]);
+    expect(injuryStageModel.topEntries.find(e => e.id === "manager-control").href).toBe("../claimagent/chat/manager-workspace.html");
+    expect(injuryStageModel.workspaces.find(w => w.id === "injury-8792").items[0].href).toBe("v4-live-stage.html?pack=11");
+
+    const injurySeatModel = resolveCodexShellModel({
+      pathname: "/demos/chat-v4-injury/v3.html",
+      protocol: "https:",
+      capabilities: { manager: false, observer: false, liveStage: false, seat: true },
+      services: { main: "online", single: "online", injury: "online" },
+    });
+    expect(injurySeatModel.topEntries.find(e => e.id === "manager-control").visible).toBe(false);
+    expect(injurySeatModel.workspaces.find(w => w.id === "injury-8792").items[0].href).toBe("v3.html");
   });
 
   it("deploy 8792 三份模板完整隔离且纯脱敏，claim-role-layout.css 几何规则未破坏", () => {

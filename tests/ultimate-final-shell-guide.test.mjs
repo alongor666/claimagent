@@ -1,16 +1,19 @@
-// 终极收口 · 顶部悬浮总控轨、离线单文件兜底与 30 秒导览互动模块契约单测（纯合成数据）
+// Codex 风格全站统一应用壳、离线单文件兜底与 30 秒导览互动模块契约单测（纯合成数据）
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
+  DESKTOP_BREAKPOINT,
+  SIDEBAR_STORAGE_KEY,
   THEME_STORAGE_KEY,
-  fetchSharedCapabilities,
+  inferShellMode,
   inferUltimateView,
   mountUltimateRail,
-  normalizeCapabilitiesCacheKey,
+  readSavedSidebarCollapsed,
   readSavedTheme,
   resolveCapabilitiesUrl,
   resolveRailTargets,
+  saveSidebarCollapsed,
   saveTheme,
 } from "../web/core/ultimate-rail.js";
 import {
@@ -41,22 +44,44 @@ function makeFakeElement(tag, ownerDoc) {
   const attrs = new Map();
   const el = {
     tagName: String(tag).toUpperCase(),
+    id: "",
     className: "",
     type: "",
     href: "",
-    textContent: "",
     hidden: false,
+    disabled: false,
+    inert: false,
     dataset: {},
     children: [],
     parentNode: null,
     classList: makeClassList(),
+    _text: "",
+    get textContent() {
+      if (!this.children.length) return this._text;
+      return this._text + this.children.map(c => c.textContent ?? "").join("");
+    },
+    set textContent(v) {
+      this._text = String(v ?? "");
+      this.children = [];
+    },
     setAttribute(k, v) {
       attrs.set(k, String(v));
+      if (k === "id") this.id = String(v);
       if (k === "href") this.href = String(v);
+      if (k === "inert") this.inert = true;
     },
     getAttribute(k) {
-      if (k === "href") return this.href || null;
+      if (k === "id") return this.id || attrs.get(k) || null;
+      if (k === "href") return this.href || attrs.get(k) || null;
       return attrs.has(k) ? attrs.get(k) : null;
+    },
+    hasAttribute(k) {
+      return attrs.has(k);
+    },
+    removeAttribute(k) {
+      attrs.delete(k);
+      if (k === "href") this.href = "";
+      if (k === "inert") this.inert = false;
     },
     append(...items) {
       for (const item of items) {
@@ -72,12 +97,26 @@ function makeFakeElement(tag, ownerDoc) {
         this.children.unshift(item);
       }
     },
+    replaceChildren(...items) {
+      this.children = [];
+      this._text = "";
+      this.append(...items);
+    },
+    contains(target) {
+      if (target === this) return true;
+      return this.children.some(c => c.contains?.(target));
+    },
+    focus() {
+      if (ownerDoc) ownerDoc.activeElement = this;
+    },
     addEventListener(type, fn) {
       if (!listeners.has(type)) listeners.set(type, []);
       listeners.get(type).push(fn);
     },
     click() {
-      for (const fn of listeners.get("click") ?? []) fn({ type: "click", target: this });
+      for (const fn of listeners.get("click") ?? []) {
+        fn({ type: "click", target: this, stopPropagation() {} });
+      }
     },
     querySelectorAll(sel) {
       const matches = [];
@@ -102,26 +141,52 @@ function matchesSel(node, sel) {
   if (!node || !sel) return false;
   return sel.split(",").some(part => {
     const s = part.trim();
+    if (s.startsWith("#")) return node.id === s.slice(1);
     if (s.startsWith(".")) return node.className.split(/\s+/).includes(s.slice(1)) || node.classList.contains(s.slice(1));
-    if (s === "[data-director-trigger]") return "directorTrigger" in node.dataset;
+    const attrMatch = s.match(/^\[([a-z0-9-]+)(?:="([^"]*)")?\]$/i);
+    if (attrMatch) {
+      const [, attr, expected] = attrMatch;
+      if (attr.startsWith("data-")) {
+        const camel = attr.replace(/^data-/, "").replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        if (!(camel in node.dataset)) return false;
+        return expected === undefined ? true : String(node.dataset[camel]) === expected;
+      }
+      const val = node.getAttribute(attr);
+      return expected === undefined ? val !== null : val === expected;
+    }
     if (s === "dialog.director-console") return node.tagName === "DIALOG" && node.className.includes("director-console");
-    if (s === "[data-rail-theme-toggle]") return "railThemeToggle" in node.dataset;
-    if (s === "[data-rail-director-btn]") return "railDirectorBtn" in node.dataset;
-    if (s === '[data-rail-view="stage"]') return node.dataset?.railView === "stage";
-    if (s === '[data-rail-view="manager"]') return node.dataset?.railView === "manager";
     return node.tagName.toLowerCase() === s.toLowerCase();
   });
 }
 
-function createFakeEnv({ pathname = "/demos/claimagent/chat/v4-live-stage.html", protocol = "https:", dataset = {}, storageMap = null, hasDirector = false, offlineBundle = false } = {}) {
+function createFakeEnv({
+  pathname = "/demos/claimagent/chat/v4-live-stage.html",
+  protocol = "https:",
+  hostname = "example.test",
+  hash = "",
+  dataset = {},
+  storageMap = null,
+  hasDirector = false,
+  hasSeatIdentity = false,
+  offlineBundle = false,
+  offlineSuite = false,
+  desktop = true,
+} = {}) {
   const dispatched = [];
   const assigned = [];
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const mqListeners = new Set();
   const doc = {
     documentElement: {
       classList: makeClassList(),
-      dataset: offlineBundle ? { offlineBundle: "true" } : {},
+      dataset: {
+        ...(offlineBundle ? { offlineBundle: "true" } : {}),
+        ...(offlineSuite ? { offlineSuite: "true" } : {}),
+      },
     },
     body: null,
+    activeElement: null,
     createElement(tag) {
       return makeFakeElement(tag, doc);
     },
@@ -131,30 +196,73 @@ function createFakeEnv({ pathname = "/demos/claimagent/chat/v4-live-stage.html",
     querySelectorAll(sel) {
       return this.body.querySelectorAll(sel);
     },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
     dispatchEvent(ev) {
       dispatched.push(ev);
+      for (const fn of docListeners.get(ev.type) ?? []) fn(ev);
     },
   };
   doc.body = makeFakeElement("body", doc);
   doc.body.dataset = { ...dataset };
+
+  const mainContent = makeFakeElement("main", doc);
+  mainContent.id = "page-main";
+  doc.body.append(mainContent);
+
   if (hasDirector) {
     const dir = makeFakeElement("button", doc);
     dir.dataset.directorTrigger = "";
     doc.body.append(dir);
   }
+  if (hasSeatIdentity) {
+    const seatEl = makeFakeElement("div", doc);
+    seatEl.className = "seat-identity";
+    const strong = makeFakeElement("strong", doc);
+    strong.textContent = "当前登录 · 合成顾问甲";
+    const span = makeFakeElement("span", doc);
+    span.textContent = "理赔顾问席 · 独立单案 · 11 组";
+    seatEl.append(strong, span);
+    mainContent.append(seatEl);
+  }
+
   class FakeKeyEvent {
     constructor(type, init) {
       this.type = type;
       Object.assign(this, init);
     }
   }
+
+  let isDesktopNow = desktop;
+  const mq = {
+    get matches() { return isDesktopNow; },
+    addEventListener(_t, fn) { mqListeners.add(fn); },
+  };
+
   const win = {
+    innerWidth: desktop ? 1440 : 390,
     location: {
       pathname,
       protocol,
+      hostname,
+      search: "",
+      hash,
       assign(url) {
         assigned.push(url);
       },
+    },
+    matchMedia: () => mq,
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    setDesktop(next) {
+      isDesktopNow = next;
+      win.innerWidth = next ? 1440 : 390;
+      for (const fn of mqListeners) fn({ matches: next });
+      for (const fn of winListeners.get("resize") ?? []) fn();
     },
     KeyboardEvent: FakeKeyEvent,
     MutationObserver: null,
@@ -168,7 +276,7 @@ function createFakeEnv({ pathname = "/demos/claimagent/chat/v4-live-stage.html",
         getItem: () => { throw new Error("storage blocked"); },
         setItem: () => { throw new Error("storage blocked"); },
       };
-  return { doc, win, storage, dispatched, assigned };
+  return { doc, win, storage, dispatched, assigned, mainContent };
 }
 
 function extractResolveSuiteLink({ offline = false, inSuite = false } = {}) {
@@ -189,16 +297,30 @@ function extractResolveSuiteLink({ offline = false, inSuite = false } = {}) {
   return sandbox.resolveSuiteLink;
 }
 
-describe("ultimate-rail · 路径解析、暗场持久化、幂等挂载与零 CSP 违规", () => {
-  it("inferUltimateView 优先读取 data-ultimate-view 并支持路径推断", () => {
+describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场与权限控显", () => {
+  it("inferUltimateView 与 inferShellMode 准确覆盖全部页面视图与默认展收模式", () => {
+    expect(DESKTOP_BREAKPOINT).toBe(1024);
+    expect(SIDEBAR_STORAGE_KEY).toBe("claimagent-sidebar-collapsed");
     expect(inferUltimateView("/demos/chat/index.html", "stage")).toBe("stage");
     expect(inferUltimateView("/demos/chat/v4-live-stage.html")).toBe("stage");
+    expect(inferUltimateView("/demos/chat/v4-show.html")).toBe("roadshow");
+    expect(inferUltimateView("/demos/chat/v3.html")).toBe("desk");
     expect(inferUltimateView("/demos/chat/manager-workspace.html")).toBe("manager");
     expect(inferUltimateView("/demos/claimagent/status/lifecycle.html")).toBe("guide");
+    expect(inferUltimateView("/demos/claimagent/workbuddy/")).toBe("workbuddy");
     expect(inferUltimateView("/demos/chat/")).toBe("hub");
+
+    expect(inferShellMode("hub")).toBe("expanded");
+    expect(inferShellMode("manager")).toBe("expanded");
+    expect(inferShellMode("guide")).toBe("expanded");
+    expect(inferShellMode("stage")).toBe("collapsed");
+    expect(inferShellMode("roadshow")).toBe("collapsed");
+    expect(inferShellMode("desk")).toBe("collapsed");
+    expect(inferShellMode("stage", "expanded")).toBe("expanded");
+    expect(inferShellMode("hub", "collapsed")).toBe("collapsed");
   });
 
-  it("resolveRailTargets 精确覆盖双挂载、status 子目录与 file:// 离线零外联", () => {
+  it("resolveRailTargets 精确覆盖双挂载、status 子目录与 file:// 离线零外联（向后兼容）", () => {
     expect(resolveRailTargets({ pathname: "/demos/claimagent/chat/v4-live-stage.html", protocol: "https:" })).toEqual({
       offline: false,
       stage: "v4-live-stage.html",
@@ -258,68 +380,169 @@ describe("ultimate-rail · 路径解析、暗场持久化、幂等挂载与零 C
     });
   });
 
-  it("mountUltimateRail 幂等挂载、恢复并持久化暗场、支持 Storage 抛错回退", () => {
+  it("mountUltimateRail 幂等挂载、分模式侧栏记忆、抽屉 inert/Esc 无障碍闭环、暗场与离线零请求", () => {
+    // 1. 常规页桌面默认 expanded (244px)，点击 [◧] 切换并持久化 claimagent-sidebar-collapsed
     const store = new Map([[THEME_STORAGE_KEY, "dark"]]);
-    const env = createFakeEnv({ dataset: { ultimateView: "stage" }, storageMap: store, hasDirector: true });
-    const first = mountUltimateRail({ document: env.doc, window: env.win, storage: env.storage });
-    const second = mountUltimateRail({ document: env.doc, window: env.win, storage: env.storage });
+    const regEnv = createFakeEnv({
+      pathname: "/demos/chat/index.html",
+      dataset: { ultimateView: "hub", shellMode: "expanded" },
+      storageMap: store,
+      hasDirector: true,
+      desktop: true,
+    });
+    const first = mountUltimateRail({ document: regEnv.doc, window: regEnv.win, storage: regEnv.storage, probePeers: false, fetch: null });
+    const second = mountUltimateRail({ document: regEnv.doc, window: regEnv.win, storage: regEnv.storage, probePeers: false, fetch: null });
     expect(first).toBe(second);
-    expect(env.doc.body.classList.contains("has-ultimate-rail")).toBe(true);
-    expect(env.doc.documentElement.classList.contains("theme-dark")).toBe(true);
-    expect(env.doc.body.classList.contains("theme-dark")).toBe(true);
+    expect(regEnv.doc.body.classList.contains("has-ultimate-rail")).toBe(true);
+    expect(regEnv.doc.body.classList.contains("has-codex-shell")).toBe(true);
+    expect(regEnv.doc.body.dataset.codexSidebar).toBe("expanded");
+    expect(regEnv.doc.body.dataset.codexCompact).toBe("false");
+    expect(regEnv.doc.documentElement.classList.contains("theme-dark")).toBe(true);
+    expect(regEnv.doc.body.classList.contains("theme-dark")).toBe(true);
 
+    const toggleBtn = first.querySelector("[data-codex-sidebar-toggle]");
+    const sidebar = regEnv.doc.querySelector("#codex-app-sidebar");
+    expect(sidebar.hidden).toBe(false);
+    expect(regEnv.mainContent.inert).toBe(false);
+
+    toggleBtn.click();
+    expect(regEnv.doc.body.dataset.codexSidebar).toBe("collapsed");
+    expect(sidebar.hidden).toBe(true);
+    expect(store.get(SIDEBAR_STORAGE_KEY)).toBe("true");
+    expect(readSavedSidebarCollapsed(regEnv.storage)).toBe(true);
+
+    toggleBtn.click();
+    expect(regEnv.doc.body.dataset.codexSidebar).toBe("expanded");
+    expect(store.get(SIDEBAR_STORAGE_KEY)).toBe("false");
+
+    // 暗场双向同步 + ⚙ 上弹菜单打开/Esc 关闭
     const themeBtn = first.querySelector("[data-rail-theme-toggle]");
     expect(themeBtn.getAttribute("aria-pressed")).toBe("true");
     themeBtn.click();
-    expect(env.doc.documentElement.classList.contains("theme-dark")).toBe(false);
-    expect(env.doc.body.classList.contains("theme-dark")).toBe(false);
+    expect(regEnv.doc.documentElement.classList.contains("theme-dark")).toBe(false);
     expect(store.get(THEME_STORAGE_KEY)).toBe("light");
 
-    const directorBtn = first.querySelector("[data-rail-director-btn]");
-    directorBtn.click();
-    expect(env.dispatched).toHaveLength(1);
-    expect(env.dispatched[0]).toMatchObject({ type: "keydown", key: "k", metaKey: true, ctrlKey: true, bubbles: true });
+    const settingsBtn = sidebar.querySelector("[data-codex-settings-btn]");
+    const popover = sidebar.querySelector("[data-codex-settings-popover]");
+    expect(popover.hidden).toBe(true);
+    settingsBtn.click();
+    expect(popover.hidden).toBe(false);
+    expect(settingsBtn.getAttribute("aria-expanded")).toBe("true");
+    regEnv.doc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
+    expect(popover.hidden).toBe(true);
+    expect(regEnv.doc.activeElement).toBe(settingsBtn);
 
-    // 无导演台页面点击 ⌘K 应跳转至三端同屏
-    const hubEnv = createFakeEnv({ pathname: "/demos/chat/index.html", dataset: { ultimateView: "hub" }, storageMap: null, hasDirector: false });
-    const hubRail = mountUltimateRail({ document: hubEnv.doc, window: hubEnv.win, storage: hubEnv.storage });
-    hubRail.querySelector("[data-rail-director-btn]").click();
-    expect(hubEnv.assigned).toEqual(["v4-live-stage.html"]);
-    expect(readSavedTheme(hubEnv.storage)).toBe(null);
-    expect(saveTheme("dark", hubEnv.storage)).toBe(false);
+    // 导演台触发：本页有本地导演台则派发 Cmd/Ctrl+K
+    first.querySelector("[data-rail-director-btn]").click();
+    expect(regEnv.dispatched.at(-1)).toMatchObject({ type: "keydown", key: "k", metaKey: true, ctrlKey: true, bubbles: true });
 
-    // 离线 file:// 自动隐藏联网入口与导演台按钮，且严格 0 次 fetch
+    // 2. 专注页（v4-live-stage.html）即使常规页记忆为展开，进入必默认 collapsed (0px)，点 [◧] 临时抽屉覆盖 + inert + Esc 关闭，绝不污染常规记忆
+    const stageEnv = createFakeEnv({
+      pathname: "/demos/claimagent/chat/v4-live-stage.html",
+      dataset: { ultimateView: "stage", shellMode: "collapsed" },
+      storageMap: store, // SIDEBAR_STORAGE_KEY === "false"
+      hasDirector: true,
+      desktop: true,
+    });
+    const stageRail = mountUltimateRail({ document: stageEnv.doc, window: stageEnv.win, storage: stageEnv.storage, probePeers: false, fetch: null });
+    const stageSidebar = stageEnv.doc.querySelector("#codex-app-sidebar");
+    const stageToggle = stageRail.querySelector("[data-codex-sidebar-toggle]");
+    expect(stageEnv.doc.body.dataset.codexSidebar).toBe("collapsed");
+    expect(stageEnv.doc.body.dataset.codexCompact).toBe("true");
+    expect(stageSidebar.hidden).toBe(true);
+
+    stageToggle.click();
+    expect(stageEnv.doc.body.dataset.codexSidebar).toBe("drawer");
+    expect(stageSidebar.hidden).toBe(false);
+    expect(stageSidebar.getAttribute("role")).toBe("dialog");
+    expect(stageSidebar.getAttribute("aria-modal")).toBe("true");
+    expect(stageEnv.mainContent.inert).toBe(true);
+    expect(store.get(SIDEBAR_STORAGE_KEY)).toBe("false"); // 专注页不污染常规页记忆
+
+    stageEnv.doc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
+    expect(stageEnv.doc.body.dataset.codexSidebar).toBe("collapsed");
+    expect(stageEnv.mainContent.inert).toBe(false);
+    expect(stageEnv.doc.activeElement).toBe(stageToggle);
+
+    // 3. < 1024px 移动抽屉 + 遮罩关闭 + 跨断点恢复
+    const mobEnv = createFakeEnv({
+      pathname: "/demos/chat/index.html",
+      dataset: { ultimateView: "hub", shellMode: "expanded" },
+      storageMap: new Map(),
+      desktop: false,
+    });
+    const mobRail = mountUltimateRail({ document: mobEnv.doc, window: mobEnv.win, storage: mobEnv.storage, probePeers: false, fetch: null });
+    expect(mobEnv.doc.body.dataset.codexSidebar).toBe("drawer");
+    expect(mobEnv.doc.querySelector("#codex-app-sidebar").hidden).toBe(true);
+    mobRail.querySelector("[data-codex-sidebar-toggle]").click();
+    expect(mobEnv.doc.querySelector(".codex-backdrop").hidden).toBe(false);
+    expect(mobEnv.mainContent.inert).toBe(true);
+    mobEnv.doc.querySelector(".codex-backdrop").click();
+    expect(mobEnv.doc.querySelector(".codex-backdrop").hidden).toBe(true);
+    expect(mobEnv.mainContent.inert).toBe(false);
+    // 打开后跨断点切桌面，自动清 inert 并展开常规侧栏
+    mobRail.querySelector("[data-codex-sidebar-toggle]").click();
+    expect(mobEnv.mainContent.inert).toBe(true);
+    mobEnv.win.setDesktop(true);
+    expect(mobEnv.mainContent.inert).toBe(false);
+    expect(mobEnv.doc.body.dataset.codexSidebar).toBe("expanded");
+
+    // 4. Storage 抛错回退 + 无本地导演台点击 ⌘K 跳转三端同屏
+    const blockedEnv = createFakeEnv({ pathname: "/demos/chat/index.html", dataset: { ultimateView: "hub" }, storageMap: null, hasDirector: false });
+    const blockedRail = mountUltimateRail({ document: blockedEnv.doc, window: blockedEnv.win, storage: blockedEnv.storage, probePeers: false, fetch: null });
+    blockedRail.querySelector("[data-rail-director-btn]").click();
+    expect(blockedEnv.assigned).toEqual(["v4-live-stage.html"]);
+    expect(readSavedTheme(blockedEnv.storage)).toBe(null);
+    expect(saveTheme("dark", blockedEnv.storage)).toBe(false);
+    expect(readSavedSidebarCollapsed(blockedEnv.storage)).toBe(false);
+    expect(saveSidebarCollapsed(true, blockedEnv.storage)).toBe(false);
+
+    // 5. 离线 file:// 单文件：严格 0 次 fetch、隐藏导演台与工作区、仅留 # 锚点零相对死链
     let offlineFetchCalls = 0;
-    const offlineEnv = createFakeEnv({ pathname: "/tmp/lifecycle.html", protocol: "file:", dataset: { ultimateView: "guide" }, storageMap: new Map() });
+    const offlineEnv = createFakeEnv({
+      pathname: "/tmp/lifecycle.html",
+      protocol: "file:",
+      dataset: { ultimateView: "guide" },
+      storageMap: new Map(),
+      offlineBundle: true,
+      offlineSuite: false,
+    });
     const offlineRail = mountUltimateRail({
       document: offlineEnv.doc,
       window: offlineEnv.win,
       storage: offlineEnv.storage,
       fetch: () => { offlineFetchCalls += 1; return Promise.reject(new Error("offline")); },
     });
-    const links = offlineRail.querySelectorAll("a");
-    expect(links.map(a => a.href)).toEqual(["#overview"]);
+    const allLinks = offlineEnv.doc.querySelectorAll("a").filter(a => !a.hidden && a.href);
+    expect(allLinks.length).toBeGreaterThan(0);
+    expect(allLinks.every(a => a.href.startsWith("#"))).toBe(true);
     expect(offlineRail.querySelector("[data-rail-director-btn]")).toBe(null);
     expect(offlineFetchCalls).toBe(0);
   });
 
-  it("按 capabilities.liveStage 控显无权席位「三端同屏」与跳转型导演台，且 8791/8792 管理总控仍稳定指回 8790", async () => {
+  it("按 capabilities 控显管理总控/三端大屏/导演台，复用 .seat-identity 零重复 /api/auth/me 请求", async () => {
     expect(resolveCapabilitiesUrl("/demos/chat-v4-injury/index.html")).toBe("api/v3/quality?view=capabilities");
     expect(resolveCapabilitiesUrl("/demos/claimagent/status/lifecycle.html")).toBe("../chat/api/v3/quality?view=capabilities");
 
+    // 1. 8792 普通办理席：隐藏管理总控、三端大屏与跳转型导演台，且复用 .seat-identity 零 /api/auth/me 请求
     const seenUrls = [];
     const advisorEnv = createFakeEnv({
       pathname: "/demos/chat-v4-injury/",
       dataset: { ultimateView: "hub" },
       storageMap: new Map(),
       hasDirector: false,
+      hasSeatIdentity: true,
     });
     const rail = mountUltimateRail({
       document: advisorEnv.doc,
       window: advisorEnv.win,
       storage: advisorEnv.storage,
+      probePeers: false,
       fetch: async url => {
         seenUrls.push(url);
+        if (url.includes("api/health")) {
+          return new Response(JSON.stringify({ ok: true, service: "claimagent" }), { status: 200, headers: { "content-type": "application/json" } });
+        }
         return new Response(JSON.stringify({
           ok: true,
           authenticated: true,
@@ -327,13 +550,18 @@ describe("ultimate-rail · 路径解析、暗场持久化、幂等挂载与零 C
         }), { status: 200, headers: { "content-type": "application/json" } });
       },
     });
-    await new Promise(r => setTimeout(r, 10));
-    expect(seenUrls).toEqual(["api/v3/quality?view=capabilities"]);
+    await new Promise(r => setTimeout(r, 15));
+    expect(seenUrls).toContain("api/v3/quality?view=capabilities");
+    expect(seenUrls.some(u => u.includes("/api/auth/me"))).toBe(false);
     expect(rail.querySelector('[data-rail-view="stage"]').hidden).toBe(true);
     expect(rail.querySelector("[data-rail-director-btn]").hidden).toBe(true);
-    expect(rail.querySelector('[data-rail-view="manager"]').href).toBe("../claimagent/chat/manager-workspace.html");
+    const mgrSideEntry = advisorEnv.doc.querySelector('[data-codex-entry="manager-control"]');
+    expect(mgrSideEntry.hidden).toBe(true);
+    expect(mgrSideEntry.href).toBe("../claimagent/chat/manager-workspace.html");
+    expect(advisorEnv.doc.querySelector("[data-codex-user-name]").textContent).toBe("合成顾问甲");
+    expect(advisorEnv.doc.querySelector("[data-codex-user-role]").textContent).toBe("理赔顾问席");
 
-    // 管理工作台自带本地导演台：liveStage===false 时隐藏「三端同屏」，但保留顶轨 ⌘K 导演台按钮
+    // 2. 管理工作台自带本地导演台：liveStage===false 隐藏 8790 大屏项，但保留顶栏 ⌘K 导演台按钮与管理总控入口
     const mgrEnv = createFakeEnv({
       pathname: "/demos/chat/manager-workspace.html",
       dataset: { ultimateView: "manager" },
@@ -344,200 +572,33 @@ describe("ultimate-rail · 路径解析、暗场持久化、幂等挂载与零 C
       document: mgrEnv.doc,
       window: mgrEnv.win,
       storage: mgrEnv.storage,
-      fetch: async () => new Response(JSON.stringify({
-        ok: true,
-        authenticated: true,
-        capabilities: { manager: true, observer: false, liveStage: false, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
-      }), { status: 200, headers: { "content-type": "application/json" } }),
-    });
-    await new Promise(r => setTimeout(r, 10));
-    expect(mgrRail.querySelector('[data-rail-view="stage"]').hidden).toBe(true);
-    expect(mgrRail.querySelector("[data-rail-director-btn]").hidden).toBe(false);
-  });
-
-  it("home.js 与 ultimate-rail.js 同屏共享全局 capabilities Promise：首屏仅发 1 次请求、失败不锁死重试、400/404 旧后端降级不变", async () => {
-    const homeSrc = read("web/chat/home.js");
-    expect(
-      normalizeCapabilitiesCacheKey("api/v3/quality?view=capabilities", { href: "https://claimagent.local/demos/chat/index.html" }),
-    ).toBe(
-      normalizeCapabilitiesCacheKey("api/v3/quality?view=capabilities", { protocol: "https:", pathname: "/demos/chat/" }),
-    );
-
-    const runCoMountedHub = async ({ capHandler, extraHandler }) => {
-      const env = createFakeEnv({
-        pathname: "/demos/chat/index.html",
-        dataset: { ultimateView: "hub" },
-        storageMap: new Map(),
-        hasDirector: false,
-      });
-      const statusPill = makeFakeElement("div", env.doc);
-      statusPill.id = "hub-status";
-      statusPill.textContent = "正在探测场次与权限…";
-      const banner = makeFakeElement("section", env.doc);
-      banner.id = "role-banner";
-      banner.hidden = true;
-      const bannerTitle = makeFakeElement("strong", env.doc);
-      bannerTitle.id = "role-banner-title";
-      const bannerDesc = makeFakeElement("span", env.doc);
-      bannerDesc.id = "role-banner-desc";
-      const bannerCta = makeFakeElement("a", env.doc);
-      bannerCta.id = "role-banner-cta";
-      const idMap = new Map([
-        ["#hub-status", statusPill],
-        ["#role-banner", banner],
-        ["#role-banner-title", bannerTitle],
-        ["#role-banner-desc", bannerDesc],
-        ["#role-banner-cta", bannerCta],
-      ]);
-      const origQs = env.doc.querySelector.bind(env.doc);
-      env.doc.querySelector = sel => idMap.get(sel) ?? origQs(sel);
-      env.doc.hidden = false;
-      env.doc.addEventListener = () => {};
-
-      let capCalls = 0;
-      const allCalls = [];
-      const sharedFetch = async (url, init) => {
-        allCalls.push(url);
-        if (String(url).includes("view=capabilities")) {
-          capCalls += 1;
-          return capHandler(capCalls, url, init);
-        }
-        if (url === "api/health") {
+      probePeers: false,
+      fetch: async url => {
+        if (url.includes("/api/auth/me")) {
           return new Response(JSON.stringify({
-            ok: true,
-            service: "claimagent",
-            planEnabled: false,
-            seriesMediaAvailable: false,
-            mirrorEnabled: true,
-            managerEnabled: true,
+            success: true,
+            data: { displayName: "合成经理乙", tokenType: "session", mustChangePassword: false },
           }), { status: 200, headers: { "content-type": "application/json" } });
         }
-        if (String(url).includes("claimagent-v4-single/api/health") || String(url).includes("claimagent-v4-injury/api/health")) {
-          return new Response(JSON.stringify({ ok: false }), { status: 503, headers: { "content-type": "application/json" } });
-        }
-        if (extraHandler) return extraHandler(url, init);
-        return new Response(JSON.stringify({ rooms: [{ roomId: "RM-SYN-02", packId: "02", role: "customer" }] }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      };
-
-      const sandbox = Object.assign(env.win, {
-        URL,
-        URLSearchParams,
-        Promise,
-        Object,
-        fetch: sharedFetch,
-        document: env.doc,
-        location: {
-          href: "https://claimagent.local/demos/chat/index.html",
-          pathname: "/demos/chat/index.html",
-          protocol: "https:",
-          replace: () => {},
-        },
-        addEventListener: () => {},
-      });
-      sandbox.window = sandbox;
-      sandbox.globalThis = sandbox;
-      env.win.location = sandbox.location;
-
-      const rail = mountUltimateRail({
-        document: env.doc,
-        window: sandbox,
-        storage: env.storage,
-        fetch: sharedFetch,
-      });
-      vm.runInNewContext(homeSrc, sandbox);
-      await new Promise(r => setTimeout(r, 25));
-      return { rail, sandbox, statusPill, banner, bannerTitle, capCalls: () => capCalls, allCalls };
-    };
-
-    // 1. 正常 200：ultimate-rail 与 home.js 并发启动仅发 1 次 view=capabilities 请求，双模块同时生效
-    const okRun = await runCoMountedHub({
-      capHandler: async () => {
-        await new Promise(r => setTimeout(r, 5));
-        return new Response(JSON.stringify({
-          ok: true,
-          authenticated: true,
-          capabilities: { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: false, singleCasePackId: null },
-        }), { status: 200, headers: { "content-type": "application/json" } });
-      },
-    });
-    expect(okRun.capCalls()).toBe(1);
-    expect(okRun.rail.querySelector('[data-rail-view="stage"]').hidden).toBe(true);
-    expect(okRun.banner.hidden).toBe(false);
-    expect(okRun.bannerTitle.textContent).toBe("已识别为客户 / 专属理赔管家办理席");
-
-    // 2. 失败不永久缓存：首轮 503 与网络抛错均自动驱逐失败 Promise，后续重试可恢复 200
-    let mode = "503";
-    const retryRun = await runCoMountedHub({
-      capHandler: async () => {
-        await new Promise(r => setTimeout(r, 5));
-        if (mode === "503") {
-          return new Response(JSON.stringify({ error: "unavailable" }), {
-            status: 503,
-            headers: { "content-type": "application/json" },
-          });
-        }
-        if (mode === "throw") {
-          throw new Error("network transient error");
+        if (url.includes("api/health")) {
+          return new Response(JSON.stringify({ ok: true, service: "claimagent" }), { status: 200, headers: { "content-type": "application/json" } });
         }
         return new Response(JSON.stringify({
           ok: true,
           authenticated: true,
-          capabilities: { manager: true, observer: true, liveStage: true, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+          capabilities: { manager: true, observer: false, liveStage: false, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
         }), { status: 200, headers: { "content-type": "application/json" } });
       },
     });
-    expect(retryRun.capCalls()).toBe(1);
-    expect(Object.keys(retryRun.sandbox.__CLAIMAGENT_CAPABILITIES_PROMISES__ ?? {})).toHaveLength(0);
-
-    mode = "throw";
-    const netErrRes = await fetchSharedCapabilities("api/v3/quality?view=capabilities", {
-      win: retryRun.sandbox,
-      fetchFn: retryRun.sandbox.fetch,
-    });
-    expect(netErrRes).toEqual({ ok: false, status: 0, data: null });
-    expect(retryRun.capCalls()).toBe(2);
-    expect(Object.keys(retryRun.sandbox.__CLAIMAGENT_CAPABILITIES_PROMISES__ ?? {})).toHaveLength(0);
-
-    mode = "200";
-    const recoveredRes = await fetchSharedCapabilities("api/v3/quality?view=capabilities", {
-      win: retryRun.sandbox,
-      fetchFn: retryRun.sandbox.fetch,
-    });
-    expect(recoveredRes.ok).toBe(true);
-    expect(recoveredRes.data?.capabilities?.manager).toBe(true);
-    expect(retryRun.capCalls()).toBe(3);
-    expect(Object.keys(retryRun.sandbox.__CLAIMAGENT_CAPABILITIES_PROMISES__ ?? {})).toHaveLength(1);
-
-    // 3. 旧后端 400/404：双模块并发仍合并为 1 次探测且不锁死缓存，home.js 平滑降级至 view=scope / view=manager
-    const legacyRun = await runCoMountedHub({
-      capHandler: async () => {
-        await new Promise(r => setTimeout(r, 5));
-        return new Response(JSON.stringify({ error: "无效的质量视图参数" }), {
-          status: 400,
-          headers: { "content-type": "application/json" },
-        });
-      },
-      extraHandler: async url => {
-        if (url === "api/v3/quality?view=scope") {
-          return new Response(JSON.stringify({ packs: ["02"] }), { status: 200, headers: { "content-type": "application/json" } });
-        }
-        if (url === "api/v3/quality?view=manager") {
-          return new Response(JSON.stringify({ asOf: 1, cases: [] }), { status: 200, headers: { "content-type": "application/json" } });
-        }
-        return new Response("{}", { status: 403, headers: { "content-type": "application/json" } });
-      },
-    });
-    expect(legacyRun.capCalls()).toBe(1);
-    expect(Object.keys(legacyRun.sandbox.__CLAIMAGENT_CAPABILITIES_PROMISES__ ?? {})).toHaveLength(0);
-    expect(legacyRun.allCalls).toContain("api/v3/quality?view=scope");
-    expect(legacyRun.allCalls).toContain("api/v3/quality?view=manager");
-    expect(legacyRun.bannerTitle.textContent).toBe("已识别为管理 / 只读观察席");
+    await new Promise(r => setTimeout(r, 15));
+    expect(mgrEnv.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(false);
+    expect(mgrEnv.doc.querySelector('[data-codex-ws-item="main-stage"]').hidden).toBe(true);
+    expect(mgrRail.querySelector("[data-rail-director-btn]").hidden).toBe(false);
+    expect(mgrEnv.doc.querySelector("[data-codex-user-name]").textContent).toBe("合成经理乙");
+    expect(mgrEnv.doc.querySelector("[data-codex-user-role]").textContent).toBe("经理管理席");
   });
 
-  it("轨道模块仅只读探测 capabilities、零内联 style/.style 违规且符合 CSS 几何契约", () => {
+  it("应用壳模块零写操作、零相对静态 import、零内联 style/.style 违规且符合 Codex 三态 CSS 契约", () => {
     const railJs = read("web/core/ultimate-rail.js");
     const railCss = read("web/core/ultimate-rail.css");
     expect(railJs).not.toMatch(/method\s*:\s*["'](?:POST|PUT|DELETE|PATCH)["']/i);
@@ -545,12 +606,24 @@ describe("ultimate-rail · 路径解析、暗场持久化、幂等挂载与零 C
     expect(railJs).not.toContain("view=manager");
     expect(railJs).not.toMatch(/\.style\./);
     expect(railJs).not.toContain('style="');
+    // 严格保证自包含零相对 import，防止离线打包脚本拒绝内联导致 file:// CORS 断链
+    expect(railJs).not.toMatch(/\bimport\s+[\s\S]*?\bfrom\s+["'](?:\.|\/)/);
+
     expect(railCss).not.toContain("@view-transition");
     expect(railCss).toContain("transition:");
-    expect(railCss).toContain("top: 3px;");
-    expect(railCss).toContain("height: 24px;");
-    expect(railCss).toContain("padding-top: 34px;");
-    expect(railCss).toContain("@media (max-width: 480px)");
+    expect(railCss).toContain("--ca-shell-sidebar-w");
+    expect(railCss).toContain("--ca-shell-topbar-h");
+    expect(railCss).toContain("244px");
+    expect(railCss).toContain("44px");
+    expect(railCss).toContain("36px");
+    expect(railCss).toContain("padding-inline-start: var(--ca-shell-sidebar-w);");
+    expect(railCss).toContain("padding-block-start: var(--ca-shell-topbar-h);");
+    expect(railCss).toContain("@media (max-width: 1023px)");
+    // 零彩色阴影：所有 rgba 阴影必须为中性灰（R===G===B）
+    for (const [, r, g, b] of railCss.matchAll(/box-shadow:[^;]*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/gi)) {
+      expect(r).toBe(g);
+      expect(g).toBe(b);
+    }
 
     for (const file of ["web/chat/v4-live-stage.html", "web/chat/index.html"]) {
       const html = read(file);

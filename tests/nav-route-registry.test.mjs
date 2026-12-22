@@ -3,12 +3,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "vitest";
 import {
+  CODEX_FOOTER_LINKS,
+  CODEX_OFFLINE_EXTRA,
+  CODEX_TOP_ENTRIES,
+  CODEX_WORKSPACES,
   evaluateRouteAccess,
   NAV_GROUPS,
   NAV_ROUTES,
   resolveNavContext,
   resolveRouteHref,
+  resolveShellContext,
+  resolveShellModel,
 } from "../web/core/route-registry.js";
+import { resolveCodexShellModel } from "../web/core/ultimate-rail.js";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
 
@@ -350,5 +357,121 @@ describe("evaluateRouteAccess 硬规则与状态区分", () => {
       label: "检测 8792 状态",
       interactive: false,
     });
+  });
+});
+
+describe("Codex 应用壳单一事实源与跨模块漂移守卫", () => {
+  it("顶部 4 项全局平铺、3 个演练工作区与底部轻入口深度冻结且结构完整", () => {
+    assert.equal(Object.isFrozen(CODEX_TOP_ENTRIES), true);
+    assert.equal(Object.isFrozen(CODEX_OFFLINE_EXTRA), true);
+    assert.equal(Object.isFrozen(CODEX_WORKSPACES), true);
+    assert.equal(Object.isFrozen(CODEX_FOOTER_LINKS), true);
+
+    assert.deepEqual(
+      CODEX_TOP_ENTRIES.map(e => `${e.icon} ${e.label}`),
+      ["▶ V4 正式路演", "◎ 30 秒全貌与沙盘", "⊞ 项目动态与进展", "⚖ 质检与管理总控"],
+    );
+    assert.deepEqual(
+      CODEX_WORKSPACES.map(w => w.id),
+      ["single-8791", "injury-8792", "main-8790"],
+    );
+    assert.deepEqual(
+      CODEX_FOOTER_LINKS.map(f => f.label),
+      ["需求采访指引", "项目总导航"],
+    );
+  });
+
+  it("按角色智能默认落点、8791/8792 管理总控跨服指回 8790 与三级顶栏视角切换准确", () => {
+    // 1. 8791 超管（liveStage + manager）：02 组进大屏，管理总控跨服指回 8790
+    const singleAdmin = resolveShellModel({
+      pathname: "/demos/chat-v4-single/v4-live-stage.html",
+      protocol: "https:",
+      capabilities: { manager: true, observer: true, liveStage: true, seat: false },
+      services: { main: "online", single: "online", injury: "online" },
+    });
+    assert.equal(singleAdmin.instance, "single");
+    assert.equal(singleAdmin.shellMode, "collapsed");
+    assert.equal(singleAdmin.compactTopbar, true);
+    assert.deepEqual(singleAdmin.breadcrumbs.map(b => b.label), ["车损单案 (8791)", "02 组 · 倒车碰柱"]);
+    const mgrEntry = singleAdmin.topEntries.find(e => e.id === "manager-control");
+    assert.equal(mgrEntry.visible, true);
+    assert.equal(mgrEntry.href, "../claimagent/chat/manager-workspace.html");
+
+    const ws8791 = singleAdmin.workspaces.find(w => w.id === "single-8791");
+    assert.equal(ws8791.items[0].href, "v4-live-stage.html?session=v4-single-live&pack=02");
+    const ws8792 = singleAdmin.workspaces.find(w => w.id === "injury-8792");
+    assert.equal(ws8792.items[0].href, "../chat-v4-injury/v4-live-stage.html?pack=11");
+
+    // 2. 普通办理席（seat=true，无 manager/liveStage/observer）：隐藏管理总控，02/11 组落 v3.html，8790 只显我的服务群
+    const seatModel = resolveShellModel({
+      pathname: "/demos/chat/index.html",
+      protocol: "https:",
+      capabilities: { manager: false, observer: false, liveStage: false, seat: true },
+      services: { main: "online", single: "online", injury: "offline" },
+    });
+    assert.equal(seatModel.shellMode, "expanded");
+    assert.equal(seatModel.compactTopbar, false);
+    assert.equal(seatModel.topEntries.find(e => e.id === "manager-control").visible, false);
+    assert.equal(seatModel.workspaces.find(w => w.id === "single-8791").items[0].href, "../chat-v4-single/v3.html");
+    assert.equal(seatModel.workspaces.find(w => w.id === "injury-8792").items[0].disabled, true);
+    assert.equal(seatModel.workspaces.find(w => w.id === "injury-8792").items[0].href, null);
+    const mainItems = seatModel.workspaces.find(w => w.id === "main-8790").items;
+    assert.equal(mainItems.find(i => i.id === "main-seat").visible, true);
+    assert.equal(mainItems.find(i => i.id === "main-stage").visible, false);
+    assert.equal(mainItems.find(i => i.id === "main-v5").visible, false);
+    assert.deepEqual(
+      seatModel.viewSegments.filter(s => s.visible).map(s => s.label),
+      ["办案席"],
+    );
+
+    // 3. 管理页与导览页三级顶栏分段
+    const mgrPage = resolveShellModel({
+      pathname: "/demos/chat/manager-workspace.html",
+      protocol: "https:",
+      capabilities: { manager: true, observer: false, liveStage: false, seat: false },
+    });
+    assert.deepEqual(mgrPage.viewSegments.map(s => s.label), ["管理总控工作台", "实时管理看板"]);
+    assert.equal(mgrPage.viewSegments[0].active, true);
+
+    const guidePage = resolveShellModel({
+      pathname: "/demos/claimagent/status/lifecycle.html",
+      hash: "#screen=parts",
+      protocol: "https:",
+    });
+    assert.deepEqual(guidePage.viewSegments.map(s => s.label), ["30 秒全貌", "6 环节边界", "6 步沙盘", "项目动态"]);
+    assert.equal(guidePage.viewSegments[1].active, true);
+    assert.equal(resolveShellContext({ pathname: "/demos/claimagent/status/lifecycle.html" }).capabilitiesUrl, "../chat/api/v3/quality?view=capabilities");
+  });
+
+  it("离线单文件零相对死链、离线三件套保留跨文件链接，且 route-registry 与 ultimate-rail 模型 100% 一致", () => {
+    const scenarios = [
+      { pathname: "/demos/chat/index.html", protocol: "https:", capabilities: { manager: true, observer: true, liveStage: true, seat: false }, services: { main: "online", single: "online", injury: "offline" } },
+      { pathname: "/demos/chat-v4-single/v4-live-stage.html", protocol: "https:", capabilities: { manager: false, observer: false, liveStage: true, seat: false }, services: { main: "online", single: "online", injury: "online" } },
+      { pathname: "/demos/chat-v4-injury/v3.html", protocol: "https:", capabilities: { manager: false, observer: false, liveStage: false, seat: true }, services: { main: "standby", single: "standby", injury: "online" } },
+      { pathname: "/demos/claimagent/status/lifecycle.html", hash: "#screen=experience", protocol: "https:", capabilities: { manager: true, observer: false, liveStage: false, seat: false } },
+      { pathname: "/offline/standalone-lifecycle.html", protocol: "file:", offlineBundle: true, offlineSuite: false },
+      { pathname: "/offline/ClaimAgent-三端全生命周期与体验导览.html", protocol: "file:", offlineBundle: true, offlineSuite: true },
+    ];
+
+    for (const input of scenarios) {
+      assert.deepEqual(resolveCodexShellModel(input), resolveShellModel(input));
+    }
+
+    // 离线单文件所有可见链接必须为 # 锚点（0 相对死链）
+    const standalone = resolveShellModel(scenarios[4]);
+    assert.equal(standalone.workspaces.length, 0);
+    for (const entry of [...standalone.topEntries, ...standalone.viewSegments, ...standalone.footerLinks]) {
+      if (entry.visible && entry.href) {
+        assert.match(entry.href, /^#/, `standalone 不得出现相对文件链接: ${entry.href}`);
+      }
+    }
+
+    // 离线三件套包含项目动态与 17 项验收单以及总导航
+    const suite = resolveShellModel(scenarios[5]);
+    assert.deepEqual(
+      suite.topEntries.filter(e => e.visible).map(e => e.label),
+      ["30 秒全貌与沙盘", "项目动态与进展", "17 项现场验收单"],
+    );
+    assert.equal(suite.footerLinks.some(f => f.href === "./ClaimAgent-总导航.html"), true);
   });
 });
