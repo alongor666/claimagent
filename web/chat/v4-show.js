@@ -417,7 +417,24 @@ window.addEventListener("pagehide", () => {
   stop();
 });
 
+async function initCastAudio() {
+  try {
+    const res = await fetch("api/health", { cache: "no-store", credentials: "same-origin", redirect: "error" });
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (res.ok && ct.includes("application/json")) {
+      const data = await res.json();
+      if (data?.v4AudioAvailable === false) {
+        fail("录制配音未安装，可静音或看字幕继续");
+        return;
+      }
+    }
+  } catch {
+    // 旧版后端或离线环境无 api/health 时回退直接挂载音轨。
+  }
+  cast.src = v4AudioFile;
+}
+
 updateRate();
-cast.src = v4AudioFile;
+void initCastAudio();
 // 放映首屏即挂载 ⌘K 导演台；进入三端镜像时 v4-live-stage.js 会检测现有触发器避免重复挂载。
 mountDirectorConsole({ readOnlyStage: true });

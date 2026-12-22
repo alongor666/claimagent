@@ -43,6 +43,18 @@ async function launch() {
     ? demoHttp.mountDemoHttp(app, server, router, BASE, CHAT_BASE, { planEnabled, portalEnabled })
     : createProdAssembly();
 
+  const instanceCapabilities = () => demoHttp
+    ? demoHttp.readInstanceHealthCapabilities()
+    : {
+        singleCaseRehearsal: false,
+        singleCasePackId: null,
+        managerEnabled: false,
+        mirrorEnabled: false,
+        liveStageEnabled: false,
+        seriesMediaAvailable: false,
+        v4AudioAvailable: false,
+      };
+
   router.get("/api/health", (_req, res) => {
     const draining = isDraining();
     const ok = !draining && runtime.modelGateway.isReady();
@@ -54,6 +66,7 @@ async function launch() {
       base: BASE || "/",
       planEnabled,
       portalEnabled: portalEnabled(),
+      ...instanceCapabilities(),
       now: new Date(runtime.clock.wallNow()).toISOString(),
     });
   });

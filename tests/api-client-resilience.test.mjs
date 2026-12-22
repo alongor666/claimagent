@@ -265,4 +265,67 @@ describe("api-client scope 非合并、HEAD 分类与单调 epoch 过期标记",
     assert.equal(r1Scope.epoch, round1);
     assert.equal(r1Scope.stale, true);
   });
+
+  it("probeHealth 透传 mirrorEnabled，probeCapabilities 精确区分 200 能力 / 401 重定向 / 400 降级 / 403 / 503", async () => {
+    let responder;
+    const client = createProbeClient({ fetchImpl: async () => responder() });
+
+    responder = () => jsonResponse({ ok: true, service: "claimagent", planEnabled: false, portalEnabled: false, mirrorEnabled: false });
+    assert.deepEqual(await client.probeHealth("/api/health"), {
+      epoch: 1,
+      stale: false,
+      kind: "ok",
+      status: 200,
+      ok: true,
+      service: "claimagent",
+      planEnabled: false,
+      portalEnabled: false,
+      mirrorEnabled: false,
+    });
+
+    responder = () => jsonResponse({
+      ok: true,
+      authenticated: true,
+      capabilities: {
+        manager: true,
+        observer: true,
+        liveStage: true,
+        seat: false,
+        singleCaseRehearsal: false,
+        singleCasePackId: null,
+      },
+    });
+    assert.deepEqual(await client.probeCapabilities("/api/v3/quality?view=capabilities"), {
+      epoch: 2,
+      stale: false,
+      kind: "ok",
+      status: 200,
+      capabilities: {
+        manager: true,
+        observer: true,
+        liveStage: true,
+        seat: false,
+        singleCaseRehearsal: false,
+        singleCasePackId: null,
+      },
+    });
+
+    responder = () => jsonResponse({ error: "无效的质量视图参数" }, 400);
+    assert.equal((await client.probeCapabilities("/api/v3/quality?view=capabilities")).kind, "unsupported");
+
+    responder = () => jsonResponse({ packs: ["02"] }, 200);
+    assert.equal((await client.probeCapabilities("/api/v3/quality?view=capabilities")).kind, "unsupported");
+
+    responder = () => jsonResponse({ error: "forbidden" }, 403);
+    assert.equal((await client.probeCapabilities("/api/v3/quality?view=capabilities")).kind, "forbidden");
+
+    responder = () => new Response(null, { status: 401 });
+    assert.equal((await client.probeCapabilities("/api/v3/quality?view=capabilities")).kind, "session_expired");
+
+    responder = () => opaqueRedirectResponse();
+    assert.equal((await client.probeCapabilities("/api/v3/quality?view=capabilities")).kind, "session_expired");
+
+    responder = () => htmlResponse("<html>503</html>", 503);
+    assert.equal((await client.probeCapabilities("/api/v3/quality?view=capabilities")).kind, "unavailable");
+  });
 });

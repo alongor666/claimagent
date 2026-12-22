@@ -20,6 +20,7 @@ const healthOutcome = (kind, status = 0, extra = {}) => ({
   ...extra,
 });
 const scopeOutcome = (kind, status = 0, packs = []) => ({ kind, status, packs });
+const capabilitiesOutcome = (kind, status = 0, capabilities = null) => ({ kind, status, capabilities });
 const headOutcome = (kind, status = 0) => ({ kind, status });
 
 function createTimeoutController(timeoutMs, externalSignal) {
@@ -135,8 +136,44 @@ export function createProbeClient({ fetchImpl, timeoutMs } = {}) {
         const service = optStr(data, "service");
         const planEnabled = optBool(data, "planEnabled");
         const portalEnabled = optBool(data, "portalEnabled");
+        const mirrorEnabled = optBool(data, "mirrorEnabled");
         const ok = Boolean(response.ok && data.ok === true && service === "claimagent");
-        return healthOutcome(ok ? "ok" : "app_unavailable", status, { ok, service, planEnabled, portalEnabled });
+        return healthOutcome(ok ? "ok" : "app_unavailable", status, {
+          ok,
+          service,
+          planEnabled,
+          portalEnabled,
+          ...(mirrorEnabled !== null ? { mirrorEnabled } : {}),
+        });
+      },
+    });
+  }
+
+  function probeCapabilities(url, opts = {}) {
+    return runProbe(url, opts, {
+      fallback: (type, status) => capabilitiesOutcome(type === "session_expired" ? type : "unavailable", status),
+      parse: async (response, status, guard) => {
+        if (status === 403) return capabilitiesOutcome("forbidden", 403);
+        if (status === 400 || status === 404 || status === 405) return capabilitiesOutcome("unsupported", status);
+        if (!response.ok || !isJsonContent(response)) return capabilitiesOutcome("unavailable", status);
+        const parsed = await readJsonSafely(guard, response, opts?.signal);
+        if (!parsed.ok || !parsed.data || typeof parsed.data !== "object" || Array.isArray(parsed.data)) {
+          return capabilitiesOutcome("unavailable", status);
+        }
+        const data = parsed.data;
+        if (data.authenticated === false) return capabilitiesOutcome("session_expired", status);
+        const caps = data.capabilities;
+        if (data.ok !== true || data.authenticated !== true || !caps || typeof caps !== "object" || typeof caps.observer !== "boolean") {
+          return capabilitiesOutcome("unsupported", status);
+        }
+        return capabilitiesOutcome("ok", status, {
+          manager: optBool(caps, "manager"),
+          observer: caps.observer,
+          liveStage: optBool(caps, "liveStage"),
+          seat: optBool(caps, "seat"),
+          singleCaseRehearsal: optBool(caps, "singleCaseRehearsal"),
+          singleCasePackId: optStr(caps, "singleCasePackId"),
+        });
       },
     });
   }
@@ -168,5 +205,5 @@ export function createProbeClient({ fetchImpl, timeoutMs } = {}) {
     });
   }
 
-  return { nextEpoch, probeHealth, probeScope, probeHead };
+  return { nextEpoch, probeHealth, probeCapabilities, probeScope, probeHead };
 }

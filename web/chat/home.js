@@ -12,6 +12,7 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     formatSeatScope,
   }));
   let probeRevision = 0;
+  let movieSynced = false;
 
   async function checkMovie() {
     if (!card || !label) return;
@@ -29,6 +30,24 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     } catch {
       label.textContent = "短片暂不可用，请刷新重试";
     }
+  }
+
+  function syncMovieCard(healthRes) {
+    if (!card || !label) return;
+    const available = healthRes?.ok ? healthRes.data?.seriesMediaAvailable : undefined;
+    if (available === true) {
+      card.href = "series.local.html";
+      card.removeAttribute("aria-disabled");
+      label.textContent = "连播与选段";
+      return;
+    }
+    if (available === false) {
+      card.removeAttribute("href");
+      card.setAttribute("aria-disabled", "true");
+      label.textContent = "本环境未安装短片";
+      return;
+    }
+    void checkMovie();
   }
 
   async function probeJson(url) {
@@ -99,20 +118,78 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     const bannerDesc = document.querySelector("#role-banner-desc");
     const bannerCta = document.querySelector("#role-banner-cta");
     if (!statusPill) {
-      void probeJson("api/health").then(syncPlanLinks);
+      void probeJson("api/health").then(healthRes => {
+        syncPlanLinks(healthRes);
+        if (!movieSynced) {
+          movieSynced = true;
+          syncMovieCard(healthRes);
+        }
+      });
       return;
     }
 
-    const [currentHealth, singleHealth, scopeRes, managerRes] = await Promise.all([
+    const emptyRes = { ok: false, status: 0, data: null };
+    const [currentHealth, singleHealth, capRes] = await Promise.all([
       probeJson("api/health"),
       probeJson(resolveSingleHealthUrl()),
-      probeJson("api/v3/quality?view=scope"),
-      probeJson("api/v3/quality?view=manager"),
+      probeJson("api/v3/quality?view=capabilities"),
     ]);
     syncPlanLinks(currentHealth);
-    const roomsRes = (scopeRes.ok || managerRes.ok)
-      ? { ok: false, status: 0, data: null }
-      : await probeJson("api/v3/rooms");
+    if (!movieSynced) {
+      movieSynced = true;
+      syncMovieCard(currentHealth);
+    }
+
+    const caps = capRes.ok && capRes.data?.ok === true && capRes.data?.authenticated === true &&
+      capRes.data?.capabilities && typeof capRes.data.capabilities === "object"
+      ? capRes.data.capabilities
+      : null;
+
+    let scopeRes = emptyRes;
+    let managerRes = emptyRes;
+    let liveStageRes = emptyRes;
+    let roomsRes = emptyRes;
+
+    const healthData = currentHealth.ok ? currentHealth.data : null;
+    let isManager = false;
+    let isObserver = false;
+    let isLiveStage = false;
+    let isSeat = false;
+    let isSingleCase = healthData?.singleCaseRehearsal === true;
+    let singleCasePackId = typeof healthData?.singleCasePackId === "string" && healthData.singleCasePackId
+      ? healthData.singleCasePackId
+      : null;
+
+    if (caps) {
+      isManager = caps.manager === true;
+      isObserver = caps.observer === true;
+      isLiveStage = caps.liveStage === true;
+      isSeat = caps.seat === true;
+      if (typeof caps.singleCaseRehearsal === "boolean") isSingleCase = caps.singleCaseRehearsal;
+      if (typeof caps.singleCasePackId === "string" && caps.singleCasePackId) singleCasePackId = caps.singleCasePackId;
+      else if (caps.singleCasePackId === null) singleCasePackId = null;
+      if (isSeat && !isManager && !isObserver) {
+        roomsRes = await probeJson("api/v3/rooms");
+      }
+    } else if (capRes.status === 400 || capRes.status === 404 || (capRes.ok && !caps)) {
+      // 旧版后端尚无 view=capabilities 时平滑降级，优先按 /api/health 实例能力跳过已关闭接口的盲探。
+      const shouldProbeScope = healthData?.mirrorEnabled !== false;
+      const shouldProbeManager = healthData?.managerEnabled !== false;
+      [scopeRes, managerRes] = await Promise.all([
+        shouldProbeScope ? probeJson("api/v3/quality?view=scope") : Promise.resolve(emptyRes),
+        shouldProbeManager ? probeJson("api/v3/quality?view=manager") : Promise.resolve(emptyRes),
+      ]);
+      isObserver = scopeRes.ok;
+      isManager = managerRes.ok;
+      if (!isObserver && !isManager && isSingleCase && healthData?.liveStageEnabled === true) {
+        liveStageRes = await probeJson("api/v4/live-stage/sessions");
+        isLiveStage = liveStageRes.ok;
+      }
+      if (!isObserver && !isManager && !isLiveStage) {
+        roomsRes = await probeJson("api/v3/rooms");
+        isSeat = roomsRes.ok;
+      }
+    }
 
     if (viewer && (document.hidden || revision !== probeRevision)) return;
     const singleOnline = singleHealth.ok && singleHealth.data?.ok === true;
@@ -133,12 +210,16 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       badge.textContent = singleOnline ? "8791 单案专服在线 · 推荐演示" : "8791 单案专服按需启停";
     }
 
-    const v5Accessible = scopeRes.ok && Array.isArray(scopeRes.data?.packs);
+    const v5Accessible = caps ? isObserver : (scopeRes.ok && Array.isArray(scopeRes.data?.packs));
     for (const anchor of document.querySelectorAll("[data-v5-link]")) {
       anchor.hidden = !v5Accessible;
     }
     for (const node of document.querySelectorAll("[data-v5-unavailable]")) {
       node.hidden = v5Accessible;
+    }
+
+    for (const roleKey of ["seat", "manager", "mirror"]) {
+      document.querySelector(`[data-role-card="${roleKey}"]`)?.classList.remove("is-recommended");
     }
 
     const parts = [];
@@ -147,29 +228,46 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     if (singleOnline) parts.push("单案服在线");
     else parts.push("单案服按需启停");
 
-    if (scopeRes.ok || managerRes.ok) {
-      parts.push(scopeRes.ok ? "管理/观察席" : "管理席");
+    if (isObserver || isManager) {
+      parts.push(isObserver ? "管理/观察席" : "管理席");
       statusPill.classList.add("is-ready");
-      if (managerRes.ok) {
+      if (isManager) {
         document.querySelector('[data-role-card="manager"]')?.classList.add("is-recommended");
       }
-      if (scopeRes.ok) {
+      if (isObserver || isLiveStage) {
         document.querySelector('[data-role-card="mirror"]')?.classList.add("is-recommended");
       }
       if (banner && bannerTitle && bannerDesc && bannerCta) {
-        bannerTitle.textContent = scopeRes.ok
+        bannerTitle.textContent = isObserver
           ? "已识别为管理 / 只读观察席"
           : "已识别为管理席";
-        bannerDesc.textContent = scopeRes.ok && managerRes.ok
+        bannerDesc.textContent = isObserver && isManager
           ? "可直接打开三端同案镜像或管理总控工作台，办理席与观察席物理隔离。"
-          : scopeRes.ok
+          : isObserver
             ? "可直接打开 V5 同案观察或三端同案镜像，办理席与观察席物理隔离。"
             : "可直接进入实时管理看板或管理总控工作台，办理席与管理席物理隔离。";
-        bannerCta.textContent = managerRes.ok ? "打开管理总控工作台 →" : "打开 V5 同案观察 →";
-        bannerCta.href = managerRes.ok ? "manager-workspace.html" : "v5-show.html";
+        bannerCta.textContent = isManager ? "打开管理总控工作台 →" : "打开 V5 同案观察 →";
+        bannerCta.href = isManager ? "manager-workspace.html" : "v5-show.html";
         banner.hidden = false;
       }
-    } else if (roomsRes.ok) {
+    } else if (isLiveStage) {
+      parts.push(isSingleCase ? "单案观察/投屏席" : "观察/投屏席");
+      statusPill.classList.add("is-ready");
+      document.querySelector('[data-role-card="mirror"]')?.classList.add("is-recommended");
+      if (banner && bannerTitle && bannerDesc && bannerCta) {
+        bannerTitle.textContent = isSingleCase
+          ? "已识别为单案只读观察 / 投屏席"
+          : "已识别为只读观察 / 投屏席";
+        bannerDesc.textContent = isSingleCase
+          ? "可直接打开单案三端同案镜像大屏，办理席与观察席物理隔离。"
+          : "可直接打开三端同案镜像大屏，办理席与观察席物理隔离。";
+        bannerCta.textContent = "打开三端同案镜像 →";
+        bannerCta.href = singleCasePackId
+          ? ("v4-live-stage.html?pack=" + encodeURIComponent(singleCasePackId))
+          : "v4-live-stage.html";
+        banner.hidden = false;
+      }
+    } else if (isSeat) {
       parts.push("办理席");
       statusPill.classList.add("is-ready");
       document.querySelector('[data-role-card="seat"]')?.classList.add("is-recommended");
@@ -182,27 +280,29 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       }
     } else {
       statusPill.classList.remove("is-ready");
+      if (banner) banner.hidden = true;
     }
     statusPill.textContent = parts.join(" · ");
     if (viewer) {
       const rooms = roomsRes.data?.rooms;
       const roles = new Set(Array.isArray(rooms) ? rooms.map(row => row.role) : []);
-      const role = managerRes.ok ? "manager" : scopeRes.ok ? "observer" : roomsRes.ok
-        ? roomsRes.data?.singleCase?.role ?? (roles.size === 1 ? roles.values().next().value : roles.size > 1 ? "participant" : undefined)
+      const role = isManager ? "manager" : (isObserver || isLiveStage) ? "observer" : isSeat
+        ? (roomsRes.data?.singleCase?.role ?? (roles.size === 1 ? roles.values().next().value : "participant"))
         : undefined;
-      const rejected = [roomsRes, scopeRes, managerRes];
-      const status = role ? "ready" : roomsRes.ok || rejected.some(result => result.status === 403) ? "unassigned" :
-        rejected.some(result => result.status === 401) ? "unauthenticated" : "unavailable";
-      const fallbackPackId = Array.isArray(rooms) && rooms.length === 1 ? rooms[0]?.packId : undefined;
+      const rejected = [roomsRes, scopeRes, managerRes, liveStageRes];
+      const status = role ? "ready" : caps ? "unassigned" : capRes.status === 401 ? "unauthenticated" :
+        (roomsRes.ok || rejected.some(result => result.status === 403) ? "unassigned" :
+          rejected.some(result => result.status === 401) ? "unauthenticated" : "unavailable");
+      const singleCaseScope = roomsRes.data?.singleCase ?? (isSingleCase ? { packId: singleCasePackId || undefined } : undefined);
+      const fallbackPackId = Array.isArray(rooms) && rooms.length === 1 ? rooms[0]?.packId : (singleCasePackId || undefined);
       void viewer.then(({ identity, formatSeatScope }) => {
-        const scope = formatSeatScope({ singleCase: roomsRes.data?.singleCase, packId: fallbackPackId });
+        const scope = formatSeatScope({ singleCase: singleCaseScope, packId: fallbackPackId });
         if (revision === probeRevision && !document.hidden) identity.update({ role, scope, status });
       });
     }
   }
 
   resolveClaimagentBase();
-  void checkMovie();
   if (viewer) {
     const clearViewer = () => { ++probeRevision; void viewer.then(({ identity }) => identity.clear()); };
     document.addEventListener("visibilitychange", () => {

@@ -81,6 +81,14 @@ export const NAV_ROUTES = deepFreeze([
     hrefKind: "single8791", relativePath: "", onlineOnly: true, probeGate: "single8791",
   },
   {
+    id: "injury-v3", groupId: "workbench",
+    title: "8792 人伤 18 步实操",
+    summary: "双方涉人伤独立专服 · 11 组双轨赔付、现场查勘与人伤调解 #01–#18 步进，支持经运维脚本复位重跑。",
+    badge: "8792 人伤专服",
+    keywords: ["8792", "人伤", "涉人伤", "单案", "18步", "演练工作台", "v3", "injury", "11组"],
+    hrefKind: "injury8792", relativePath: "v3.html", onlineOnly: true, probeGate: "injury8792",
+  },
+  {
     id: "chat-v3", groupId: "workbench",
     title: "十组常驻多案办理端",
     summary: "十组常驻多案群实操演练工作台，办理客户报案、核验、协商与跟进任务。",
@@ -121,6 +129,14 @@ export const NAV_ROUTES = deepFreeze([
     badge: "8791 投屏",
     keywords: ["8791", "单案投屏", "02组", "三端投屏", "实时大屏", "v4-live-stage"],
     hrefKind: "single8791", relativePath: "v4-live-stage.html?pack=02", onlineOnly: true, probeGate: "single8791",
+  },
+  {
+    id: "injury-live-stage", groupId: "mirror",
+    title: "人伤超管三端投屏（11 组）",
+    summary: "8792 涉人伤独立专服 11 组三端联动实时镜像投屏，完整呈现双轨赔付与回执。",
+    badge: "8792 投屏",
+    keywords: ["8792", "人伤投屏", "涉人伤", "11组", "三端投屏", "实时大屏", "v4-live-stage", "injury"],
+    hrefKind: "injury8792", relativePath: "v4-live-stage.html?pack=11", onlineOnly: true, probeGate: "injury8792",
   },
   {
     id: "v4-live-stage", groupId: "mirror",
@@ -179,7 +195,7 @@ export const NAV_ROUTES = deepFreeze([
   },
 ]);
 
-const CLAIMAGENT_NAV_PATH_RE = /^(\/demos\/claimagent(?:-v4-single)?)\/nav(?:\/|$)/;
+const CLAIMAGENT_NAV_PATH_RE = /^(\/demos\/claimagent(?:-v4-(?:single|injury))?)\/nav(?:\/|$)/;
 const UNAVAILABLE_HEALTH_KINDS = new Set(["app_unavailable", "gateway_unavailable", "network_error"]);
 
 const access = (state, label, interactive = false) => ({ state, label, interactive });
@@ -204,11 +220,14 @@ function makeOnlineContext(mode, basePath, singlePrefix) {
     mode,
     basePath,
     healthUrl: "../api/health",
+    capabilitiesUrl: "../chat/api/v3/quality?view=capabilities",
     scopeUrl: "../chat/api/v3/quality?view=scope",
     portalUrl: "../portal/",
     planUrl: "../plan/",
     singleHealthUrl: `${singlePrefix}claimagent-v4-single/api/health`,
     singleBaseUrl: `${singlePrefix}chat-v4-single/`,
+    injuryHealthUrl: `${singlePrefix}claimagent-v4-injury/api/health`,
+    injuryBaseUrl: `${singlePrefix}chat-v4-injury/`,
   };
 }
 
@@ -224,11 +243,14 @@ export function resolveNavContext(locationLike = {}) {
       mode: "offline-file",
       basePath: "./",
       healthUrl: null,
+      capabilitiesUrl: null,
       scopeUrl: null,
       portalUrl: null,
       planUrl: null,
       singleHealthUrl: null,
       singleBaseUrl: null,
+      injuryHealthUrl: null,
+      injuryBaseUrl: null,
     };
   }
 
@@ -259,6 +281,11 @@ export function resolveRouteHref(route, context) {
     if (!context.singleBaseUrl) return disabledHref();
     const rel = typeof route.relativePath === "string" ? route.relativePath.replace(/^\/+/, "") : "";
     return { href: `${context.singleBaseUrl}${rel}`, disabled: false };
+  }
+  if (route.hrefKind === "injury8792") {
+    if (!context.injuryBaseUrl) return disabledHref();
+    const rel = typeof route.relativePath === "string" ? route.relativePath.replace(/^\/+/, "") : "";
+    return { href: `${context.injuryBaseUrl}${rel}`, disabled: false };
   }
   return typeof route.relativePath === "string" && route.relativePath
     ? { href: route.relativePath, disabled: false }
@@ -303,12 +330,16 @@ export function evaluateRouteAccess(route, capabilities = {}, scopeProbe = {}) {
       if (caps.singleReady === true) return access("ready", "8791 在线 · 推荐", true);
       if (caps.singleReady === false) return access("offline", "独立单案服务离线或未挂载");
       return access("checking", "检测 8791 状态");
+    case "injury8792":
+      if (caps.injuryReady === true) return access("ready", "8792 在线 · 推荐", true);
+      if (caps.injuryReady === false) return access("offline", "人伤专服离线或未挂载");
+      return access("checking", "检测 8792 状态");
     case "v5Scope":
       if (scope.kind === "session_expired") return access("session_expired", "登录已失效");
       if (scope.kind === "forbidden") return access("unavailable_session", "当前会话不可用");
       if (scope.kind === "unavailable") return access("unavailable_session", "受控范围暂不可用");
       if (scope.kind === "ok") {
-        return Array.isArray(scope.packs)
+        return scope.observer === true || Array.isArray(scope.packs)
           ? access("ready", "可访问", true)
           : access("unavailable_session", "当前会话不可用");
       }

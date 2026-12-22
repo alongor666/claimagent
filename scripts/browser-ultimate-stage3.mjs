@@ -20,9 +20,17 @@ async function countVisibleDirectorButtons(page) {
 try {
   browser = await chromium.launch({ headless: true, ...(process.env.CI ? {} : { channel: "chrome" }) });
 
-  // 1. 三端镜像：AI 决策透视、250ms 秒表、获焦静默重验无白闪、⌘K 导演控制台零写入、暗场切换
+  // 1. 三端镜像：AI 决策透视、250ms 秒表、获焦静默重验无白闪、顶栏身份徽标与居中轨零碰撞、⌘K 导演控制台零写入、暗场切换
   const stage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   stage.on("pageerror", err => errors.push(err.message));
+  await stage.route("**/api/auth/me", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      success: true,
+      data: { displayName: "合成超管观察员·长名称防碰撞压测", tokenType: "session", mustChangePassword: false },
+    }),
+  }));
   await stage.context().addCookies([{ name: "demoSeat", value: app.liveStageLogin, url: app.base }]);
   const stageMethods = [];
   stage.on("request", req => {
@@ -38,6 +46,39 @@ try {
   assert.ok(selectWidth >= 195, `场次 select 宽度过窄可能截断批次号: ${selectWidth}`);
   await stage.getByRole("button", { name: "确认同案并展示" }).click();
   await stage.locator(".claim-live-grid").waitFor();
+  await stage.locator(".claim-live-mirror[data-live-active='true'] > .seat-identity").getByText(/合成超管观察员/).waitFor();
+
+  // 激活态 1024×768 / 1280×800 / 1440×900 顶栏 .seat-identity 与居中 .ultimate-rail 像素零碰撞实测
+  for (const vp of [
+    { width: 1024, height: 768 },
+    { width: 1280, height: 800 },
+    { width: 1440, height: 900 },
+  ]) {
+    await stage.setViewportSize(vp);
+    const bounds = await stage.evaluate(() => {
+      const rect = sel => {
+        const node = document.querySelector(sel);
+        if (!node) return null;
+        const r = node.getBoundingClientRect();
+        return { left: Number(r.left.toFixed(1)), right: Number(r.right.toFixed(1)), top: Number(r.top.toFixed(1)), bottom: Number(r.bottom.toFixed(1)), width: Number(r.width.toFixed(1)), height: Number(r.height.toFixed(1)) };
+      };
+      return {
+        identity: rect('.claim-live-mirror[data-live-active="true"] > .seat-identity'),
+        rail: rect(".ultimate-rail"),
+        toggle: rect(".claim-live-toggle"),
+        grid: rect(".claim-live-grid"),
+        sw: document.documentElement.scrollWidth,
+        iw: window.innerWidth,
+      };
+    });
+    assert.ok(bounds.identity && bounds.rail && bounds.toggle && bounds.grid, `缺少顶栏元素: ${JSON.stringify(bounds)}`);
+    assert.ok(bounds.identity.width > 0 && bounds.identity.height > 0, `身份徽标尺寸异常: ${JSON.stringify(bounds.identity)}`);
+    assert.ok(bounds.identity.right < bounds.rail.left, `${vp.width}×${vp.height} .seat-identity 与 .ultimate-rail 重叠: ${JSON.stringify(bounds)}`);
+    assert.ok(bounds.rail.right < bounds.toggle.left, `${vp.width}×${vp.height} .ultimate-rail 与 .claim-live-toggle 重叠: ${JSON.stringify(bounds)}`);
+    assert.ok(bounds.identity.bottom <= 30.5 && bounds.rail.bottom <= 30.5 && bounds.grid.top >= 29.5, `${vp.width}×${vp.height} 须保留 30px 顶部呼吸带: ${JSON.stringify(bounds)}`);
+    assert.ok(bounds.sw <= bounds.iw + 1, `${vp.width}×${vp.height} 横向溢出: sw=${bounds.sw} iw=${bounds.iw}`);
+    console.log(`[stage-topbar] ${vp.width}x${vp.height}: identity=[${bounds.identity.left}..${bounds.identity.right}] rail=[${bounds.rail.left}..${bounds.rail.right}] gap=${(bounds.rail.left - bounds.identity.right).toFixed(1)}px toggle=[${bounds.toggle.left}..${bounds.toggle.right}] gridTop=${bounds.grid.top}`);
+  }
 
   // AI 决策透视与安安秒表可见且零写入按钮
   const insights = stage.locator("[data-ai-insights]");

@@ -291,10 +291,102 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
     v5CardLink,
     v5Unavailable,
     claimagentNavLink,
+    simCard,
+    simLabel,
   };
 }
 
 describe("W1 · 首页角色预探测 P0 修复与单案服健康探测路径", () => {
+  it("零噪化能力聚合：view=capabilities + seriesMediaAvailable=false 全角色零 403/404 盲探且单案超管识别为观察/投屏席", async () => {
+    const adjuster = await runHomeJs({
+      routes: {
+        "api/health": {
+          status: 200,
+          body: { ok: true, planEnabled: false, seriesMediaAvailable: false, singleCaseRehearsal: false, singleCasePackId: null },
+        },
+        "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+        "api/v3/quality?view=capabilities": {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: false, singleCasePackId: null },
+          },
+        },
+        "api/v3/rooms": { status: 200, body: { rooms: [{ roomId: "syn-room-01", role: "adjuster", packId: "02" }] } },
+      },
+    });
+    const adjusterUrls = adjuster.fetched.map(x => x.url);
+    expect(adjusterUrls).toContain("api/v3/quality?view=capabilities");
+    expect(adjusterUrls).toContain("api/v3/rooms");
+    expect(adjusterUrls).not.toContain("api/v3/quality?view=scope");
+    expect(adjusterUrls).not.toContain("api/v3/quality?view=manager");
+    expect(adjuster.fetched.some(x => x.method === "HEAD")).toBe(false);
+    expect(adjuster.simLabel.textContent).toBe("本环境未安装短片");
+    expect(adjuster.statusPill.textContent).toContain("办理席");
+    expect(adjuster.bannerCta.href).toBe("v3.html");
+    expect(adjuster.v5HeroLink.hidden).toBe(true);
+
+    const injuryAdmin = await runHomeJs({
+      href: "https://demo.invalid/demos/claimagent-v4-injury/chat/index.html",
+      routes: {
+        "api/health": {
+          status: 200,
+          body: {
+            ok: true,
+            planEnabled: false,
+            seriesMediaAvailable: false,
+            singleCaseRehearsal: true,
+            singleCasePackId: "11",
+            managerEnabled: false,
+            mirrorEnabled: false,
+            liveStageEnabled: true,
+          },
+        },
+        "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+        "api/v3/quality?view=capabilities": {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true, singleCasePackId: "11" },
+          },
+        },
+      },
+    });
+    const injuryUrls = injuryAdmin.fetched.map(x => x.url);
+    expect(injuryUrls).not.toContain("api/v3/quality?view=scope");
+    expect(injuryUrls).not.toContain("api/v3/quality?view=manager");
+    expect(injuryUrls).not.toContain("api/v3/rooms");
+    expect(injuryAdmin.fetched.some(x => x.method === "HEAD")).toBe(false);
+    expect(injuryAdmin.statusPill.textContent).toContain("单案观察/投屏席");
+    expect(injuryAdmin.banner.hidden).toBe(false);
+    expect(injuryAdmin.bannerCta.href).toBe("v4-live-stage.html?pack=11");
+    expect(injuryAdmin.mirrorCard.classList.contains("is-recommended")).toBe(true);
+    expect(injuryAdmin.v5HeroLink.hidden).toBe(true);
+    expect(injuryAdmin.v5Unavailable.hidden).toBe(false);
+
+    const unassigned = await runHomeJs({
+      routes: {
+        "api/health": { status: 200, body: { ok: true, planEnabled: false, seriesMediaAvailable: true } },
+        "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+        "api/v3/quality?view=capabilities": {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: false, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+          },
+        },
+      },
+    });
+    expect(unassigned.fetched.map(x => x.url)).not.toContain("api/v3/rooms");
+    expect(unassigned.fetched.some(x => x.method === "HEAD")).toBe(false);
+    expect(unassigned.simCard.getAttribute("href")).toBe("series.local.html");
+    expect(unassigned.simLabel.textContent).toBe("连播与选段");
+    expect(unassigned.banner.hidden).toBe(true);
+  });
+
   it("理赔管家（rooms=200, quality?view=manager=403, scope=403, 无参 quality=200）识别为办理席且不引流至 manager-workspace.html", async () => {
     const res = await runHomeJs({
       routes: {
