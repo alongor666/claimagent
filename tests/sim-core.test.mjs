@@ -32,7 +32,16 @@ it("未分派案、只读观察席和过期提案均受阻，只能确认本案�
   core.act("observer");
   core.act("review");
   expect(core.view().blocked).toContain("观察席只能查看回执");
+  expect(core.view().facts).toContainEqual(["当前模拟角色", "观察席（只读）"]);
+  expect(core.view().facts).toContainEqual(["案件授权", "本案顾问 · 第 1 次授权"]);
+  expect(core.view().facts.map(([name]) => name)).not.toContain("身份");
+  expect(core.view().facts.map(([name]) => name)).not.toContain("待确认提案");
+  expect(core.view().facts.map(([name]) => name)).not.toContain("合成草稿");
   advance(core);
+  expect(core.view().facts).toContainEqual(["身份", "本案顾问 · 第 1 次授权"]);
+  expect(core.view().facts).toContainEqual(["待确认提案", "本案合成提案 1 · 待顾问确认"]);
+  expect(core.view().facts.map(([name]) => name)).not.toContain("当前模拟角色");
+  expect(core.view().facts.map(([name]) => name)).not.toContain("案件授权");
   core.act("stale");
   core.act("review");
   expect(core.view().facts).toContainEqual(["最新事件", "本案合成补件已到 · 旧提案 1 已作废"]);
@@ -79,6 +88,13 @@ it.each([[0, "gateway"], [1, "scope"], [2, "revoked"], [3, "revoked"], [4, "dela
     expect(core.view().blocked).toBe("");
     if (fault === "revoked") {
       expect(core.view().title).toBe("生成顾问草稿");
+      expect(core.view().facts).toContainEqual(["身份", "本案顾问 · 第 2 次授权"]);
+      advance(core);
+      core.act("observer");
+      expect(core.view().facts).toContainEqual(["当前模拟角色", "观察席（只读）"]);
+      expect(core.view().facts).toContainEqual(["案件授权", "本案顾问 · 第 2 次授权"]);
+      expect(core.view().facts.map(([name]) => name)).not.toContain("身份");
+      advance(core);
       expect(core.view().facts).toContainEqual(["身份", "本案顾问 · 第 2 次授权"]);
     }
     for (let index = 0; index < 5 && core.view().actions.length; index++) advance(core);
