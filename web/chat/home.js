@@ -61,12 +61,13 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     if (key && typeof store[key]?.then === "function") {
       return store[key];
     }
-    const evictIfSelf = pending => {
+    let pending;
+    const evictIfSelf = () => {
       if (key && store[key] === pending) {
         delete store[key];
       }
     };
-    const pending = (async () => {
+    pending = Promise.resolve().then(async () => {
       try {
         const res = await fetch(url, {
           method: "GET",
@@ -74,13 +75,13 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
           credentials: "same-origin",
           redirect: "manual",
         });
-        if (!res?.ok) {
-          evictIfSelf(pending);
+        if (!res || res.type === "opaqueredirect" || !res.ok) {
+          evictIfSelf();
           return { ok: false, status: res?.status ?? 0, data: null };
         }
         const ct = (res.headers?.get?.("content-type") || "").toLowerCase();
         if (!ct.includes("application/json")) {
-          evictIfSelf(pending);
+          evictIfSelf();
           return { ok: false, status: res.status, data: null };
         }
         const data = await res.json();
@@ -89,16 +90,18 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
           ? data.capabilities
           : null;
         if (!caps) {
-          evictIfSelf(pending);
+          evictIfSelf();
           return { ok: true, status: res.status, data };
         }
-        globalThis.__CLAIMAGENT_CAPABILITIES__ = caps;
+        if (globalThis.__CLAIMAGENT_CAPABILITIES_PROMISES__ === store) {
+          globalThis.__CLAIMAGENT_CAPABILITIES__ = { ...caps };
+        }
         return { ok: true, status: res.status, data };
       } catch {
-        evictIfSelf(pending);
+        evictIfSelf();
         return { ok: false, status: 0, data: null };
       }
-    })();
+    });
     if (key) store[key] = pending;
     return pending;
   }
@@ -307,7 +310,7 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       }
     }
 
-    if (viewer && (document.hidden || revision !== probeRevision)) return;
+    if (revision !== probeRevision || (viewer && document.hidden)) return;
     adaptInstanceCopyAndLinks({
       isSingleCase,
       singleCasePackId,
@@ -419,13 +422,18 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       statusPill.classList.add("is-ready");
       document.querySelector('[data-role-card="mirror"]')?.classList.add("is-recommended");
       if (banner && bannerTitle && bannerDesc && bannerCta) {
-        bannerTitle.textContent = isSingleCase
-          ? "已识别为单案只读观察 / 投屏席"
-          : "已识别为只读观察 / 投屏席";
-        bannerDesc.textContent = isSingleCase
-          ? "可直接打开单案三端同案镜像大屏，办理席与观察席物理隔离。"
-          : "可直接打开三端同案镜像大屏，办理席与观察席物理隔离。";
-        bannerCta.textContent = "打开三端同案镜像 →";
+        const isInjurySingle = isSingleCase && singleCasePackId === "11";
+        bannerTitle.textContent = isInjurySingle
+          ? "已识别为人伤只读观察 / 投屏席"
+          : isSingleCase
+            ? "已识别为单案只读观察 / 投屏席"
+            : "已识别为只读观察 / 投屏席";
+        bannerDesc.textContent = isInjurySingle
+          ? "可直接打开人伤三端同案镜像大屏，办理席与观察席物理隔离。"
+          : isSingleCase
+            ? "可直接打开单案三端同案镜像大屏，办理席与观察席物理隔离。"
+            : "可直接打开三端同案镜像大屏，办理席与观察席物理隔离。";
+        bannerCta.textContent = isInjurySingle ? "打开人伤三端镜像 →" : "打开三端同案镜像 →";
         bannerCta.href = singleCasePackId
           ? ("v4-live-stage.html?pack=" + encodeURIComponent(singleCasePackId))
           : "v4-live-stage.html";
@@ -467,23 +475,24 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   }
 
   resolveClaimagentBase();
-  if (viewer) {
-    const clearViewer = () => {
-      ++probeRevision;
-      clearCapabilitiesCache();
+  const winTarget = typeof window !== "undefined" ? window : globalThis;
+  const handleHiddenOrPageHide = () => {
+    ++probeRevision;
+    clearCapabilitiesCache();
+    if (viewer) {
       void viewer.then(({ identity }) => identity.clear());
-    };
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) clearViewer();
-      else void probeRoleAndServices();
-    });
-    window.addEventListener("pagehide", clearViewer);
-    window.addEventListener("pageshow", event => {
-      if (event.persisted) {
-        clearCapabilitiesCache();
-        void probeRoleAndServices();
-      }
-    });
-  }
+    }
+  };
+  document.addEventListener?.("visibilitychange", () => {
+    if (document.hidden) handleHiddenOrPageHide();
+    else void probeRoleAndServices();
+  });
+  winTarget.addEventListener?.("pagehide", handleHiddenOrPageHide);
+  winTarget.addEventListener?.("pageshow", event => {
+    if (event?.persisted) {
+      clearCapabilitiesCache();
+      void probeRoleAndServices();
+    }
+  });
   void probeRoleAndServices();
 }

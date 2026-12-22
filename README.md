@@ -196,7 +196,7 @@ bun run test:browser
 | 客户如何获得帮助 | [服务触点](docs/04-touchpoints.md) · [专项群作业流程](docs/11-claim-chat-sop.md) · [管理复盘](docs/13-management-review.md) |
 | 哪些动作应拦截或升级 | [规则与风险场景设计](docs/02-guardrails.md) · [时效与三级熔断](docs/03-sla-and-fuse.md) · [规则测试](tests/rules.test.ts) |
 | 安安的答复依据从哪里来 | [知识主题表](docs/18-knowledge-topic-table.md) · [本地检索与评测](scripts/kb/README.md) · [知识发布核验](docs/v5-knowledge-release-signoff.md) |
-| 如何扩展与验证 | [架构设计](docs/01-architecture.md) · [技术决策](docs/decisions/README.md) · [浏览器验证](docs/browser-smoke.md) · [平台访问控制](docs/governance/internal-platform.md) |
+| 如何扩展与验证 | [架构设计](docs/01-architecture.md) · [智能化能力检查清单](docs/19-architecture-capability-checklist.md) · [技术决策](docs/decisions/README.md) · [浏览器验证](docs/browser-smoke.md) · [平台访问控制](docs/governance/internal-platform.md) |
 | 如何评估业务价值 | [收益核算方法](docs/05-roi.md) · [阶段规划](docs/06-roadmap.md) |
 
 架构设计和阶段规划中的正式渠道、核心理赔与财务接入均待专项授权，须经过[变更审批](docs/governance/change-gate.md)。
