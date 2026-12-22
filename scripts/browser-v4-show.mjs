@@ -17,6 +17,7 @@ const origin = new URL(app.base).origin;
 const isLive = url => url.pathname.includes("/api/v4/live-stage/");
 const isCurrentUser = url => url.origin === origin && url.pathname === "/api/auth/me" && !url.search;
 const isHealth = url => url.origin === origin && url.pathname === new URL("api/health", app.base).pathname && !url.search;
+const isSingleHealth = url => url.origin === origin && url.pathname.endsWith("/claimagent-v4-single/api/health") && !url.search;
 const isInjuryHealth = url => url.origin === origin && url.pathname.endsWith("/claimagent-v4-injury/api/health") && !url.search;
 const isCapabilities = url => url.origin === origin && url.pathname === new URL("api/v3/quality", app.base).pathname && url.search === "?view=capabilities";
 const isSnapshot = url => url.pathname.endsWith("/api/v4/live-stage/snapshot");
@@ -43,8 +44,12 @@ async function desktopLayout(page) {
     assert.equal(await chrome.isVisible(), false, "三端展示时顶部自动隐藏");
     assert.equal(await toggle.isVisible(), true, "保留浮窗折叠按钮");
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-    const { columns, identityBox, toggleBox, documentWidth, documentHeight } = await page.locator(".claim-live-mirror").evaluate(root => {
+    const { columns, identityBox, toggleBox, shellTopbarH, documentWidth, documentHeight } = await page.locator(".claim-live-mirror").evaluate(root => {
       const rectangle = node => node.getBoundingClientRect().toJSON();
+      const isCodex = document.body.classList.contains("has-codex-shell");
+      const topbarH = isCodex
+        ? (parseFloat(getComputedStyle(document.body).getPropertyValue("--ca-shell-topbar-h")) || 36)
+        : 0;
       return {
         columns: [...root.querySelectorAll(".claim-live-grid [data-pane]")].map(column => ({
           box: rectangle(column), role: column.dataset.pane,
@@ -52,6 +57,7 @@ async function desktopLayout(page) {
         })),
         identityBox: rectangle(root.querySelector(".seat-identity")),
         toggleBox: rectangle(root.querySelector(".claim-live-toggle")),
+        shellTopbarH: topbarH,
         documentWidth: document.documentElement.scrollWidth,
         documentHeight: document.documentElement.scrollHeight,
       };
@@ -61,16 +67,16 @@ async function desktopLayout(page) {
     const contained = (inner, outer) => inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1 &&
       inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
     assert.ok(documentWidth <= size.width + 1 && documentHeight <= size.height + 1);
-    assert.ok(toggleBox.bottom <= client.top + 1 && toggleBox.right <= size.width - 28, "折叠按钮留在顶部留白处且不遮挡三栏");
-    assert.ok(identityBox.height > 0 && identityBox.bottom <= client.top + 1 && identityBox.right < toggleBox.left,
+    assert.ok(toggleBox.top >= shellTopbarH - 1 && toggleBox.bottom <= client.top + 1 && toggleBox.right <= size.width - 28, "折叠按钮留在顶部留白处且不遮挡三栏");
+    assert.ok(identityBox.height > 0 && identityBox.top >= shellTopbarH - 1 && identityBox.bottom <= client.top + 1 && identityBox.right < toggleBox.left,
       "观察人身份完整留在投屏顶部，不遮挡控制按钮或三栏");
     for (const { box: panel, role, actions } of columns) {
       assert.ok(Math.abs(panel.width - (size.width - 120) / 3) <= 1 &&
-        Math.abs(panel.height - (size.height - 60)) <= 1,
+        Math.abs(panel.height - (size.height - shellTopbarH - 60)) <= 1,
         `${size.width}×${size.height} ${role} 栏实测 ${panel.width}×${panel.height}，顶部 ${panel.top}，底部 ${panel.bottom}`);
       assert.ok(Math.abs(panel.width - client.width) <= 1 &&
         Math.abs(panel.top - client.top) <= 1 && Math.abs(panel.bottom - client.bottom) <= 1, "三栏等宽且上下对齐");
-      assert.ok(Math.abs(panel.top - 30) <= 1 && Math.abs(size.height - panel.bottom - 30) <= 1, "三栏上下均留 30px 全屏展示");
+      assert.ok(Math.abs(panel.top - (shellTopbarH + 30)) <= 1 && Math.abs(size.height - panel.bottom - 30) <= 1, "三栏上下均留 30px 全屏展示");
       assert.ok(actions.length && actions.every(action => contained(action, panel)),
         `${size.width}×${size.height} ${role} 栏的底部操作留在框内`);
     }
@@ -147,12 +153,40 @@ async function standaloneRoleLayout() {
       await page.goto(app.base + entry);
       for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
         await page.setViewportSize(size);
+        const metrics = await page.evaluate(() => {
+          const isCodex = document.body.classList.contains("has-codex-shell");
+          const cs = getComputedStyle(document.body);
+          return {
+            isCodex,
+            sidebarW: isCodex ? (parseFloat(cs.getPropertyValue("--ca-shell-sidebar-w")) || 0) : 0,
+            topbarH: isCodex ? (parseFloat(cs.getPropertyValue("--ca-shell-topbar-h")) || 0) : 0,
+            sw: document.documentElement.scrollWidth,
+            iw: window.innerWidth,
+          };
+        });
         const box = await page.locator(selector).boundingBox();
         const desktop = size.width > 900;
-        assert.ok(Math.abs(box.width - (desktop ? (size.width - 120) / 3 : size.width)) <= 1);
-        assert.ok(Math.abs(box.height - (desktop ? size.height - 60 : size.height)) <= 1);
-        assert.ok(Math.abs(2 * box.x + box.width - size.width) <= 1 &&
-          Math.abs(2 * box.y + box.height - size.height) <= 1, "独立角色页居中");
+        assert.ok(metrics.sw <= metrics.iw + 1, `${entry} ${size.width}×${size.height} 不得横向溢出`);
+        if (metrics.isCodex) {
+          if (desktop) {
+            const availW = size.width - metrics.sidebarW;
+            const expectedW = entry === "manager.html" ? Math.min(440, availW - 32) : (size.width - 120) / 3;
+            assert.ok(Math.abs(box.width - expectedW) <= 2, `${entry} width=${box.width} expected=${expectedW}`);
+            assert.ok(box.x >= metrics.sidebarW - 1 && box.y >= metrics.topbarH - 1 &&
+              box.x + box.width <= size.width + 1 && box.y + box.height <= size.height + 1,
+            `${entry} 须位于应用壳内容区内: ${JSON.stringify({ box, metrics })}`);
+            assert.ok(Math.abs((box.x - metrics.sidebarW) + (box.x + box.width) - size.width) <= 2, `${entry} 在工作区水平居中`);
+          } else {
+            assert.ok(Math.abs(box.width - size.width) <= 1);
+            assert.ok(Math.abs(box.y - metrics.topbarH) <= 1);
+            assert.ok(Math.abs(box.height - (size.height - metrics.topbarH)) <= 1);
+          }
+        } else {
+          assert.ok(Math.abs(box.width - (desktop ? (size.width - 120) / 3 : size.width)) <= 1);
+          assert.ok(Math.abs(box.height - (desktop ? size.height - 60 : size.height)) <= 1);
+          assert.ok(Math.abs(2 * box.x + box.width - size.width) <= 1 &&
+            Math.abs(2 * box.y + box.height - size.height) <= 1, "独立角色页居中");
+        }
       }
     } finally {
       await page.close();
@@ -562,7 +596,7 @@ async function playback(page) {
   });
   try {
     await page.goto(path, { waitUntil: "domcontentloaded" });
-    assert.deepEqual(await page.locator("nav button").allTextContents(), headings);
+    assert.deepEqual(await page.locator("header.show-header nav button").allTextContents(), headings);
     assert.equal(await page.locator("#chapters button").count(), 19);
     assert.equal(await page.locator("#live-stage").isVisible(), false);
     await button(page, "开始路演").click();
@@ -764,6 +798,28 @@ try {
     if (liveOnly) {
       await manager.goto(path);
       assert.equal(await manager.locator("#live-stage").isVisible(), false);
+      // P1-3 回归锁：v4-show.html 放映态在桌面与移动端左右内边距对称且 > 0，不被应用壳覆写归零
+      for (const vp of [
+        { width: 1440, height: 900 },
+        { width: 1280, height: 800 },
+        { width: 1024, height: 768 },
+        { width: 390, height: 844 },
+      ]) {
+        await manager.setViewportSize(vp);
+        const pad = await manager.evaluate(() => {
+          const cs = getComputedStyle(document.body);
+          return {
+            padL: parseFloat(cs.paddingLeft),
+            padR: parseFloat(cs.paddingRight),
+            sw: document.documentElement.scrollWidth,
+            iw: window.innerWidth,
+          };
+        });
+        assert.ok(pad.padL > 0 && Math.abs(pad.padL - pad.padR) <= 1,
+          `v4-show.html ${vp.width}×${vp.height} 左右边距应非零且对称: ${JSON.stringify(pad)}`);
+        assert.ok(pad.sw <= pad.iw + 1, `v4-show.html ${vp.width}×${vp.height} 不得横向溢出: ${JSON.stringify(pad)}`);
+      }
+      await manager.setViewportSize({ width: 1440, height: 900 });
       await move(manager, 120);
       await enterLive(manager);
       await button(manager, "返回路演").click();
@@ -833,7 +889,7 @@ try {
     assert.ok(outbound.every(request => {
       const url = new URL(request.url());
       return request.method() === "GET" && url.origin === origin &&
-        (isLive(url) || isCurrentUser(url) || isHealth(url) || isInjuryHealth(url) || isCapabilities(url));
+        (isLive(url) || isCurrentUser(url) || isHealth(url) || isSingleHealth(url) || isInjuryHealth(url) || isCapabilities(url));
     }));
     assert.ok(outbound.some(request => isSnapshot(new URL(request.url()))));
 
@@ -877,6 +933,9 @@ try {
       await switcher.context().addCookies([{ name: "demoSeat", value: "c02", url: app.base }]);
       await enterLive(switcher);
       await switcher.locator('.claim-live-status[data-live-permission-denied="true"]').waitFor({ state: "visible" });
+      assert.equal(await switcher.locator(".v4-live-denied-card").isVisible(), true, "失权态应展示居中权限引导卡片（R2-P3-2）");
+      assert.equal(await switcher.locator(".live-context").isVisible(), false, "失权态应隐藏重复的顶栏常驻介绍（R2-P3-2）");
+      assert.equal(await switcher.locator("#open-live-workbench").isVisible(), false, "失权态顶栏应隐藏重复办理端入口");
       assert.equal(await switcher.locator(".live-heading").count(), 1, "失权再进入时 .live-heading 不得被销毁");
       assert.equal(await switcher.locator("#leave-live").isVisible(), true, "失权再进入时 #leave-live 必须可见");
       assert.equal(await switcher.locator(".live-role-badge").isVisible(), false, "失权时必须隐藏超管只读徽章");
@@ -890,6 +949,7 @@ try {
       await enterLive(switcher);
       await switcher.locator(".claim-live-toolbar").waitFor({ state: "visible" });
       assert.equal(await switcher.locator(".live-role-badge").isVisible(), true, "恢复超管后徽章应重新显示");
+      assert.equal(await switcher.locator(".live-context").isVisible(), true, "恢复超管后顶栏实操指引应恢复展示");
       assert.equal(await switcher.locator("#leave-live").isVisible(), true, "恢复超管后返回按钮仍可用");
       await button(switcher, "返回路演").click();
       await switcher.locator("#stage").waitFor({ state: "visible" });

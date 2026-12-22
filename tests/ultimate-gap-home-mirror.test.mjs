@@ -759,8 +759,10 @@ describe("W1 · manager-evidence.js 字段对齐与主屏纯只读补全", () =>
       expect(summaryText).toContain("assessment_lock · deny");
       expect(summaryText).not.toContain("PROPOSAL_OLDER_RULE");
 
-      // 3. visionMeta 显性渲染 result / source / elapsedMs
-      expect(summaryText).toContain("glare");
+      // 3. visionMeta 显性渲染纯中文 result / source / elapsedMs（不暴露括号英文码）
+      expect(summaryText).toContain("存在反光需补拍");
+      expect(summaryText).not.toContain("（glare）");
+      expect(summaryText).not.toContain("(glare)");
       expect(summaryText).toContain("deepseek-flash");
       expect(summaryText).toContain("320 ms");
 

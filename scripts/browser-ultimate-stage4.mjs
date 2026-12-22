@@ -51,7 +51,8 @@ try {
     }));
     assert.ok(overflow.sw <= overflow.iw + 1, `首页横向溢出 ${JSON.stringify(overflow)}`);
     assert.equal(await page.locator('link[href="typography.css"]').count(), 1);
-    assert.equal(await page.locator(".hub-segmented a").count(), 4);
+    assert.equal(await page.locator(".hub-topbar").count(), 0, "接入 Codex 应用壳后演练中心不应保留重复局部 .hub-topbar");
+    assert.equal(await page.locator("#hub-status").isVisible(), true, "演练中心状态胶囊应保持可见");
     if (expectedBannerText) {
       await page.locator("#role-banner").waitFor({ state: "visible", timeout: 5000 });
       assert.match(await page.locator("#role-banner").innerText(), expectedBannerText);
@@ -139,17 +140,21 @@ try {
         `单实例下 nav/ 的 8792 入口应保持不可点: ${JSON.stringify(injuryStates)}`);
     }
     if (rel === "workbuddy/") {
-      assert.equal(await page.locator('a[href="../nav/"]').count(), 1);
-      assert.equal(await page.locator('a[href="../portal/"]').getAttribute("hidden"), "");
+      assert.equal(await page.locator('.wb-header a[href="../nav/"]').count(), 1);
+      assert.equal(await page.locator('.wb-header a[href="../portal/"]').getAttribute("hidden"), "");
     }
     assert.deepEqual(errors, [], `${rel} pageerror: ${errors.join("; ")}`);
     await page.close();
   }
-  // 2b. 900×720 中屏复核：status 与 lifecycle 顶栏始终位于 y=0 且所有可见导航链接不隐藏、不裁切
+  // 2b. 900×720 中屏复核：status 与 lifecycle 顶栏贴承 Codex 顶栏（无叠压）且所有可见导航链接不隐藏、不裁切
   for (const rel of ["status/", "status/lifecycle.html"]) {
     const p = await browser.newPage({ viewport: { width: 900, height: 720 } });
     await p.goto(webRootUrl + rel, { waitUntil: "domcontentloaded" });
     const topbarCheck = await p.evaluate(() => {
+      const isCodex = document.body.classList.contains("has-codex-shell");
+      const shellTopbarH = isCodex
+        ? (parseFloat(getComputedStyle(document.body).getPropertyValue("--ca-shell-topbar-h")) || 44)
+        : 0;
       const tb = document.querySelector(".topbar").getBoundingClientRect();
       const links = [...document.querySelectorAll(".topbar .nav-link")]
         .filter(a => !a.hasAttribute("hidden"))
@@ -158,9 +163,10 @@ try {
           const style = getComputedStyle(a);
           return { text: a.textContent.trim(), display: style.display, right: r.right, width: r.width };
         });
-      return { top: tb.top, vw: window.innerWidth, sw: document.documentElement.scrollWidth, links };
+      return { top: tb.top, shellTopbarH, vw: window.innerWidth, sw: document.documentElement.scrollWidth, links };
     });
-    assert.equal(Math.round(topbarCheck.top), 0, `${rel} 900px 顶栏应贴顶`);
+    assert.ok(Math.abs(Math.round(topbarCheck.top) - Math.round(topbarCheck.shellTopbarH)) <= 1,
+      `${rel} 900px 顶栏应紧贴应用壳顶栏下沿(${topbarCheck.shellTopbarH})无叠压，实测 ${topbarCheck.top}`);
     assert.ok(topbarCheck.sw <= topbarCheck.vw + 1, `${rel} 900px 不得横向溢出: ${JSON.stringify(topbarCheck)}`);
     assert.ok(topbarCheck.links.every(l => l.display !== "none" && l.width > 0 && l.right <= topbarCheck.vw + 1),
       `${rel} 900px 顶栏导航被隐藏或裁切: ${JSON.stringify(topbarCheck.links)}`);
@@ -175,8 +181,8 @@ try {
     });
   });
   await wbPage.goto(webRootUrl + "workbuddy/", { waitUntil: "domcontentloaded" });
-  assert.equal(await wbPage.getByRole("link", { name: "返回项目总导航" }).isVisible(), true);
-  assert.equal(await wbPage.getByRole("link", { name: "演练中心" }).isVisible(), true);
+  assert.equal(await wbPage.locator(".wb-header").getByRole("link", { name: "返回项目总导航" }).isVisible(), true);
+  assert.equal(await wbPage.locator(".wb-header").getByRole("link", { name: "演练中心" }).isVisible(), true);
   await wbPage.locator("#copy-prompt").click();
   await wbPage.locator("#copy-status.is-fallback").waitFor({ state: "visible" });
   assert.equal(await wbPage.locator("#copy-status").textContent(), "已选中指令，请手动复制");

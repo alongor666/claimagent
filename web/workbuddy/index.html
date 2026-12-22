@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F5F5F7">
   <title>理赔需求采访 · WorkBuddy 使用指引</title>
+  <link rel="stylesheet" href="../core/design-tokens.css">
+  <link rel="stylesheet" href="../core/ultimate-rail.css">
+  <script type="module" src="../core/ultimate-rail.js"></script>
   <style>
     :root {
       color-scheme: light;
@@ -20,40 +23,57 @@
       color: var(--text);
       background: var(--bg);
     }
+    .theme-dark {
+      color-scheme: dark;
+      --bg: #0E1014;
+      --surface: #171A21;
+      --subtle: #222630;
+      --line: rgba(255, 255, 255, 0.12);
+      --ink: #F5F5F7;
+      --text: #D1D1D6;
+      --muted: #A1A1A6;
+      --accent: #3B9EFF;
+    }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    body { margin: 0; -webkit-font-smoothing: antialiased; }
-    header {
+    body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+    .wb-header {
       position: sticky;
-      top: 0;
+      top: var(--ca-shell-topbar-h, 0px);
+      z-index: 20;
       background: rgba(255, 255, 255, 0.88);
       backdrop-filter: saturate(180%) blur(16px);
       -webkit-backdrop-filter: saturate(180%) blur(16px);
       border-bottom: 1px solid var(--line);
     }
+    .theme-dark .wb-header {
+      background: rgba(23, 26, 33, 0.9);
+    }
+    body.has-ultimate-rail:not(.has-codex-shell) .wb-header { top: 34px; }
+    body.has-codex-shell .wb-brand { display: none; }
     .wrap { width: min(100% - 2rem, 52rem); margin-inline: auto; }
-    nav {
+    .wb-header nav {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 1rem;
-      padding-block: .85rem;
+      padding-block: .75rem;
       flex-wrap: wrap;
     }
-    nav strong { color: var(--ink); font-size: 15px; letter-spacing: -0.01em; }
+    .wb-header nav strong { color: var(--ink); font-size: 15px; letter-spacing: -0.01em; }
     .nav-links { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
     .nav-links li:has(> [hidden]) { display: none; }
     .nav-links a { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 8px; white-space: nowrap; }
-    a { color: var(--accent); text-decoration: none; text-underline-offset: .18em; font-size: 13.5px; font-weight: 500; }
-    a:hover { text-decoration: underline; }
-    main { padding-block: clamp(1.75rem, 4vw, 3rem); display: grid; gap: 1rem; }
-    h1 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -0.025em; color: var(--ink); }
+    .wb-header a, .wb-main a, .wb-footer a { color: var(--accent); text-decoration: none; text-underline-offset: .18em; font-size: 13.5px; font-weight: 500; }
+    .wb-header a:hover, .wb-main a:hover, .wb-footer a:hover { text-decoration: underline; }
+    .wb-main { padding-block: clamp(1.5rem, 3.5vw, 2.5rem); display: grid; gap: 1rem; }
+    .wb-main h1 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -0.025em; color: var(--ink); }
     .lead { margin: .35rem 0 .25rem; color: var(--muted); font-size: 15px; }
-    h2 { margin: 0 0 .6rem; font-size: 1.15rem; color: var(--ink); }
-    p, ol { margin: .45rem 0; }
-    ol { padding-left: 1.4rem; }
-    li + li { margin-top: .35rem; }
-    section {
+    .wb-main h2 { margin: 0 0 .6rem; font-size: 1.15rem; color: var(--ink); }
+    .wb-main p, .wb-main ol { margin: .45rem 0; }
+    .wb-main ol { padding-left: 1.4rem; }
+    .wb-main li + li { margin-top: .35rem; }
+    .wb-main section {
       padding: 1.25rem 1.4rem;
       background: var(--surface);
       border: 1px solid var(--line);
@@ -61,7 +81,7 @@
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
     }
     .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: .6rem; }
-    button {
+    .wb-main button {
       border: 0;
       background: var(--accent);
       color: #FFFFFF;
@@ -72,9 +92,9 @@
       font-weight: 600;
       cursor: pointer;
     }
-    button:hover { filter: brightness(0.95); }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    pre {
+    .wb-main button:hover { filter: brightness(0.95); }
+    .wb-header :focus-visible, .wb-main :focus-visible, .wb-footer :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .wb-main pre {
       margin: .85rem 0 0;
       background: var(--subtle);
       border: 1px solid var(--line);
@@ -86,7 +106,7 @@
       font-size: 13.5px;
       color: var(--ink);
     }
-    code { font-size: .92em; overflow-wrap: anywhere; background: var(--subtle); padding: 1px 5px; border-radius: 5px; }
+    .wb-main code { font-size: .92em; overflow-wrap: anywhere; background: var(--subtle); padding: 1px 5px; border-radius: 5px; }
     #copy-status:empty { display: none; }
     #copy-status {
       display: inline-flex;
@@ -99,19 +119,29 @@
       font-weight: 600;
       color: #0051A8;
     }
+    .theme-dark #copy-status {
+      border-color: rgba(59, 158, 255, 0.35);
+      background: rgba(59, 158, 255, 0.16);
+      color: #9BD0FF;
+    }
     #copy-status.is-fallback {
       border-color: rgba(178, 80, 0, 0.35);
       background: #FFF4E5;
       color: #8A3D00;
     }
-    footer { color: var(--muted); padding: .5rem .25rem 2rem; font-size: 13px; }
+    .theme-dark #copy-status.is-fallback {
+      border-color: rgba(255, 179, 64, 0.38);
+      background: rgba(255, 179, 64, 0.16);
+      color: #FFD180;
+    }
+    .wb-footer { color: var(--muted); padding: .5rem .25rem 2rem; font-size: 13px; }
   </style>
   <script src="./copy.js" defer></script>
 </head>
-<body>
-  <header>
+<body data-shell-mode="expanded" data-ultimate-view="workbuddy">
+  <header class="wb-header">
     <nav class="wrap" aria-label="项目导航">
-      <strong>ClaimAgent</strong>
+      <strong class="wb-brand">ClaimAgent</strong>
       <ul class="nav-links" role="list">
         <li><a href="../nav/">返回项目总导航</a></li>
         <li><a href="../chat/">演练中心</a></li>
@@ -119,7 +149,7 @@
       </ul>
     </nav>
   </header>
-  <main class="wrap">
+  <main class="wrap wb-main">
     <div>
       <h1>理赔需求采访</h1>
       <p class="lead">在 WorkBuddy 里梳理车险理赔流程，形成供业务评审的需求文档和操作流程。</p>
@@ -149,7 +179,7 @@
       <h2 id="review">核对交付</h2>
       <p>确认文档写清实际痛点、触发条件、各角色动作、何时交人工，以及哪些规则仍待确认。合成案例须标注示例；证件号、车牌、联系方式、银行卡和原始事故影像请勿上传。</p>
     </section>
-    <footer><a href="https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market">WorkBuddy 官方技能导入说明</a></footer>
+    <footer class="wb-footer"><a href="https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market">WorkBuddy 官方技能导入说明</a></footer>
   </main>
   <script src="../portal-link.js" type="module"></script>
 </body>

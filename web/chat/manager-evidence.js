@@ -399,7 +399,7 @@ function insightsCard(data, compact = true) {
   if (insights.visionMeta) {
     const vm = insights.visionMeta;
     const resultText = vm.result
-      ? (visionResultLabels[vm.result] ? `${visionResultLabels[vm.result]}（${vm.result}）` : String(vm.result))
+      ? (visionResultLabels[vm.result] ?? String(vm.result))
       : "";
     const sourceText = vm.source || vm.model || "预检模型";
     const metaText = [
