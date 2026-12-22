@@ -7,7 +7,7 @@ import express from "express";
 import { describe, expect, it } from "vitest";
 import { resolveIdentity } from "../src/group/v3-access-identity";
 
-const read = (path: string) => readFileSync(path, "utf-8");
+const read = (path: string) => readFileSync(path, "utf-8").replace(/\r\n/g, "\n");
 
 async function withMockSessionServer(
   handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
