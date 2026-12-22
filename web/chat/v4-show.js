@@ -18,6 +18,9 @@ const summaryDialog = byId("summaryDialog");
 const presenterTip = byId("presenterTip");
 const keySound = createKeySound();
 const liveStage = byId("live-stage");
+const liveHeading = liveStage?.querySelector(".live-heading");
+const liveContext = liveStage?.querySelector(".live-context");
+const liveMirrorHost = byId("live-mirror");
 const liveStatus = byId("live-load-status");
 const liveUrl = new URL("v4-live-stage.html", location.href);
 const showParams = new URLSearchParams(location.search);
@@ -301,6 +304,18 @@ function leaveLive() {
   byId("open-live").focus();
 }
 
+function restoreLiveChrome() {
+  if (live) {
+    live.destroy();
+    live = undefined;
+  }
+  const nodes = [liveHeading, liveContext].filter(Boolean);
+  if (liveStage && nodes.length) {
+    liveStage.prepend(...nodes);
+  }
+  liveMirrorHost?.replaceChildren();
+}
+
 async function enterLive(returnPosition) {
   liveReturnPosition = returnPosition;
   stop();
@@ -313,6 +328,7 @@ async function enterLive(returnPosition) {
   byId("live-title").focus();
   const entry = {};
   liveEntry = entry;
+  if (liveRoleBadge) liveRoleBadge.hidden = true;
   liveStatus.hidden = false;
   liveStatus.textContent = "正在核对投屏权限…";
   const capability = await probeLiveStageCapability();
@@ -325,15 +341,15 @@ async function enterLive(returnPosition) {
       switchInjuryLink.hidden = true;
       switchInjuryLink.removeAttribute("href");
     }
-    live?.leave();
+    restoreLiveChrome();
     liveStatus.hidden = true;
-    const mirrorHost = byId("live-mirror");
-    if (mirrorHost) {
+    if (liveMirrorHost) {
       const notice = el("p", "claim-live-status", capability.unauthenticated
         ? "请先登录已授权的项目超管平台会话后再查看三端投屏镜像；单人体验请前往「单人 6 步沙盘」。"
         : "当前账号未获项目超管只读投屏权限（仅限已授权只读观察席查看）；动手办案请点击上方「打开办理端」，单人免切号体验请前往「单人 6 步沙盘」。");
       notice.setAttribute("role", "status");
-      mirrorHost.replaceChildren(notice);
+      notice.dataset.livePermissionDenied = "true";
+      liveMirrorHost.replaceChildren(notice);
     }
     return;
   }
@@ -345,10 +361,13 @@ async function enterLive(returnPosition) {
   try {
     const { mountLiveMirror } = await import("./v4-live-stage.js");
     if (liveEntry !== entry) return;
-    live ??= mountLiveMirror(byId("live-mirror"), {
-      ...liveOptions,
-      headerNodes: [liveStage.querySelector(".live-heading"), liveStage.querySelector(".live-context")],
-    });
+    if (!live) {
+      liveMirrorHost?.replaceChildren();
+      live = mountLiveMirror(liveMirrorHost, {
+        ...liveOptions,
+        headerNodes: [liveHeading, liveContext].filter(Boolean),
+      });
+    }
     liveStatus.hidden = true;
     await live.enter();
   } catch {
