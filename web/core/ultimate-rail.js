@@ -790,6 +790,82 @@ async function fetchJsonSafe(fetchFn, url, timeoutMs = 2500) {
   }
 }
 
+export function normalizeCapabilitiesCacheKey(url, locationLike) {
+  try {
+    if (locationLike?.href) return new URL(url, locationLike.href).href;
+    const proto = locationLike?.protocol || "https:";
+    const host = locationLike?.host || "claimagent.local";
+    const pathname = locationLike?.pathname || "/";
+    return new URL(url, `${proto}//${host}${pathname}`).href;
+  } catch {
+    return String(url || "");
+  }
+}
+
+export function fetchSharedCapabilities(url, {
+  win = globalThis.window ?? globalThis,
+  fetchFn,
+  timeoutMs = 3000,
+  writeGlobalCapabilities = true,
+} = {}) {
+  const resolvedFetch = typeof fetchFn === "function" ? fetchFn : win?.fetch;
+  if (typeof resolvedFetch !== "function" || !url) {
+    return Promise.resolve({ ok: false, status: 0, data: null });
+  }
+  const key = normalizeCapabilitiesCacheKey(url, win?.location);
+  const holder = win && typeof win === "object" ? win : null;
+  let store = holder?.__CLAIMAGENT_CAPABILITIES_PROMISES__;
+  if (holder && (!store || typeof store !== "object")) {
+    store = Object.create(null);
+    holder.__CLAIMAGENT_CAPABILITIES_PROMISES__ = store;
+  }
+  if (store && key && typeof store[key]?.then === "function") {
+    return store[key];
+  }
+  let pending;
+  const evictIfSelf = () => {
+    if (store && key && store[key] === pending) {
+      delete store[key];
+    }
+  };
+  pending = Promise.resolve().then(async () => {
+    try {
+      const opts = { method: "GET", credentials: "same-origin", cache: "no-store", redirect: "manual" };
+      if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+        opts.signal = AbortSignal.timeout(timeoutMs);
+      }
+      const res = await resolvedFetch(url, opts);
+      if (!res || res.type === "opaqueredirect" || !res.ok) {
+        evictIfSelf();
+        return { ok: false, status: res?.status ?? 0, data: null };
+      }
+      const ct = (res.headers?.get?.("content-type") || "").toLowerCase();
+      if (!ct.includes("application/json")) {
+        evictIfSelf();
+        return { ok: false, status: res.status, data: null };
+      }
+      const data = await res.json();
+      const caps = data?.ok === true && data?.authenticated === true &&
+        data?.capabilities && typeof data.capabilities === "object"
+        ? data.capabilities
+        : null;
+      if (!caps) {
+        evictIfSelf();
+        return { ok: true, status: res.status, data };
+      }
+      if (writeGlobalCapabilities && holder && holder.__CLAIMAGENT_CAPABILITIES_PROMISES__ === store) {
+        holder.__CLAIMAGENT_CAPABILITIES__ = { ...caps };
+      }
+      return { ok: true, status: res.status, data };
+    } catch {
+      evictIfSelf();
+      return { ok: false, status: 0, data: null };
+    }
+  });
+  if (store && key) store[key] = pending;
+  return pending;
+}
+
 export function mountUltimateRail(options = {}) {
   const doc = options.document ?? (typeof document !== "undefined" ? document : null);
   const win = options.window ?? (typeof window !== "undefined" ? window : null);
@@ -1386,7 +1462,7 @@ export function mountUltimateRail(options = {}) {
     if (initialCtx.offline || typeof fetchFn !== "function") return;
 
     const tasks = [];
-    // 1. 优先复用共享全局 __CLAIMAGENT_CAPABILITIES__
+    // 1. 优先复用共享全局 __CLAIMAGENT_CAPABILITIES__，否则接入共享全局 __CLAIMAGENT_CAPABILITIES_PROMISES__
     const cachedCaps = win?.__CLAIMAGENT_CAPABILITIES__;
     if (cachedCaps && typeof cachedCaps === "object" && typeof cachedCaps.liveStage === "boolean") {
       state.capabilities = { ...cachedCaps };
@@ -1394,7 +1470,7 @@ export function mountUltimateRail(options = {}) {
       state.identity.role = deriveRoleLabel(state.capabilities, false);
       renderModel();
     } else if (initialCtx.capabilitiesUrl) {
-      tasks.push(fetchJsonSafe(fetchFn, initialCtx.capabilitiesUrl, 3000).then(res => {
+      tasks.push(fetchSharedCapabilities(initialCtx.capabilitiesUrl, { win, fetchFn, timeoutMs: 3000 }).then(res => {
         const caps = res.ok && res.data?.ok === true && res.data?.authenticated === true && res.data?.capabilities
           ? res.data.capabilities
           : null;
@@ -1402,7 +1478,6 @@ export function mountUltimateRail(options = {}) {
         state.capabilities = { ...caps };
         state.authenticated = true;
         state.identity.role = deriveRoleLabel(state.capabilities, false);
-        if (win) win.__CLAIMAGENT_CAPABILITIES__ = { ...caps };
       }));
     }
 
@@ -1420,7 +1495,12 @@ export function mountUltimateRail(options = {}) {
         tasks.push(probeHealthInstance(key, url));
       }
       if (initialCtx.instance !== "main" && initialCtx.mainChatBase) {
-        tasks.push(fetchJsonSafe(fetchFn, `${initialCtx.mainChatBase}api/v3/quality?view=capabilities`, 3000).then(res => {
+        tasks.push(fetchSharedCapabilities(`${initialCtx.mainChatBase}api/v3/quality?view=capabilities`, {
+          win,
+          fetchFn,
+          timeoutMs: 3000,
+          writeGlobalCapabilities: false,
+        }).then(res => {
           const mainCaps = res.ok && res.data?.ok === true && res.data?.authenticated === true ? res.data.capabilities : null;
           if (!mainCaps || typeof mainCaps !== "object") return;
           state.capabilities = {

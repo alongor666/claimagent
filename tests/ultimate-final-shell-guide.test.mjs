@@ -6,9 +6,11 @@ import {
   DESKTOP_BREAKPOINT,
   SIDEBAR_STORAGE_KEY,
   THEME_STORAGE_KEY,
+  fetchSharedCapabilities,
   inferShellMode,
   inferUltimateView,
   mountUltimateRail,
+  normalizeCapabilitiesCacheKey,
   readSavedSidebarCollapsed,
   readSavedTheme,
   resolveCapabilitiesUrl,
@@ -671,6 +673,219 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
     expect(boardAdminEnv.doc.querySelector("[data-codex-pop-director]").hidden).toBe(false);
     boardAdminRail.querySelector("[data-rail-director-btn]").click();
     expect(boardAdminEnv.assigned).toEqual(["v4-live-stage.html"]);
+  });
+
+  it("Codex 应用壳与 home.js 共享全局 capabilities Promise：并发仅 1 次请求、同步抛错无 TDZ 自动驱逐、无 #seat-identity 失活清缓存防滞后污染、02/11 观察横幅区分", async () => {
+    const homeSrc = read("web/chat/home.js");
+    expect(
+      normalizeCapabilitiesCacheKey("api/v3/quality?view=capabilities", { href: "https://claimagent.local/demos/chat/index.html" }),
+    ).toBe(
+      normalizeCapabilitiesCacheKey("api/v3/quality?view=capabilities", { protocol: "https:", pathname: "/demos/chat/" }),
+    );
+
+    const mountHubAndHome = ({ pathname = "/demos/chat/index.html", capHandler, healthPayload = {} }) => {
+      const env = createFakeEnv({
+        pathname,
+        dataset: { ultimateView: "hub", shellMode: "expanded" },
+        storageMap: new Map(),
+        hasDirector: false,
+        hasSeatIdentity: false,
+      });
+      const statusPill = env.doc.createElement("div");
+      statusPill.id = "hub-status";
+      statusPill.textContent = "正在探测场次与权限…";
+      const banner = env.doc.createElement("section");
+      banner.id = "role-banner";
+      banner.hidden = true;
+      const bannerTitle = env.doc.createElement("strong");
+      bannerTitle.id = "role-banner-title";
+      const bannerDesc = env.doc.createElement("span");
+      bannerDesc.id = "role-banner-desc";
+      const bannerCta = env.doc.createElement("a");
+      bannerCta.id = "role-banner-cta";
+      const idMap = new Map([
+        ["#hub-status", statusPill],
+        ["#role-banner", banner],
+        ["#role-banner-title", bannerTitle],
+        ["#role-banner-desc", bannerDesc],
+        ["#role-banner-cta", bannerCta],
+      ]);
+      const origQs = env.doc.querySelector.bind(env.doc);
+      env.doc.querySelector = sel => idMap.get(sel) ?? origQs(sel);
+      env.doc.hidden = false;
+
+      let capCalls = 0;
+      const sharedFetch = (url, init) => {
+        if (String(url).includes("view=capabilities")) {
+          capCalls += 1;
+          return capHandler(capCalls, url, init);
+        }
+        if (url === "api/health") {
+          return Promise.resolve(new Response(JSON.stringify({
+            ok: true,
+            service: "claimagent",
+            planEnabled: false,
+            seriesMediaAvailable: false,
+            mirrorEnabled: true,
+            managerEnabled: true,
+            ...healthPayload,
+          }), { status: 200, headers: { "content-type": "application/json" } }));
+        }
+        if (String(url).includes("claimagent-v4-single/api/health") || String(url).includes("claimagent-v4-injury/api/health")) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: false }), { status: 503, headers: { "content-type": "application/json" } }));
+        }
+        return Promise.resolve(new Response(JSON.stringify({ rooms: [{ roomId: "RM-SYN-02", packId: "02", role: "customer" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }));
+      };
+
+      const winListeners = new Map();
+      const sandbox = Object.assign(env.win, {
+        URL,
+        URLSearchParams,
+        Promise,
+        Object,
+        fetch: sharedFetch,
+        document: env.doc,
+        location: {
+          href: `https://claimagent.local${pathname}`,
+          pathname,
+          protocol: "https:",
+          search: "",
+          hash: "",
+          replace: () => {},
+          assign: url => env.assigned.push(url),
+        },
+        addEventListener(type, fn) {
+          if (!winListeners.has(type)) winListeners.set(type, []);
+          winListeners.get(type).push(fn);
+        },
+        dispatchWinEvent(ev) {
+          for (const fn of winListeners.get(ev.type) ?? []) fn(ev);
+        },
+      });
+      sandbox.window = sandbox;
+      sandbox.globalThis = sandbox;
+      env.win.location = sandbox.location;
+
+      const rail = mountUltimateRail({
+        document: env.doc,
+        window: sandbox,
+        storage: env.storage,
+        probePeers: false,
+        fetch: sharedFetch,
+      });
+      vm.runInNewContext(homeSrc, sandbox);
+      return { env, rail, sandbox, banner, bannerTitle, bannerDesc, bannerCta, capCalls: () => capCalls };
+    };
+
+    // 1. Codex 应用壳与 home.js 并发启动：仅发 1 次 view=capabilities 请求
+    const coRun = mountHubAndHome({
+      capHandler: async () => {
+        await new Promise(r => setTimeout(r, 5));
+        return new Response(JSON.stringify({
+          ok: true,
+          authenticated: true,
+          capabilities: { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: false, singleCasePackId: null },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    await new Promise(r => setTimeout(r, 25));
+    expect(coRun.capCalls()).toBe(1);
+    expect(coRun.env.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(true);
+    expect(coRun.rail.querySelector("[data-rail-director-btn]").hidden).toBe(true);
+    expect(coRun.banner.hidden).toBe(false);
+    expect(coRun.bannerTitle.textContent).toBe("已识别为客户 / 专属理赔管家办理席");
+
+    // 2. 自定义 fetchFn 同步抛错：零 TDZ ReferenceError，失败 Promise 自动从 store 驱逐且重试可恢复
+    let syncThrowPhase = true;
+    const syncThrowRun = mountHubAndHome({
+      capHandler: () => {
+        if (syncThrowPhase) {
+          throw new Error("synchronous custom fetch failure");
+        }
+        return Promise.resolve(new Response(JSON.stringify({
+          ok: true,
+          authenticated: true,
+          capabilities: { manager: true, observer: true, liveStage: true, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+        }), { status: 200, headers: { "content-type": "application/json" } }));
+      },
+    });
+    await new Promise(r => setTimeout(r, 25));
+    expect(syncThrowRun.capCalls()).toBe(1);
+    expect(Object.keys(syncThrowRun.sandbox.__CLAIMAGENT_CAPABILITIES_PROMISES__ ?? {})).toHaveLength(0);
+
+    syncThrowPhase = false;
+    const retryRes = await fetchSharedCapabilities("api/v3/quality?view=capabilities", {
+      win: syncThrowRun.sandbox,
+      fetchFn: syncThrowRun.sandbox.fetch,
+    });
+    expect(retryRes.ok).toBe(true);
+    expect(retryRes.data?.capabilities?.manager).toBe(true);
+    expect(syncThrowRun.capCalls()).toBe(2);
+
+    // 3. 无 #seat-identity 节点时 pagehide / visibilitychange 仍清缓存，且清理前发出的滞后响应不污染新缓存
+    let resolveInFlight;
+    const inFlightGate = new Promise(r => { resolveInFlight = r; });
+    const staleRun = mountHubAndHome({
+      capHandler: async callNo => {
+        if (callNo === 1) {
+          await inFlightGate;
+          return new Response(JSON.stringify({
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: true, observer: true, liveStage: true, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+          }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify({
+          ok: true,
+          authenticated: true,
+          capabilities: { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: false, singleCasePackId: null },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    await new Promise(r => setTimeout(r, 5));
+    expect(staleRun.capCalls()).toBe(1);
+    // 模拟无 #seat-identity 下触发 pagehide 清缓存，再让旧请求延迟返回：不得写回 __CLAIMAGENT_CAPABILITIES__
+    staleRun.sandbox.dispatchWinEvent({ type: "pagehide" });
+    expect(staleRun.sandbox.__CLAIMAGENT_CAPABILITIES_PROMISES__).toBeUndefined();
+    expect(staleRun.sandbox.__CLAIMAGENT_CAPABILITIES__).toBeUndefined();
+    resolveInFlight();
+    await new Promise(r => setTimeout(r, 15));
+    expect(staleRun.sandbox.__CLAIMAGENT_CAPABILITIES__).toBeUndefined();
+
+    // pageshow (persisted) 重新探测写入新会话能力
+    staleRun.sandbox.dispatchWinEvent({ type: "pageshow", persisted: true });
+    await new Promise(r => setTimeout(r, 20));
+    expect(staleRun.capCalls()).toBe(2);
+    expect(staleRun.sandbox.__CLAIMAGENT_CAPABILITIES__?.seat).toBe(true);
+    expect(staleRun.sandbox.__CLAIMAGENT_CAPABILITIES__?.manager).toBe(false);
+
+    // 4. P2-2：8792（packId="11"）显示「人伤三端同案镜像大屏」，8791（packId="02"）保留「单案三端同案镜像大屏」
+    const injuryHub = mountHubAndHome({
+      pathname: "/demos/chat-v4-injury/index.html",
+      healthPayload: { singleCaseRehearsal: true, singleCasePackId: "11", managerEnabled: false, mirrorEnabled: false },
+      capHandler: async () => new Response(JSON.stringify({
+        ok: true,
+        authenticated: true,
+        capabilities: { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true, singleCasePackId: "11" },
+      }), { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    const singleHub = mountHubAndHome({
+      pathname: "/demos/chat-v4-single/index.html",
+      healthPayload: { singleCaseRehearsal: true, singleCasePackId: "02", managerEnabled: false, mirrorEnabled: false },
+      capHandler: async () => new Response(JSON.stringify({
+        ok: true,
+        authenticated: true,
+        capabilities: { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true, singleCasePackId: "02" },
+      }), { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    await new Promise(r => setTimeout(r, 20));
+    expect(injuryHub.bannerDesc.textContent).toBe("可直接打开人伤三端同案镜像大屏，办理席与观察席物理隔离。");
+    expect(injuryHub.bannerCta.textContent).toBe("打开人伤三端镜像 →");
+    expect(singleHub.bannerDesc.textContent).toBe("可直接打开单案三端同案镜像大屏，办理席与观察席物理隔离。");
+    expect(singleHub.bannerCta.textContent).toBe("打开三端同案镜像 →");
   });
 
   it("应用壳模块零写操作、零相对静态 import、零内联 style/.style 违规且符合 Codex 三态 CSS 契约", () => {
