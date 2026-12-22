@@ -22,8 +22,8 @@ function resolveMainManagerUrl(pathname = location.pathname) {
   return "manager-workspace.html";
 }
 
-async function probeJsonSafe(url) {
-  if (typeof fetch !== "function") return null;
+async function probeJsonWithStatus(url) {
+  if (typeof fetch !== "function") return { ok: false, status: 0, data: null };
   try {
     const res = await fetch(url, {
       cache: "no-store",
@@ -31,12 +31,12 @@ async function probeJsonSafe(url) {
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { ok: false, status: res.status, data: null };
     const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (!ct.includes("application/json")) return null;
-    return await res.json();
+    if (!ct.includes("application/json")) return { ok: false, status: res.status, data: null };
+    return { ok: true, status: res.status, data: await res.json() };
   } catch {
-    return null;
+    return { ok: false, status: 0, data: null };
   }
 }
 
@@ -51,6 +51,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
   const query = byId("find");
   const filter = byId("filter");
   let rows = [], active, signature, revision = 0, refreshing, pollTimer, cachedHealth = null, cachedCapabilities = null;
+  let capabilitiesUnsupported = false, deskContextDirty = true;
   const roomListeners = new Set();
   const inboxApi = {
     getRooms: () => rows,
@@ -312,16 +313,24 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     viewer.update({ role, scope, status: role ? "ready" : "unassigned" });
   }
   async function refreshDeskContext() {
-    const [health, capBody] = await Promise.all([
-      probeJsonSafe("api/health"),
-      probeJsonSafe("api/v3/quality?view=capabilities"),
+    deskContextDirty = false;
+    const [healthRes, capRes] = await Promise.all([
+      probeJsonWithStatus("api/health"),
+      probeJsonWithStatus("api/v3/quality?view=capabilities"),
     ]);
-    if (health && typeof health === "object") cachedHealth = health;
-    if (capBody?.ok === true && capBody?.authenticated === true &&
+    if (healthRes.ok && healthRes.data && typeof healthRes.data === "object") {
+      cachedHealth = healthRes.data;
+    } else if (!healthRes.ok) {
+      cachedHealth = null;
+    }
+    const capBody = capRes.data;
+    if (capRes.ok && capBody?.ok === true && capBody?.authenticated === true &&
         capBody?.capabilities && typeof capBody.capabilities === "object") {
       cachedCapabilities = capBody.capabilities;
+      capabilitiesUnsupported = false;
     } else {
       cachedCapabilities = null;
+      capabilitiesUnsupported = capRes.status === 400 || capRes.status === 404;
     }
     return { health: cachedHealth, capabilities: cachedCapabilities };
   }
@@ -356,10 +365,17 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     }
   }
   async function readDesk() {
+    let probedContextThisTurn = false;
     try {
       if (!active) {
-        const ctx = await refreshDeskContext();
+        const hasCachedContext = Boolean(cachedHealth && (cachedCapabilities || capabilitiesUnsupported));
+        const shouldProbeContext = deskContextDirty || !hasCachedContext;
+        if (shouldProbeContext) probedContextThisTurn = true;
+        const ctx = shouldProbeContext
+          ? await refreshDeskContext()
+          : { health: cachedHealth, capabilities: cachedCapabilities };
         if (ctx.capabilities && ctx.capabilities.seat === false) {
+          deskContextDirty = true;
           renderUnassignedState(ctx.health, ctx.capabilities);
           return;
         }
@@ -411,7 +427,11 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       }
     } catch (error) {
       if (error.status === 403) {
-        renderUnassignedState(cachedHealth, cachedCapabilities);
+        const ctx = probedContextThisTurn
+          ? { health: cachedHealth, capabilities: cachedCapabilities }
+          : await refreshDeskContext();
+        deskContextDirty = true;
+        renderUnassignedState(ctx.health, ctx.capabilities);
         return;
       }
       const authRejected = error.status === 401 || error instanceof SyntaxError;
@@ -419,6 +439,9 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       if (authRejected) {
         waitingReportRole = reportRequestId = undefined;
         authStopped = true;
+        cachedCapabilities = null;
+        capabilitiesUnsupported = false;
+        deskContextDirty = true;
         clearTimeout(pollTimer);
       }
       if (!transientBusy && (error.status || error instanceof SyntaxError)) clear();
@@ -471,6 +494,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
   query.oninput = render;
   filter.onchange = render;
   byId("sync").onclick = () => {
+    deskContextDirty = true;
     authStopped = false;
     void refresh().finally(scheduleRefresh);
   };
@@ -484,14 +508,15 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       scheduleRefresh();
     }, delay);
   }
+  document.addEventListener?.("visibilitychange", () => {
+    viewer?.clear();
+    if (!document.hidden) {
+      deskContextDirty = true;
+      authStopped = false;
+      void refresh().finally(scheduleRefresh);
+    }
+  });
   if (viewer) {
-    document.addEventListener("visibilitychange", () => {
-      viewer.clear();
-      if (!document.hidden) {
-        authStopped = false;
-        void refresh().finally(scheduleRefresh);
-      }
-    });
     window.addEventListener("pagehide", () => viewer.clear());
   }
   window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
