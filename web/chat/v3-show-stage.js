@@ -295,25 +295,59 @@ function showCards(cards) {
   return grid;
 }
 
-function recapStage(chapter, v4) {
-  const cards = v4 && chapter.title === "把质量要求写进工程流程"
+export function resolveV4StatusUrl(pathname = "") {
+  if (/^\/demos\/claimagent(?:-v4-(?:single|injury))?\/chat(?:\/|$)/.test(pathname)) {
+    return "../status/status.json";
+  }
+  if (/^\/demos\/chat(?:-v4-(?:single|injury))?(?:\/|$)/.test(pathname)) {
+    return "../claimagent/status/status.json";
+  }
+  return "../status/status.json";
+}
+
+export function formatV4LatestCard(liveSnapshot) {
+  const sha = typeof liveSnapshot?.lastCiSha === "string" ? liveSnapshot.lastCiSha.slice(0, 7) : "";
+  const tests = Number.isFinite(liveSnapshot?.testCount) ? `${liveSnapshot.testCount} 项自动测试` : "";
+  const deploy = typeof liveSnapshot?.lastDeploy === "string" && liveSnapshot.lastDeploy ? `最近发布 ${liveSnapshot.lastDeploy}` : "";
+  if (sha || tests) {
+    const details = [
+      sha ? `主干 ${sha}` : "",
+      tests,
+      deploy,
+      "8790 十组 / 8791 单方车损 26 步 / 8792 双方涉人伤 18 步三服隔离架构（按 ⌘K 导演台实时探测）",
+    ].filter(Boolean).join(" · ");
+    return ["最新主干实测", details];
+  }
+  return [
+    "最新三服架构",
+    "8790 十组常驻 / 8791 单方车损 26 步 / 8792 双方涉人伤 18 步三服隔离架构 · 按 ⌘K 导演台实时探测并演练 0–30h 模拟时钟。",
+  ];
+}
+
+function recapStage(chapter, v4, liveSnapshot) {
+  let cards = v4 && chapter.title === "把质量要求写进工程流程"
     ? chapter.cards.map(([title, detail]) => title === "系统接入"
-      ? ["合成演练", "复用已获准的平台托管和登录，办理过程与回执采用合成数据。"]
+      ? ["合成演练", "8790 十组常驻 / 8791 单方车损 26 步 / 8792 双方涉人伤 18 步三服隔离，复用已获准的平台托管和登录，办理过程与合成证据回放采用合成数据。"]
       : [title, detail])
     : chapter.cards;
+  if (v4 && chapter.title === "研发节奏与模型用量") {
+    cards = [...cards, formatV4LatestCard(liveSnapshot)];
+  }
   const panel = el("article", "show-panel");
   panel.append(el("p", "eyebrow", chapter.eyebrow || "AI 原生研发复盘"),
     el("h1", "", chapter.title), showCards(cards));
   return panel;
 }
 
-let lastIndex, lastCue, lastStep;
+let lastIndex, lastCue, lastStep, lastSnapshot;
 const changes = [232, 269, 282, 346, 439, 454, 470];
 const v4Changes = [...changes, 283].sort((a, b) => a - b);
 const observe = new ResizeObserver(entries => entries.forEach(({ target }) => bottom(target)));
-export function renderStage(stage, index, cue, next, t, cues, { v4 = false } = {}) {
+export function renderStage(stage, index, cue, next, t, cues, { v4 = false, liveSnapshot = null } = {}) {
   const changed = index !== lastIndex;
   const step = (v4 ? v4Changes : changes).findLast(s => s <= t);
+  const recapItem = index >= originalScenes.length ? recap[index - originalScenes.length - 1] : undefined;
+  const snapshotUpdated = v4 && liveSnapshot !== lastSnapshot && recapItem?.title === "研发节奏与模型用量";
   if (index < 4) {
     if (changed || lastCue !== cue) {
       observe.disconnect();
@@ -331,13 +365,14 @@ export function renderStage(stage, index, cue, next, t, cues, { v4 = false } = {
       desk(stage.querySelector(".desk"), index, t, v4);
     }
     typing(stage, next, t);
-  } else if (changed || (scenes[index] === walkthrough && cue !== lastCue)) {
+  } else if (changed || snapshotUpdated || (scenes[index] === walkthrough && cue !== lastCue)) {
     observe.disconnect();
     stage.replaceChildren(scenes[index] === walkthrough
       ? walkthroughStage(cue.index)
-      : recapStage(recap[index - originalScenes.length - 1], v4));
+      : recapStage(recapItem, v4, liveSnapshot));
   }
   lastIndex = index;
   lastCue = cue;
   lastStep = step;
+  lastSnapshot = liveSnapshot;
 }
