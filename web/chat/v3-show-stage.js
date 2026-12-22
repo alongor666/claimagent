@@ -289,7 +289,23 @@ function showCards(cards) {
   for (const [title, detail] of cards) {
     const card = el("section", "show-card");
     card.append(el("h2", "", title));
-    if (detail) card.append(el("p", "", detail));
+    if (detail) {
+      const p = el("p");
+      const parts = String(detail).split(" · ");
+      if (parts.length > 1) {
+        parts.forEach((part, idx) => {
+          if (idx > 0) p.append(" · ");
+          if (/^(?:主干\s+\S+|\d+\s*项自动测试|最近发布\s+\S+)$/.test(part)) {
+            p.append(el("span", "show-card-nowrap", part));
+          } else {
+            p.append(part);
+          }
+        });
+      } else {
+        p.textContent = detail;
+      }
+      card.append(p);
+    }
     grid.append(card);
   }
   return grid;

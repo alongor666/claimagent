@@ -278,3 +278,15 @@ a[aria-disabled="true"] {
   background: #F5F5F7;
   color: #111318;
 }
+
+.s1-card > strong.s1-card-latest {
+  font-size: 16px;
+  line-height: 1.42;
+  text-wrap: pretty;
+}
+.s1-paren-note {
+  display: inline-block;
+  white-space: nowrap;
+  max-width: 100%;
+  font-feature-settings: "halt" 1;
+}
