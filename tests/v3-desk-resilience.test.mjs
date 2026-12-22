@@ -221,7 +221,7 @@ describe("v3-desk.js 活跃群聊容错与单案轮询降频", () => {
       json: async () => body,
     });
 
-    // 1. 8792 超管（managerEnabled=false, liveStage=true, seat=false）：跳过 api/v3/rooms 403，引导「打开单案三端镜像」
+    // 1. 8792 超管（managerEnabled=false, liveStage=true, seat=false, packId=11）：跳过 api/v3/rooms 403，引导「打开人伤三端镜像」
     const hAdmin = loadDeskHarness({
       href: "https://example.test/demos/chat-v4-injury/v3.html",
       initialRooms: [],
@@ -248,7 +248,35 @@ describe("v3-desk.js 活跃群聊容错与单案轮询降频", () => {
     const adminActions = hAdmin.elements.get("connection-actions").children;
     expect(adminActions.map((n) => [n.textContent, n.href])).toEqual([
       ["返回演练中心", "./"],
-      ["打开单案三端镜像", "v4-live-stage.html?pack=11"],
+      ["打开人伤三端镜像", "v4-live-stage.html?pack=11"],
+    ]);
+
+    // 1b. 8791 超管（managerEnabled=false, liveStage=true, seat=false, packId=02）：保留「打开单案三端镜像」文案
+    const hSingleAdmin = loadDeskHarness({
+      href: "https://example.test/demos/chat-v4-single/v3.html",
+      initialRooms: [],
+      globalFetch: async (url) => {
+        if (url === "api/health") {
+          return makeJsonRes(200, { ok: true, managerEnabled: false, singleCaseRehearsal: true, singleCasePackId: "02" });
+        }
+        if (url === "api/v3/quality?view=capabilities") {
+          return makeJsonRes(200, {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true, singleCasePackId: "02" },
+          });
+        }
+        return makeJsonRes(404, {});
+      },
+      fetchImpl: async (path) => {
+        throw new Error(`should skip ${path}`);
+      },
+    });
+    await hSingleAdmin.flush();
+    expect(hSingleAdmin.api).not.toHaveBeenCalled();
+    expect(hSingleAdmin.elements.get("connection-actions").children.map((n) => [n.textContent, n.href])).toEqual([
+      ["返回演练中心", "./"],
+      ["打开单案三端镜像", "v4-live-stage.html?pack=02"],
     ]);
 
     // 2. 8791 无席位且无投屏权限用户（managerEnabled=false, liveStage=false, seat=false）：跳过 403，指向 8790 管理工作台
