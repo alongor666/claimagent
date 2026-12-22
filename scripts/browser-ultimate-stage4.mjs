@@ -12,6 +12,65 @@ const app = await fixture({ experience: true, v5: true, liveStage: true });
 const outDir = mkdtempSync(join(tmpdir(), "claimagent-stage4-offline-"));
 let browser;
 
+function parseRgba(input) {
+  const m = String(input).match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+  if (!m) return null;
+  return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+}
+
+function contrastRatio(fg, bg) {
+  const lum = ({ r, g, b }) => {
+    const lin = v => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  };
+  const l1 = lum(fg);
+  const l2 = lum(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+async function assertDarkControlsContrast(page, selectors, label, minRatio = 7.0) {
+  await page.evaluate(() => {
+    document.documentElement.classList.add("theme-dark");
+    document.body.classList.add("theme-dark");
+  });
+  const samples = await page.evaluate(sels => {
+    const effectiveBg = el => {
+      let cur = el;
+      while (cur) {
+        const bg = getComputedStyle(cur).backgroundColor;
+        const m = bg.match(/rgba?\([^,]+,[^,]+,[^,]+(?:,\s*([\d.]+))?\)/i);
+        const alpha = m && m[1] !== undefined ? Number(m[1]) : 1;
+        if (alpha > 0.95) return bg;
+        cur = cur.parentElement;
+      }
+      return getComputedStyle(document.body).backgroundColor;
+    };
+    return sels.map(sel => {
+      const el = [...document.querySelectorAll(sel)].find(n => {
+        const r = n.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility !== "hidden";
+      });
+      if (!el) return { sel, missing: true };
+      return { sel, color: getComputedStyle(el).color, bg: effectiveBg(el) };
+    });
+  }, selectors);
+  for (const s of samples) {
+    assert.ok(!s.missing, `${label} 暗场待检控件未找到可见节点: ${s.sel}`);
+    const fg = parseRgba(s.color);
+    const bg = parseRgba(s.bg);
+    assert.ok(fg && bg, `${label} 无法解析颜色 ${s.sel}: ${s.color} / ${s.bg}`);
+    const ratio = contrastRatio(fg, bg);
+    assert.ok(ratio >= minRatio, `${label} 暗场 ${s.sel} 对比度不足: ${ratio.toFixed(2)} < ${minRatio} (${s.color} on ${s.bg})`);
+  }
+  await page.evaluate(() => {
+    document.documentElement.classList.remove("theme-dark");
+    document.body.classList.remove("theme-dark");
+  });
+}
+
 try {
   browser = await chromium.launch({
     headless: true,
@@ -129,6 +188,9 @@ try {
     assert.equal(chatHealth.status(), 200, `/demos/chat/api/health 应返回 200，实得 ${chatHealth.status()}`);
     assert.equal(capabilitiesRequests, 1, `演练中心首屏 Codex 应用壳与 home.js 应合并为 1 次 view=capabilities 请求，实测 ${capabilitiesRequests} 次`);
     assert.equal(await page.locator("#hub-status").innerText().then(t => t.includes("当前场次在线")), true, "首页状态胶囊应显示当前场次在线");
+    if (viewport.width >= 1024 && expectedBannerText) {
+      await assertDarkControlsContrast(page, [".hero-primary", ".role-banner-cta"], `chat/index.html(${seat})`);
+    }
     assert.deepEqual(errors, [], `首页存在异常: ${errors.join("; ")}`);
     await page.close();
   };
@@ -173,33 +235,83 @@ try {
     assert.deepEqual(errors, [], `${rel} pageerror: ${errors.join("; ")}`);
     await page.close();
   }
-  // 2b. 900×720 中屏复核：status 与 lifecycle 顶栏贴承 Codex 顶栏（无叠压）且所有可见导航链接不隐藏、不裁切
+  // 2b. 900×720 中屏与 390×844 窄屏复核：P2-2 去双吸顶与冗余跨页链接 + P1-1 暗场高对比度 ≥ 7:1
   for (const rel of ["status/", "status/lifecycle.html"]) {
     const p = await browser.newPage({ viewport: { width: 900, height: 720 } });
     await p.goto(webRootUrl + rel, { waitUntil: "domcontentloaded" });
+    await p.locator(".screen-tab.active").waitFor({ state: "visible" });
     const topbarCheck = await p.evaluate(() => {
       const isCodex = document.body.classList.contains("has-codex-shell");
       const shellTopbarH = isCodex
         ? (parseFloat(getComputedStyle(document.body).getPropertyValue("--ca-shell-topbar-h")) || 44)
         : 0;
-      const tb = document.querySelector(".topbar").getBoundingClientRect();
-      const links = [...document.querySelectorAll(".topbar .nav-link")]
-        .filter(a => !a.hasAttribute("hidden"))
-        .map(a => {
-          const r = a.getBoundingClientRect();
-          const style = getComputedStyle(a);
-          return { text: a.textContent.trim(), display: style.display, right: r.right, width: r.width };
-        });
-      return { top: tb.top, shellTopbarH, vw: window.innerWidth, sw: document.documentElement.scrollWidth, links };
+      const tbEl = document.querySelector(".topbar");
+      const tb = tbEl.getBoundingClientRect();
+      const tbPos = getComputedStyle(tbEl).position;
+      const redundantLinks = [...document.querySelectorAll(".topbar .nav-link:not([data-portal])")]
+        .map(a => ({ text: a.textContent.trim(), display: getComputedStyle(a).display }));
+      const activeTab = document.querySelector(".screen-tab.active")?.getBoundingClientRect();
+      const progress = document.getElementById("screen-progress")?.getBoundingClientRect();
+      return {
+        isCodex,
+        tbPos,
+        top: tb.top,
+        shellTopbarH,
+        vw: window.innerWidth,
+        sw: document.documentElement.scrollWidth,
+        redundantLinks,
+        activeTabLeft: activeTab?.left ?? -1,
+        progressRight: progress?.right ?? 9999,
+      };
     });
+    assert.equal(topbarCheck.isCodex, true, `${rel} 应挂载 Codex 应用壳`);
+    assert.equal(topbarCheck.tbPos, "static", `${rel} 接入 Codex 壳后旧 .topbar 须取消吸顶改为 static（P2-2）`);
     assert.ok(Math.abs(Math.round(topbarCheck.top) - Math.round(topbarCheck.shellTopbarH)) <= 1,
-      `${rel} 900px 顶栏应紧贴应用壳顶栏下沿(${topbarCheck.shellTopbarH})无叠压，实测 ${topbarCheck.top}`);
+      `${rel} 900px 步进条应紧贴应用壳顶栏下沿(${topbarCheck.shellTopbarH})无叠压，实测 ${topbarCheck.top}`);
     assert.ok(topbarCheck.sw <= topbarCheck.vw + 1, `${rel} 900px 不得横向溢出: ${JSON.stringify(topbarCheck)}`);
-    assert.ok(topbarCheck.links.every(l => l.display !== "none" && l.width > 0 && l.right <= topbarCheck.vw + 1),
-      `${rel} 900px 顶栏导航被隐藏或裁切: ${JSON.stringify(topbarCheck.links)}`);
+    assert.ok(topbarCheck.redundantLinks.every(l => l.display === "none"),
+      `${rel} 接入 Codex 壳后应隐藏重复跨页 .nav-link: ${JSON.stringify(topbarCheck.redundantLinks)}`);
+    assert.ok(topbarCheck.activeTabLeft >= 0 && topbarCheck.progressRight <= topbarCheck.vw + 1,
+      `${rel} 900px 步进条或屏次徽标裁切: ${JSON.stringify(topbarCheck)}`);
+
+    // P1-1 暗场对比度 >= 7:1（第 1 屏 + 阶段/步骤屏）
+    await assertDarkControlsContrast(p, [".screen-tab.active", ".btn-primary"], `${rel}(screen1)`);
+    if (rel === "status/") {
+      await p.locator('[data-screen-tab="phases"]').click();
+      await p.locator(".phase-step.active").waitFor({ state: "visible" });
+      await assertDarkControlsContrast(p, [".screen-tab.active", ".phase-step.active", ".phase-step.active .phase-step-title", ".btn-primary"], "status/(phases)");
+      await p.locator('[data-screen-tab="updates"]').click();
+      await p.locator(".filter-pill.active").waitFor({ state: "visible" });
+      await assertDarkControlsContrast(p, [".filter-pill.active", ".next-num"], "status/(updates)");
+    } else {
+      await p.locator('[data-screen-tab="experience"]').click();
+      await p.locator(".rail-step.active").waitFor({ state: "visible" });
+      await assertDarkControlsContrast(p, [".screen-tab.active", ".rail-step.active", ".rail-step.active .rail-title"], "lifecycle(experience)");
+    }
+
+    // 390×844 窄屏单行步进条：零溢出、不截断屏次、激活项左缘 >= 0
+    await p.setViewportSize({ width: 390, height: 844 });
+    const mobileCheck = await p.evaluate(() => {
+      const tb = document.querySelector(".topbar").getBoundingClientRect();
+      const active = document.querySelector(".screen-tab.active")?.getBoundingClientRect();
+      const progress = document.getElementById("screen-progress")?.getBoundingClientRect();
+      const navMask = getComputedStyle(document.querySelector(".screen-nav")).maskImage;
+      return {
+        tbHeight: Math.round(tb.height),
+        activeLeft: active ? Math.round(active.left) : -1,
+        progressRight: progress ? Math.round(progress.right) : 9999,
+        navMask,
+        sw: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
+      };
+    });
+    assert.ok(mobileCheck.sw <= mobileCheck.vw + 1, `${rel} 390px 横向溢出: ${JSON.stringify(mobileCheck)}`);
+    assert.ok(mobileCheck.tbHeight <= 54, `${rel} 390px 步进条应保持紧凑单行，实测高度 ${mobileCheck.tbHeight}px`);
+    assert.ok(mobileCheck.progressRight <= mobileCheck.vw + 1, `${rel} 390px 屏次徽标超界: ${JSON.stringify(mobileCheck)}`);
+    assert.ok(mobileCheck.navMask.includes("linear-gradient"), `${rel} 390px 步进条应带右缘渐隐提示`);
     await p.close();
   }
-  // 2c. workbuddy 900×720：语义列表链接独立可达、复制失败兜底胶囊可见
+  // 2c. workbuddy 900×720：P2-2 去双吸顶与重复旧链接、P1-1 暗场主按钮对比度 >= 7:1、复制失败兜底胶囊可见
   const wbPage = await browser.newPage({ viewport: { width: 900, height: 720 } });
   await wbPage.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", {
@@ -208,8 +320,10 @@ try {
     });
   });
   await wbPage.goto(webRootUrl + "workbuddy/", { waitUntil: "domcontentloaded" });
-  assert.equal(await wbPage.locator(".wb-header").getByRole("link", { name: "返回项目总导航" }).isVisible(), true);
-  assert.equal(await wbPage.locator(".wb-header").getByRole("link", { name: "演练中心" }).isVisible(), true);
+  assert.equal(await wbPage.locator(".wb-header").isVisible(), false, "workbuddy 接入 Codex 壳且门户隐藏时应折叠冗余 .wb-header（P2-2）");
+  assert.equal(await wbPage.locator('.wb-header a[href="../nav/"]').count(), 1, "workbuddy 应保留无壳回退链接");
+  assert.equal(await wbPage.locator('.wb-header a[href="../chat/"]').count(), 1, "workbuddy 应保留演练中心回退链接");
+  await assertDarkControlsContrast(wbPage, ["#copy-prompt"], "workbuddy/");
   await wbPage.locator("#copy-prompt").click();
   await wbPage.locator("#copy-status.is-fallback").waitFor({ state: "visible" });
   assert.equal(await wbPage.locator("#copy-status").textContent(), "已选中指令，请手动复制");
@@ -281,6 +395,10 @@ try {
     for (const h of relLinks) {
       const filePart = h.split("#")[0].replace(/^\.\//, "");
       assert.ok(existsSync(join(suiteDir, filePart)), `离线三件套 ${name} 含死链: ${h}`);
+    }
+    if (name === OFFLINE_FILES.status || name === OFFLINE_FILES.lifecycle) {
+      await p.locator(".screen-tab.active").waitFor({ state: "visible" });
+      await assertDarkControlsContrast(p, [".screen-tab.active", ".btn-primary"], `offline-suite(${name})`);
     }
     assert.deepEqual(errs, [], `离线三件套 ${name} pageerror: ${errs.join("; ")}`);
     await p.close();

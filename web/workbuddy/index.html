@@ -23,7 +23,9 @@
       color: var(--text);
       background: var(--bg);
     }
-    .theme-dark {
+    .theme-dark,
+    .theme-projection-dark,
+    [data-theme="dark"] {
       color-scheme: dark;
       --bg: #0E1014;
       --surface: #171A21;
@@ -32,7 +34,7 @@
       --ink: #F5F5F7;
       --text: #D1D1D6;
       --muted: #A1A1A6;
-      --accent: #3B9EFF;
+      --accent: #60B0FF;
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -46,11 +48,24 @@
       -webkit-backdrop-filter: saturate(180%) blur(16px);
       border-bottom: 1px solid var(--line);
     }
-    .theme-dark .wb-header {
+    :is(.theme-dark, .theme-projection-dark, [data-theme="dark"]) .wb-header {
       background: rgba(23, 26, 33, 0.9);
     }
     body.has-ultimate-rail:not(.has-codex-shell) .wb-header { top: 34px; }
-    body.has-codex-shell .wb-brand { display: none; }
+    /* Codex 统一应用壳已承载「项目总导航」与「演练中心」，取消双吸顶并按需仅在协作门户启用时静态展示 */
+    body.has-codex-shell .wb-header {
+      position: static;
+      top: auto;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    body.has-codex-shell .wb-brand,
+    body.has-codex-shell .wb-header .nav-links li:not(:has(> [data-portal])) {
+      display: none;
+    }
+    body.has-codex-shell .wb-header:not(:has([data-portal]:not([hidden]))) {
+      display: none;
+    }
     .wrap { width: min(100% - 2rem, 52rem); margin-inline: auto; }
     .wb-header nav {
       display: flex;
@@ -93,6 +108,10 @@
       cursor: pointer;
     }
     .wb-main button:hover { filter: brightness(0.95); }
+    :is(.theme-dark, .theme-projection-dark, [data-theme="dark"]) .wb-main button {
+      background: #60B0FF;
+      color: #0B0E14;
+    }
     .wb-header :focus-visible, .wb-main :focus-visible, .wb-footer :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .wb-main pre {
       margin: .85rem 0 0;
