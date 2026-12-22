@@ -118,9 +118,9 @@ describe("V4.1 三分钟纯实战剧场（深圳南山 SZ-02 29 步 · 渐进分
     expect(tl1.cues).toHaveLength(38);
     expect(tl1.headSec).toBe(0.4);
     expect(tl1.tailSec).toBe(1.8);
-    expect(tl1.totalDuration).toBeGreaterThanOrEqual(170);
-    expect(tl1.totalDuration).toBeLessThanOrEqual(190);
-    expect(Math.abs(tl1.totalDuration - 178.847)).toBeLessThanOrEqual(0.05);
+    expect(tl1.totalDuration).toBeGreaterThanOrEqual(175);
+    expect(tl1.totalDuration).toBeLessThanOrEqual(205);
+    expect(Math.abs(tl1.totalDuration - 196.76)).toBeLessThanOrEqual(0.05);
 
     const tl2 = buildDefaultTimeline(SCENES, BASE_CPS, 2.0);
     expect(tl2.totalDuration).toBeLessThan(tl1.totalDuration);

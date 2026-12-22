@@ -110,15 +110,16 @@ function updateTimelineMeta() {
 
 function updateStatus() {
   const rateLabel = `${Number(playbackRate).toFixed(2).replace(/\.?0+$/, "")}×`;
+  const isCola = timeline.source === "cola_minimax" || timeline.rawSource === "cola_minimax";
   if (useAudio && audioReady) {
-    statusEl.textContent = `本地试听配音 · ${rateLabel}`;
-  } else if (timeline.source === "preview") {
+    statusEl.textContent = isCola ? `Cola 正式配音 · ${rateLabel}` : `本地试听配音 · ${rateLabel}`;
+  } else if (timeline.source === "preview" || timeline.source === "cola_minimax") {
     statusEl.textContent = `静音审阅 · ${rateLabel} · 实测时轴`;
   } else {
     statusEl.textContent = `静音审阅 · ${rateLabel} · L0–L6 阻尼停顿`;
   }
   audioBtn.setAttribute("aria-pressed", String(useAudio && audioReady));
-  audioBtn.textContent = useAudio && audioReady ? "试听配音开" : "静音审阅";
+  audioBtn.textContent = useAudio && audioReady ? (isCola ? "配音开" : "试听配音开") : "静音审阅";
 }
 
 function computeBeatGroupRatio(tl, idx, pos) {
@@ -293,6 +294,7 @@ async function enablePreviewAudio() {
     }
     timeline = {
       source: "preview",
+      rawSource: data.source || "preview",
       totalDuration: Number(data.totalDuration) || timeline.totalDuration,
       cues: data.cues,
     };
