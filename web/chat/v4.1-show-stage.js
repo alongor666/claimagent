@@ -520,8 +520,48 @@ function renderS07({ scene, cue, liveSnapshot }) {
   );
 }
 
-// === 幕 08–11：1:1 复刻桌面交互原型（三段式红底步骤条 + 三部钛金 iPhone） ===
-function renderMilestoneRail(stepNo, simHours) {
+// === 幕 08–11：1:1 复刻桌面交互原型（三段式红底步骤条 + 三部钛金 iPhone + 36px 可隐身提词器） ===
+const NEXT_PROMPTER = {
+  1: { role: "staff", label: "发送企微名片与入群欢迎" },
+  2: { role: "staff", label: "发送企微名片与入群欢迎" },
+  4: { role: "staff", label: "告知两段式拍照要求" },
+  6: { role: "customer", label: "上传第 1 组照片（近照略反光）" },
+  7: { role: "staff", label: "发出定向补拍提示（原照保留）" },
+  8: { role: "customer", label: "补拍清晰近照" },
+  9: { role: "staff", label: "影像预检通过并登记双证收单" },
+  10: { role: "customer", label: "分步提交驾驶证与行驶证" },
+  12: { role: "staff", label: "完成修换复核（核损前锁金额）" },
+  13: { role: "staff", label: "触发 L2 推修合作网点提案" },
+  14: { role: "staff", label: "在毛玻璃抽屉改写并采纳提案" },
+  15: { role: "customer", label: "自主选择合作直赔网点" },
+  16: { role: "staff", label: "登记接车、施工与完工进展" },
+  18: { role: "staff", label: "按编号核验维修凭证通过" },
+  19: { role: "staff", label: "核损通过 · 解锁金额核算" },
+  20: { role: "staff", label: "发送透明理算账单与收款核对" },
+  21: { role: "customer", label: "打开人机双读透明账单并确认" },
+  22: { role: "staff", label: "登记模拟付款流水" },
+  23: { role: "staff", label: "核验匹配到账回执" },
+  24: { role: "staff", label: "发起结案与四维自愿评价邀请" },
+};
+
+function renderPrompterBar(stepNo, which, prompterOn) {
+  if (!prompterOn || stepNo <= 0 || stepNo >= 26) return null;
+  const info = NEXT_PROMPTER[stepNo];
+  if (!info) return null;
+  const nextNo = String(stepNo + 1).padStart(2, "0");
+  const isMine = (which === "cust" && info.role === "customer") || (which === "staff" && info.role !== "customer");
+  const btnCls = isMine ? (which === "staff" ? "staff" : "") : "wait";
+  const btnText = isMine ? "点此推进" : (which === "cust" ? "待管家" : "待客户");
+  return h("div", { class: "prompter-bar" },
+    h("div", { class: "prompter-meta" },
+      h("span", { class: "prompter-no num" }, `#${nextNo}`),
+      h("span", { class: "prompter-text" }, info.label),
+    ),
+    h("span", { class: `prompter-btn ${btnCls}` }, btnText),
+  );
+}
+
+function renderMilestoneRail(stepNo) {
   const grpIdx = stepNo <= 9 ? 0 : stepNo <= 18 ? 1 : 2;
   const grp = STEP_GROUPS[grpIdx];
   const pills = [];
@@ -541,12 +581,11 @@ function renderMilestoneRail(stepNo, simHours) {
       h("span", { class: "step-pills" }, ...pills),
       h("span", { class: "step-live-readout num" }, `#${String(stepNo).padStart(2, "0")}/26`),
     ),
-    simHours > 0 ? h("span", { class: "sim-watermark-pill num" }, `⚠ 模拟推进 +${simHours}h`) : null,
   );
 }
 
-function makePhoneChrome({ role, islandText, islandDot, headerAvatar, headerTitle, headerSub, headRightNode, subbarNode, focusCls, bodyNode, composerNode, tabbarNode, footNode, sheetNode }) {
-  return h("section", { class: `phone-col ${focusCls}`, "aria-label": islandText },
+function makePhoneChrome({ colKey, role, islandText, islandDot, headerAvatar, headerTitle, headerSub, headRightNode, subbarNode, focusCls, bodyNode, layer1Node, composerNode, tabbarNode, footNode, sheetNode }) {
+  return h("section", { class: `phone-col ${focusCls}`, dataset: { col: colKey }, "aria-label": islandText },
     h("span", { class: "hw-btn mute", "aria-hidden": "true" }),
     h("span", { class: "hw-btn vol-up", "aria-hidden": "true" }),
     h("span", { class: "hw-btn vol-dn", "aria-hidden": "true" }),
@@ -574,6 +613,7 @@ function makePhoneChrome({ role, islandText, islandDot, headerAvatar, headerTitl
       ),
       subbarNode || null,
       bodyNode,
+      layer1Node || null,
       composerNode || null,
       tabbarNode || null,
       footNode || null,
@@ -666,7 +706,7 @@ function makeMessages(r) {
   return list;
 }
 
-function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio) {
+function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio, prompterOn) {
   const showPreReport = beat === "intro3";
   const messages = makeMessages(r);
   const activeTab = beat === "bill" ? "bill" : beat === "dispute" ? "handover" : beat === "rating" ? "progress" : "chat";
@@ -687,8 +727,9 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio) 
               h("div", { class: "field-line" }, h("span", {}, "救援需求"), h("b", {}, "暂不需要道路救援")),
             ),
             h("div", { class: "btn-primary" }, "提交合成报案并建群"),
+            h("div", { class: "btn-ghost" }, "一键填入示例并提交（#01）"),
           ),
-          h("div", { class: "sys-pill" }, "客户侧创新 · 报案即智能建群"),
+          h("div", { class: "sys-pill" }, "真实产品外壳 · 关闭左侧「提词器」即可体验零演示噪点界面"),
         ),
       )
     : h("div", { class: "stream" },
@@ -761,7 +802,10 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio) 
     );
   }
 
+  const custPrompter = showPreReport ? null : renderPrompterBar(stepNo, "cust", prompterOn);
+
   return makePhoneChrome({
+    colKey: "customer",
     role: "cust",
     islandText: "客户端",
     islandDot: "cust",
@@ -779,6 +823,7 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio) 
     ),
     focusCls,
     bodyNode,
+    layer1Node: custPrompter ? h("div", { class: "layer1-slot" }, custPrompter) : null,
     composerNode: showPreReport ? null : h("div", { class: "composer-wrap" },
       h("div", { class: "composer" },
         h("div", { class: "composer-input" }, "问安安或留言…"),
@@ -797,7 +842,7 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio) 
   });
 }
 
-function buildStaffColumn(beat, r, focusCls, simHours, elapsedRatio) {
+function buildStaffColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio, prompterOn) {
   const isInbox = beat === "focusStaff" || beat === "inbox";
   const showAtPop = beat === "atMenu";
   const showInternal = r >= beatRank("internalCard");
@@ -868,15 +913,17 @@ function buildStaffColumn(beat, r, focusCls, simHours, elapsedRatio) {
     );
   }
 
-  const layer1Node = !isInbox && showPropPill
+  const staffPrompter = !isInbox ? renderPrompterBar(stepNo, "staff", prompterOn) : null;
+  const layer1Node = !isInbox && (showPropPill || staffPrompter)
     ? h("div", { class: "layer1-slot" },
-        h("div", { class: "proposal-pill" },
+        showPropPill ? h("div", { class: "proposal-pill" },
           h("span", { class: "proposal-pill-main" },
             h("span", { class: "proposal-dot" }),
-            h("span", { class: "proposal-pill-title" }, "L2 推修合作网点提案待审批（支持 AI 四档改写）"),
+            h("span", { class: "proposal-pill-title" }, "L2 推修合作网点提案待审批（支持 AI 三风格改写）"),
           ),
           h("span", { class: "proposal-pill-cta" }, "审阅 ›"),
-        ),
+        ) : null,
+        staffPrompter,
       )
     : null;
 
@@ -894,20 +941,20 @@ function buildStaffColumn(beat, r, focusCls, simHours, elapsedRatio) {
     ),
   );
 
-  // 员工端栏内毛玻璃 Bottom Sheet（推修提案四档改写）
+  // 管家端栏内毛玻璃 Bottom Sheet（推修提案 AI 三风格改写）
   let sheetNode = null;
   if (showSheet) {
     const lockGlow = beat === "complianceLock";
     sheetNode = h("div", { class: "sheet-layer" },
       h("div", { class: "sheet-backdrop" }),
-      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "L2 协同提案 · AI 风格改写" },
+      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "L2 协同提案 · AI 三风格改写" },
         h("div", { class: "sheet-grabber" }),
         h("div", { class: "sheet-head" },
-          h("h4", {}, "L2 协同提案 · AI 四档改写"),
+          h("h4", {}, "L2 协同提案 · AI 三风格改写"),
           h("span", { class: "sheet-close" }, "✕"),
         ),
         h("div", { class: "sheet-body" },
-          h("div", { class: "sheet-tip" }, "一键切换表达风格，不改变核心合规权益条款："),
+          h("div", { class: "sheet-tip" }, "一键切换表达风格（吸纳经典版精华），不改变核心合规权益条款："),
           h("div", { class: "seg-ctrl" },
             ...PROPOSAL_STYLES.map((st, idx) => h("span", { class: idx === styleIdx ? "is-active" : "" }, st.label)),
           ),
@@ -915,11 +962,9 @@ function buildStaffColumn(beat, r, focusCls, simHours, elapsedRatio) {
             h("span", {}, activeStyle.prefix),
             h("span", { class: `locked-clause ${lockGlow ? "is-locked-glow" : ""}` }, `🔒 ${activeStyle.lockedClause}`),
           ),
-          h("div", { class: "ev-box" },
-            h("strong", {}, "核验依据与原子附带动作（3 条）"),
-            h("div", {}, "• 合作网点匹配：2 家直赔网点（免垫付 / 原厂质保）"),
-            h("div", {}, "• 合规门禁：强制保留「自主选择维修机构」表述"),
-            h("div", {}, "• 原子动作：发送后自动写入推荐回执与时间线"),
+          h("div", { class: "ev-summary" },
+            h("span", { class: "ev-summary-arrow" }, "▶"),
+            h("span", {}, "查看核验依据与原子附带动作（3 条）"),
           ),
           h("div", { class: "sheet-btn-row" },
             h("span", { class: "btn-primary staff" }, "采纳并发送给客户"),
@@ -930,11 +975,10 @@ function buildStaffColumn(beat, r, focusCls, simHours, elapsedRatio) {
     );
   }
 
-  const stackBody = h("div", { class: "staff-body-stack" }, bodyNode, layer1Node);
-
   return makePhoneChrome({
+    colKey: "staff",
     role: "staff",
-    islandText: "员工端",
+    islandText: "管家端",
     islandDot: "staff",
     headerAvatar: AVATARS.staff,
     headerTitle: "专属理赔管家",
@@ -948,7 +992,8 @@ function buildStaffColumn(beat, r, focusCls, simHours, elapsedRatio) {
       h("span", { class: "head-chip staff" }, "自由 + 提词"),
     ),
     focusCls,
-    bodyNode: stackBody,
+    bodyNode,
+    layer1Node,
     composerNode: composerWrap,
     tabbarNode: h("nav", { class: "tabbar", "aria-label": "管家底栏 4 入口" },
       ...[["chat", "消息"], ["proposal", "提案"], ["workorder", "工单"], ["more", "更多"]].map(([k, lbl]) =>
@@ -1007,6 +1052,7 @@ function buildManagerColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio) {
         h("span", { class: "msg-tag" }, visionTag),
       ),
       h("div", { class: "obs-kv" }, h("span", {}, "当前步骤进度"), h("b", { class: "num" }, `#${String(stepNo).padStart(2, "0")} / 26`)),
+      h("div", { class: "obs-kv" }, h("span", {}, "四层事实状态"), h("b", {}, stepNo === 0 ? "待报案" : stepNo >= 11 ? "齐全（可推修）" : "核验中")),
       h("div", { class: "obs-kv" }, h("span", {}, "知识直答命中"), h("b", {}, r >= beatRank("photoGuide") ? "2 / 2（含口语正则）" : "待提问")),
       h("div", { class: "obs-kv" }, h("span", {}, "安安状态"), h("b", { class: isEmotionAlert ? "is-danger-txt" : "is-cust-txt" }, isEmotionAlert ? "静默待命 · L3 接管" : "协同活跃中")),
     ),
@@ -1052,8 +1098,8 @@ function buildManagerColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio) {
         h("span", {}, "L2 提案证据链与采纳状态"),
         h("span", { class: "msg-tag staff" }, propLabel),
       ),
+      h("div", { class: "obs-kv" }, h("span", {}, "采纳率（批内合成）"), h("b", { class: "num" }, "88.9%（8/9）")),
       h("div", { class: "obs-kv" }, h("span", {}, "改写风格"), h("b", {}, r >= beatRank("proposalSent") ? "更温和" : "原稿")),
-      h("div", { class: "obs-kv" }, h("span", {}, "合作网点推荐"), h("b", {}, r >= beatRank("proposalSent") ? "已发（含自主选店）" : "待发")),
     ));
   }
 
@@ -1069,29 +1115,31 @@ function buildManagerColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio) {
   // 6. 同案四回执（核赔/付款/到账分离）
   mgrCards.push(h("div", { class: "obs-card" },
     h("div", { class: "obs-card-head" }, h("span", {}, "同案四回执（核赔/付款/到账分离）")),
+    h("div", { class: "obs-kv" }, h("span", {}, "合作网点推荐"), h("b", {}, r >= beatRank("proposalSent") ? "已发（含自主选店）" : "待发")),
     h("div", { class: "obs-kv" }, h("span", {}, "合成维修凭证"), h("b", { class: r >= beatRank("bill") ? "is-cust-txt num" : "num" }, r >= beatRank("bill") ? "REP-2026-02 ✓" : "待提交")),
     h("div", { class: "obs-kv" }, h("span", {}, "模拟付款流水"), h("b", { class: r >= beatRank("triState") ? "is-cust-txt num" : "num" }, r >= beatRank("triState") ? "PAY-SYNTH-8841" : "待生成")),
     h("div", { class: "obs-kv" }, h("span", {}, "匹配到账回执"), h("b", { class: r >= beatRank("paid") ? "is-cust-txt num" : "num" }, r >= beatRank("paid") ? "RCP-SYNTH-0092 ✓" : "待核验")),
   ));
 
   return makePhoneChrome({
+    colKey: "manager",
     role: "mgr",
     islandText: "案件看板",
     islandDot: "mgr",
     headerAvatar: AVATARS.ai,
     headerTitle: "管理 + AI 决策透视",
     headerSub: "只读投屏 · 切后台自动清屏",
-    headRightNode: h("span", { class: "head-chip num" }, stopwatch),
+    headRightNode: h("span", { class: "head-chip num is-stopwatch" }, stopwatch),
     focusCls,
     bodyNode: h("div", { class: "mgr-scroll" }, ...mgrCards),
     footNode: h("div", { class: "obs-foot" },
       h("span", {}, "只读投影 · 头像由人工智能生成仅供演示"),
-      h("span", { class: "obs-shield-pill" }, "清屏保护"),
+      h("span", { class: "obs-shield-pill" }, "测试清屏保护"),
     ),
   });
 }
 
-function renderTheater({ cue, elapsedRatio }) {
+function renderTheater({ cue, elapsedRatio, stageLayout = "stage", prompterOn = true }) {
   const beat = cue.beat;
   const r = beatRank(beat);
   const meta = BEAT_META[beat] || { stepNo: 0, stage: 0, focus: "all" };
@@ -1102,10 +1150,10 @@ function renderTheater({ cue, elapsedRatio }) {
   const isCredits = beat === "credits";
 
   return h("section", { class: `t-stage ${isCredits ? "is-credits" : ""}` },
-    renderMilestoneRail(meta.stepNo, simHours),
-    h("div", { class: "t-phones" },
-      buildCustomerColumn(beat, r, meta.stage, meta.stepNo, focusCust, elapsedRatio),
-      buildStaffColumn(beat, r, focusStaff, simHours, elapsedRatio),
+    renderMilestoneRail(meta.stepNo),
+    h("div", { class: "t-phones", dataset: { layout: stageLayout } },
+      buildCustomerColumn(beat, r, meta.stage, meta.stepNo, focusCust, elapsedRatio, prompterOn),
+      buildStaffColumn(beat, r, meta.stepNo, focusStaff, simHours, elapsedRatio, prompterOn),
       buildManagerColumn(beat, r, meta.stepNo, focusMgr, simHours, elapsedRatio),
     ),
     isCredits ? h("div", { class: "t-credits-overlay" },

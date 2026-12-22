@@ -12,32 +12,54 @@
   <script type="module" src="v4.1-show.js"></script>
 </head>
 <body class="v41-body">
-  <header class="v41-topbar" aria-label="路演顶部导航">
-    <div class="v41-top-left">
-      <a class="v41-brand" href="./" aria-label="返回理赔演练中心">
-        <span class="v41-brand-dot" aria-hidden="true"></span>
-        <span>车险理赔管家</span>
-        <span class="v41-brand-ver">V4.1</span>
-      </a>
-      <span class="v41-synth-tag" title="本页所有案件、资料、金额与回执均为示例/合成数据">示例/合成演练</span>
-    </div>
+  <!-- 左侧自动隐藏导航坞（1:1 复刻最新版桌面原型，释放顶部 46px 空间） -->
+  <div class="left-nav-dock" id="v41-left-dock">
+    <div class="left-nav-hotspot" id="v41-left-hotspot" aria-hidden="true"></div>
+    <button type="button" class="left-nav-trigger" id="v41-left-trigger" aria-label="展开左侧导航" aria-expanded="false">
+      <span class="rail-dot" aria-hidden="true"></span>
+      <span>导航 ›</span>
+    </button>
+    <aside class="left-rail" id="v41-left-rail" aria-label="V4.1 路演导航">
+      <div class="rail-pill">
+        <a class="rail-brand" href="./" aria-label="返回理赔演练中心">
+          <span class="rail-dot" aria-hidden="true"></span>
+          <span>车险理赔管家</span>
+          <span class="v41-brand-ver">V4.1</span>
+        </a>
+        <nav class="rail-seg v41-part-nav" aria-label="章节导航">
+          <button type="button" data-part="0">开场</button>
+          <button type="button" data-part="1">痛点与共创</button>
+          <button type="button" data-part="2">智能原生复盘</button>
+          <button type="button" data-part="3">三层创新实战</button>
+        </nav>
+      </div>
+      <div class="left-rail-sep" aria-hidden="true"></div>
+      <div class="rail-pill">
+        <span class="rail-group-label">三端视角</span>
+        <div class="rail-seg" id="v41-view-switch" aria-label="舞台布局切换">
+          <button type="button" data-view="stage" class="is-active">三端同屏</button>
+          <button type="button" data-view="single-customer">客户端</button>
+          <button type="button" data-view="single-staff">管家端</button>
+        </div>
+      </div>
+      <div class="left-rail-sep" aria-hidden="true"></div>
+      <div class="rail-pill rail-actions">
+        <button type="button" id="v41-btn-catalog" aria-haspopup="dialog" title="查看全部 12 幕目录">目录 · 12 幕</button>
+        <button type="button" id="v41-btn-prompter" class="is-on" aria-pressed="true" title="切换可隐身 36px 提词器">提词器：开</button>
+        <button type="button" id="v41-btn-theme" aria-pressed="false" title="切换浅色极简 / 投影暗场（T）">投影暗场</button>
+        <button type="button" id="v41-btn-step" aria-pressed="false" title="逐句步进模式">步进模式</button>
+        <button type="button" id="v41-btn-fullscreen" title="切换全屏（F）">全屏</button>
+        <a class="rail-link" href="v4-show.html">旧版 V4</a>
+        <a class="rail-link rail-link-primary" href="v3.html">进入办理端</a>
+      </div>
+    </aside>
+  </div>
 
-    <nav class="v41-part-nav" aria-label="章节导航">
-      <button type="button" data-part="0">开场</button>
-      <button type="button" data-part="1">痛点与共创</button>
-      <button type="button" data-part="2">AI 原生复盘</button>
-      <button type="button" data-part="3">三端实战</button>
-    </nav>
-
-    <div class="v41-top-actions">
-      <button type="button" id="v41-btn-catalog" aria-haspopup="dialog" title="查看全部 12 幕目录">目录</button>
-      <button type="button" id="v41-btn-theme" aria-pressed="false" title="切换浅灰白 / 石墨暗色投影（T）">暗色投影</button>
-      <button type="button" id="v41-btn-step" aria-pressed="false" title="逐句步进模式">步进</button>
-      <button type="button" id="v41-btn-fullscreen" title="切换全屏（F）">全屏</button>
-      <a class="v41-top-link" href="v4-show.html">旧版 V4</a>
-      <a class="v41-top-link v41-top-link-primary" href="v3.html">进入办理端</a>
-    </div>
-  </header>
+  <!-- 右上角轻量浮标区（不挤偏居中红底 26 步导轨） -->
+  <div class="v41-corner-badges" aria-live="polite">
+    <span class="v41-synth-float" title="本页所有案件、资料、金额与回执均为示例/合成数据">示例/合成演练</span>
+    <span id="v41-sim-watermark" class="sim-watermark-float num" hidden>模拟推进 +0h</span>
+  </div>
 
   <main id="v41-stage" class="v41-stage" aria-label="V4.1 路演主舞台"></main>
 
@@ -46,7 +68,7 @@
     <div class="v41-dock-inner">
       <section id="v41-captions" class="v41-captions" aria-label="角色字幕" aria-live="polite">
         <span id="v41-speaker" class="v41-speaker" data-role="n">解说</span>
-        <p id="v41-line" class="v41-line">准备就绪，点击「开始路演」开启 6 分钟 V4.1 剧场演示。</p>
+        <p id="v41-line" class="v41-line">准备就绪，点击「开始路演」开启 6 分钟 V4.1 剧场演示</p>
       </section>
 
       <div class="v41-controls">
@@ -85,7 +107,7 @@
     <div class="v41-dialog-head">
       <div>
         <h2 id="v41-catalog-title">V4.1 路演目录（12 幕 · 84 条台词）</h2>
-        <p class="v41-dialog-sub">空格播停 · 左右方向键切幕 · F 全屏 · T 切换浅灰白 / 石墨暗色</p>
+        <p class="v41-dialog-sub">空格播停 · 左右方向键切幕 · F 全屏 · T 切换浅色极简 / 投影暗场 · Esc 收起导航</p>
       </div>
       <button type="button" id="v41-btn-close-catalog" class="v41-dialog-close" aria-label="关闭目录">×</button>
     </div>

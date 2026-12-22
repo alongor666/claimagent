@@ -118,7 +118,20 @@ describe("V4.1 路演剧场（四轨规范 L001–L013 · 1:1 桌面原型 · �
     expect(tl2.tailSec).toBe(1.273);
   });
 
-  it("幕 08–11 完整包含桌面原型 1:1 核心视觉类", () => {
+  it("幕 08–11 与导航外壳完整对齐最新版桌面交互原型（2026-12-22 21:35）", () => {
+    const html = read("web/chat/v4.1-show.html");
+    for (const token of [
+      "left-nav-dock",
+      "left-nav-trigger",
+      "left-rail",
+      "v41-view-switch",
+      "v41-btn-prompter",
+      "v41-sim-watermark",
+    ]) {
+      expect(html).toContain(token);
+    }
+    expect(html).not.toContain("v41-topbar");
+
     const stageSrc = read("web/chat/v4.1-show-stage.js");
     for (const cls of [
       "chat-avatar",
@@ -131,9 +144,16 @@ describe("V4.1 路演剧场（四轨规范 L001–L013 · 1:1 桌面原型 · �
       "sheet-panel",
       "msg-card-internal",
       "pre-report",
+      "prompter-bar",
+      "is-stopwatch",
+      "管家端",
+      "四层事实状态",
+      "采纳率（批内合成）",
+      "一键填入示例并提交（#01）",
     ]) {
       expect(stageSrc).toContain(cls);
     }
+    expect(stageSrc).not.toContain("员工端");
   });
 
   it("四档推修提案均保留自主选择维修机构合规锁且不含敏感品牌名", () => {

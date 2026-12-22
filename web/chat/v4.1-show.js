@@ -26,7 +26,14 @@ const replayBtn = byId("v41-btn-replay");
 const rateSel = byId("v41-rate");
 const audioBtn = byId("v41-btn-audio");
 const themeBtn = byId("v41-btn-theme");
+const prompterBtn = byId("v41-btn-prompter");
 const fullBtn = byId("v41-btn-fullscreen");
+const simWatermark = byId("v41-sim-watermark");
+const leftDock = byId("v41-left-dock");
+const leftHotspot = byId("v41-left-hotspot");
+const leftTrigger = byId("v41-left-trigger");
+const leftRail = byId("v41-left-rail");
+const viewButtons = [...document.querySelectorAll("#v41-view-switch button")];
 const catalogBtn = byId("v41-btn-catalog");
 const catalogDialog = byId("v41-catalog");
 const catalogTitle = byId("v41-catalog-title");
@@ -41,7 +48,10 @@ let playing = false;
 let stepMode = false;
 let useAudio = false;
 let audioReady = false;
+let prompterOn = true;
+let stageLayout = "stage";
 let playbackRate = 1;
+let navHideTimer = null;
 let rafId = 0;
 let lastFrameTs = 0;
 let lastRenderKey = "";
@@ -168,11 +178,22 @@ function paint(sec, force = false) {
     });
   }
 
+  // 更新右上角模拟推进水印浮标（仅 clock 节拍可见，绝不挤偏居中红底导轨）
+  if (simWatermark) {
+    if (cue.beat === "clock") {
+      const simHours = elapsedRatio < 0.33 ? 3 : elapsedRatio < 0.66 ? 18 : 25;
+      simWatermark.textContent = `⚠ 模拟推进 +${simHours}h`;
+      simWatermark.hidden = false;
+    } else {
+      simWatermark.hidden = true;
+    }
+  }
+
   // 量化重绘键（避免无意义的每帧整树重建，同时保证句内动画精准推进）
   const quant = ["members", "proposalSheet", "bill", "clock", "inbox"].includes(cue.beat)
     ? Math.floor(elapsedRatio * 12)
     : 0;
-  const renderKey = `${cue.id}:${quant}:${liveSnapshot ? 1 : 0}`;
+  const renderKey = `${cue.id}:${quant}:${liveSnapshot ? 1 : 0}:${stageLayout}:${prompterOn ? 1 : 0}`;
   if (force || renderKey !== lastRenderKey) {
     lastRenderKey = renderKey;
     renderV41Stage(stage, {
@@ -184,6 +205,8 @@ function paint(sec, force = false) {
       elapsedRatio,
       timelineProgress: position / Math.max(1, timeline.totalDuration),
       liveSnapshot,
+      stageLayout,
+      prompterOn,
     });
   }
 }
@@ -307,10 +330,42 @@ async function enablePreviewAudio() {
   }
 }
 
+function openLeftNav() {
+  if (!leftDock) return;
+  clearTimeout(navHideTimer);
+  leftDock.classList.add("is-open");
+  leftTrigger?.setAttribute("aria-expanded", "true");
+}
+
+function closeLeftNav() {
+  if (!leftDock) return;
+  clearTimeout(navHideTimer);
+  leftDock.classList.remove("is-open");
+  leftTrigger?.setAttribute("aria-expanded", "false");
+  if (leftRail && leftRail.contains(document.activeElement) && typeof document.activeElement.blur === "function") {
+    document.activeElement.blur();
+  }
+}
+
+function scheduleHideLeftNav() {
+  clearTimeout(navHideTimer);
+  navHideTimer = setTimeout(closeLeftNav, 260);
+}
+
 function toggleTheme() {
   const dark = document.body.classList.toggle("theme-dark");
   themeBtn.setAttribute("aria-pressed", String(dark));
-  themeBtn.textContent = dark ? "浅灰白" : "暗色投影";
+  themeBtn.textContent = dark ? "浅色极简" : "投影暗场";
+}
+
+function togglePrompter() {
+  prompterOn = !prompterOn;
+  if (prompterBtn) {
+    prompterBtn.setAttribute("aria-pressed", String(prompterOn));
+    prompterBtn.classList.toggle("is-on", prompterOn);
+    prompterBtn.textContent = prompterOn ? "提词器：开" : "提词器：关";
+  }
+  paint(position, true);
 }
 
 function toggleFullscreen() {
@@ -365,9 +420,29 @@ stepNextBtn.addEventListener("click", () => {
 });
 audioBtn.addEventListener("click", () => void enablePreviewAudio());
 themeBtn.addEventListener("click", toggleTheme);
+prompterBtn?.addEventListener("click", togglePrompter);
 fullBtn.addEventListener("click", toggleFullscreen);
-catalogBtn.addEventListener("click", () => catalogDialog.showModal());
+catalogBtn.addEventListener("click", () => {
+  closeLeftNav();
+  catalogDialog.showModal();
+});
 catalogCloseBtn.addEventListener("click", () => catalogDialog.close());
+leftHotspot?.addEventListener("mouseenter", openLeftNav);
+leftHotspot?.addEventListener("mouseleave", scheduleHideLeftNav);
+leftRail?.addEventListener("mouseenter", openLeftNav);
+leftRail?.addEventListener("mouseleave", scheduleHideLeftNav);
+leftTrigger?.addEventListener("click", () => {
+  if (leftDock?.classList.contains("is-open")) closeLeftNav();
+  else openLeftNav();
+});
+stage.addEventListener("click", () => closeLeftNav());
+viewButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    stageLayout = btn.dataset.view || "stage";
+    viewButtons.forEach((b) => b.classList.toggle("is-active", b === btn));
+    paint(position, true);
+  });
+});
 partButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
     const part = Number(btn.dataset.part);
@@ -378,7 +453,9 @@ partButtons.forEach((btn) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.target.closest("input, select, textarea, dialog")) return;
-  if (e.code === "Space") {
+  if (e.key === "Escape") {
+    closeLeftNav();
+  } else if (e.code === "Space") {
     e.preventDefault();
     if (playing) stopPlayback();
     else void startPlayback();
