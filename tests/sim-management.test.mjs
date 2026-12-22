@@ -256,4 +256,28 @@ it("拒绝使用顾问侧会话后只留当案顾问意向确认回执", () => {
   expect(session.view().audioReceipts.at(-1)).toEqual({
     touchpoint: "audio-advisor", event: "已核实客户意向", role: "当案顾问",
   });
+  expect(session.view().facts).toContainEqual(["拒绝回执", "拒绝 · 合成客户"]);
+  expect(session.view().facts).toContainEqual(["核实回执", "已核实客户意向 · 当案顾问"]);
+});
+
+it("右侧回执表按事件类型区分中文回执标签，不再统一标为合成回执", () => {
+  const revokeFlow = createManagement();
+  for (const action of ["inspect", "audio-advisor", "audio-consent", "audio-revoke", "correct"]) {
+    revokeFlow.act(action);
+  }
+  expect(revokeFlow.view().facts).toEqual(expect.arrayContaining([
+    ["同意回执", "同意 · 合成客户"],
+    ["撤回回执", "撤回 · 合成客户"],
+    ["核实回执", "已核实客户意向 · 当案顾问"],
+  ]));
+  expect(revokeFlow.view().facts.some(([label]) => label === "合成回执")).toBe(false);
+
+  const missingFlow = createManagement();
+  for (const action of ["inspect", "audio-missing"]) missingFlow.act(action);
+  expect(missingFlow.view().facts).toContainEqual(["凭证缺失回执", "凭证缺失转人工 · 演练记录"]);
+  expect(missingFlow.view().facts.some(([label]) => label === "合成回执")).toBe(false);
+
+  const basisFlow = createManagement();
+  for (const action of ["inspect", "audio-advisor", "audio-consent", "check", "correct"]) basisFlow.act(action);
+  expect(basisFlow.view().facts).toContainEqual(["核实回执", "已核对会话摘要依据并核实客户意向 · 当案顾问"]);
 });

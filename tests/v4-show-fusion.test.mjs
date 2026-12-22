@@ -70,6 +70,53 @@ describe("V4 路演融合最新主干能力（#402）", () => {
     ]);
     expect(formatV4LatestCard(null)[0]).toBe("最新三服架构");
     expect(formatV4LatestCard({})[1]).toContain("8792 双方涉人伤 18 步");
+
+    const v4Css = read("web/chat/v4-show.css");
+    expect(v4Css).toContain(".show-card-nowrap");
+    expect(v4Css).toContain("white-space: nowrap");
+    expect(stageSrc).toContain('el("span", "show-card-nowrap", part)');
+    const simCss = read("web/chat/simulator.css");
+    expect(simCss).toContain("#simulator dt { color: #566479; white-space: nowrap; }");
+
+    // 验证 showCards 对「最新主干实测」短词组包一层防孤字 span，同时保留完整纯文本语义
+    const fnShowCards = stageSrc.match(/function showCards\(cards\)[\s\S]*?\n\}/)?.[0];
+    expect(fnShowCards).toBeTruthy();
+    const makeDomNode = (tag) => {
+      const node = {
+        tagName: tag.toUpperCase(),
+        className: "",
+        children: [],
+        _text: "",
+        append(...items) {
+          for (const item of items) {
+            if (typeof item === "string") this.children.push({ textContent: item });
+            else if (item) this.children.push(item);
+          }
+        },
+        get textContent() {
+          return this.children.length ? this.children.map(c => c.textContent).join("") : this._text;
+        },
+        set textContent(v) {
+          this._text = String(v ?? "");
+          this.children = [];
+        },
+      };
+      return node;
+    };
+    const showCards = new Function("el", `${fnShowCards}; return showCards;`)(
+      (tag, cls = "", txt = "") => {
+        const n = makeDomNode(tag);
+        n.className = cls;
+        if (txt !== "") n.textContent = txt;
+        return n;
+      },
+    );
+    const latestTuple = formatV4LatestCard({ lastCiSha: "91e6f25477", testCount: 1125, lastDeploy: "2026-12-22" });
+    const grid = showCards([latestTuple]);
+    const p = grid.children[0].children[1];
+    expect(p.textContent).toBe(latestTuple[1]);
+    const nowrapTexts = p.children.filter(c => c.className === "show-card-nowrap").map(c => c.textContent);
+    expect(nowrapTexts).toEqual(["主干 91e6f25", "1125 项自动测试", "最近发布 2026-12-22"]);
   });
 
   it("initCastAudio 共享模块级 castAudioReady：首帧等待 api/health 期间抢先点击「开始路演」不误报播放失败，无音轨时自动静音继续", async () => {

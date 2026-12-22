@@ -25,12 +25,24 @@ try {
       ...(seat === "manager" ? { extraHTTPHeaders: { "x-claim-platform-mode": "regular" } } : {}),
     });
     const errors = [];
+    let capabilitiesRequests = 0;
+    let simInteractionActive = false;
+    page.on("request", req => {
+      if (req.method() === "GET" && req.url().includes("api/v3/quality?view=capabilities")) {
+        capabilitiesRequests += 1;
+      }
+    });
+    await page.addInitScript(() => {
+      window.__cspViolations = [];
+      document.addEventListener("securitypolicyviolation", event => {
+        window.__cspViolations.push(`${event.violatedDirective}:${event.blockedURI}`);
+      });
+    });
     page.on("pageerror", err => errors.push(`pageerror: ${err.message}`));
     page.on("console", msg => {
       if (msg.type() === "error") {
         const text = msg.text();
-        // 离线未安装短片/单案服按需启停探测会产生 404 console error，不计入脚本异常。
-        if (/404|Failed to load resource/i.test(text)) return;
+        if (!simInteractionActive && /404|Failed to load resource/i.test(text)) return;
         errors.push(`console.error: ${text}`);
       }
     });
@@ -65,6 +77,20 @@ try {
     assert.equal(await page.locator("#simulation").getAttribute("href"), null);
     await archive.locator("summary").click();
     assert.equal(await archive.evaluate(el => el.open), false);
+    // 核对 #open-simulator WAI-ARIA 1.2 模态 dialog 属性契约，且打开/关闭期间零 console.error 与零 CSP 违规
+    const simOpener = page.locator("#open-simulator");
+    const simDialog = page.locator("dialog#simulator");
+    assert.equal(await simOpener.getAttribute("aria-haspopup"), "dialog");
+    assert.equal(await simOpener.getAttribute("aria-controls"), "simulator");
+    simInteractionActive = true;
+    await simOpener.click();
+    assert.equal(await simDialog.evaluate(el => el.open), true);
+    await page.locator("#simulator .sim-actions button").first().waitFor({ state: "visible", timeout: 5000 });
+    await page.locator('#simulator button[aria-label="关闭演练"]').click();
+    assert.equal(await simDialog.evaluate(el => el.open), false);
+    simInteractionActive = false;
+    const cspViolations = await page.evaluate(() => window.__cspViolations || []);
+    assert.deepEqual(cspViolations, [], `首页存在 CSP 违规: ${cspViolations.join("; ")}`);
     // 核对单实例测试下 8791 入口默认隐藏且离线提示可见
     assert.equal(await page.locator("[data-single-path]:visible").count(), 0);
     assert.equal(await page.locator("[data-single-offline]").isVisible(), true);
@@ -101,6 +127,7 @@ try {
     }
     const chatHealth = await page.request.get(app.base + "api/health");
     assert.equal(chatHealth.status(), 200, `/demos/chat/api/health 应返回 200，实得 ${chatHealth.status()}`);
+    assert.equal(capabilitiesRequests, 1, `演练中心首屏 Codex 应用壳与 home.js 应合并为 1 次 view=capabilities 请求，实测 ${capabilitiesRequests} 次`);
     assert.equal(await page.locator("#hub-status").innerText().then(t => t.includes("当前场次在线")), true, "首页状态胶囊应显示当前场次在线");
     assert.deepEqual(errors, [], `首页存在异常: ${errors.join("; ")}`);
     await page.close();
