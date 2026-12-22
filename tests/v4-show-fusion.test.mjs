@@ -4,34 +4,39 @@ import { describe, expect, it } from "vitest";
 const read = path => readFileSync(path, "utf8");
 
 describe("V4 路演融合最新主干能力（#402）", () => {
-  it("v4-show.html 并列提供 8791/8792 按需切换按钮与四步指南", () => {
+  it("v4-show.html 并列提供 8791 按钮、8792 按需显隐链接与四步指南", () => {
     const html = read("web/chat/v4-show.html");
     expect(html).toContain('id="switch-single-stage">切往 8791 单案投屏</button>');
-    expect(html).toContain('id="switch-injury-stage">切往 8792 涉人伤投屏</button>');
+    expect(html).toContain('<a id="switch-injury-stage" hidden>切往 8792 人伤投屏</a>');
     expect(html).toContain("8792 双方涉人伤 18 步（11 组，含双分账、车损代位与无忧托管）");
     expect(html).toContain("三服探测");
   });
 
-  it("v4-show.js 复用 director-console.js 路径解析并仅静态只读读取 status.json", () => {
+  it("v4-show.js 保留主干零噪门控并复用 director-console.js 路径解析与静态 status.json 读取", () => {
     const js = read("web/chat/v4-show.js");
+    expect(js).toContain('import { mountDirectorConsole } from "./core/director-console.js";');
     expect(js).toContain('from "./core/director-console.js"');
     expect(js).toContain("resolveProbeTargets");
     expect(js).toContain("resolveSingleChatBase");
     expect(js).toContain("resolveV4StatusUrl");
-    expect(js).toContain('bindIsolatedStageSwitch(byId("switch-single-stage"), "single", "02", "8791 单案专服")');
-    expect(js).toContain('bindIsolatedStageSwitch(byId("switch-injury-stage"), "injury", "11", "8792 涉人伤专服")');
-    expect(js).not.toContain("const isOnSingleMount =");
+    expect(js).toContain("probeLiveStageCapability");
+    expect(js).toContain("restoreLiveChrome");
+    expect(js).toContain("syncInjuryStageLink");
+    expect(js).toContain("void initCastAudio();");
+    expect(js).toContain("查看三服状态");
+    expect(js).not.toContain("function resolveInjuryHealthUrl");
+    expect(js).not.toContain("function resolveInjuryChatBase");
     expect(js).not.toContain("const isClaimagentSub =");
     expect(js).toContain("data?.metrics ?? data?.stats ?? data");
-    expect(js).not.toMatch(/fetch\(["'`][^"'`]*\/api\//);
+    expect(js).not.toMatch(/method\s*:\s*["'](?:POST|PUT|DELETE|PATCH)["']/i);
   });
 
-  it("v4-show.js 从 core/director-console.js 导入且未改写 18:16 原速音轨配置", () => {
+  it("v4-show.js 未改写 18:16 原速音轨配置且 director-console.js 对齐三服标题", () => {
     const media = read("web/chat/v4-show-media.js");
     expect(media).toContain('export const v4AudioFile = "v4-show-original.local.mp3";');
     expect(media).toContain("export const v4SourceDuration = 861;");
     const director = read("web/core/director-console.js");
-    expect(director).toContain("三服场次预探测（仅按需 GET）");
+    expect(director).toContain("三服场次预探测（8790 / 8791 / 8792，仅按需 GET）");
     expect(director).not.toContain("双服场次预探测");
   });
 

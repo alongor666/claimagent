@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { route } from "./rules/engine";
+import { resolveSqliteBusyTimeoutMs } from "./shutdown";
 import type { CaseFacts, Decision } from "./types";
 
 const DB_PATH = process.env.DB_PATH ?? path.join("data", "claimagent.db");
@@ -35,8 +36,14 @@ function seedRows(): CaseRecord[] {
 }
 
 export function initStore(): void {
+  if (db) {
+    try { closeStore(); } catch (err) {
+      console.error("[store] 重开前关闭旧数据库失败:", err instanceof Error ? err.message : String(err));
+    }
+  }
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   db = new DatabaseSync(DB_PATH);
+  db.exec(`PRAGMA busy_timeout = ${resolveSqliteBusyTimeoutMs()};`);
   db.exec(`
     CREATE TABLE IF NOT EXISTS cases (
       id TEXT PRIMARY KEY,
@@ -67,6 +74,13 @@ export function initStore(): void {
 export function getDb(): DatabaseSync {
   if (!db) throw new Error("store not initialized");
   return db;
+}
+
+export function closeStore(): void {
+  const current = db;
+  db = null;
+  if (!current) return;
+  current.close();
 }
 
 export function listCases(): CaseRecord[] {

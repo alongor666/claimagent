@@ -21,8 +21,8 @@ function byId(id) {
 describe("route-registry 冻结契约与结构完整性", () => {
   it("分组与路由数组深度冻结，且全部路由字段与枚举合法", () => {
     const validGroups = new Set(["overview", "workbench", "management", "mirror", "ecosystem"]);
-    const validHrefKinds = new Set(["relative", "single8791", "portal", "plan", "v5Mirror"]);
-    const validGates = new Set(["none", "single8791", "portal", "plan", "v5Scope"]);
+    const validHrefKinds = new Set(["relative", "single8791", "injury8792", "portal", "plan", "v5Mirror"]);
+    const validGates = new Set(["none", "single8791", "injury8792", "portal", "plan", "v5Scope"]);
 
     assert.equal(Object.isFrozen(NAV_GROUPS), true);
     assert.equal(Object.isFrozen(NAV_ROUTES), true);
@@ -62,6 +62,7 @@ describe("route-registry 冻结契约与结构完整性", () => {
     const navHtml = fs.readFileSync(path.join(rootDir, "web/nav/index.html"), "utf8");
     const hrefMatches = [...navHtml.matchAll(/<a\b[^>]*?(?<!-)\bhref="([^"]+)"/g)].map(m => m[1]);
     const singlePaths = [...navHtml.matchAll(/data-single-path="([^"]*)"/g)].map(m => m[1]);
+    const injuryPaths = [...navHtml.matchAll(/data-injury-path="([^"]*)"/g)].map(m => m[1]);
     const offlineHrefs = [...navHtml.matchAll(/data-offline-href="([^"]+)"/g)].map(m => m[1]);
 
     const registryRelPaths = new Set(NAV_ROUTES.map(r => r.relativePath));
@@ -73,6 +74,10 @@ describe("route-registry 冻结契约与结构完整性", () => {
     }
     for (const singlePath of singlePaths) {
       assert.equal(registryRelPaths.has(singlePath), true, `missing single8791 route: ${singlePath}`);
+    }
+    assert.equal(injuryPaths.length, 2, "web/nav/index.html 应纳管 2 个 8792 人伤专服入口");
+    for (const injuryPath of injuryPaths) {
+      assert.equal(registryRelPaths.has(injuryPath), true, `missing injury8792 route: ${injuryPath}`);
     }
     for (const offlineHref of offlineHrefs) {
       assert.equal(registryOfflineHrefs.has(offlineHref), true, `missing offlineHref: ${offlineHref}`);
@@ -91,47 +96,60 @@ describe("resolveNavContext 四种运行上下文", () => {
       const ctx = resolveNavContext(input);
       assert.equal(ctx.mode, "offline-file");
       assert.equal(ctx.healthUrl, null);
+      assert.equal(ctx.capabilitiesUrl, null);
       assert.equal(ctx.scopeUrl, null);
       assert.equal(ctx.portalUrl, null);
       assert.equal(ctx.planUrl, null);
       assert.equal(ctx.singleHealthUrl, null);
       assert.equal(ctx.singleBaseUrl, null);
+      assert.equal(ctx.injuryHealthUrl, null);
+      assert.equal(ctx.injuryBaseUrl, null);
     }
   });
 
-  it("/demos/claimagent/nav/ 与 /demos/claimagent-v4-single/nav/ 精准对齐双层相对路径", () => {
-    for (const pathname of ["/demos/claimagent/nav/", "/demos/claimagent/nav", "/demos/claimagent-v4-single/nav/"]) {
+  it("/demos/claimagent/nav/ 与单案专服 /nav/ 精准对齐双层相对路径", () => {
+    for (const pathname of ["/demos/claimagent/nav/", "/demos/claimagent/nav", "/demos/claimagent-v4-single/nav/", "/demos/claimagent-v4-injury/nav/"]) {
       const ctx = resolveNavContext({ protocol: "https:", pathname });
       assert.equal(ctx.mode, "claimagent-mount");
       assert.equal(ctx.healthUrl, "../api/health");
+      assert.equal(ctx.capabilitiesUrl, "../chat/api/v3/quality?view=capabilities");
       assert.equal(ctx.scopeUrl, "../chat/api/v3/quality?view=scope");
       assert.equal(ctx.portalUrl, "../portal/");
       assert.equal(ctx.planUrl, "../plan/");
       assert.equal(ctx.singleHealthUrl, "../../claimagent-v4-single/api/health");
       assert.equal(ctx.singleBaseUrl, "../../chat-v4-single/");
+      assert.equal(ctx.injuryHealthUrl, "../../claimagent-v4-injury/api/health");
+      assert.equal(ctx.injuryBaseUrl, "../../chat-v4-injury/");
     }
   });
 
   it("本地 http 8790 端口解析为 cross-port-local（支持 port 或 origin 提取）", () => {
     const direct = resolveNavContext({ protocol: "http:", pathname: "/nav/", port: "8790" });
     assert.equal(direct.mode, "cross-port-local");
+    assert.equal(direct.capabilitiesUrl, "../chat/api/v3/quality?view=capabilities");
     assert.equal(direct.singleHealthUrl, "../claimagent-v4-single/api/health");
     assert.equal(direct.singleBaseUrl, "../chat-v4-single/");
+    assert.equal(direct.injuryHealthUrl, "../claimagent-v4-injury/api/health");
+    assert.equal(direct.injuryBaseUrl, "../chat-v4-injury/");
 
     const fromOrigin = resolveNavContext({ protocol: "http:", pathname: "/nav/", origin: "http://127.0.0.1:8790" });
     assert.equal(fromOrigin.mode, "cross-port-local");
     assert.equal(fromOrigin.singleBaseUrl, "../chat-v4-single/");
+    assert.equal(fromOrigin.injuryBaseUrl, "../chat-v4-injury/");
   });
 
   it("https 根挂载解析为 root-mount", () => {
     const ctx = resolveNavContext({ protocol: "https:", pathname: "/nav/" });
     assert.equal(ctx.mode, "root-mount");
     assert.equal(ctx.healthUrl, "../api/health");
+    assert.equal(ctx.capabilitiesUrl, "../chat/api/v3/quality?view=capabilities");
     assert.equal(ctx.scopeUrl, "../chat/api/v3/quality?view=scope");
     assert.equal(ctx.portalUrl, "../portal/");
     assert.equal(ctx.planUrl, "../plan/");
     assert.equal(ctx.singleHealthUrl, "../claimagent-v4-single/api/health");
     assert.equal(ctx.singleBaseUrl, "../chat-v4-single/");
+    assert.equal(ctx.injuryHealthUrl, "../claimagent-v4-injury/api/health");
+    assert.equal(ctx.injuryBaseUrl, "../chat-v4-injury/");
   });
 });
 
@@ -148,10 +166,12 @@ describe("resolveRouteHref 链接解析", () => {
     });
     assert.deepEqual(resolveRouteHref(byId("collab-portal"), offlineCtx), { href: null, disabled: true });
     assert.deepEqual(resolveRouteHref(byId("single-v3"), offlineCtx), { href: null, disabled: true });
+    assert.deepEqual(resolveRouteHref(byId("injury-v3"), offlineCtx), { href: null, disabled: true });
+    assert.deepEqual(resolveRouteHref(byId("injury-live-stage"), offlineCtx), { href: null, disabled: true });
     assert.deepEqual(resolveRouteHref(byId("plan-submit"), offlineCtx), { href: null, disabled: true });
   });
 
-  it("线上挂载正确拼接 8791、门户、方案与 V5 镜像路径", () => {
+  it("线上挂载正确拼接 8791、8792 人伤、门户、方案与 V5 镜像路径", () => {
     const claimagentCtx = resolveNavContext({ protocol: "https:", pathname: "/demos/claimagent/nav/" });
     assert.deepEqual(resolveRouteHref(byId("single-v3"), claimagentCtx), {
       href: "../../chat-v4-single/",
@@ -161,6 +181,14 @@ describe("resolveRouteHref 链接解析", () => {
       href: "../../chat-v4-single/v4-live-stage.html?pack=02",
       disabled: false,
     });
+    assert.deepEqual(resolveRouteHref(byId("injury-v3"), claimagentCtx), {
+      href: "../../chat-v4-injury/v3.html",
+      disabled: false,
+    });
+    assert.deepEqual(resolveRouteHref(byId("injury-live-stage"), claimagentCtx), {
+      href: "../../chat-v4-injury/v4-live-stage.html?pack=11",
+      disabled: false,
+    });
     assert.deepEqual(resolveRouteHref(byId("collab-portal"), claimagentCtx), { href: "../portal/", disabled: false });
     assert.deepEqual(resolveRouteHref(byId("plan-submit"), claimagentCtx), { href: "../plan/", disabled: false });
     assert.deepEqual(resolveRouteHref(byId("v5-show"), claimagentCtx), { href: "../chat/v5-show.html", disabled: false });
@@ -168,6 +196,14 @@ describe("resolveRouteHref 链接解析", () => {
     const rootCtx = resolveNavContext({ protocol: "https:", pathname: "/nav/" });
     assert.deepEqual(resolveRouteHref(byId("single-v3"), rootCtx), {
       href: "../chat-v4-single/",
+      disabled: false,
+    });
+    assert.deepEqual(resolveRouteHref(byId("injury-v3"), rootCtx), {
+      href: "../chat-v4-injury/v3.html",
+      disabled: false,
+    });
+    assert.deepEqual(resolveRouteHref(byId("injury-live-stage"), rootCtx), {
+      href: "../chat-v4-injury/v4-live-stage.html?pack=11",
       disabled: false,
     });
   });
@@ -256,6 +292,11 @@ describe("evaluateRouteAccess 硬规则与状态区分", () => {
       label: "可访问",
       interactive: true,
     });
+    assert.deepEqual(evaluateRouteAccess(byId("v5-show"), {}, { kind: "ok", observer: true, packs: null }), {
+      state: "ready",
+      label: "可访问",
+      interactive: true,
+    });
     assert.deepEqual(evaluateRouteAccess(byId("v5-show"), {}, { kind: "ok", packs: null }), {
       state: "unavailable_session",
       label: "当前会话不可用",
@@ -293,6 +334,21 @@ describe("evaluateRouteAccess 硬规则与状态区分", () => {
       state: "ready",
       label: "8791 在线 · 推荐",
       interactive: true,
+    });
+    assert.deepEqual(evaluateRouteAccess(byId("injury-v3"), { injuryReady: false }, {}), {
+      state: "offline",
+      label: "人伤专服离线或未挂载",
+      interactive: false,
+    });
+    assert.deepEqual(evaluateRouteAccess(byId("injury-v3"), { injuryReady: true }, {}), {
+      state: "ready",
+      label: "8792 在线 · 推荐",
+      interactive: true,
+    });
+    assert.deepEqual(evaluateRouteAccess(byId("injury-live-stage"), { injuryReady: null }, {}), {
+      state: "checking",
+      label: "检测 8792 状态",
+      interactive: false,
     });
   });
 });

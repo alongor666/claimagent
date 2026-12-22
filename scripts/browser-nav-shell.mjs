@@ -38,6 +38,47 @@ function contrastRatio(fg, bg) {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
+async function assertNoOverflow(page, label) {
+  const report = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    const issues = [];
+    for (const id of ["nav-main", "nav-topbar", "nav-health-bar"]) {
+      const el = document.getElementById(id);
+      if (!el) { issues.push(`missing #${id}`); continue; }
+      if (el.scrollWidth > vw + 0.5) issues.push(`#${id}.scrollWidth=${el.scrollWidth} > vw=${vw}`);
+    }
+    if (document.documentElement.scrollWidth > vw + 0.5) {
+      issues.push(`documentElement.scrollWidth=${document.documentElement.scrollWidth} > vw=${vw}`);
+    }
+    const selectors = "[data-nav-card], .feat-card, .part-card, .entry-card, .tool-card, .nav-directory, .nav-dir-row, .nav-dir-path, .nav-dir-row .pill, .nav-dir-row button[data-copy-path]";
+    for (const el of document.querySelectorAll(selectors)) {
+      const rect = el.getBoundingClientRect();
+      if (!rect.width && !rect.height) continue;
+      if (rect.right > vw + 0.5 || rect.left < -0.5) {
+        issues.push(`${el.tagName}.${el.className} rect=[${rect.left.toFixed(1)}, ${rect.right.toFixed(1)}] outside [0, ${vw}]`);
+      }
+    }
+    const rectInfo = sel => {
+      const e = document.querySelector(sel);
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      return { top: Math.round(r.top), h: Math.round(r.height), sw: e.scrollWidth };
+    };
+    return {
+      vw,
+      issues,
+      envHidden: getComputedStyle(document.getElementById("env-pill")).display === "none",
+      topbar: rectInfo("#nav-topbar"),
+      healthBar: rectInfo("#nav-health-bar"),
+      main: rectInfo("#nav-main"),
+      h1: rectInfo(".hero h1"),
+    };
+  });
+  assert.deepEqual(report.issues, [], `${label} 溢出/裁切回归:\n${report.issues.join("\n")}`);
+  console.log(`[layout] ${label}: vw=${report.vw} topbarH=${report.topbar?.h} healthH=${report.healthBar?.h} h1Top=${report.h1?.top} mainSW=${report.main?.sw} healthSW=${report.healthBar?.sw} envHidden=${report.envHidden}`);
+  return report;
+}
+
 async function assertThemeContrast(page, label) {
   const samples = await page.evaluate(() => {
     const selectors = [
@@ -79,10 +120,18 @@ async function assertThemeContrast(page, label) {
   }
 }
 
-async function startMockServer(webRoot, getMode) {
+async function startMockServer(webRoot, getMode, onRequest = () => {}) {
   const server = http.createServer((req, res) => {
-    const urlPath = (req.url || "/").split("?")[0];
+    const rawUrl = req.url || "/";
+    const [urlPath, queryStr = ""] = rawUrl.split("?");
+    const query = new URLSearchParams(queryStr);
     const mode = getMode();
+    onRequest(rawUrl, mode);
+
+    if (urlPath === "/favicon.ico") {
+      res.writeHead(204).end();
+      return;
+    }
 
     if (urlPath === "/demos/claimagent/api/health") {
       if (mode === "redirect") {
@@ -93,12 +142,26 @@ async function startMockServer(webRoot, getMode) {
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, service: "other", planEnabled: false, portalEnabled: false }));
         return;
       }
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, service: "claimagent", planEnabled: true, portalEnabled: false }));
+      if (mode === "mirror-disabled") {
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+          ok: true, service: "claimagent", planEnabled: false, portalEnabled: false, mirrorEnabled: false,
+        }));
+        return;
+      }
+      if (mode === "legacy-fallback") {
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+          ok: true, service: "claimagent", planEnabled: true, portalEnabled: false,
+        }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        ok: true, service: "claimagent", planEnabled: true, portalEnabled: false, mirrorEnabled: true,
+      }));
       return;
     }
-    if (urlPath === "/demos/claimagent-v4-single/api/health") {
+    if (urlPath === "/demos/claimagent-v4-single/api/health" || urlPath === "/demos/claimagent-v4-injury/api/health") {
       if (mode === "redirect") {
-        res.writeHead(302, { Location: "/login?from=/demos/claimagent-v4-single/api/health" }).end();
+        res.writeHead(302, { Location: `/login?from=${urlPath}` }).end();
         return;
       }
       if (mode === "bad-health") {
@@ -113,7 +176,27 @@ async function startMockServer(webRoot, getMode) {
         res.writeHead(302, { Location: "/login?from=/demos/claimagent/chat/api/v3/quality" }).end();
         return;
       }
-      if (mode === "bad-health") {
+      if (query.get("view") === "capabilities") {
+        if (mode === "legacy-fallback") {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "无效的质量视图参数" }));
+          return;
+        }
+        if (mode === "bad-health" || mode === "observer-denied") {
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: false, singleCasePackId: null },
+          }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+          ok: true,
+          authenticated: true,
+          capabilities: { manager: true, observer: true, liveStage: true, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+        }));
+        return;
+      }
+      if (mode === "bad-health" || mode === "observer-denied") {
         res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "forbidden" }));
         return;
       }
@@ -128,35 +211,42 @@ async function startMockServer(webRoot, getMode) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<h1>plan</h1>");
       return;
     }
-    if (urlPath === "/demos/chat-v4-single/api/health") {
+    if (urlPath === "/demos/chat-v4-single/api/health" || urlPath === "/demos/chat-v4-injury/api/health") {
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, service: "claimagent" }));
       return;
     }
-    if (urlPath === "/demos/chat-v4-single/api/auth/me") {
+    if (urlPath === "/demos/chat-v4-single/api/auth/me" || urlPath === "/demos/chat-v4-injury/api/auth/me") {
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
         success: true,
         data: { username: "demo-owner", tokenType: "session" },
       }));
       return;
     }
-    if (urlPath === "/demos/chat-v4-single/api/v3/rooms" || urlPath === "/demos/chat-v4-single/api/v3/quality") {
+    if (
+      urlPath === "/demos/chat-v4-single/api/v3/rooms" || urlPath === "/demos/chat-v4-single/api/v3/quality"
+      || urlPath === "/demos/chat-v4-injury/api/v3/rooms" || urlPath === "/demos/chat-v4-injury/api/v3/quality"
+    ) {
       res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "forbidden" }));
       return;
     }
-    if (urlPath.startsWith("/demos/chat-v4-single/core/")) {
-      const rel = urlPath.slice("/demos/chat-v4-single/core/".length);
-      const filePath = resolve(webRoot, "core", rel);
-      const coreRoot = resolve(webRoot, "core");
-      if (!filePath.startsWith(coreRoot + "/") || !existsSync(filePath)) {
-        res.writeHead(404).end("not found");
+    const singlePrefix = urlPath.startsWith("/demos/chat-v4-single/")
+      ? "/demos/chat-v4-single/"
+      : urlPath.startsWith("/demos/chat-v4-injury/")
+        ? "/demos/chat-v4-injury/"
+        : null;
+    if (singlePrefix) {
+      let rel = urlPath.slice(singlePrefix.length);
+      if (rel.startsWith("core/")) {
+        const filePath = resolve(webRoot, "core", rel.slice("core/".length));
+        const coreRoot = resolve(webRoot, "core");
+        if (!filePath.startsWith(coreRoot + "/") || !existsSync(filePath)) {
+          res.writeHead(404).end("not found");
+          return;
+        }
+        res.writeHead(200, { "Content-Type": MIME[extname(filePath)] || "application/octet-stream" });
+        res.end(readFileSync(filePath));
         return;
       }
-      res.writeHead(200, { "Content-Type": MIME[extname(filePath)] || "application/octet-stream" });
-      res.end(readFileSync(filePath));
-      return;
-    }
-    if (urlPath === "/demos/chat-v4-single/" || urlPath.startsWith("/demos/chat-v4-single/")) {
-      let rel = urlPath.slice("/demos/chat-v4-single/".length);
       if (!rel || rel.endsWith("/")) rel += "index.html";
       const filePath = resolve(webRoot, "chat", rel);
       const chatRoot = resolve(webRoot, "chat");
@@ -233,9 +323,15 @@ try {
   await offlinePage.goto(navFileUrl, { waitUntil: "domcontentloaded" });
   assert.equal(await offlinePage.locator("#offline-banner").isVisible(), true);
   assert.equal(await offlinePage.locator("[data-portal]").isHidden(), true);
+  assert.equal(await offlinePage.locator("[data-plan-link]").isVisible(), true, "离线模式下方案收集卡片应保留展示");
   assert.equal(await offlinePage.locator("[data-single-path]").count(), 2);
+  assert.equal(await offlinePage.locator("[data-injury-path]").count(), 2);
   assert.equal(await offlinePage.locator("[data-v5-nav-link]").count(), 1);
-  assert.ok(await offlinePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "桌面离线导航溢出");
+  assert.equal(await offlinePage.locator("[data-injury-path]").first().getAttribute("href"), null);
+  await assertNoOverflow(offlinePage, "offline-1440x900");
+
+  // 惰性目录：折叠态必须零渲染，展开后才渲染全量行并支持单条/全部复制确认态
+  assert.equal(await offlinePage.locator(".nav-dir-row").count(), 0, "折叠态目录区应惰性零渲染");
 
   // 桌面双主题 getComputedStyle 对比度 >= 4.5:1
   await assertThemeContrast(offlinePage, "desktop-light");
@@ -280,9 +376,32 @@ try {
   await offlinePage.keyboard.press("/");
   assert.equal(await offlinePage.evaluate(() => document.activeElement?.id), "nav-search");
 
-  // 展开相对路径目录复制区
+  // 展开相对路径目录复制区 + 验证复制确认态
   await offlinePage.locator("#nav-directory > summary").click();
-  assert.ok((await offlinePage.locator(".nav-dir-row").count()) >= 15);
+  await offlinePage.waitForFunction(() => document.querySelectorAll(".nav-dir-row").length >= 15);
+  const firstCopyBtn = offlinePage.locator(".nav-dir-row button[data-copy-path]").first();
+  await firstCopyBtn.click();
+  await offlinePage.waitForFunction(() => document.querySelector(".nav-dir-row button[data-copy-path]")?.textContent === "已复制 ✓");
+  assert.ok((await offlinePage.locator("#nav-dir-feedback").textContent())?.includes("已复制路径："));
+  await offlinePage.locator("#nav-dir-copy-all").click();
+  await offlinePage.waitForFunction(() => document.getElementById("nav-dir-copy-all")?.textContent === "已复制 ✓");
+  assert.ok((await offlinePage.locator("#nav-dir-feedback").textContent())?.includes("已复制全部"));
+
+  // 搜索交互：筛选 → Esc 清空 → Esc 失焦 → Enter 直达首个匹配入口
+  const searchBox = offlinePage.locator("#nav-search");
+  await searchBox.fill("验收");
+  await offlinePage.waitForFunction(() => !document.getElementById("nav-search-status").hidden);
+  assert.ok((await offlinePage.locator("#nav-search-status").textContent())?.includes("找到"));
+  await searchBox.press("Escape");
+  assert.equal(await searchBox.inputValue(), "");
+  assert.equal(await offlinePage.evaluate(() => document.activeElement?.id), "nav-search");
+  await searchBox.press("Escape");
+  assert.notEqual(await offlinePage.evaluate(() => document.activeElement?.id), "nav-search");
+  await searchBox.fill("项目动态");
+  await searchBox.press("Enter");
+  await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.status));
+  await offlinePage.locator('a[href*="' + OFFLINE_FILES.nav + '"]').first().click();
+  await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.nav));
 
   // 互跳到 lifecycle 与 status 并返回 nav
   await offlinePage.locator('a[data-route-id="lifecycle-overview"]').click();
@@ -292,10 +411,18 @@ try {
   await offlinePage.locator('a[href*="' + OFFLINE_FILES.nav + '"]').first().click();
   await offlinePage.waitForURL(url => decodeURIComponent(url.href).includes(OFFLINE_FILES.nav));
 
-  // 手机 390×844 抽屉 inert / Esc / 焦点归还 / 跨断点收起 + 双主题对比度
+  const ensureDirOpen = async page => {
+    const open = await page.evaluate(() => Boolean(document.getElementById("nav-directory")?.open));
+    if (!open) await page.locator("#nav-directory > summary").click();
+    await page.waitForFunction(() => document.querySelectorAll(".nav-dir-row").length >= 15);
+  };
+
+  // 手机 390×844 抽屉 inert / Esc / 焦点归还 / 跨断点收起 + 防裁切断言
   await offlinePage.setViewportSize({ width: 390, height: 844 });
   await offlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
-  assert.ok(await offlinePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "手机离线导航溢出");
+  await ensureDirOpen(offlinePage);
+  const offlineMobileReport = await assertNoOverflow(offlinePage, "offline-390x844");
+  assert.equal(offlineMobileReport.envHidden, true, "移动端顶栏应隐藏 #env-pill");
   await offlinePage.locator("#nav-sidebar-toggle").click();
   const inertOpen = await offlinePage.evaluate(() => ({
     topbar: document.getElementById("nav-topbar").hasAttribute("inert"),
@@ -321,49 +448,190 @@ try {
   assert.deepEqual(offlineErrors, [], `离线三件套 pageerror: ${offlineErrors.join("; ")}`);
   await offlinePage.close();
 
-  // 3. 在线模式：健康字段校验、V5 403、真实 302 opaqueredirect
+  // 3. 在线模式：capabilities 零噪判定、8792 纳管、侧栏短标签、旧后端降级与真实 302 opaqueredirect
   let mockMode = "healthy";
-  const mock = await startMockServer(resolve("web"), () => mockMode);
+  const requestLog = [];
+  const mock = await startMockServer(resolve("web"), () => mockMode, (url, mode) => {
+    requestLog.push({ url, mode });
+  });
   server = mock.server;
 
   const onlinePage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const onlineErrors = [];
+  const consoleErrors = [];
   onlinePage.on("pageerror", err => onlineErrors.push(err.message));
+  onlinePage.on("console", msg => {
+    if (msg.type() === "error") consoleErrors.push(`[${mockMode}] ${msg.text()} (${msg.location()?.url || ""})`);
+  });
 
+  const waitChip = (page, text) => page.waitForFunction(
+    expected => document.getElementById("nav-health-chips")?.textContent?.includes(expected),
+    text,
+  );
   await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
+  await waitChip(onlinePage, "主服务 8790 · 在线");
+  await waitChip(onlinePage, "单案 8791 · 在线");
+  await waitChip(onlinePage, "人伤 8792 · 在线");
+  await waitChip(onlinePage, "V5 观察 · 已授权");
+  await waitChip(onlinePage, "方案收集 · 已启用");
   await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
+  await onlinePage.waitForFunction(() => document.querySelector("[data-injury-path]")?.getAttribute("href") !== null);
   assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), "../../chat-v4-single/");
+  assert.equal(await onlinePage.locator("[data-injury-path]").nth(0).getAttribute("href"), "../../chat-v4-injury/v3.html");
+  assert.equal(await onlinePage.locator("[data-injury-path]").nth(1).getAttribute("href"), "../../chat-v4-injury/v4-live-stage.html?pack=11");
   assert.equal(await onlinePage.locator("[data-v5-nav-link]").getAttribute("href"), "../chat/v5-show.html");
   assert.equal(await onlinePage.locator("[data-portal]").isHidden(), true);
   assert.equal(await onlinePage.locator("[data-plan-link]").getAttribute("href"), "../plan/");
+  assert.equal(requestLog.some(r => r.mode === "healthy" && r.url.includes("view=scope")), false, "capabilities 模式下不得盲探 view=scope");
+  assert.deepEqual(consoleErrors, [], `healthy 模式下不应产生 console.error: ${consoleErrors.join("; ")}`);
 
-  // 实测点击 8791 主卡片实际落点 /demos/chat-v4-single/ 并确认仓内真实单案入口页渲染成功
+  // 四视口（1440 / 1280 / 1024 / 390）全绿零溢出检查 + 1440×900 侧栏一屏完整不裁切检查
+  await assertNoOverflow(onlinePage, "online-1440x900");
+  const sidebarFit = await onlinePage.evaluate(() => {
+    const scroll = document.getElementById("nav-sidebar-nav");
+    const foot = document.querySelector(".nav-sidebar-foot");
+    const items = [...document.querySelectorAll("#nav-sidebar-nav .nav-side-item")];
+    const last = items.at(-1);
+    return {
+      count: items.length,
+      scrollHeight: scroll?.scrollHeight ?? 0,
+      clientHeight: scroll?.clientHeight ?? 0,
+      lastBottom: last ? Math.round(last.getBoundingClientRect().bottom) : 0,
+      footTop: foot ? Math.round(foot.getBoundingClientRect().top) : 0,
+    };
+  });
+  assert.ok(sidebarFit.scrollHeight <= sidebarFit.clientHeight + 1, `1440×900 侧栏不应溢出内滚裁切底项: ${JSON.stringify(sidebarFit)}`);
+  assert.ok(sidebarFit.lastBottom <= sidebarFit.footTop + 1, `1440×900 侧栏底项被底注裁切: ${JSON.stringify(sidebarFit)}`);
+  console.log(`[sidebar-fit] 1440x900: items=${sidebarFit.count} scrollH=${sidebarFit.scrollHeight} <= clientH=${sidebarFit.clientHeight} lastBottom=${sidebarFit.lastBottom} <= footTop=${sidebarFit.footTop}`);
+  await onlinePage.setViewportSize({ width: 1280, height: 800 });
+  await assertNoOverflow(onlinePage, "online-1280x800");
+  await onlinePage.setViewportSize({ width: 1024, height: 768 });
+  await assertNoOverflow(onlinePage, "online-1024x768");
+  await onlinePage.setViewportSize({ width: 1440, height: 900 });
+  const desktopMasks = await onlinePage.evaluate(() => [
+    getComputedStyle(document.querySelector(".nav-health-chips")).maskImage,
+    getComputedStyle(document.querySelector(".filter-nav")).maskImage,
+  ]);
+  assert.deepEqual(desktopMasks, ["none", "none"], "桌面端不应给横向芯片与筛选条叠加渐隐遮罩");
+  await onlinePage.setViewportSize({ width: 390, height: 844 });
+  await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
+  await ensureDirOpen(onlinePage);
+  const onlineMobileReport = await assertNoOverflow(onlinePage, "online-390x844");
+  assert.equal(onlineMobileReport.envHidden, true, "在线移动端顶栏应隐藏 #env-pill");
+  const mobileMasks = await onlinePage.evaluate(() => [
+    getComputedStyle(document.querySelector(".nav-health-chips")).maskImage,
+    getComputedStyle(document.querySelector(".filter-nav")).maskImage,
+  ]);
+  assert.ok(mobileMasks.every(m => m.includes("linear-gradient")), `窄屏滚动条应显示右缘渐变提示: ${JSON.stringify(mobileMasks)}`);
+  await onlinePage.setViewportSize({ width: 1440, height: 900 });
+  await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position !== "fixed");
+
+  // 普通席位（capabilities.observer=false）零 403 噪音
+  mockMode = "observer-denied";
+  await onlinePage.locator("#nav-refresh-btn").click();
+  await waitChip(onlinePage, "V5 观察 · 当前会话不可用");
+  assert.equal(requestLog.some(r => r.mode === "observer-denied" && r.url.includes("view=scope")), false, "observer=false 时不得回退盲探 view=scope");
+  assert.deepEqual(consoleErrors, [], `observer-denied 模式下应保持 0 console.error: ${consoleErrors.join("; ")}`);
+
+  // 单案专服（mirrorEnabled=false, planEnabled=false）跳过 capabilities 与 scope，且隐藏方案收集卡片，0 console.error
+  mockMode = "mirror-disabled";
+  await onlinePage.locator("#nav-refresh-btn").click();
+  await waitChip(onlinePage, "V5 观察 · 受控未开启");
+  assert.equal(await onlinePage.locator("[data-plan-link]").isHidden(), true, "planEnabled=false 时应隐藏方案收集卡片");
+  assert.equal(await onlinePage.locator('[data-sidebar-route-id="plan-submit"]').count(), 0, "planEnabled=false 时侧栏应隐藏方案收集");
+  await onlinePage.locator('.filter-tab[data-filter="collab"]').click();
+  assert.equal(await onlinePage.locator("[data-plan-link]").isHidden(), true, "切换第 4 站筛选后方案收集卡片仍须保持隐藏");
+  await onlinePage.locator('.filter-tab[data-filter="all"]').click();
+  assert.equal(requestLog.some(r => r.mode === "mirror-disabled" && r.url.includes("api/v3/quality")), false, "mirrorEnabled=false 时不得探测 quality");
+  assert.deepEqual(consoleErrors, [], `mirror-disabled 模式下应保持 0 console.error: ${consoleErrors.join("; ")}`);
+
+  // 实测点击 8791 与 8792 主卡片实际落点并确认仓内页面渲染成功
+  mockMode = "healthy";
+  await onlinePage.locator("#nav-refresh-btn").click();
+  await waitChip(onlinePage, "单案 8791 · 在线");
+  await waitChip(onlinePage, "人伤 8792 · 在线");
+  await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
   await onlinePage.locator("[data-single-path]").first().click();
   await onlinePage.waitForURL(url => new URL(url).pathname === "/demos/chat-v4-single/");
   assert.ok((await onlinePage.title()).includes("理赔演练中心"), `8791 入口 title 不符: ${await onlinePage.title()}`);
   assert.ok((await onlinePage.locator("h1").first().textContent())?.includes("理赔演练中心"));
-  await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
-  await onlinePage.waitForFunction(() => document.querySelector("[data-single-path]")?.getAttribute("href") !== null);
 
-  mockMode = "bad-health";
+  await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
+  await waitChip(onlinePage, "人伤 8792 · 在线");
+  await onlinePage.waitForFunction(() => document.querySelector("[data-injury-path]")?.getAttribute("href") !== null);
+  await onlinePage.locator("[data-injury-path]").first().click();
+  await onlinePage.waitForURL(url => new URL(url).pathname === "/demos/chat-v4-injury/v3.html");
+  assert.equal(await onlinePage.title(), "专属理赔群 · ClaimAgent V4", "v3.html 标题应为 ClaimAgent V4");
+  assert.equal(await onlinePage.locator('a[href="v4-show.html"]').textContent(), "V4 路演 ↗");
+  assert.equal(await onlinePage.locator('a[href*="v3-show.html"]').count(), 0);
+
+  await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });
+  await waitChip(onlinePage, "单案 8791 · 在线");
+
+  // 旧后端平滑降级：capabilities 400 -> 降级 view=scope 200 显示组数
+  mockMode = "legacy-fallback";
   await onlinePage.locator("#nav-refresh-btn").click();
-  await onlinePage.waitForFunction(() => document.getElementById("nav-health-chips")?.textContent?.includes("应用未就绪"));
+  await waitChip(onlinePage, "V5 观察 · 已授权 (1)");
+  assert.equal(requestLog.some(r => r.mode === "legacy-fallback" && r.url.includes("view=scope")), true, "旧后端应平滑降级至 view=scope");
+
+  // 服务异常与侧栏短标签不挤压标题核验（1024px 实测）
+  mockMode = "bad-health";
+  await onlinePage.setViewportSize({ width: 1024, height: 768 });
+  await onlinePage.locator("#nav-refresh-btn").click();
+  await waitChip(onlinePage, "主服务 8790 · 应用未就绪");
+  await waitChip(onlinePage, "单案 8791 · 离线/未挂载");
+  await waitChip(onlinePage, "人伤 8792 · 离线/未挂载");
+  await waitChip(onlinePage, "V5 观察 · 当前会话不可用");
   assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), null);
+  assert.equal(await onlinePage.locator("[data-injury-path]").first().getAttribute("href"), null);
   const v5Text = await onlinePage.locator("[data-v5-nav-link]").textContent();
-  assert.ok(v5Text?.includes("当前会话不可用") && !v5Text.includes("未启用"), `V5 403 文案错误: ${v5Text}`);
+  assert.ok(v5Text?.includes("当前会话不可用") && !v5Text.includes("未启用"), `V5 文案错误: ${v5Text}`);
+  const sideTagCheck = await onlinePage.evaluate(() =>
+    ["single-v3", "injury-v3", "single-live-stage", "injury-live-stage", "v5-show"].map(id => {
+      const link = document.querySelector(`[data-sidebar-route-id="${id}"]`);
+      const label = link?.querySelector(".nav-side-item-label");
+      const tag = link?.querySelector(".nav-side-tag");
+      return {
+        id,
+        tagText: tag?.textContent?.trim(),
+        tagTitle: tag?.getAttribute("title"),
+        labelCW: label?.clientWidth ?? 0,
+        labelSW: label?.scrollWidth ?? 0,
+      };
+    }),
+  );
+  for (const row of sideTagCheck) {
+    assert.ok(row.tagText && row.tagText.length <= 3, `侧栏短标签过长: ${JSON.stringify(row)}`);
+    assert.ok(row.tagTitle && row.tagTitle.length >= 4, `侧栏短标签缺少完整 tooltip: ${JSON.stringify(row)}`);
+    assert.ok(row.labelCW >= 120, `侧栏入口标题被挤压过窄: ${JSON.stringify(row)}`);
+    assert.ok(row.labelSW <= row.labelCW + 1, `侧栏入口标题存在截断: ${JSON.stringify(row)}`);
+  }
+  console.log("[sidebar-tags] 1024px offline:", JSON.stringify(sideTagCheck));
+  await onlinePage.setViewportSize({ width: 1440, height: 900 });
 
   // 真实 302 重定向 → 浏览器 redirect:"manual" 产生 opaqueredirect
   mockMode = "redirect";
   await onlinePage.locator("#nav-refresh-btn").click();
+  await waitChip(onlinePage, "主服务 8790 · 登录已失效");
+  await waitChip(onlinePage, "单案 8791 · 登录已失效");
+  await waitChip(onlinePage, "人伤 8792 · 登录已失效");
+  await waitChip(onlinePage, "V5 观察 · 登录已失效");
   await onlinePage.waitForFunction(() => !document.getElementById("nav-auth-alert").hidden);
   assert.equal(await onlinePage.locator("[data-single-path]").first().getAttribute("href"), null);
+  assert.equal(await onlinePage.locator("[data-injury-path]").first().getAttribute("href"), null);
   assert.equal(await onlinePage.locator("[data-portal]").isHidden(), true);
   assert.deepEqual(onlineErrors, [], `在线模式 pageerror: ${onlineErrors.join("; ")}`);
   await onlinePage.close();
 
-  console.log("browser-nav-shell verification PASSED (offline file:// zero external requests, dual-viewport, AA contrast, drawer inert/Esc, IME /, 302 opaqueredirect, health validation).");
+  console.log("browser-nav-shell verification PASSED (offline file:// zero external requests, 8792 injury integration, capabilities zero-noise & fallback, short sidebar tags, 4 viewports, AA contrast, drawer inert/Esc, IME /, 302 opaqueredirect).");
 } finally {
-  await browser?.close();
-  server?.close();
-  rmSync(tempDir, { recursive: true, force: true });
+  try {
+    await browser?.close();
+  } finally {
+    if (server) {
+      server.closeAllConnections?.();
+      await new Promise(r => server.close(r));
+    }
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 }

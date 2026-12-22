@@ -7,6 +7,8 @@ import { createProdAssembly } from "./adapters/prod/assembly";
 import { resolveClaimEnv } from "./core/runtime";
 import { createGlobalErrorHandler, createRequestIdMiddleware } from "./http-hardening";
 import { initPlanRouter } from "./plan";
+import { attachGracefulShutdown, createDrainGuardMiddleware, isDraining } from "./shutdown";
+import { closeStore } from "./store";
 
 const PORT = Number(process.env.PORT ?? 8790);
 /** 部署在子路径时设置，例如 /demos/claimagent */
@@ -20,12 +22,18 @@ async function launch() {
   const chatMounts = [...new Set([CHAT_BASE, `${BASE}/chat`].filter(Boolean))];
   app.disable("x-powered-by");
   app.use(createRequestIdMiddleware(chatMounts));
+  app.use(createDrainGuardMiddleware());
   const server = http.createServer(app);
   const router = express.Router();
   router.use(express.json({ limit: "1mb" }));
 
   const planBase = `${BASE}/plan`;
-  const plan = initPlanRouter((filename) => new DatabaseSync(filename));
+  const planDbs: DatabaseSync[] = [];
+  const plan = initPlanRouter((filename) => {
+    const db = new DatabaseSync(filename);
+    planDbs.push(db);
+    return db;
+  });
   const planEnabled = plan !== null;
   const portalEnabled = () => existsSync(path.join(process.cwd(), "web", "portal", "index.html"));
 
@@ -35,15 +43,30 @@ async function launch() {
     ? demoHttp.mountDemoHttp(app, server, router, BASE, CHAT_BASE, { planEnabled, portalEnabled })
     : createProdAssembly();
 
+  const instanceCapabilities = () => demoHttp
+    ? demoHttp.readInstanceHealthCapabilities()
+    : {
+        singleCaseRehearsal: false,
+        singleCasePackId: null,
+        managerEnabled: false,
+        mirrorEnabled: false,
+        liveStageEnabled: false,
+        seriesMediaAvailable: false,
+        v4AudioAvailable: false,
+      };
+
   router.get("/api/health", (_req, res) => {
-    const ok = runtime.modelGateway.isReady();
+    const draining = isDraining();
+    const ok = !draining && runtime.modelGateway.isReady();
     res.status(ok ? 200 : 503).json({
       ok,
+      ...(draining ? { draining: true } : {}),
       service: "claimagent",
       env: runtime.env,
       base: BASE || "/",
       planEnabled,
       portalEnabled: portalEnabled(),
+      ...instanceCapabilities(),
       now: new Date(runtime.clock.wallNow()).toISOString(),
     });
   });
@@ -91,8 +114,24 @@ async function launch() {
   demoHttp?.mountDemoStatic(app, BASE);
   app.use(createGlobalErrorHandler());
 
+  attachGracefulShutdown({
+    server,
+    closeDbs: () => {
+      const errors: unknown[] = [];
+      try { closeStore(); } catch (err) { errors.push(err); }
+      for (const db of planDbs) {
+        try { db.close(); } catch (err) { errors.push(err); }
+      }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length > 1) throw new AggregateError(errors, "关闭数据库失败");
+    },
+    deadlineMs: 3500,
+  });
+
   server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => {
-    console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${PORT}${BASE || "/"}`);
+    const addr = server.address();
+    const boundPort = typeof addr === "object" && addr ? addr.port : PORT;
+    console.log(`ClaimAgent skeleton listening on http://127.0.0.1:${boundPort}${BASE || "/"}`);
   });
 }
 

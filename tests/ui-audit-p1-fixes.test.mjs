@@ -52,10 +52,14 @@ function runHomeScenario({ href = "https://demo.invalid/demos/claimagent/chat/",
   const seatCard = createFakeNode("article");
   const managerCard = createFakeNode("article");
   const mirrorCard = createFakeNode("article");
+  const simCard = createFakeNode("a", { attributes: { "aria-disabled": "true" } });
+  const simLabel = createFakeNode("b", { textContent: "正在检查短片…" });
+  simCard.querySelector = (sel) => (sel === "b" ? simLabel : null);
   const planLink = createFakeNode("a", { href: "../plan/", dataset: { claimagentPath: "plan/", planLink: "" } });
   const v5Link = createFakeNode("a", { hidden: true, href: "v5-show.html", dataset: { v5Link: "" } });
 
   const bySelector = {
+    "#simulation": simCard,
     "#hub-status": statusPill,
     "#role-banner": banner,
     "#role-banner-title": bannerTitle,
@@ -105,6 +109,8 @@ function runHomeScenario({ href = "https://demo.invalid/demos/claimagent/chat/",
     seatCard,
     managerCard,
     mirrorCard,
+    simCard,
+    simLabel,
     planLink,
     v5Link,
   }), 25));
@@ -146,16 +152,29 @@ describe("2026-12-21 UI 与控制台缺陷修复回归", () => {
     expect(html).not.toContain(".nav-link:not(.nav-home) { display: none; }");
   });
 
-  it("server.ts 与 demo/http.ts：/api/health 返回只读 planEnabled / portalEnabled 能力字段", () => {
+  it("server.ts 与 demo/http.ts：/api/health 返回只读 planEnabled / portalEnabled 与实例级能力字段", () => {
     const serverTs = read("src/server.ts");
     const httpTs = read("src/adapters/demo/http.ts");
     expect(serverTs).toContain("const planEnabled = plan !== null;");
     expect(serverTs).toContain('path.join(process.cwd(), "web", "portal", "index.html")');
     expect(serverTs).toContain("planEnabled,");
     expect(serverTs).toContain("portalEnabled: portalEnabled(),");
+    expect(serverTs).toContain("readInstanceHealthCapabilities()");
     expect(httpTs).toContain("capabilities?: HealthCapabilities");
     expect(httpTs).toContain("planEnabled: capabilities.planEnabled");
     expect(httpTs).toContain("portalEnabled: capabilities.portalEnabled()");
+    for (const field of [
+      "singleCaseRehearsal",
+      "singleCasePackId",
+      "managerEnabled",
+      "mirrorEnabled",
+      "liveStageEnabled",
+      "seriesMediaAvailable",
+      "v4AudioAvailable",
+    ]) {
+      expect(httpTs).toContain(field);
+      expect(serverTs).toContain(field);
+    }
     // GET /api/v3/rooms 对无席位用户仍保留 403 契约
     const accessTs = read("src/group/v3-access.ts");
     expect(accessTs).toContain('return void res.status(403).json({ error: "尚未分配演练席位" });');
@@ -202,10 +221,101 @@ describe("2026-12-21 UI 与控制台缺陷修复回归", () => {
   });
 
   it("home.js：超管/观察/管理/客户/匿名五类角色及 planEnabled 行为正确且超管零 403/503", async () => {
-    // 1. 超管（scope=200, manager=200, planEnabled=false）：跳过 rooms 与 HEAD plan/
+    // 1. 现代后端 view=capabilities + seriesMediaAvailable=false：超管、单案超管、办理席、未分配全角色零 403/404 盲探
+    const modernSuperAdmin = await runHomeScenario({
+      routes: {
+        "api/health": {
+          status: 200,
+          body: {
+            ok: true,
+            planEnabled: false,
+            portalEnabled: false,
+            singleCaseRehearsal: false,
+            singleCasePackId: null,
+            managerEnabled: true,
+            mirrorEnabled: true,
+            liveStageEnabled: true,
+            seriesMediaAvailable: false,
+            v4AudioAvailable: false,
+          },
+        },
+        "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+        "api/v3/quality?view=capabilities": {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            capabilities: {
+              manager: true,
+              observer: true,
+              liveStage: true,
+              seat: false,
+              singleCaseRehearsal: false,
+              singleCasePackId: null,
+            },
+          },
+        },
+      },
+    });
+    expect(modernSuperAdmin.fetched.map((x) => x.url)).not.toContain("api/v3/quality?view=scope");
+    expect(modernSuperAdmin.fetched.map((x) => x.url)).not.toContain("api/v3/quality?view=manager");
+    expect(modernSuperAdmin.fetched.map((x) => x.url)).not.toContain("api/v3/rooms");
+    expect(modernSuperAdmin.fetched.some((x) => x.method === "HEAD")).toBe(false);
+    expect(modernSuperAdmin.simLabel.textContent).toBe("本环境未安装短片");
+    expect(modernSuperAdmin.planLink.hidden).toBe(true);
+    expect(modernSuperAdmin.v5Link.hidden).toBe(false);
+    expect(modernSuperAdmin.statusPill.textContent).toContain("管理/观察席");
+    expect(modernSuperAdmin.bannerCta.href).toBe("manager-workspace.html");
+
+    const singleCaseAdmin = await runHomeScenario({
+      href: "https://demo.invalid/demos/claimagent-v4-single/chat/",
+      routes: {
+        "api/health": {
+          status: 200,
+          body: {
+            ok: true,
+            planEnabled: false,
+            portalEnabled: false,
+            singleCaseRehearsal: true,
+            singleCasePackId: "02",
+            managerEnabled: false,
+            mirrorEnabled: false,
+            liveStageEnabled: true,
+            seriesMediaAvailable: false,
+            v4AudioAvailable: false,
+          },
+        },
+        "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+        "api/v3/quality?view=capabilities": {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            capabilities: {
+              manager: false,
+              observer: false,
+              liveStage: true,
+              seat: false,
+              singleCaseRehearsal: true,
+              singleCasePackId: "02",
+            },
+          },
+        },
+      },
+    });
+    expect(singleCaseAdmin.fetched.map((x) => x.url)).not.toContain("api/v3/quality?view=scope");
+    expect(singleCaseAdmin.fetched.map((x) => x.url)).not.toContain("api/v3/quality?view=manager");
+    expect(singleCaseAdmin.fetched.map((x) => x.url)).not.toContain("api/v3/rooms");
+    expect(singleCaseAdmin.fetched.some((x) => x.method === "HEAD")).toBe(false);
+    expect(singleCaseAdmin.v5Link.hidden).toBe(true);
+    expect(singleCaseAdmin.statusPill.textContent).toContain("单案观察/投屏席");
+    expect(singleCaseAdmin.bannerCta.href).toBe("v4-live-stage.html?pack=02");
+    expect(singleCaseAdmin.mirrorCard.classList.contains("is-recommended")).toBe(true);
+
+    // 2. 旧版后端降级兼容：超管（scope=200, manager=200, planEnabled=false）：跳过 rooms 与 HEAD plan/
     const superAdmin = await runHomeScenario({
       routes: {
-        "api/health": { status: 200, body: { ok: true, planEnabled: false, portalEnabled: false } },
+        "api/health": { status: 200, body: { ok: true, planEnabled: false, portalEnabled: false, seriesMediaAvailable: false } },
         "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
         "api/v3/quality?view=scope": { status: 200, body: { packs: ["02"] } },
         "api/v3/quality?view=manager": { status: 200, body: { cases: [] } },

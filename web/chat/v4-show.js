@@ -19,6 +19,9 @@ const summaryDialog = byId("summaryDialog");
 const presenterTip = byId("presenterTip");
 const keySound = createKeySound();
 const liveStage = byId("live-stage");
+const liveHeading = liveStage?.querySelector(".live-heading");
+const liveContext = liveStage?.querySelector(".live-context");
+const liveMirrorHost = byId("live-mirror");
 const liveStatus = byId("live-load-status");
 const liveUrl = new URL("v4-live-stage.html", location.href);
 const showParams = new URLSearchParams(location.search);
@@ -31,47 +34,108 @@ const sandboxLink = byId("open-live-sandbox");
 if (sandboxLink && /^\/demos\/chat(?:-v4-(?:single|injury))?(?:\/|$)/.test(location.pathname)) {
   sandboxLink.setAttribute("href", "../claimagent/status/lifecycle.html#screen=experience");
 }
+const switchSingleBtn = byId("switch-single-stage");
+const switchInjuryLink = byId("switch-injury-stage");
+const directMirrorLink = byId("open-direct-mirror");
+const liveRoleBadge = liveStage?.querySelector(".live-role-badge");
 const singleStageNotice = byId("single-stage-notice");
-function bindIsolatedStageSwitch(button, variant, packId, label) {
-  if (!button) return;
-  const targetBase = resolveSingleChatBase(location.pathname, variant);
-  if (targetBase === "") {
-    button.hidden = true;
+const isOnSingleMount = /^\/demos\/(?:chat-v4-(?:single|injury)|claimagent-v4-(?:single|injury)\/chat)(?:\/|$)/.test(location.pathname);
+const isOnInjuryMount = resolveSingleChatBase(location.pathname, "injury") === "";
+
+function resolveIsolatedHealthUrl(variant) {
+  const needle = variant === "injury" ? "claimagent-v4-injury" : "claimagent-v4-single";
+  const probeTarget = resolveProbeTargets(location.pathname).find(([, url]) => url.includes(needle));
+  return probeTarget ? probeTarget[1] : `/demos/${needle}/api/health`;
+}
+
+async function probeLiveStageCapability() {
+  try {
+    const res = await fetch("api/v3/quality?view=capabilities", {
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error",
+    });
+    if (res.status === 401) return { allowed: false, unauthenticated: true };
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (res.ok && ct.includes("application/json")) {
+      const data = await res.json();
+      if (data?.ok === true && data?.authenticated === true && data?.capabilities && typeof data.capabilities === "object") {
+        return { allowed: data.capabilities.liveStage === true, unauthenticated: false };
+      }
+    }
+  } catch {
+    // 旧版后端或网络波动时交由后续三端镜像挂载链路兜底。
+  }
+  return { allowed: true, unauthenticated: false };
+}
+
+async function syncInjuryStageLink(entry) {
+  if (!switchInjuryLink) return;
+  if (isOnInjuryMount) {
+    switchInjuryLink.hidden = true;
+    switchInjuryLink.removeAttribute("href");
     return;
   }
-  const needle = variant === "injury" ? "claimagent-v4-injury" : "claimagent-v4-single";
-  button.addEventListener("click", async () => {
-    button.disabled = true;
-    if (singleStageNotice) {
-      singleStageNotice.hidden = true;
-      singleStageNotice.textContent = "";
-    }
-    const probeTarget = resolveProbeTargets(location.pathname).find(([, url]) => url.includes(needle));
-    const healthUrl = probeTarget ? probeTarget[1] : `/demos/${needle}/api/health`;
-    let online = false;
-    try {
-      const res = await fetch(healthUrl, { cache: "no-store", credentials: "same-origin", redirect: "error" });
-      const ct = (res.headers.get("content-type") || "").toLowerCase();
-      if (res.ok && ct.includes("application/json")) {
-        const data = await res.json();
-        online = data?.ok === true;
+  try {
+    const res = await fetch(resolveIsolatedHealthUrl("injury"), {
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error",
+    });
+    if (liveEntry !== entry) return;
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (res.ok && ct.includes("application/json")) {
+      const data = await res.json();
+      if (liveEntry !== entry) return;
+      if (data?.ok === true) {
+        switchInjuryLink.setAttribute("href", resolveSingleChatBase(location.pathname, "injury") + "v4-live-stage.html?pack=11");
+        switchInjuryLink.hidden = false;
+        return;
       }
-    } catch {
-      online = false;
     }
-    if (online) {
-      location.assign(targetBase + "v4-live-stage.html?pack=" + packId);
-      return;
-    }
-    if (singleStageNotice) {
-      singleStageNotice.textContent = `${label}当前未开启（按需启停），可继续在下方选择当前场次镜像，或按 ⌘K 在导演台查看三服状态。`;
-      singleStageNotice.hidden = false;
-    }
-    button.disabled = false;
-  });
+  } catch {
+    // 8792 涉人伤专服离线或未挂载时保持隐藏。
+  }
+  if (liveEntry === entry) {
+    switchInjuryLink.hidden = true;
+    switchInjuryLink.removeAttribute("href");
+  }
 }
-bindIsolatedStageSwitch(byId("switch-single-stage"), "single", "02", "8791 单案专服");
-bindIsolatedStageSwitch(byId("switch-injury-stage"), "injury", "11", "8792 涉人伤专服");
+if (switchSingleBtn) {
+  if (isOnSingleMount) {
+    switchSingleBtn.hidden = true;
+  } else {
+    switchSingleBtn.addEventListener("click", async () => {
+      switchSingleBtn.disabled = true;
+      if (singleStageNotice) {
+        singleStageNotice.hidden = true;
+        singleStageNotice.textContent = "";
+      }
+      const healthUrl = resolveIsolatedHealthUrl("single");
+      const singleBase = resolveSingleChatBase(location.pathname, "single");
+      let online = false;
+      try {
+        const res = await fetch(healthUrl, { cache: "no-store", credentials: "same-origin", redirect: "error" });
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (res.ok && ct.includes("application/json")) {
+          const data = await res.json();
+          online = data?.ok === true;
+        }
+      } catch {
+        online = false;
+      }
+      if (online) {
+        location.assign(singleBase + "v4-live-stage.html?pack=02");
+        return;
+      }
+      if (singleStageNotice) {
+        singleStageNotice.textContent = "8791 单案专服当前未开启（按需启停），可继续在下方选择当前场次镜像，或按 ⌘K 在导演台查看三服状态。";
+        singleStageNotice.hidden = false;
+      }
+      switchSingleBtn.disabled = false;
+    });
+  }
+}
 const liveOptions = Object.fromEntries(liveUrl.searchParams);
 let live;
 let liveEntry;
@@ -232,6 +296,18 @@ function leaveLive() {
   byId("open-live").focus();
 }
 
+function restoreLiveChrome() {
+  if (live) {
+    live.destroy();
+    live = undefined;
+  }
+  const nodes = [liveHeading, liveContext].filter(Boolean);
+  if (liveStage && nodes.length) {
+    liveStage.prepend(...nodes);
+  }
+  liveMirrorHost?.replaceChildren();
+}
+
 async function enterLive(returnPosition) {
   liveReturnPosition = returnPosition;
   stop();
@@ -244,15 +320,46 @@ async function enterLive(returnPosition) {
   byId("live-title").focus();
   const entry = {};
   liveEntry = entry;
+  if (liveRoleBadge) liveRoleBadge.hidden = true;
   liveStatus.hidden = false;
+  liveStatus.textContent = "正在核对投屏权限…";
+  const capability = await probeLiveStageCapability();
+  if (liveEntry !== entry) return;
+  if (!capability.allowed) {
+    if (liveRoleBadge) liveRoleBadge.hidden = true;
+    if (directMirrorLink) directMirrorLink.hidden = true;
+    if (switchSingleBtn) switchSingleBtn.hidden = true;
+    if (switchInjuryLink) {
+      switchInjuryLink.hidden = true;
+      switchInjuryLink.removeAttribute("href");
+    }
+    restoreLiveChrome();
+    liveStatus.hidden = true;
+    if (liveMirrorHost) {
+      const notice = el("p", "claim-live-status", capability.unauthenticated
+        ? "请先登录已授权的项目超管平台会话后再查看三端投屏镜像；单人体验请前往「单人 6 步沙盘」。"
+        : "当前账号未获项目超管只读投屏权限（仅限已授权只读观察席查看）；动手办案请点击上方「打开办理端」，单人免切号体验请前往「单人 6 步沙盘」。");
+      notice.setAttribute("role", "status");
+      notice.dataset.livePermissionDenied = "true";
+      liveMirrorHost.replaceChildren(notice);
+    }
+    return;
+  }
+  if (liveRoleBadge) liveRoleBadge.hidden = false;
+  if (directMirrorLink) directMirrorLink.hidden = false;
+  if (switchSingleBtn) switchSingleBtn.hidden = isOnSingleMount;
+  void syncInjuryStageLink(entry);
   liveStatus.textContent = "正在打开三端镜像…";
   try {
     const { mountLiveMirror } = await import("./v4-live-stage.js");
     if (liveEntry !== entry) return;
-    live ??= mountLiveMirror(byId("live-mirror"), {
-      ...liveOptions,
-      headerNodes: [liveStage.querySelector(".live-heading"), liveStage.querySelector(".live-context")],
-    });
+    if (!live) {
+      liveMirrorHost?.replaceChildren();
+      live = mountLiveMirror(liveMirrorHost, {
+        ...liveOptions,
+        headerNodes: [liveHeading, liveContext].filter(Boolean),
+      });
+    }
     liveStatus.hidden = true;
     await live.enter();
   } catch {
@@ -421,9 +528,26 @@ window.addEventListener("pagehide", () => {
   stop();
 });
 
+async function initCastAudio() {
+  try {
+    const res = await fetch("api/health", { cache: "no-store", credentials: "same-origin", redirect: "error" });
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (res.ok && ct.includes("application/json")) {
+      const data = await res.json();
+      if (data?.v4AudioAvailable === false) {
+        fail("录制配音未安装，可静音或看字幕继续");
+        return;
+      }
+    }
+  } catch {
+    // 旧版后端或离线环境无 api/health 时回退直接挂载音轨。
+  }
+  cast.src = v4AudioFile;
+}
+
 updateRate();
-cast.src = v4AudioFile;
-// 静默读取静态 status.json 刷新复盘屏最新主干实测卡（零 /api/ 请求，不影响音轨与播放门禁）。
+void initCastAudio();
+// 静默读取静态 status.json 刷新复盘屏最新主干实测卡（零写入请求，不影响音轨与播放门禁）。
 void fetch(resolveV4StatusUrl(location.pathname), { cache: "no-store", credentials: "same-origin", redirect: "error" })
   .then(async res => {
     const ct = (res.headers.get("content-type") || "").toLowerCase();

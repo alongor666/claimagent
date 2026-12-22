@@ -37,38 +37,62 @@ function forbidden(res: Response) {
   return null;
 }
 
-export async function authenticateLiveStage(req: Request, res: Response,
-  isDedicatedSeat?: (subject: string) => boolean) {
+export function isLiveStageEnabled(): boolean {
+  const bind = process.env.HOST ?? "127.0.0.1";
+  return ["127.0.0.1", "::1"].includes(bind) && stageConfig() !== null;
+}
+
+export type LiveStageAuthEvaluation =
+  | { ok: true; actor: string; authenticated: true }
+  | { ok: false; status: 401 | 403 | 503; error: string; authenticated: boolean; upstreamError: boolean };
+
+export async function evaluateLiveStageRequest(req: Request,
+  isDedicatedSeat?: (subject: string) => boolean): Promise<LiveStageAuthEvaluation> {
+  const denied = (authenticated = false): LiveStageAuthEvaluation => ({
+    ok: false,
+    status: 403,
+    error: "当前会话无法查看项目演练镜像",
+    authenticated,
+    upstreamError: false,
+  });
   const bind = process.env.HOST ?? "127.0.0.1";
   const mode = req.headers["x-claim-platform-mode"];
   // The existing gateway sets this header on the old quality route only. The
   // platform session is verified over the trusted socket on every stage read.
-  if (!["127.0.0.1", "::1"].includes(bind) || (mode !== undefined && mode !== "regular")) return forbidden(res);
+  if (!["127.0.0.1", "::1"].includes(bind) || (mode !== undefined && mode !== "regular")) return denied(false);
   const before = stageConfig();
-  if (!before) return forbidden(res);
+  if (!before) return denied(false);
 
   try {
     const identity = await resolveProjectIdentity(before.session, req.headers.cookie);
     if (!identity) {
-      res.status(401).json({ error: "请使用有效的普通平台会话" });
-      return null;
+      return { ok: false, status: 401, error: "请使用有效的普通平台会话", authenticated: false, upstreamError: false };
     }
     const current = stageConfig();
     const subject = digest(JSON.stringify(identity.subject));
     if (!current || before.ownerSubjectHash !== current.ownerSubjectHash || current.ownerSubjectHash !== subject ||
         current.session.socketPath !== before.session.socketPath || current.session.path !== before.session.path ||
-        current.session.cookie !== before.session.cookie) return forbidden(res);
+        current.session.cookie !== before.session.cookie) return denied(true);
     const account = digest(identity.username);
     if (isDedicatedSeat?.(identity.subject) ||
       getDb().prepare(`SELECT 1 FROM group_v3_rooms v WHERE v.active=1 AND (v.customer=? OR v.adjuster=?
         OR EXISTS (SELECT 1 FROM group_v3_room_members m WHERE m.room_id=v.room_id AND m.actor=?))`).get(account, account, account)) {
-      return forbidden(res);
+      return denied(true);
     }
-    return subject;
+    return { ok: true, actor: subject, authenticated: true };
   } catch {
-    res.status(503).json({ error: "平台会话核验暂不可用" });
+    return { ok: false, status: 503, error: "平台会话核验暂不可用", authenticated: false, upstreamError: true };
+  }
+}
+
+export async function authenticateLiveStage(req: Request, res: Response,
+  isDedicatedSeat?: (subject: string) => boolean) {
+  const result = await evaluateLiveStageRequest(req, isDedicatedSeat);
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
     return null;
   }
+  return result.actor;
 }
 
 function listSessions(activeBatch: string | undefined, singleCasePack?: string) {

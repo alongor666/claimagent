@@ -158,12 +158,21 @@ body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-
   inset-inline-start: var(--claim-stage-gap);
   z-index: 34;
   flex-wrap: nowrap;
+  align-items: center;
   max-width: calc(100vw - 180px);
   height: 24px;
   margin: 0;
   padding: 2px 10px;
+  overflow: hidden;
   border-radius: 999px;
   font-size: var(--ca-meta, .75rem);
+}
+
+/* 有居中 24px 总控轨时收窄激活态身份徽标，保证 1024/1280/1440px 与 .ultimate-rail 零碰撞 */
+@media (min-width: 961px) and (min-height: 541px) {
+  body.has-ultimate-rail.claim-stage-page .claim-live-mirror[data-live-active="true"] > .seat-identity {
+    max-width: max(0px, calc(50vw - var(--claim-stage-gap, 30px) - 224px));
+  }
 }
 
 .claim-live-mirror[data-live-active="true"] > .seat-identity > * {
@@ -171,6 +180,17 @@ body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* 保登录人姓名不被压缩，优先截断后段长批次/范围徽标 */
+.claim-live-mirror[data-live-active="true"] > .seat-identity > strong {
+  flex: 0 0 auto;
+  max-width: 68%;
+}
+
+.claim-live-mirror[data-live-active="true"] > .seat-identity > span {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .claim-live-chrome {
@@ -262,6 +282,85 @@ body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-
 
 .claim-live-mirror[data-live-active="true"] .claim-live-panels {
   justify-content: center;
+}
+
+.claim-live-empty {
+  margin: auto;
+  width: min(760px, 100%);
+  padding: 24px 28px;
+  border: 1px solid #c6d5df;
+  border-radius: 18px;
+  background: rgb(255 255 255 / .86);
+  box-shadow: 0 10px 30px rgb(34 62 79 / .08);
+  color: #263947;
+  display: grid;
+  gap: 14px;
+}
+
+.claim-live-empty-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #b9cbd6;
+  background: #edf4f8;
+  color: #234f69;
+  font-size: var(--ca-meta, .75rem);
+  font-weight: 600;
+}
+
+.claim-live-empty h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.35;
+  color: #1c3140;
+}
+
+.claim-live-empty p {
+  margin: 0;
+  font-size: var(--ca-label, .875rem);
+  color: #455c6a;
+  line-height: 1.6;
+}
+
+.claim-live-empty-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.claim-live-empty-steps li {
+  padding: 12px 13px;
+  border: 1px solid #d4e0e8;
+  border-radius: 12px;
+  background: #f7fafc;
+  display: grid;
+  gap: 4px;
+}
+
+.claim-live-empty-steps strong {
+  font-size: var(--ca-compact, .8125rem);
+  color: #1f3c50;
+}
+
+.claim-live-empty-steps span {
+  font-size: var(--ca-meta, .75rem);
+  color: #4f6675;
+  line-height: 1.45;
+}
+
+@media (max-width: 720px) {
+  .claim-live-empty {
+    padding: 16px;
+  }
+
+  .claim-live-empty-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .claim-live-grid {
@@ -605,6 +704,11 @@ body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-
 
 .claim-manager-page .claim-frame-actions button { min-height: 2.75rem; }
 
+.claim-manager-page .claim-frame-base > .seat-identity {
+  margin-inline: .7rem;
+  max-width: calc(100% - 1.4rem);
+}
+
 .claim-manager-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -724,6 +828,31 @@ body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-
   border-radius: 12px;
   padding: 4px 10px;
   color: var(--ca-ink-secondary, #A1A1A6);
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-empty {
+  background: rgba(23, 26, 33, 0.94);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #F5F5F7;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-empty-badge {
+  background: #222630;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #D1D1D6;
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-empty h2 {
+  color: #F5F5F7;
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-empty p,
+:is(html.theme-dark, body.theme-dark) .claim-live-empty-steps span {
+  color: #A1A1A6;
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-empty-steps li {
+  background: #1C2029;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+:is(html.theme-dark, body.theme-dark) .claim-live-empty-steps strong {
+  color: #F5F5F7;
 }
 :is(html.theme-dark, body.theme-dark) .claim-live-toolbar,
 :is(html.theme-dark, body.theme-dark) .claim-live-status,

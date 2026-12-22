@@ -63,12 +63,21 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     const homeJs = read("web/chat/home.js");
     expect(homeJs).toContain("function resolveClaimagentBase()");
     expect(homeJs).toContain("function checkPlanLinks()");
+    expect(homeJs).toContain('probeJson("api/v3/quality?view=capabilities")');
+    expect(homeJs).toContain("seriesMediaAvailable");
     expect(homeJs).toContain('probeJson("api/v3/quality?view=manager")');
-    expect(homeJs).toContain("scopeRes.ok || managerRes.ok");
+    expect(homeJs).toContain("isObserver || isManager");
 
     const v4ShowJs = read("web/chat/v4-show.js");
     expect(v4ShowJs).toContain('import { mountDirectorConsole } from "./core/director-console.js";');
     expect(v4ShowJs).toContain("mountDirectorConsole({ readOnlyStage: true });");
+    expect(v4ShowJs).toContain("v4AudioAvailable");
+    expect(v4ShowJs).toContain("录制配音未安装，可静音或看字幕继续");
+    expect(v4ShowJs).toContain("probeLiveStageCapability");
+    expect(v4ShowJs).toContain("restoreLiveChrome");
+    expect(v4ShowJs).toContain("switch-injury-stage");
+    expect(read("web/chat/v4-show.html")).toContain('id="switch-injury-stage"');
+    expect(read("web/chat/home.css")).toContain("body.has-ultimate-rail .portal-hero .hero-actions a[data-claimagent-path=\"status/lifecycle.html\"]");
 
     const portalLink = read("web/portal-link.js");
     expect(portalLink).toContain('toggleByHead("[data-portal]")');

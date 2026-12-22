@@ -1152,20 +1152,27 @@
       :root { --topbar-h: 96px; --footbar-h: 82px; }
       .topbar-inner {
         height: auto;
-        padding: 8px 12px;
+        padding: 7px 10px;
         flex-wrap: wrap;
         gap: 6px;
       }
+      .step-badge { padding: 2px 6px; font-size: 10.5px; }
       .screen-nav {
         order: 3;
         width: 100%;
+        padding-inline-end: 32px;
+        -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 32px), transparent 100%);
+        mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 32px), transparent 100%);
       }
       .screen-tab { padding: 5px 9px; font-size: 12px; }
-      .stage-shell { padding: calc(var(--topbar-h) + 14px) 12px calc(var(--footbar-h) + 20px); }
+      .stage-shell { padding: calc(var(--topbar-h) + 18px) 12px calc(var(--footbar-h) + 20px); }
+      body.has-ultimate-rail .stage-shell { padding-top: calc(var(--topbar-h) + 46px); }
       .s1-wrap { min-height: auto; gap: 16px; }
       .s1-roles, .s1-facts { grid-template-columns: 1fr; }
       .s1-fact + .s1-fact { border-left: 0; border-top: 1px solid var(--border); }
       .s3-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .s3-pager { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+      .s3-pager-status { order: -1; flex: 1 0 100%; text-align: center; white-space: nowrap; }
       .bus-wrap { display: none; }
       .mobile-role-tabs { display: flex; }
       .devices-grid { grid-template-columns: 1fr; }
@@ -1591,7 +1598,7 @@
                   <td><button type="button" class="ug-stage-btn" aria-pressed="false">03 问答与转人工</button></td>
                   <td>获得有据直答与安抚；涉及争议或承诺自动升级人工。</td>
                   <td>查看安安秒表与提案依据，支持三风格改写后人工发出。</td>
-                  <td>监控出站承诺拦截（OB_NO_PROMISE_PAYOUT）与知识缺口。</td>
+                  <td>监控出站承诺拦截（禁止越权承诺赔付）与知识缺口。</td>
                 </tr>
                 <tr data-ug-row="3">
                   <td><button type="button" class="ug-stage-btn" aria-pressed="false">04 定损与推修</button></td>
@@ -1652,7 +1659,7 @@
                 <!-- 右侧：受损近照 -->
                 <rect id="ug-closeup-frame" class="ug-svg-frame ug-svg-frame-warn" x="332" y="14" width="296" height="182" rx="14"/>
                 <text id="ug-closeup-title" class="ug-svg-label" x="348" y="40">受损近照 · 局部强反光</text>
-                <text id="ug-closeup-sub" class="ug-svg-sub" x="348" y="57">规则：R8_IMAGE_SOURCE · 合成示例图</text>
+                <text id="ug-closeup-sub" class="ug-svg-sub" x="348" y="57">规则：影像真伪与清晰度校验 · 合成示例图</text>
                 <rect class="ug-svg-car" x="366" y="76" width="228" height="98" rx="10"/>
                 <path class="ug-svg-seam" d="M390 162 Q480 128 570 162"/>
                 <g id="ug-glare-zone">
@@ -1684,7 +1691,7 @@
               </div>
               <div class="ug-outcome-row">
                 <small>管理端透视</small>
-                <span id="ug-outcome-tag"><span class="tag warn">R8_IMAGE_SOURCE · glare · 建议补拍</span></span>
+                <span id="ug-outcome-tag"><span class="tag warn">影像清晰度校验 · 局部反光 · 建议补拍</span></span>
               </div>
             </div>
           </div>
@@ -2506,7 +2513,24 @@
         chunks.push(`<div class="verify-list">${rows}</div><div style="font-size:12px;color:var(--ink);text-align:right;font-weight:600;" class="num">已核对 ${okCount} / ${spec.checksList.length} 项${okCount === spec.checksList.length ? " · 可放行结案" : ""}</div>`);
       }
       if (spec.rows?.length) {
-        const rows = spec.rows.map(([k, v]) => `<div class="kv-row"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("");
+        const formatRowVal = (label, fallback) => {
+          if (label !== "自动化质量门禁") return fallback;
+          const d = state.data;
+          const testFiles = d?.counts?.testFiles ?? d?.evidence?.testFiles ?? d?.testFiles;
+          const testCount = d?.counts?.testCount ?? d?.evidence?.testCount ?? d?.testCount;
+          const ci = ciDisplay(d?.main?.ci);
+          if (Number.isSafeInteger(testFiles) && testFiles > 0 && Number.isSafeInteger(testCount) && testCount > 0) {
+            return `${testFiles} 校验集 · ${testCount.toLocaleString("zh-CN")} 项（${ci.text}）`;
+          }
+          if (Number.isSafeInteger(testCount) && testCount > 0) {
+            return `${testCount.toLocaleString("zh-CN")} 项自动化校验（${ci.text}）`;
+          }
+          if (d?.main?.shortSha && d?.main?.ci) {
+            return `主干 ${d.main.shortSha} · 自动体检${ci.text}`;
+          }
+          return fallback;
+        };
+        const rows = spec.rows.map(([k, v]) => `<div class="kv-row"><span>${esc(k)}</span><span>${esc(formatRowVal(k, v))}</span></div>`).join("");
         chunks.push(`<div class="inner-card"><div class="kv-list">${rows}</div></div>`);
       }
       if (spec.visual === "recap_9" && spec.metrics9) {
@@ -3201,33 +3225,33 @@
         const badge = document.createElement("span");
         if (photoFixed) {
           if (title) title.textContent = "受损近照 · 已通过核验";
-          if (sub) sub.textContent = "规则：R8_IMAGE_SOURCE · 影像清晰真实";
+          if (sub) sub.textContent = "规则：影像真伪与清晰度校验 · 影像清晰真实";
           if (meta) meta.textContent = `当前状态：${strict ? "严格风控" : "标准风控"} · 补拍核验通过`;
           outTitle.textContent = "补拍已核验，可进入定损核准环节";
           outRule.textContent = strict
             ? "严格风控：清晰补拍与全景一致，但仍需专属理赔管家确认后解锁下一步，零自动承诺。"
-            : "标准风控：全景与补拍近照均通过 R8 校验，免重复建单，自动汇总至案件资料板。";
+            : "标准风控：全景与补拍近照均通过影像真伪与清晰度校验，免重复建单，自动汇总至案件资料板。";
           outCopy.textContent = "「补拍照片已经清晰收到了，正在为您交由专属理赔管家核对，有进展会第一时间通知您。」";
           badge.className = "tag ok";
-          badge.textContent = "R8_IMAGE_SOURCE · verified · 已通过";
+          badge.textContent = "影像清晰度校验 · 核验通过";
         } else if (strict) {
           if (title) title.textContent = "受损近照 · 红线拦截待人工";
-          if (sub) sub.textContent = "规则：R8_IMAGE_SOURCE · 严格风控模式";
+          if (sub) sub.textContent = "规则：影像真伪与清晰度校验 · 严格风控模式";
           if (meta) meta.textContent = "当前状态：严格风控 · 红线停步";
           outTitle.textContent = "红线拦截停步，须人工复核并重拍";
           outRule.textContent = "严格风控：正式制度正本核准前零自动放行，检测到反光即拦截出单并提醒专属理赔管家人工接管。";
           outCopy.textContent = "「当前照片反光较明显，为保证审核准确，已交由专属理赔管家跟进并协助您重新拍摄。」";
           badge.className = "tag bad";
-          badge.textContent = "R8_IMAGE_SOURCE · deny · 红线拦截";
+          badge.textContent = "影像清晰度校验 · 红线拦截";
         } else {
           if (title) title.textContent = "受损近照 · 局部强反光";
-          if (sub) sub.textContent = "规则：R8_IMAGE_SOURCE · 合成示例图";
+          if (sub) sub.textContent = "规则：影像真伪与清晰度校验 · 合成示例图";
           if (meta) meta.textContent = "当前状态：标准风控 · 建议免建单补拍";
           outTitle.textContent = "建议补拍受损近照（免重拍全景）";
           outRule.textContent = "标准风控：保留已通过的全景照与双证，温和引导客户斜侧 45° 避光补拍一张近照，不触发重复建单。";
           outCopy.textContent = "「您的现场全景照已经清楚保存啦，不用重拍；受损近照有一处灯光反光，麻烦侧移一步再拍一张即可继续定损。」";
           badge.className = "tag warn";
-          badge.textContent = "R8_IMAGE_SOURCE · glare · 建议补拍";
+          badge.textContent = "影像清晰度校验 · 局部反光 · 建议补拍";
         }
         outTag.append(badge);
       };

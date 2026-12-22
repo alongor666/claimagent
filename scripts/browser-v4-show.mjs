@@ -16,6 +16,9 @@ const path = app.base + "v4-show.html";
 const origin = new URL(app.base).origin;
 const isLive = url => url.pathname.includes("/api/v4/live-stage/");
 const isCurrentUser = url => url.origin === origin && url.pathname === "/api/auth/me" && !url.search;
+const isHealth = url => url.origin === origin && url.pathname === new URL("api/health", app.base).pathname && !url.search;
+const isInjuryHealth = url => url.origin === origin && url.pathname.endsWith("/claimagent-v4-injury/api/health") && !url.search;
+const isCapabilities = url => url.origin === origin && url.pathname === new URL("api/v3/quality", app.base).pathname && url.search === "?view=capabilities";
 const isSnapshot = url => url.pathname.endsWith("/api/v4/live-stage/snapshot");
 const errors = [];
 const viewport = { width: 430, height: 844 };
@@ -534,10 +537,13 @@ async function resumeLateTrack() {
 async function silentWithoutTrack() {
   const page = await open(undefined, viewport);
   const writes = [];
-  page.on("request", request => { if (request.method() !== "GET" || request.url().includes("/api/")) writes.push(request.url()); });
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (request.method() !== "GET" || (url.pathname.includes("/api/") && !isHealth(url))) writes.push(request.url());
+  });
   await page.route(url => url.pathname.endsWith("/" + v4AudioFile), route => route.fulfill({ status: 404 }));
   await page.goto(path, { waitUntil: "domcontentloaded" });
-  await waitText(page.locator("#playback"), "录制配音不可用，可关闭配音继续。");
+  await page.waitForFunction(() => /录制配音(?:不可用|未安装)/.test(document.getElementById("status")?.textContent || ""));
   assert.equal(await button(page, "开始路演").isDisabled(), true);
   await button(page, "配音开").click();
   await button(page, "开始路演").click();
@@ -826,7 +832,8 @@ try {
     await expectCleared(manager);
     assert.ok(outbound.every(request => {
       const url = new URL(request.url());
-      return request.method() === "GET" && url.origin === origin && (isLive(url) || isCurrentUser(url));
+      return request.method() === "GET" && url.origin === origin &&
+        (isLive(url) || isCurrentUser(url) || isHealth(url) || isInjuryHealth(url) || isCapabilities(url));
     }));
     assert.ok(outbound.some(request => isSnapshot(new URL(request.url()))));
 
@@ -850,6 +857,46 @@ try {
     ));
     await expectCleared(unauthorized);
     await Promise.all([manager.close(), unauthorized.close()]);
+
+    // 回归锁（#410 P1-1）：超管进入互动 → 返回路演 → 切无权账号再进入（顶栏与返回按钮完好且零 403）→ 切回超管再进入（工具栏恢复挂载）
+    app.restoreLiveStage();
+    const switcher = await open(app.liveStageLogin);
+    try {
+      await switcher.goto(path);
+      await enterLive(switcher);
+      await switcher.locator(".claim-live-toolbar").waitFor({ state: "visible" });
+      await button(switcher, "返回路演").click();
+      await switcher.locator("#stage").waitFor({ state: "visible" });
+
+      const deniedLiveRequests = [];
+      const trackDenied = request => {
+        if (new URL(request.url()).pathname.includes("/api/v4/live-stage/")) deniedLiveRequests.push(request.url());
+      };
+      switcher.on("request", trackDenied);
+      await switcher.context().clearCookies();
+      await switcher.context().addCookies([{ name: "demoSeat", value: "c02", url: app.base }]);
+      await enterLive(switcher);
+      await switcher.locator('.claim-live-status[data-live-permission-denied="true"]').waitFor({ state: "visible" });
+      assert.equal(await switcher.locator(".live-heading").count(), 1, "失权再进入时 .live-heading 不得被销毁");
+      assert.equal(await switcher.locator("#leave-live").isVisible(), true, "失权再进入时 #leave-live 必须可见");
+      assert.equal(await switcher.locator(".live-role-badge").isVisible(), false, "失权时必须隐藏超管只读徽章");
+      assert.deepEqual(deniedLiveRequests, [], "失权前置门控生效后不得再请求 /api/v4/live-stage/*");
+      switcher.off("request", trackDenied);
+      await button(switcher, "返回路演").click();
+      await switcher.locator("#stage").waitFor({ state: "visible" });
+
+      await switcher.context().clearCookies();
+      await switcher.context().addCookies([{ name: "demoSeat", value: app.liveStageLogin, url: app.base }]);
+      await enterLive(switcher);
+      await switcher.locator(".claim-live-toolbar").waitFor({ state: "visible" });
+      assert.equal(await switcher.locator(".live-role-badge").isVisible(), true, "恢复超管后徽章应重新显示");
+      assert.equal(await switcher.locator("#leave-live").isVisible(), true, "恢复超管后返回按钮仍可用");
+      await button(switcher, "返回路演").click();
+      await switcher.locator("#stage").waitFor({ state: "visible" });
+    } finally {
+      await switcher.close();
+    }
+
     await longLabelLayout();
     console.log("两个入口的长场次名和案号通过四种原型窗口及 125% 缩放等效尺寸核验，三栏底部操作完整。");
     await stopBeforeReport();

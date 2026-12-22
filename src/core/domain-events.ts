@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { resolveSqliteBusyTimeoutMs } from "../shutdown";
 
 export interface DomainEvent {
   eventId: string;
@@ -21,7 +22,7 @@ const projection = `
 // 由调用方显式建立演练或影子存储，不接管旧演练的数据库初始化。
 export function openDomainEvents(db: DatabaseSync) {
   db.exec(`
-    PRAGMA busy_timeout = 5000;
+    PRAGMA busy_timeout = ${resolveSqliteBusyTimeoutMs()};
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS domain_events (
       position INTEGER PRIMARY KEY,

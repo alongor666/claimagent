@@ -7,6 +7,7 @@ import { openCoreStores } from "../core/ports";
 import { readProposalStatsForRoom, type ProposalStatsSummary } from "../core/proposal-engine";
 import type { QualityFinding, QualityFindingStatus } from "../core/quality-judge";
 import { asyncHandler, HttpClientError } from "../http-hardening";
+import { isDraining } from "../shutdown";
 import { getDb } from "../store";
 import { buildJourneyQualityReview } from "./core-bridge";
 import { getJourney, journeyQualitySnapshot, journeySnapshot, releaseV5Claim, setStandIn, startJourney } from "./journey";
@@ -15,11 +16,11 @@ import type { AuthSession, GroupRole } from "./types";
 import { messageDraftKey, resolveIdentity, resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
 import { getScenarioPack, hasScenarioPack, v3Packs } from "./v3-packs";
 import { initV3Experience } from "./v3-experience-evidence";
-import { managerQuality } from "./v3-manager";
+import { evaluateManagerCapabilities, managerQuality } from "./v3-manager";
 import { scriptQuality } from "./v3-script-route";
 import { mirrorMediaRoute, observationQuality } from "./v5-observation-route";
 import { knowledgeSearchRoute } from "./knowledge-search-route";
-import { mountLiveStage } from "./v4-live-stage";
+import { evaluateLiveStageRequest, mountLiveStage } from "./v4-live-stage";
 
 interface Seat {
   packId: string;
@@ -240,7 +241,7 @@ export function reservedReport(requestId: unknown): boolean {
 }
 
 export function markV3Read(session: AuthSession, actor?: string) {
-  if (!isV3Room(session.roomId)) return;
+  if (isDraining() || !isV3Room(session.roomId)) return;
   const room = getDb().prepare("SELECT customer, adjuster FROM group_v3_rooms WHERE room_id=?")
     .get(session.roomId) as { customer: string; adjuster: string } | undefined;
   if (!room) return;
@@ -304,6 +305,7 @@ function overview({ room_id, role, pack_id }: Membership, actor: string) {
 let activeBatch: string | undefined;
 let activeStopAfterIntake = false;
 let activeSingleCase = false;
+let activeSingleCasePackId: string | null = null;
 let notifyRoomHook: ((roomId: string) => void) | undefined;
 
 export function getBatchPolicy(batch: string) {
@@ -311,6 +313,7 @@ export function getBatchPolicy(batch: string) {
 }
 export function activeV3Batch() { return activeBatch; }
 export function isSingleCaseV3Batch() { return activeSingleCase; }
+export function activeSingleCasePack(): string | null { return activeSingleCasePackId; }
 export function isPackReopenEnabled() {
   return process.env.CLAIM_ENV !== "prod" && process.env.CLAIM_V3_PACK_REOPEN_ENABLED === "1";
 }
@@ -523,10 +526,11 @@ export function mountV3Access(
   notifyRoomHook = notifyRoom;
   initV3Experience(activeBatch);
   const singleSeat = config?.singleCaseRehearsal ? config.seats[0] : undefined;
+  activeSingleCasePackId = singleSeat?.packId ?? null;
   const singleCustomer = singleSeat ? seatCustomers(singleSeat)[0] : undefined;
   const singleAdjuster = singleSeat ? seatAdjusters(singleSeat)[0] : undefined;
-  mountLiveStage(router, activeV3Batch, subject => subject === singleCustomer || subject === singleAdjuster,
-    () => singleSeat?.packId);
+  const isSingleDedicatedSeat = (subject: string) => subject === singleCustomer || subject === singleAdjuster;
+  mountLiveStage(router, activeV3Batch, isSingleDedicatedSeat, () => singleSeat?.packId);
 
   // 旧群保留原会话。新群的每次访问（含图片和实时票据）同时验证平台身份与角色。
   const identify: express.RequestHandler = asyncHandler(async (req, res, next) => {
@@ -574,12 +578,64 @@ export function mountV3Access(
     const result = submitSingleCase(config, req.body);
     res.status(result.reused ? 200 : 201).json(result);
   });
+  const evaluateSeatCapability = async (req: express.Request) => {
+    if (!config) return { authenticated: false, seat: false, upstreamError: false };
+    try {
+      const name = singleSeat
+        ? (await resolveProjectIdentity(config.session, req.headers.cookie))?.subject
+        : await resolveIdentity(config.session, req.headers.cookie);
+      if (!name) return { authenticated: false, seat: false, upstreamError: false };
+      const singleRole = name === singleCustomer ? "customer" : name === singleAdjuster ? "adjuster" : undefined;
+      if (singleSeat && !singleRole) return { authenticated: true, seat: false, upstreamError: false };
+      const actor = hash(name);
+      const rooms = db.prepare(`SELECT v.room_id AS room_id, v.pack_id AS pack_id, m.role AS role
+        FROM group_v3_room_members m JOIN group_v3_rooms v ON v.room_id = m.room_id
+        WHERE v.batch=? AND v.active=1 AND m.actor=? ORDER BY v.pack_id, m.role`)
+        .all(config.batch, actor) as Membership[];
+      return { authenticated: true, seat: Boolean(rooms.length || singleRole), upstreamError: false };
+    } catch (error) {
+      if (error instanceof Error && (error as { code?: string }).code === "SEAT_ENDPOINT_NOT_FOUND") {
+        return { authenticated: false, seat: false, upstreamError: false };
+      }
+      return { authenticated: false, seat: false, upstreamError: true };
+    }
+  };
+  const capabilitiesQuality = async (req: express.Request, res: express.Response) => {
+    if (req.method !== "GET") {
+      return void res.set("Allow", "GET").status(405).json({ error: "能力查询仅支持读取" });
+    }
+    const [managerCaps, liveStageEval, seatCaps] = await Promise.all([
+      evaluateManagerCapabilities(req, activeV3Batch),
+      evaluateLiveStageRequest(req, isSingleDedicatedSeat),
+      evaluateSeatCapability(req),
+    ]);
+    const authenticated = managerCaps.authenticated || liveStageEval.authenticated || seatCaps.authenticated;
+    if (!authenticated) {
+      if (managerCaps.upstreamError || (!liveStageEval.ok && liveStageEval.upstreamError) || seatCaps.upstreamError) {
+        return void res.status(503).json({ error: "平台会话服务不可用" });
+      }
+      return void res.status(401).json({ error: "请登录平台后重试" });
+    }
+    res.json({
+      ok: true,
+      authenticated: true,
+      capabilities: {
+        manager: managerCaps.manager,
+        observer: managerCaps.observer,
+        liveStage: liveStageEval.ok,
+        seat: seatCaps.seat,
+        singleCaseRehearsal: Boolean(config?.singleCaseRehearsal),
+        singleCasePackId: singleSeat?.packId ?? null,
+      },
+    });
+  };
   const qualityManager: express.RequestHandler = asyncHandler((req, res, next) => {
     const query = new URLSearchParams(req.originalUrl.split("?").slice(1).join("?"));
     if (query.getAll("view").some(view => view === "mirror" || view === "recap" || view === "scope")) {
       return observationQuality(req, res, query, activeV3Batch);
     }
     if (query.size === 0 && req.method === "GET") return next();
+    if (query.size === 1 && query.get("view") === "capabilities") return capabilitiesQuality(req, res);
     if (query.size === 1 && query.get("view") === "script") return scriptQuality(req, res, activeV3Batch(), config?.session);
     if (query.size !== 1 || query.get("view") !== "manager") {
       return void res.status(400).json({ error: "无效的质量视图参数" });

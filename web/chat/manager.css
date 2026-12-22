@@ -69,7 +69,7 @@ dd { margin:0 0 10px; color:var(--quiet); }
   --line: var(--ca-line, rgba(0, 0, 0, 0.08));
   background: var(--ca-bg-canvas, #F5F5F7);
 }
-.manager-workspace main { width: min(1320px, calc(100% - 36px)); padding: 16px 0 88px; }
+.manager-workspace main { width: min(1320px, calc(100% - 36px)); padding: 16px 0 40px; }
 .manager-workspace header { padding-block: 12px; }
 .manager-workspace h2 { font-size: var(--ca-title); }
 .manager-workspace #detail summary { font-size: var(--ca-label); font-weight: var(--ca-semibold); }
@@ -130,16 +130,16 @@ dd { margin:0 0 10px; color:var(--quiet); }
 .manager-workspace :is(h2, [id="script-panel"]) { scroll-margin-top: 14px; }
 .manager-workspace #detail details { border-top: 1px solid var(--line); }
 .manager-workspace #manager-shortcuts {
-  position: fixed;
-  z-index: 2;
-  inset: auto 0 0;
+  position: static;
   display: flex;
-  justify-content: center;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  padding: 7px 9px max(7px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(18px);
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ca-bg-surface, #FFFFFF);
 }
 .manager-workspace #manager-shortcuts[hidden] { display: none; }
 .manager-workspace #manager-shortcuts a { border: 1px solid var(--ca-line-strong, rgba(0, 0, 0, 0.14)); border-radius: 8px; padding: 5px 10px; font-size: var(--ca-label); font-weight: var(--ca-semibold); text-align: center; text-decoration: none; color: var(--sea); }
@@ -252,8 +252,8 @@ dd { margin:0 0 10px; color:var(--quiet); }
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
 }
 :is(.theme-dark .manager-workspace, .manager-workspace.theme-dark) #manager-shortcuts {
-  background: var(--ca-bg-elevated, rgba(23, 26, 33, 0.92));
-  border-top-color: var(--line);
+  background: var(--ca-bg-surface, #171A21);
+  border-color: var(--line);
 }
 :is(.theme-dark .manager-workspace, .manager-workspace.theme-dark) #manager-shortcuts a {
   border-color: var(--ca-line-strong, rgba(255, 255, 255, 0.18));

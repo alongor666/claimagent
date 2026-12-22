@@ -529,6 +529,7 @@ describe("⌘K 导演控制台 3 分段页签与 0–30h 模拟时钟重构", ()
     const directorJs = read("web/core/director-console.js");
     expect(directorJs).not.toMatch(/method\s*:\s*["'](?:POST|PUT|DELETE|PATCH)["']/i);
     expect(directorJs).not.toContain("api/reset");
+    expect(directorJs).toContain("三服场次预探测（8790 / 8791 / 8792，仅按需 GET）");
 
     const stageCss = read("web/chat/v4-live-stage.css");
     expect(stageCss).toContain(":is(html.theme-dark, body.theme-dark) .claim-live-chrome");

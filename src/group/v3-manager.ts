@@ -147,30 +147,47 @@ function mirrorGrant(access: Access) {
   return { observerHashes: observerHashes as string[], packs: packs as string[] | undefined };
 }
 
-export async function authenticateManagerRequest(req: Request, res: Response,
-  getBatch: () => string | undefined, mode: "manager" | "mirror", dedicatedMirrorResource = false) {
-  const unavailable = () => {
-    res.status(403).json({ error: "当前会话无法查看实时管理数据" });
-    return null;
-  };
-  const bind = process.env.HOST ?? "127.0.0.1";
+const isLoopbackBind = () => ["127.0.0.1", "::1"].includes(process.env.HOST ?? "127.0.0.1");
+
+export function readManagerCapabilities(batch: string | undefined): {
+  managerEnabled: boolean;
+  mirrorEnabled: boolean;
+} {
+  if (!isLoopbackBind() || !batch) return { managerEnabled: false, mirrorEnabled: false };
+  const access = readAccess(process.env.CLAIM_V3_MANAGER_CONFIG, batch);
+  const managerEnabled = Boolean(access?.managerHashes.length);
+  const mirrorEnabled = Boolean(managerEnabled && access && mirrorGrant(access));
+  return { managerEnabled, mirrorEnabled };
+}
+
+type ManagerAuthEvaluation =
+  | { ok: true; batch: string; actor: string; packs?: string[]; authenticated: true }
+  | { ok: false; status: 401 | 403 | 503; error: string; authenticated: boolean; upstreamError: boolean };
+
+async function evaluateManagerRequest(req: Request,
+  getBatch: () => string | undefined, mode: "manager" | "mirror", dedicatedMirrorResource = false): Promise<ManagerAuthEvaluation> {
+  const unavailable = (authenticated = false): ManagerAuthEvaluation => ({
+    ok: false,
+    status: 403,
+    error: "当前会话无法查看实时管理数据",
+    authenticated,
+    upstreamError: false,
+  });
   const platformMode = req.headers["x-claim-platform-mode"];
   const allowUnsetMode = dedicatedMirrorResource && mode === "mirror" && platformMode === undefined;
-  if (!["127.0.0.1", "::1"].includes(bind) || (platformMode !== "regular" && !allowUnsetMode)) return unavailable();
+  if (!isLoopbackBind() || (platformMode !== "regular" && !allowUnsetMode)) return unavailable(false);
   const batch = getBatch();
   const path = process.env.CLAIM_V3_MANAGER_CONFIG;
   const access = readAccess(path, batch);
-  if (!access?.managerHashes.length || !batch || (mode === "mirror" && !mirrorGrant(access))) return unavailable();
+  if (!access?.managerHashes.length || !batch || (mode === "mirror" && !mirrorGrant(access))) return unavailable(false);
   let name: string | null;
   try {
     name = await resolveIdentity(access.session, req.headers.cookie, true);
   } catch {
-    res.status(503).json({ error: "平台会话核验暂不可用" });
-    return null;
+    return { ok: false, status: 503, error: "平台会话核验暂不可用", authenticated: false, upstreamError: true };
   }
   if (!name) {
-    res.status(401).json({ error: "请使用已完成设密的普通平台会话" });
-    return null;
+    return { ok: false, status: 401, error: "请使用已完成设密的普通平台会话", authenticated: false, upstreamError: false };
   }
   const actor = createHash("sha256").update(name).digest("hex");
   const current = readAccess(process.env.CLAIM_V3_MANAGER_CONFIG, getBatch());
@@ -179,11 +196,43 @@ export async function authenticateManagerRequest(req: Request, res: Response,
       current.session.socketPath !== access.session.socketPath ||
       getDb().prepare(`SELECT 1 FROM group_v3_rooms v WHERE v.active=1 AND (v.customer=? OR v.adjuster=?
         OR EXISTS (SELECT 1 FROM group_v3_room_members m WHERE m.room_id=v.room_id AND m.actor=?))`).get(actor, actor, actor)) {
-    return unavailable();
+    return unavailable(true);
   }
   const grant = mode === "mirror" ? mirrorGrant(current) : null;
-  if (mode === "mirror" && !grant?.observerHashes.includes(actor)) return unavailable();
-  return { batch, actor, packs: grant?.packs };
+  if (mode === "mirror" && !grant?.observerHashes.includes(actor)) return unavailable(true);
+  return { ok: true, batch, actor, packs: grant?.packs, authenticated: true };
+}
+
+export async function evaluateManagerCapabilities(req: Request, getBatch: () => string | undefined): Promise<{
+  authenticated: boolean;
+  manager: boolean;
+  observer: boolean;
+  upstreamError: boolean;
+}> {
+  const result = await evaluateManagerRequest(req, getBatch, "manager");
+  if (!result.ok) {
+    return { authenticated: result.authenticated, manager: false, observer: false, upstreamError: result.upstreamError };
+  }
+  let observer = false;
+  const current = readAccess(process.env.CLAIM_V3_MANAGER_CONFIG, getBatch());
+  const grant = current && result.batch === getBatch() ? mirrorGrant(current) : null;
+  if (grant?.observerHashes.includes(result.actor)) {
+    const rooms = getDb().prepare(
+      "SELECT pack_id AS packId FROM group_v3_rooms WHERE batch = ? AND active = 1 ORDER BY pack_id",
+    ).all(result.batch) as Array<{ packId: string }>;
+    observer = rooms.some(room => !grant.packs || grant.packs.includes(room.packId));
+  }
+  return { authenticated: true, manager: true, observer, upstreamError: false };
+}
+
+export async function authenticateManagerRequest(req: Request, res: Response,
+  getBatch: () => string | undefined, mode: "manager" | "mirror", dedicatedMirrorResource = false) {
+  const result = await evaluateManagerRequest(req, getBatch, mode, dedicatedMirrorResource);
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return null;
+  }
+  return { batch: result.batch, actor: result.actor, packs: result.packs };
 }
 
 export async function managerQuality(req: Request, res: Response, getBatch: () => string | undefined) {

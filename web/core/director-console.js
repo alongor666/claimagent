@@ -368,7 +368,7 @@ export function mountDirectorConsole({ readOnlyStage = false, ruleLabContainer }
 
   // 3. 场次与录屏衔接（三服按需 GET 预探测 + 暗场切换 + WorkBuddy 命令）
   const probeCard = make("section", "director-card");
-  probeCard.append(make("h3", "", "三服场次预探测（仅按需 GET）"));
+  probeCard.append(make("h3", "", "三服场次预探测（8790 / 8791 / 8792，仅按需 GET）"));
   const probeBtn = make("button", "director-btn", "探测可用场次");
   probeBtn.type = "button";
   const probeList = make("ul", "director-probe-list");

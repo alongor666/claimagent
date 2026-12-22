@@ -68,92 +68,92 @@
   --ca-shadow-pill: 0 8px 26px rgba(0, 0, 0, 0.42);
 }
 
-/* 总导航双模应用壳语义令牌（纯净不透明表面与高对比配色，零彩色阴影） */
+/* 总导航双模应用壳语义令牌（90/8/2 石墨极简高对比，零彩色阴影） */
 :root {
-  --ca-nav-bg-shell: #F0F1F3;
+  --ca-nav-bg-shell: #F2F3F5;
   --ca-nav-bg-page: #F7F8FA;
   --ca-nav-bg-card: #FFFFFF;
   --ca-nav-bg-subtle: #ECEEF2;
-  --ca-nav-bg-active: #E2E6ED;
+  --ca-nav-bg-active: #E4E7EC;
 
-  --ca-nav-ink-primary: #14171D;
-  --ca-nav-ink-secondary: #4B5260;
-  --ca-nav-ink-muted: #565E6C;
+  --ca-nav-ink-primary: #111827;
+  --ca-nav-ink-secondary: #475060;
+  --ca-nav-ink-muted: #525B6B;
 
-  --ca-nav-line: #DCDFE5;
-  --ca-nav-line-strong: #8C93A0;
+  --ca-nav-line: #E2E5EB;
+  --ca-nav-line-strong: #949CA9;
 
-  --ca-nav-accent: #0058B8;
-  --ca-nav-accent-hover: #004591;
+  --ca-nav-accent: #111827;
+  --ca-nav-accent-hover: #1F2937;
   --ca-nav-accent-ink: #FFFFFF;
-  --ca-nav-accent-soft: #EBF3FC;
-  --ca-nav-focus-ring: #0058B8;
+  --ca-nav-accent-soft: #EEF0F4;
+  --ca-nav-focus-ring: #111827;
 
-  --ca-nav-ok-bg: #E6F4EC;
-  --ca-nav-ok-ink: #0F5D37;
-  --ca-nav-ok-line: #9ACBB0;
+  --ca-nav-ok-bg: #E8F5EE;
+  --ca-nav-ok-ink: #0E5A35;
+  --ca-nav-ok-line: #A3CEB7;
 
-  --ca-nav-warn-bg: #FEF4E2;
-  --ca-nav-warn-ink: #7F4200;
-  --ca-nav-warn-line: #E0BD86;
+  --ca-nav-warn-bg: #FDF4E3;
+  --ca-nav-warn-ink: #7A3F00;
+  --ca-nav-warn-line: #DFBF8B;
 
   --ca-nav-danger-bg: #FDECEC;
-  --ca-nav-danger-ink: #9E1B1B;
-  --ca-nav-danger-line: #E2A6A6;
+  --ca-nav-danger-ink: #991B1B;
+  --ca-nav-danger-line: #E0AAAA;
 
-  --ca-nav-info-bg: #EBF3FC;
-  --ca-nav-info-ink: #0B4D96;
-  --ca-nav-info-line: #A5C4E8;
+  --ca-nav-info-bg: #EEF1F6;
+  --ca-nav-info-ink: #263449;
+  --ca-nav-info-line: #B9C3D2;
 
   --ca-nav-neutral-bg: #ECEEF2;
-  --ca-nav-neutral-ink: #474F5C;
-  --ca-nav-neutral-line: #C6CBD4;
+  --ca-nav-neutral-ink: #434B58;
+  --ca-nav-neutral-line: #C8CDD6;
 
-  --ca-nav-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --ca-nav-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
   --ca-nav-shadow-drawer: 0 12px 32px rgba(0, 0, 0, 0.14);
 }
 
 .theme-dark,
 [data-theme="dark"] {
-  --ca-nav-bg-shell: #0B0D11;
-  --ca-nav-bg-page: #11141A;
-  --ca-nav-bg-card: #181C24;
-  --ca-nav-bg-subtle: #202530;
-  --ca-nav-bg-active: #272E3B;
+  --ca-nav-bg-shell: #0A0C0F;
+  --ca-nav-bg-page: #101216;
+  --ca-nav-bg-card: #16191F;
+  --ca-nav-bg-subtle: #1E222A;
+  --ca-nav-bg-active: #262C36;
 
-  --ca-nav-ink-primary: #F2F4F8;
-  --ca-nav-ink-secondary: #C2C8D4;
-  --ca-nav-ink-muted: #A3ACBC;
+  --ca-nav-ink-primary: #F3F4F6;
+  --ca-nav-ink-secondary: #C3C8D1;
+  --ca-nav-ink-muted: #9FA7B5;
 
-  --ca-nav-line: #2C3340;
-  --ca-nav-line-strong: #5E6878;
+  --ca-nav-line: #282D37;
+  --ca-nav-line-strong: #565F70;
 
-  --ca-nav-accent: #68AEFF;
-  --ca-nav-accent-hover: #8AC2FF;
-  --ca-nav-accent-ink: #0B1220;
-  --ca-nav-accent-soft: #132842;
-  --ca-nav-focus-ring: #68AEFF;
+  --ca-nav-accent: #F3F4F6;
+  --ca-nav-accent-hover: #FFFFFF;
+  --ca-nav-accent-ink: #111827;
+  --ca-nav-accent-soft: #262C36;
+  --ca-nav-focus-ring: #E5E7EB;
 
-  --ca-nav-ok-bg: #112A20;
-  --ca-nav-ok-ink: #6CDCA4;
-  --ca-nav-ok-line: #2A6247;
+  --ca-nav-ok-bg: #11271D;
+  --ca-nav-ok-ink: #6FDCA5;
+  --ca-nav-ok-line: #285C43;
 
-  --ca-nav-warn-bg: #2E210E;
-  --ca-nav-warn-ink: #F5BE66;
-  --ca-nav-warn-line: #73521E;
+  --ca-nav-warn-bg: #2C200E;
+  --ca-nav-warn-ink: #F5C06B;
+  --ca-nav-warn-line: #6E4F1D;
 
-  --ca-nav-danger-bg: #32161A;
-  --ca-nav-danger-ink: #FF9490;
-  --ca-nav-danger-line: #7A3238;
+  --ca-nav-danger-bg: #301619;
+  --ca-nav-danger-ink: #FF9692;
+  --ca-nav-danger-line: #763036;
 
-  --ca-nav-info-bg: #132842;
-  --ca-nav-info-ink: #82C0FF;
-  --ca-nav-info-line: #2C5C94;
+  --ca-nav-info-bg: #1E242E;
+  --ca-nav-info-ink: #CBD5E1;
+  --ca-nav-info-line: #424D5F;
 
-  --ca-nav-neutral-bg: #242A35;
-  --ca-nav-neutral-ink: #B7C0CF;
-  --ca-nav-neutral-line: #454E5E;
+  --ca-nav-neutral-bg: #222731;
+  --ca-nav-neutral-ink: #B8C0CC;
+  --ca-nav-neutral-line: #424A59;
 
-  --ca-nav-shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.04);
-  --ca-nav-shadow-drawer: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --ca-nav-shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --ca-nav-shadow-drawer: 0 16px 40px rgba(0, 0, 0, 0.6);
 }

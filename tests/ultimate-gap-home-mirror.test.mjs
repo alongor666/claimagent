@@ -209,9 +209,23 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
   simCard.append(simLabel);
 
   const singleDeskLink = createFakeNode("a", { hidden: true, dataset: { singlePath: "v3.html" } });
-  const singleStageLink = createFakeNode("a", { hidden: true, dataset: { singlePath: "v4-live-stage.html?pack=02" } });
+  const singleStageLink = createFakeNode("a", { hidden: true, dataset: { singlePath: "v4-live-stage.html?pack=02", liveStageLink: "" } });
   const singleOffline = createFakeNode("span", { hidden: false, dataset: { singleOffline: "" } });
   const singleBadge = createFakeNode("span", { dataset: { singleOnlineBadge: "" } });
+  const injuryDeskLink = createFakeNode("a", { hidden: true, dataset: { injuryPath: "v3.html" } });
+  const injuryStageLink = createFakeNode("a", { hidden: true, dataset: { injuryPath: "v4-live-stage.html?pack=11", liveStageLink: "" } });
+  const injuryOffline = createFakeNode("span", { hidden: false, dataset: { injuryOffline: "" } });
+  const injuryBadge = createFakeNode("span", { dataset: { injuryOnlineBadge: "" } });
+  const singleStrip = createFakeNode("section", { dataset: { isolatedStrip: "single" } });
+  const injuryStrip = createFakeNode("section", { dataset: { isolatedStrip: "injury" } });
+  const seatKicker = createFakeNode("small", { dataset: { seatCardKicker: "" } });
+  const seatTitle = createFakeNode("h2", { dataset: { seatCardTitle: "" } });
+  const seatMainLink = createFakeNode("a", { href: "v3.html", dataset: { seatCardMainLink: "" } });
+  const mainSeatSubLink = createFakeNode("a", { hidden: true, dataset: { mainSeatLink: "" } });
+  const managerBoardLink = createFakeNode("a", { href: "manager.html", dataset: { managerHubLink: "manager.html" } });
+  const managerWorkspaceLink = createFakeNode("a", { href: "manager-workspace.html", dataset: { managerHubLink: "manager-workspace.html" } });
+  const heroMirrorLink = createFakeNode("a", { href: "v4-live-stage.html", dataset: { liveStageLink: "" } });
+  const liveStageUnavailable = createFakeNode("span", { hidden: true, dataset: { liveStageUnavailable: "" } });
   const v5HeroLink = createFakeNode("a", { hidden: true, href: "v5-show.html", dataset: { v5Link: "" } });
   const v5CardLink = createFakeNode("a", { hidden: true, href: "v5-show.html", dataset: { v5Link: "" } });
   const v5Unavailable = createFakeNode("span", { hidden: false, dataset: { v5Unavailable: "" } });
@@ -222,6 +236,14 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
     singleStageLink,
     singleOffline,
     singleBadge,
+    injuryDeskLink,
+    injuryStageLink,
+    injuryOffline,
+    injuryBadge,
+    managerBoardLink,
+    managerWorkspaceLink,
+    heroMirrorLink,
+    liveStageUnavailable,
     v5HeroLink,
     v5CardLink,
     v5Unavailable,
@@ -238,6 +260,12 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
     '[data-role-card="seat"]': seatCard,
     '[data-role-card="manager"]': managerCard,
     '[data-role-card="mirror"]': mirrorCard,
+    '[data-isolated-strip="single"]': singleStrip,
+    '[data-isolated-strip="injury"]': injuryStrip,
+    "[data-seat-card-kicker]": seatKicker,
+    "[data-seat-card-title]": seatTitle,
+    "[data-seat-card-main-link]": seatMainLink,
+    "[data-main-seat-link]": mainSeatSubLink,
   };
 
   const fetched = [];
@@ -287,14 +315,157 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
     singleStageLink,
     singleOffline,
     singleBadge,
+    injuryDeskLink,
+    injuryStageLink,
+    injuryOffline,
+    injuryBadge,
+    singleStrip,
+    injuryStrip,
+    seatKicker,
+    seatTitle,
+    seatMainLink,
+    mainSeatSubLink,
+    managerBoardLink,
+    managerWorkspaceLink,
+    heroMirrorLink,
+    liveStageUnavailable,
     v5HeroLink,
     v5CardLink,
     v5Unavailable,
     claimagentNavLink,
+    simCard,
+    simLabel,
   };
 }
 
 describe("W1 · 首页角色预探测 P0 修复与单案服健康探测路径", () => {
+  it("零噪化能力聚合：view=capabilities + seriesMediaAvailable=false 全角色零 403/404 盲探且单案超管识别为观察/投屏席", async () => {
+    const adjuster = await runHomeJs({
+      routes: {
+        "api/health": {
+          status: 200,
+          body: { ok: true, planEnabled: false, seriesMediaAvailable: false, singleCaseRehearsal: false, singleCasePackId: null },
+        },
+        "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+        "api/v3/quality?view=capabilities": {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: false, singleCasePackId: null },
+          },
+        },
+        "api/v3/rooms": { status: 200, body: { rooms: [{ roomId: "syn-room-01", role: "adjuster", packId: "02" }] } },
+      },
+    });
+    const adjusterUrls = adjuster.fetched.map(x => x.url);
+    expect(adjusterUrls).toContain("api/v3/quality?view=capabilities");
+    expect(adjusterUrls).toContain("api/v3/rooms");
+    expect(adjusterUrls).not.toContain("api/v3/quality?view=scope");
+    expect(adjusterUrls).not.toContain("api/v3/quality?view=manager");
+    expect(adjuster.fetched.some(x => x.method === "HEAD")).toBe(false);
+    expect(adjuster.simLabel.textContent).toBe("本环境未安装短片");
+    expect(adjuster.statusPill.textContent).toContain("办理席");
+    expect(adjuster.bannerCta.href).toBe("v3.html");
+    expect(adjuster.v5HeroLink.hidden).toBe(true);
+    // 无投屏权限的办理席不得看到会导致 403 的超管投屏入口
+    expect(adjuster.heroMirrorLink.hidden).toBe(true);
+    expect(adjuster.singleStageLink.hidden).toBe(true);
+    expect(adjuster.liveStageUnavailable.hidden).toBe(false);
+
+    const injuryAdmin = await runHomeJs({
+      href: "https://demo.invalid/demos/claimagent-v4-injury/chat/index.html",
+      routes: {
+        "api/health": {
+          status: 200,
+          body: {
+            ok: true,
+            planEnabled: false,
+            seriesMediaAvailable: false,
+            singleCaseRehearsal: true,
+            singleCasePackId: "11",
+            managerEnabled: false,
+            mirrorEnabled: false,
+            liveStageEnabled: true,
+          },
+        },
+        "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+        "../../claimagent-v4-injury/api/health": { status: 200, body: { ok: true } },
+        "api/v3/quality?view=capabilities": {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true, singleCasePackId: "11" },
+          },
+        },
+      },
+    });
+    const injuryUrls = injuryAdmin.fetched.map(x => x.url);
+    expect(injuryUrls).not.toContain("api/v3/quality?view=scope");
+    expect(injuryUrls).not.toContain("api/v3/quality?view=manager");
+    expect(injuryUrls).not.toContain("api/v3/rooms");
+    expect(injuryAdmin.fetched.some(x => x.method === "HEAD")).toBe(false);
+    expect(injuryAdmin.statusPill.textContent).toContain("单案观察/投屏席");
+    expect(injuryAdmin.banner.hidden).toBe(false);
+    expect(injuryAdmin.bannerCta.href).toBe("v4-live-stage.html?pack=11");
+    expect(injuryAdmin.mirrorCard.classList.contains("is-recommended")).toBe(true);
+    expect(injuryAdmin.v5HeroLink.hidden).toBe(true);
+    expect(injuryAdmin.v5Unavailable.hidden).toBe(false);
+    // 8792 动态适配人伤 18 步文案、置顶 8792 专服条幅并将管理链接改指 8790
+    expect(injuryAdmin.injuryStrip.classList.contains("is-current-instance")).toBe(true);
+    expect(injuryAdmin.seatTitle.textContent).toContain("11 组双方涉人伤 18 步");
+    expect(injuryAdmin.injuryDeskLink.getAttribute("href")).toBe("v3.html");
+    expect(injuryAdmin.injuryStageLink.getAttribute("href")).toBe("v4-live-stage.html?pack=11");
+    expect(injuryAdmin.managerBoardLink.getAttribute("href")).toBe("../../claimagent/chat/manager.html");
+    expect(injuryAdmin.managerWorkspaceLink.getAttribute("href")).toBe("../../claimagent/chat/manager-workspace.html");
+    expect(injuryAdmin.mainSeatSubLink.getAttribute("href")).toBe("../../claimagent/chat/v3.html");
+
+    // 8790 首页探活 8792 在线后展示 8792 涉人伤直达入口；无投屏权限角色不展示投屏子链接
+    const hub8790Admin = await runHomeJs({
+      href: "https://demo.invalid/demos/chat/index.html",
+      routes: {
+        "api/health": { status: 200, body: { ok: true, planEnabled: false, seriesMediaAvailable: true, managerEnabled: true } },
+        "../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+        "../claimagent-v4-injury/api/health": { status: 200, body: { ok: true } },
+        "api/v3/quality?view=capabilities": {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: true, observer: true, liveStage: true, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+          },
+        },
+      },
+    });
+    expect(hub8790Admin.injuryDeskLink.hidden).toBe(false);
+    expect(hub8790Admin.injuryDeskLink.getAttribute("href")).toBe("../chat-v4-injury/v3.html");
+    expect(hub8790Admin.injuryStageLink.hidden).toBe(false);
+    expect(hub8790Admin.injuryStageLink.getAttribute("href")).toBe("../chat-v4-injury/v4-live-stage.html?pack=11");
+    expect(hub8790Admin.injuryOffline.hidden).toBe(true);
+    expect(hub8790Admin.heroMirrorLink.hidden).toBe(false);
+
+    const unassigned = await runHomeJs({
+      routes: {
+        "api/health": { status: 200, body: { ok: true, planEnabled: false, seriesMediaAvailable: true } },
+        "../../claimagent-v4-single/api/health": { status: 200, body: { ok: true } },
+        "api/v3/quality?view=capabilities": {
+          status: 200,
+          body: {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: false, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+          },
+        },
+      },
+    });
+    expect(unassigned.fetched.map(x => x.url)).not.toContain("api/v3/rooms");
+    expect(unassigned.fetched.some(x => x.method === "HEAD")).toBe(false);
+    expect(unassigned.simCard.getAttribute("href")).toBe("series.local.html");
+    expect(unassigned.simLabel.textContent).toBe("连播与选段");
+    expect(unassigned.banner.hidden).toBe(true);
+  });
+
   it("理赔管家（rooms=200, quality?view=manager=403, scope=403, 无参 quality=200）识别为办理席且不引流至 manager-workspace.html", async () => {
     const res = await runHomeJs({
       routes: {

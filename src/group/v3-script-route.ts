@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Request, Response } from "express";
+import { isDraining } from "../shutdown";
 import { getDb } from "../store";
 import { inGroupTransaction } from "./store";
 import { resolveCaseIdentity, resolveIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
@@ -30,15 +31,15 @@ const sameSession = (a: PlatformSession, b: PlatformSession) =>
 
 // 演练席位只返回同案导航。提报、审核及建议仍须在工作台核验普通平台会话。
 export function advisorScriptDesk(roomId: string, seat: string, batch: string | undefined) {
-  if (!batch) return undefined;
+  if (!batch || isDraining()) return undefined;
+  const queryPackId = () => (getDb().prepare(`SELECT v.pack_id FROM group_v3_rooms v
+    WHERE v.batch=? AND v.room_id=? AND v.active=1 AND (v.adjuster=?
+      OR EXISTS (SELECT 1 FROM group_v3_room_members m
+        WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
+    .get(batch, roomId, seat, seat) as { pack_id: string } | undefined)?.pack_id;
   if (isDemoDirectScriptMode()) {
     try {
-      const room = getDb().prepare(`SELECT v.pack_id FROM group_v3_rooms v
-        WHERE v.batch=? AND v.room_id=? AND v.active=1 AND (v.adjuster=?
-          OR EXISTS (SELECT 1 FROM group_v3_room_members m
-            WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
-        .get(batch, roomId, seat, seat) as { pack_id: string } | undefined;
-      return room?.pack_id;
+      return queryPackId();
     } catch {
       return undefined;
     }
@@ -49,12 +50,8 @@ export function advisorScriptDesk(roomId: string, seat: string, batch: string | 
       const now = Date.now();
       const policy = enforceScriptPolicy(batch, readScriptPolicy(batch, now), now);
       if (!policy) return undefined;
-      const room = getDb().prepare(`SELECT v.pack_id FROM group_v3_rooms v
-        WHERE v.batch=? AND v.room_id=? AND v.active=1 AND (v.adjuster=?
-          OR EXISTS (SELECT 1 FROM group_v3_room_members m
-            WHERE m.room_id=v.room_id AND m.role='adjuster' AND m.actor=?))`)
-        .get(batch, roomId, seat, seat);
-      return policy.cases.find(row => row.id === room?.pack_id && row.seat === seat)?.id;
+      const packId = queryPackId();
+      return policy.cases.find(row => row.id === packId && row.seat === seat)?.id;
     });
   } catch {
     return undefined;
@@ -63,6 +60,7 @@ export function advisorScriptDesk(roomId: string, seat: string, batch: string | 
 
 export async function scriptQuality(req: Request, res: Response, batch: string | undefined, session?: PlatformSession) {
   res.set("Cache-Control", "no-store");
+  if (isDraining()) return void res.status(503).json({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
   const unavailable = () => res.status(403).json({ error: "当前会话无法使用话术工作台" });
   if (!batch || !["127.0.0.1", "::1"].includes(process.env.HOST ?? "127.0.0.1") ||
       req.get("x-claim-platform-mode") !== "regular") return void unavailable();
@@ -83,6 +81,9 @@ export async function scriptQuality(req: Request, res: Response, batch: string |
         }
       }
       if (!username) return void res.status(401).json({ error: "请使用可核验的普通平台会话" });
+      if (isDraining()) {
+        return void res.status(503).json({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
+      }
       const actor = createHash("sha256").update(username).digest("hex");
       const operation = inGroupTransaction(() => {
         const now = Date.now();
@@ -121,6 +122,9 @@ export async function scriptQuality(req: Request, res: Response, batch: string |
     }
     const identity = await resolveCaseIdentity(snapshot.session, req.headers.cookie);
     if (!identity) return void res.status(401).json({ error: "请使用可核验的普通平台会话" });
+    if (isDraining()) {
+      return void res.status(503).json({ error: "服务正在维护重启，请稍后重试", code: "SERVICE_DRAINING" });
+    }
     const principal = { subject: scriptHash(identity.subject), organization: scriptHash([identity.branch, identity.organization]) };
     const operation = inGroupTransaction(() => {
       const now = Date.now();

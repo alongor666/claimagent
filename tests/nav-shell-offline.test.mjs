@@ -127,6 +127,7 @@ function makeFakeElement(tag, { id = "", className = "", attrs = {}, dataset = {
         if (selector === "[data-route-id]") return "routeId" in (node.dataset ?? {});
         if (selector === "[data-portal]") return node.hasAttribute?.("data-portal");
         if (selector === "[data-nav-single-status]") return node.hasAttribute?.("data-nav-single-status");
+        if (selector === "[data-nav-injury-status]") return node.hasAttribute?.("data-nav-injury-status");
         if (selector === "[data-nav-card]") return node.hasAttribute?.("data-nav-card");
         if (selector === "a:not([aria-disabled='true']), button") {
           return (node.tagName === "A" && node.getAttribute("aria-disabled") !== "true") || node.tagName === "BUTTON";
@@ -232,13 +233,22 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
   const singleBadge = reg("span", { attrs: { "data-nav-single-status": "" } });
   const singleV3 = reg("a", {
     attrs: { "data-online-only": "true", "data-single-path": "", "aria-disabled": "true", tabindex: "-1" },
-    dataset: { routeId: "single-v3", singlePath: "v3.html" },
+    dataset: { routeId: "single-v3", singlePath: "" },
+  });
+  const injuryBadge = reg("span", { attrs: { "data-nav-injury-status": "" } });
+  const injuryV3 = reg("a", {
+    attrs: { "data-online-only": "true", "data-injury-path": "v3.html", "aria-disabled": "true", tabindex: "-1" },
+    dataset: { routeId: "injury-v3", injuryPath: "v3.html" },
+  });
+  const injuryStage = reg("a", {
+    attrs: { "data-online-only": "true", "data-injury-path": "v4-live-stage.html?pack=11", "aria-disabled": "true", tabindex: "-1" },
+    dataset: { routeId: "injury-live-stage", injuryPath: "v4-live-stage.html?pack=11" },
   });
   const v5Link = reg("a", {
     attrs: { "data-online-only": "true", "data-v5-nav-link": "", "aria-disabled": "true", tabindex: "-1" },
     dataset: { routeId: "v5-show" },
   });
-  singleCard.append(singleBadge, singleV3, v5Link);
+  singleCard.append(singleBadge, singleV3, injuryBadge, injuryV3, injuryStage, v5Link);
   groupExp.append(singleCard);
 
   const groupCollab = reg("section", { dataset: { group: "collab" } });
@@ -249,10 +259,13 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
   planLink.setAttribute("data-nav-card", "");
   groupCollab.append(planLink);
 
+  const dirDetails = reg("details", { id: "nav-directory" });
+  dirDetails.open = false;
   const dirList = reg("div", { id: "nav-dir-list" });
   const dirCopyAll = reg("button", { id: "nav-dir-copy-all" });
   const dirFeedback = reg("span", { id: "nav-dir-feedback" });
-  main.append(offlineBanner, authAlert, searchStatus, emptyState, groupExp, groupCollab, dirList, dirCopyAll, dirFeedback);
+  dirDetails.append(dirCopyAll, dirFeedback, dirList);
+  main.append(offlineBanner, authAlert, searchStatus, emptyState, groupExp, groupCollab, dirDetails);
 
   const footer = reg("footer", { id: "nav-footer" });
   const footerAuth = reg("span", { id: "footer-auth" });
@@ -296,8 +309,10 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
     win,
     storage,
     els: {
-      sidebar, topbar, main, footer, sidebarToggle, drawerClose,
-      searchInput, healthChips, authAlert, portalLink, planLink, singleV3, singleBadge, v5Link, offlineBanner,
+      sidebar, sidebarNav, topbar, main, footer, sidebarToggle, drawerClose, refreshBtn,
+      searchInput, healthChips, authAlert, portalLink, planLink, singleV3, singleBadge,
+      injuryV3, injuryStage, injuryBadge, v5Link, offlineBanner,
+      dirDetails, dirList, dirCopyAll, dirFeedback,
     },
   };
 }
@@ -323,7 +338,17 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(html).not.toContain('href="../"');
     expect(html.match(/data-v5-nav-link/g) ?? []).toHaveLength(1);
     expect(html.match(/data-single-path="/g) ?? []).toHaveLength(2);
+    expect(html.match(/data-injury-path="/g) ?? []).toHaveLength(2);
+    expect(html).toContain("data-nav-injury-status");
+    expect(html).toContain('data-injury-path="v3.html"');
+    expect(html).toContain('data-injury-path="v4-live-stage.html?pack=11"');
     expect(html).toContain('<script type="module" src="../core/nav-app.js"></script>');
+
+    const v3Html = read("web/chat/v3.html");
+    expect(v3Html).toContain("<title>专属理赔群 · ClaimAgent V4</title>");
+    expect(v3Html).toContain('<a href="v4-show.html">V4 路演 ↗</a>');
+    expect(v3Html).not.toContain("v3-show.html");
+    expect(v3Html).not.toContain("V3 路演");
   });
 
   it("renderOfflineSuite 同步返回三件套，将 nav-app.js 与样式内联为单一 IIFE（零 import.meta、零外链）", () => {
@@ -357,19 +382,25 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
 
   it("nav-app.js 严格丢弃过期 epoch / stale 结果，防止慢响应覆盖新状态", async () => {
     const dom = createFakeDom({ desktop: true });
-    let callNum = 0;
+    let round = 1;
     const deferred = [];
     const fetchImpl = url => {
-      const round = callNum < 3 ? 1 : 2;
-      callNum += 1;
       if (round === 1) {
         return new Promise(resolve => {
           deferred.push({ url, resolve });
         });
       }
       if (url.includes("claimagent-v4-single")) return Promise.resolve(jsonResponse({ ok: true, service: "claimagent" }));
+      if (url.includes("claimagent-v4-injury")) return Promise.resolve(jsonResponse({ ok: true, service: "claimagent" }));
+      if (url.includes("view=capabilities")) {
+        return Promise.resolve(jsonResponse({
+          ok: true,
+          authenticated: true,
+          capabilities: { manager: true, observer: true, liveStage: false, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+        }));
+      }
       if (url.includes("view=scope")) return Promise.resolve(jsonResponse({ packs: ["02"] }));
-      return Promise.resolve(jsonResponse({ ok: true, service: "claimagent", planEnabled: true, portalEnabled: true }));
+      return Promise.resolve(jsonResponse({ ok: true, service: "claimagent", planEnabled: true, portalEnabled: true, mirrorEnabled: true }));
     };
 
     const shell = initNavShell({
@@ -381,24 +412,131 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     });
 
     // 发起第 2 轮探测（使第 1 轮变为过期 epoch）
+    round = 2;
     await shell.refresh();
     expect(shell.state.singleReady).toBe(true);
+    expect(shell.state.injuryReady).toBe(true);
     expect(dom.els.portalLink.hidden).toBe(false);
+    expect(dom.els.injuryV3.getAttribute("href")).toBe("../../chat-v4-injury/v3.html");
+    expect(dom.els.injuryStage.getAttribute("href")).toBe("../../chat-v4-injury/v4-live-stage.html?pack=11");
     expect(dom.els.v5Link.getAttribute("href")).toBe("../chat/v5-show.html");
 
     // 晚到的第 1 轮返回负面状态，必须被彻底丢弃
     for (const item of deferred) {
-      if (item.url.includes("view=scope")) item.resolve(jsonResponse({}, 403));
-      else item.resolve(jsonResponse({ ok: false, service: "other", planEnabled: false, portalEnabled: false }, 503));
+      if (item.url.includes("view=scope") || item.url.includes("view=capabilities")) item.resolve(jsonResponse({}, 403));
+      else item.resolve(jsonResponse({ ok: false, service: "other", planEnabled: false, portalEnabled: false, mirrorEnabled: false }, 503));
     }
     await new Promise(r => setTimeout(r, 20));
 
     expect(shell.state.singleReady).toBe(true);
+    expect(shell.state.injuryReady).toBe(true);
     expect(dom.els.singleV3.getAttribute("href")).toBe("../../chat-v4-single/");
+    expect(dom.els.injuryV3.getAttribute("href")).toBe("../../chat-v4-injury/v3.html");
     expect(dom.els.portalLink.hidden).toBe(false);
     expect(dom.els.planLink.getAttribute("href")).toBe("../plan/");
     expect(dom.els.v5Link.getAttribute("href")).toBe("../chat/v5-show.html");
     shell.destroy();
+  });
+
+  it("nav-app.js 优先消费 capabilities 零噪判定 V5，支持 8792 纳管、侧栏短标签与旧后端平滑降级", async () => {
+    // 1. 新后端普通席位：view=capabilities 返回 observer:false → 0 次请求 view=scope，8792 在线可点、8791 离线侧栏用短标签
+    const seenUrls1 = [];
+    const dom1 = createFakeDom({ desktop: true });
+    const shell1 = initNavShell({
+      win: dom1.win,
+      doc: dom1.doc,
+      storage: dom1.storage,
+      fetchImpl: async url => {
+        seenUrls1.push(url);
+        if (url.includes("claimagent-v4-single")) return jsonResponse({ error: "offline" }, 404);
+        if (url.includes("claimagent-v4-injury")) return jsonResponse({ ok: true, service: "claimagent" });
+        if (url.includes("view=capabilities")) {
+          return jsonResponse({
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: false, singleCasePackId: null },
+          });
+        }
+        return jsonResponse({ ok: true, service: "claimagent", planEnabled: false, portalEnabled: false, mirrorEnabled: true });
+      },
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+    await shell1.ready;
+    expect(seenUrls1.some(u => u.includes("view=capabilities"))).toBe(true);
+    expect(seenUrls1.some(u => u.includes("view=scope"))).toBe(false);
+    expect(dom1.els.injuryV3.getAttribute("href")).toBe("../../chat-v4-injury/v3.html");
+    expect(dom1.els.injuryStage.getAttribute("href")).toBe("../../chat-v4-injury/v4-live-stage.html?pack=11");
+    expect(dom1.els.injuryBadge.textContent).toBe("8792 在线 · 推荐");
+    expect(dom1.els.singleV3.getAttribute("href")).toBeNull();
+    expect(dom1.els.v5Link.getAttribute("href")).toBeNull();
+    expect(dom1.els.v5Link.textContent).toContain("当前会话不可用");
+    expect(dom1.els.planLink.hidden).toBe(true);
+    expect(dom1.els.planLink.getAttribute("href")).toBeNull();
+    // 切换筛选与清空搜索时，planEnabled===false 隐藏的方案收集卡片不得被重新显示
+    dom1.els.searchInput.value = "方案";
+    dom1.els.searchInput.dispatchEvent({ type: "input" });
+    expect(dom1.els.planLink.hidden).toBe(true);
+    dom1.els.searchInput.value = "";
+    dom1.els.searchInput.dispatchEvent({ type: "input" });
+    expect(dom1.els.planLink.hidden).toBe(true);
+    expect(dom1.els.healthChips.textContent).toContain("人伤 8792 · 在线");
+    expect(dom1.els.healthChips.textContent).toContain("V5 观察 · 当前会话不可用");
+    // 侧栏离线标签收短为「离线」，完整说明写入 title；且 planEnabled===false 时侧栏隐藏方案收集
+    const sidebarItems = dom1.els.sidebarNav.children.flatMap(sec => sec.children.filter(c => c.tagName === "A"));
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "plan-submit")).toBe(false);
+    const singleSide = sidebarItems.find(a => a.dataset.sidebarRouteId === "single-v3");
+    const singleSideTag = singleSide?.children.find(c => c.className?.includes("nav-side-tag"));
+    expect(singleSideTag?.textContent).toBe("离线");
+    expect(singleSideTag?.getAttribute("title")).toBe("独立单案服务离线或未挂载");
+    expect(singleSide?.getAttribute("title")).toContain("独立单案服务离线或未挂载");
+    shell1.destroy();
+
+    // 2. 单案专服 mirrorEnabled===false：完全跳过 capabilities 与 scope，0 次盲探
+    const seenUrls2 = [];
+    const dom2 = createFakeDom({ desktop: true });
+    const shell2 = initNavShell({
+      win: dom2.win,
+      doc: dom2.doc,
+      storage: dom2.storage,
+      fetchImpl: async url => {
+        seenUrls2.push(url);
+        if (url.includes("claimagent-v4-single")) return jsonResponse({ ok: true, service: "claimagent" });
+        if (url.includes("claimagent-v4-injury")) return jsonResponse({ ok: true, service: "claimagent" });
+        return jsonResponse({ ok: true, service: "claimagent", planEnabled: false, portalEnabled: false, mirrorEnabled: false });
+      },
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent-v4-injury/nav/" },
+    });
+    await shell2.ready;
+    expect(seenUrls2.some(u => u.includes("view=capabilities"))).toBe(false);
+    expect(seenUrls2.some(u => u.includes("view=scope"))).toBe(false);
+    expect(dom2.els.v5Link.getAttribute("href")).toBeNull();
+    expect(dom2.els.healthChips.textContent).toContain("V5 观察 · 受控未开启");
+    shell2.destroy();
+
+    // 3. 旧后端无 capabilities（400）且 health 未显式 mirrorEnabled===false：平滑降级至 view=scope
+    const seenUrls3 = [];
+    const dom3 = createFakeDom({ desktop: true });
+    const shell3 = initNavShell({
+      win: dom3.win,
+      doc: dom3.doc,
+      storage: dom3.storage,
+      fetchImpl: async url => {
+        seenUrls3.push(url);
+        if (url.includes("claimagent-v4-single") || url.includes("claimagent-v4-injury")) {
+          return jsonResponse({ ok: true, service: "claimagent" });
+        }
+        if (url.includes("view=capabilities")) return jsonResponse({ error: "无效的质量视图参数" }, 400);
+        if (url.includes("view=scope")) return jsonResponse({ packs: ["02", "03"] });
+        return jsonResponse({ ok: true, service: "claimagent", planEnabled: true, portalEnabled: false });
+      },
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+    await shell3.ready;
+    expect(seenUrls3.some(u => u.includes("view=capabilities"))).toBe(true);
+    expect(seenUrls3.some(u => u.includes("view=scope"))).toBe(true);
+    expect(dom3.els.v5Link.getAttribute("href")).toBe("../chat/v5-show.html");
+    expect(dom3.els.healthChips.textContent).toContain("V5 观察 · 已授权 (2)");
+    shell3.destroy();
   });
 
   it("探测故障（HTML 503 / HEAD 503 / HEAD 登录过期）绝不误标「未启用」，且非 claimagent 服务能力字段不穿透", async () => {
@@ -498,8 +636,9 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
       storage: dom2.storage,
       fetchImpl: async (url, init) => {
         if (init?.method === "HEAD") return new Response(null, { status: 503 });
+        if (url.includes("view=capabilities")) return jsonResponse({ error: "无效的质量视图参数" }, 400);
         if (url.includes("view=scope")) return jsonResponse({}, 403);
-        if (url.includes("claimagent-v4-single")) return jsonResponse({ ok: true, service: "wrong" });
+        if (url.includes("claimagent-v4-single") || url.includes("claimagent-v4-injury")) return jsonResponse({ ok: true, service: "wrong" });
         return jsonResponse({ ok: true, service: "wrong", planEnabled: false, portalEnabled: false });
       },
       locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
@@ -528,6 +667,7 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     await shell.ready;
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(dom.els.offlineBanner.hidden).toBe(false);
+    expect(dom.els.planLink.hidden).toBe(false);
 
     // 打开移动抽屉
     dom.els.sidebarToggle.focus();
@@ -567,6 +707,79 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
 
     dom.doc.dispatchEvent({ type: "keydown", key: "/", isComposing: false, target: dom.doc.body });
     expect(dom.doc.activeElement).toBe(dom.els.searchInput);
+
+    shell.destroy();
+  });
+
+  it("目录区惰性渲染、委托复制确认态、刷新 aria-busy 与搜索 Enter/Esc 契约", async () => {
+    const dom = createFakeDom({ desktop: true });
+    let resolveHealth;
+    const shell = initNavShell({
+      win: dom.win,
+      doc: dom.doc,
+      nav: { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } },
+      storage: dom.storage,
+      fetchImpl: url => {
+        if (url.includes("claimagent-v4-single") || url.includes("claimagent-v4-injury")) {
+          return Promise.resolve(jsonResponse({ ok: true, service: "claimagent" }));
+        }
+        if (url.includes("view=capabilities")) {
+          return Promise.resolve(jsonResponse({
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: true, observer: true, liveStage: false, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+          }));
+        }
+        if (url.includes("view=scope")) return Promise.resolve(jsonResponse({ packs: ["02"] }));
+        return new Promise(resolve => { resolveHealth = resolve; });
+      },
+      locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+    });
+
+    // 探测中 refresh 按钮呈现 aria-busy="true"，折叠目录零渲染
+    expect(dom.els.refreshBtn.getAttribute("aria-busy")).toBe("true");
+    expect(dom.els.dirList.children).toHaveLength(0);
+
+    resolveHealth(jsonResponse({ ok: true, service: "claimagent", planEnabled: true, portalEnabled: false }));
+    await shell.ready;
+    expect(dom.els.refreshBtn.getAttribute("aria-busy")).toBeNull();
+    expect(dom.els.dirList.children).toHaveLength(0);
+
+    // 展开目录后按需渲染并支持委托单条复制 + 全部复制确认态
+    dom.els.dirDetails.open = true;
+    dom.els.dirDetails.dispatchEvent({ type: "toggle" });
+    expect(dom.els.dirList.children.length).toBeGreaterThanOrEqual(15);
+
+    const firstBtn = dom.els.dirList.children[0].children.find(c => c.tagName === "BUTTON");
+    dom.els.dirList.dispatchEvent({
+      type: "click",
+      target: { closest: sel => (sel === "button[data-copy-path]" ? firstBtn : null) },
+    });
+    await new Promise(r => setTimeout(r, 10));
+    expect(firstBtn.textContent).toBe("已复制 ✓");
+    expect(firstBtn.dataset.copied).toBe("true");
+    expect(dom.els.dirFeedback.textContent).toContain("已复制路径：");
+
+    dom.els.dirCopyAll.click();
+    await new Promise(r => setTimeout(r, 10));
+    expect(dom.els.dirCopyAll.textContent).toBe("已复制 ✓");
+    expect(dom.els.dirFeedback.textContent).toContain("已复制全部");
+
+    // 搜索 Enter 跳转首个匹配可交互入口，Esc 先清空再失焦
+    let clicked = false;
+    dom.els.planLink.addEventListener("click", () => { clicked = true; });
+    dom.els.searchInput.focus();
+    dom.els.searchInput.value = "方案";
+    dom.els.searchInput.dispatchEvent({ type: "input" });
+    dom.els.searchInput.dispatchEvent({ type: "keydown", key: "Enter" });
+    expect(clicked).toBe(true);
+
+    dom.els.searchInput.focus();
+    dom.els.searchInput.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(dom.els.searchInput.value).toBe("");
+    expect(dom.doc.activeElement).toBe(dom.els.searchInput);
+    dom.els.searchInput.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(dom.doc.activeElement).toBeNull();
 
     shell.destroy();
   });
