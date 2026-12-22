@@ -33,6 +33,7 @@ export interface InstanceHealthCapabilities {
   liveStageEnabled: boolean;
   seriesMediaAvailable: boolean;
   v4AudioAvailable: boolean;
+  v41AudioAvailable: boolean;
 }
 
 export function readInstanceHealthCapabilities(cwd = process.cwd()): InstanceHealthCapabilities {
@@ -47,6 +48,7 @@ export function readInstanceHealthCapabilities(cwd = process.cwd()): InstanceHea
       existsSync(path.join(cwd, "web", "chat", "series.local.html")) &&
       existsSync(path.join(cwd, "web", "chat", "story.local.mp4")),
     v4AudioAvailable: existsSync(path.join(cwd, "web", "chat", "v4-show-original.local.mp3")),
+    v41AudioAvailable: existsSync(path.join(cwd, "web", "chat", "v4.1-show-original.local.mp3")),
   };
 }
 
@@ -98,7 +100,13 @@ export function mountDemoHttp(
   );
   const runtime = createDemoAssembly({ onNotifyRoom: (roomId) => realtime.notifyRoom(roomId) });
   const groupRouter = createGroupRouter(realtime, runtime.flags);
-  const hardenedStaticPages = new Set(["manager.html", "manager-workspace.html", "manager-replay.html", "v4-show.html"]);
+  const hardenedStaticPages = new Set([
+    "manager.html",
+    "manager-workspace.html",
+    "manager-replay.html",
+    "v4-show.html",
+    "v4.1-show.html",
+  ]);
   const chatStatic = express.static(path.join(process.cwd(), "web", "chat"), {
     setHeaders(res, filePath) {
       if (hardenedStaticPages.has(path.posix.basename(filePath.replace(/\\/g, "/")))) {

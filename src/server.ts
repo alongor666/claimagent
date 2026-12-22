@@ -53,6 +53,7 @@ async function launch() {
         liveStageEnabled: false,
         seriesMediaAvailable: false,
         v4AudioAvailable: false,
+        v41AudioAvailable: false,
       };
 
   router.get("/api/health", (_req, res) => {

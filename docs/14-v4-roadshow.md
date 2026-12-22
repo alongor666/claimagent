@@ -109,3 +109,21 @@ V4_NATURAL=1 node scripts/browser-v4-show.mjs
 每项签收登记「通过」「未通过」或「待验证」，业务实现成熟度按仓库统一口径另记。默认保留脱敏日志和结构化回执。
 
 同版的页面、角色路径、媒体与历史用量可用[路演同步核验](17-roadshow-sync-audit.md)对照，保留证据包及候选更新。
+
+## V4.1 六分钟自动演播剧场（`v4.1-show.html`）
+
+`web/chat/v4.1-show.html` 是独立并行的 6:02 三端同屏自动演播剧场，聚焦「AI 自动回复」与「智能协助员工协同」，不覆盖、不改动现役 V4 正式路演（`v4-show.html`）及 `/api/v4/live-stage/*` 在线同案接口。演练中心（`web/chat/index.html`）、总导航（`web/nav/index.html`）与统一应用壳顶栏（`web/core/ultimate-rail.js`）均保留 `v4-show.html` 主入口，并以并列次级入口提供两版互切。
+
+- **本地配音部署**：将已审定的 MP3 音轨放置到 `web/chat/v4.1-show-original.local.mp3`；该文件名命中 `.gitignore` 的 `*.mp3` 规则，不入库、随受控媒体包单独分发。后端 `readInstanceHealthCapabilities()` 通过 `/api/health` 返回 `v41AudioAvailable` 布尔字段；音轨缺失时页面不请求 MP3、自动降级为静音字幕演播，不阻断播放。
+- **静态页安全加固**：`src/adapters/demo/http.ts` 已将 `v4.1-show.html` 纳入 `hardenedStaticPages`，与 `v4-show.html` 享有完全一致的响应头（`Cache-Control: private, no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy: no-referrer` 及严格 `Content-Security-Policy`）。页面零内联 `<style>`、零内联 `<script>`、零内联事件属性与 `style=`，全部画面数据与头像为合成/AI 生成示例，未接入真实业务系统。
+- **复验命令**：
+
+```bash
+bun run typecheck
+bunx vitest run tests/v41-show.test.mjs tests/ultimate-final-shell-guide.test.mjs tests/v4-show-fusion.test.mjs
+bun run check
+python3 scripts/check-governance.py
+python3 scripts/check-sanitization.py
+node scripts/browser-v4.1-show.mjs
+V4_PLAYBACK_ONLY=1 node scripts/browser-v4-show.mjs
+```
