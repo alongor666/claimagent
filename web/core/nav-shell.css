@@ -229,11 +229,50 @@
 .nav-settings-item:hover { background: var(--ca-nav-bg-subtle); }
 .nav-settings-summary {
   margin-top: 3px;
-  padding: 5px 8px 2px;
+  padding: 5px 2px 2px;
   border-top: 1px solid var(--ca-nav-line);
-  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
   color: var(--ca-nav-ink-muted);
   font-variant-numeric: tabular-nums;
+}
+.nav-settings-summary-label {
+  padding-inline: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ca-nav-ink-muted);
+}
+.nav-settings-svcs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+.nav-settings-svc {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  border: 1px solid var(--tone-line, var(--ca-nav-neutral-line));
+  background: var(--tone-bg, var(--ca-nav-neutral-bg));
+  color: var(--tone-ink, var(--ca-nav-neutral-ink));
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.nav-settings-svc-dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
 }
 .nav-sidebar-compliance {
   padding: 0 6px;

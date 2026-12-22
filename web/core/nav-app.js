@@ -21,7 +21,7 @@ const CODEX_WORKSPACES = [
     id: "8791",
     label: "车损单案 · 26 步（8791）",
     items: [
-      { routeId: "single-v3", label: "02 组 · 单案 26 步", gate: "seat" },
+      { routeId: "single-v3", label: "02 组 · 单案 26 步", gate: "smartDesk" },
       { routeId: "single-live-stage", label: "02 组 · 单案三端投屏", gate: "liveStage" },
     ],
   },
@@ -29,7 +29,7 @@ const CODEX_WORKSPACES = [
     id: "8792",
     label: "人伤单案 · 18 步（8792）",
     items: [
-      { routeId: "injury-v3", label: "11 组 · 人伤 18 步", gate: "seat" },
+      { routeId: "injury-v3", label: "11 组 · 人伤 18 步", gate: "smartDesk" },
       { routeId: "injury-live-stage", label: "11 组 · 人伤三端投屏", gate: "liveStage" },
     ],
   },
@@ -43,6 +43,8 @@ const CODEX_WORKSPACES = [
     ],
   },
 ];
+
+const LIVE_STAGE_ROUTE_IDS = new Set(["single-live-stage", "injury-live-stage", "v4-live-stage"]);
 
 const CODEX_FOOT_ENTRIES = [
   { routeId: "workbuddy-guide", label: "需求采访指引" },
@@ -399,6 +401,19 @@ export function initNavShell({
       else if (access.state !== "ready") ensureBadge(anchor, access.label, "route-state-badge", TONE[access.state]);
       return;
     }
+    if (LIVE_STAGE_ROUTE_IDS.has(route.id)) {
+      const hideStage = !state.offline && state.capabilities?.liveStage === false;
+      anchor.hidden = hideStage;
+      const subRow = anchor.parentNode;
+      if (subRow?.classList?.contains?.("entry-sub-row")) {
+        subRow.hidden = !Array.from(subRow.children ?? []).some(c => c.tagName === "A" && !c.hidden);
+      }
+      if (hideStage) {
+        setLinkHref(anchor, null);
+        ensureBadge(anchor, "", "route-state-badge");
+        return;
+      }
+    }
     if (route.id === "v5-show") {
       setLinkHref(anchor, interactive ? href : null);
       anchor.textContent = interactive ? "V5 观察" : state.offline ? "V5 观察" : `V5 观察（${access.label || "仅受控场次开启时可用"}）`;
@@ -554,10 +569,30 @@ export function initNavShell({
 
       const summary = doc.createElement("div");
       summary.className = "nav-settings-summary";
+      const summaryLabel = doc.createElement("span");
+      summaryLabel.className = "nav-settings-summary-label";
+      summaryLabel.textContent = "三服状态";
+      const svcGroup = doc.createElement("div");
+      svcGroup.className = "nav-settings-svcs";
       const s8790 = state.offline ? "离线" : state.healthKind === "ok" ? "在线" : state.healthKind === "idle" ? "探测中" : "异常";
       const s8791 = state.offline ? "离线" : state.singleReady === true ? "在线" : state.singleKind === "idle" ? "探测中" : "离线";
       const s8792 = state.offline ? "离线" : state.injuryReady === true ? "在线" : state.injuryKind === "idle" ? "探测中" : "离线";
-      summary.textContent = `三服：8790 ${s8790} · 8791 ${s8791} · 8792 ${s8792}`;
+      const svcTone = text => (text === "在线" ? "is-ok" : text === "探测中" ? "is-info" : text === "异常" ? "is-danger" : "is-warn");
+      svcGroup.replaceChildren(...[
+        { port: "8790", text: s8790 },
+        { port: "8791", text: s8791 },
+        { port: "8792", text: s8792 },
+      ].map(svc => {
+        const chipEl = doc.createElement("span");
+        chipEl.className = `nav-settings-svc ${svcTone(svc.text)}`;
+        chipEl.dataset.servicePort = svc.port;
+        const dot = doc.createElement("span");
+        dot.className = "nav-settings-svc-dot";
+        dot.setAttribute("aria-hidden", "true");
+        chipEl.append(dot, doc.createTextNode(`${svc.port} ${svc.text}`));
+        return chipEl;
+      }));
+      summary.append(summaryLabel, svcGroup);
       rows.push(summary);
       el.settingsMenu.replaceChildren(...rows);
     }
@@ -565,6 +600,9 @@ export function initNavShell({
 
   const isEntryAllowed = entry => {
     if (!entry.gate || state.offline || !state.capabilities) return true;
+    // 8791/8792 单案专服与 ultimate-rail.js smartDefault 口径一致：liveStage ? 大屏 : 办理
+    if (entry.gate === "smartDesk") return state.capabilities.liveStage !== true;
+    if (entry.gate === "liveStage") return state.capabilities.liveStage === true;
     return state.capabilities[entry.gate] !== false;
   };
 
@@ -701,8 +739,12 @@ export function initNavShell({
       const s = routeStates.get(r.id);
       return `${r.id}:${s.interactive ? 1 : 0}:${s.href || ""}:${s.access.state}:${s.access.label}`;
     }).join("|");
-    if (sig !== lastAnchorSig) {
-      lastAnchorSig = sig;
+    const capSig = state.capabilities
+      ? `${state.capabilities.manager ? 1 : 0}${state.capabilities.observer ? 1 : 0}${state.capabilities.liveStage ? 1 : 0}${state.capabilities.seat ? 1 : 0}`
+      : "none";
+    const anchorSig = `${sig}|${capSig}`;
+    if (anchorSig !== lastAnchorSig) {
+      lastAnchorSig = anchorSig;
       for (const a of routeAnchors) {
         const r = routeMap.get(a.dataset.routeId);
         if (r) applyAnchor(a, r, routeStates.get(r.id));
@@ -711,12 +753,9 @@ export function initNavShell({
       if (portalRoute) for (const p of portalAnchors) applyAnchor(p, portalRoute, routeStates.get(portalRoute.id));
     }
     renderHealth();
-    const capSig = state.capabilities
-      ? `${state.capabilities.manager ? 1 : 0}${state.capabilities.observer ? 1 : 0}${state.capabilities.liveStage ? 1 : 0}${state.capabilities.seat ? 1 : 0}`
-      : "none";
     renderSidebar(
       routeStates,
-      `${sig}|${state.portalEnabled}|${state.portalSessionExpired}|${state.planEnabled}|${state.planSessionExpired}|${state.healthKind}|${state.singleKind}|${state.singleReady}|${state.injuryKind}|${state.injuryReady}|${state.darkTheme ? 1 : 0}|${capSig}|${state.userDisplayName}`,
+      `${anchorSig}|${state.portalEnabled}|${state.portalSessionExpired}|${state.planEnabled}|${state.planSessionExpired}|${state.healthKind}|${state.singleKind}|${state.singleReady}|${state.injuryKind}|${state.injuryReady}|${state.darkTheme ? 1 : 0}|${state.userDisplayName}`,
     );
     renderDirectory(routeStates, sig);
     applyFilterAndSearch();

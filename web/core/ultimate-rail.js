@@ -799,12 +799,9 @@ export function deriveRoleLabel(capabilities, offline = false) {
   return "平台访问视角";
 }
 
-function hasActiveStageSeatIdentity(doc) {
+function hasVisibleSeatIdentity(doc) {
   const mirrors = doc?.querySelectorAll?.(".claim-live-mirror") ?? [];
   for (const mirror of mirrors) {
-    const isActive = mirror?.dataset?.liveActive === "true"
-      || mirror?.getAttribute?.("data-live-active") === "true";
-    if (!isActive) continue;
     const seatEl = mirror.querySelector?.(".seat-identity");
     if (seatEl && !seatEl.hidden && cleanDisplayText(seatEl.textContent || "", 120).length > 0) {
       return true;
@@ -1339,8 +1336,8 @@ export function mountUltimateRail(options = {}) {
     userRoleEl.textContent = role;
     userInfo.setAttribute("title", `${name} · ${role}`);
 
-    // P3-2：三端大屏激活态页内已呈现 .seat-identity，自动隐藏顶栏重复身份胶囊
-    if (hasActiveStageSeatIdentity(doc)) {
+    // P3-2 / #430 R2-P3-1：三端大屏页内 .claim-live-mirror .seat-identity 可见且非空时（含待确认空态与激活态），自动隐藏顶栏重复身份胶囊
+    if (hasVisibleSeatIdentity(doc)) {
       topIdentityName.textContent = "";
       topIdentityRole.textContent = "";
       topIdentity.hidden = true;

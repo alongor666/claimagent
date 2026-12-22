@@ -771,7 +771,7 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
     expect(showRail.querySelector("[data-codex-topbar-role]").textContent).toBe("管理观察席");
     expect(showEnv.doc.querySelector("[data-codex-user-role]").textContent).toBe("管理观察席");
 
-    // 2. P3-2：v4-live-stage.html 激活态页内 .seat-identity 可见时隐藏顶栏重复身份胶囊
+    // 2. P3-2 / #430 R2-P3-1：v4-live-stage.html 激活态与待确认空态页内 .claim-live-mirror .seat-identity 可见非空时均隐藏顶栏重复身份胶囊
     const activeStageEnv = createFakeEnv({
       pathname: "/demos/chat-v4-single/v4-live-stage.html",
       dataset: { ultimateView: "stage", shellMode: "collapsed" },
@@ -787,6 +787,43 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
       fetch: null,
     });
     expect(activeStageRail.querySelector("[data-codex-topbar-identity]").hidden).toBe(true);
+
+    const pendingStageEnv = createFakeEnv({
+      pathname: "/demos/chat-v4-injury/v4-live-stage.html",
+      dataset: { ultimateView: "stage", shellMode: "collapsed" },
+      storageMap: new Map(),
+      hasActiveLiveMirror: true,
+    });
+    const pendingMirror = pendingStageEnv.doc.querySelector(".claim-live-mirror");
+    delete pendingMirror.dataset.liveActive;
+    pendingStageEnv.win.__CLAIMAGENT_CAPABILITIES__ = { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true };
+    const pendingStageRail = mountUltimateRail({
+      document: pendingStageEnv.doc,
+      window: pendingStageEnv.win,
+      storage: pendingStageEnv.storage,
+      probePeers: false,
+      fetch: null,
+    });
+    expect(pendingStageRail.querySelector("[data-codex-topbar-identity]").hidden).toBe(true);
+
+    const emptyPendingStageEnv = createFakeEnv({
+      pathname: "/demos/chat-v4-injury/v4-live-stage.html",
+      dataset: { ultimateView: "stage", shellMode: "collapsed" },
+      storageMap: new Map(),
+      hasActiveLiveMirror: true,
+    });
+    const emptyPendingMirror = emptyPendingStageEnv.doc.querySelector(".claim-live-mirror");
+    delete emptyPendingMirror.dataset.liveActive;
+    emptyPendingMirror.querySelector(".seat-identity").hidden = true;
+    emptyPendingStageEnv.win.__CLAIMAGENT_CAPABILITIES__ = { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true };
+    const emptyPendingStageRail = mountUltimateRail({
+      document: emptyPendingStageEnv.doc,
+      window: emptyPendingStageEnv.win,
+      storage: emptyPendingStageEnv.storage,
+      probePeers: false,
+      fetch: null,
+    });
+    expect(emptyPendingStageRail.querySelector("[data-codex-topbar-identity]").hidden).toBe(false);
 
     // 3. P2-4a：三服 Hub 左侧工作区标题为直达链接并高亮当前实例 aria-current="page"
     const injuryHubEnv = createFakeEnv({
@@ -1374,6 +1411,8 @@ describe("web/status/lifecycle.html · 6×3 矩阵、反光补拍沙盒、6 项�
     expect(html).toContain('id="ug-check-count"');
     expect(html).toContain('id="ug-check-progress"');
     expect(html).toContain("claimagent_ultimate_acceptance_v1");
+    expect(html).toContain("统一应用壳顶栏（44px 常规 / 36px 专注紧凑）与侧栏不遮挡主栏");
+    expect(html).not.toContain("顶部 24px 总控轨不遮挡主栏");
 
     // 清除业务界面英文内部码、技术术语（localStorage/R8）与旧硬编码测试数
     expect(html).not.toContain("OB_NO_PROMISE_PAYOUT");
