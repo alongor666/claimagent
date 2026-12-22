@@ -52,14 +52,10 @@ function runHomeScenario({ href = "https://demo.invalid/demos/claimagent/chat/",
   const seatCard = createFakeNode("article");
   const managerCard = createFakeNode("article");
   const mirrorCard = createFakeNode("article");
-  const simCard = createFakeNode("a", { attributes: { "aria-disabled": "true" } });
-  const simLabel = createFakeNode("b", { textContent: "正在检查短片…" });
-  simCard.querySelector = (sel) => (sel === "b" ? simLabel : null);
   const planLink = createFakeNode("a", { href: "../plan/", dataset: { claimagentPath: "plan/", planLink: "" } });
   const v5Link = createFakeNode("a", { hidden: true, href: "v5-show.html", dataset: { v5Link: "" } });
 
   const bySelector = {
-    "#simulation": simCard,
     "#hub-status": statusPill,
     "#role-banner": banner,
     "#role-banner-title": bannerTitle,
@@ -109,8 +105,6 @@ function runHomeScenario({ href = "https://demo.invalid/demos/claimagent/chat/",
     seatCard,
     managerCard,
     mirrorCard,
-    simCard,
-    simLabel,
     planLink,
     v5Link,
   }), 25));
@@ -261,7 +255,6 @@ describe("2026-12-21 UI 与控制台缺陷修复回归", () => {
     expect(modernSuperAdmin.fetched.map((x) => x.url)).not.toContain("api/v3/quality?view=manager");
     expect(modernSuperAdmin.fetched.map((x) => x.url)).not.toContain("api/v3/rooms");
     expect(modernSuperAdmin.fetched.some((x) => x.method === "HEAD")).toBe(false);
-    expect(modernSuperAdmin.simLabel.textContent).toBe("本环境未安装短片");
     expect(modernSuperAdmin.planLink.hidden).toBe(true);
     expect(modernSuperAdmin.v5Link.hidden).toBe(false);
     expect(modernSuperAdmin.statusPill.textContent).toContain("管理/观察席");

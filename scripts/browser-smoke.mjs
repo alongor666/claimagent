@@ -27,148 +27,123 @@ try {
   const origin = `http://127.0.0.1:${port}/`;
   assert.ok(line.toString().includes(origin), "服务启动地址与预期不一致");
 
+  // 1. 验证根路径 302 跳转至 /nav/，以及旧版 V0 根骨架已下线返回 404。
+  const rootRes = await fetch(origin, { redirect: "manual" });
+  assert.equal(rootRes.status, 302, `GET / 应返回 302，实得 ${rootRes.status}`);
+  assert.equal(rootRes.headers.get("location"), "/nav/", "GET / 重定向目标应为 /nav/");
+  assert.equal(rootRes.headers.get("cache-control"), "private, no-store", "根跳转应禁用共享缓存");
+  for (const retired of ["index.html", "app.js"]) {
+    const res = await fetch(origin + retired);
+    assert.equal(res.status, 404, `已下线文件 /${retired} 应返回 404，实得 ${res.status}`);
+  }
+  console.log("根路径 302 -> /nav/ 且 /index.html、/app.js 返回 404");
+
+  // 2. 验证自动落地 /nav/，可见总导航标题与健康探测在线状态，零 pageerror。
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   page.setDefaultTimeout(8_000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.clock.setFixedTime(new Date("2026-01-12T10:00:00+08:00"));
-  // 等初始化末尾的时间轴请求，确保分流和护栏按钮已经绑定。
-  await Promise.all([page.waitForResponse(origin + "api/fuse/0"), page.goto(origin)]);
 
-  const visible = (selector, hasText) => page.locator(selector).filter({ hasText }).waitFor({ state: "visible" });
-  await visible("#health", "在线");
+  await page.goto(origin, { waitUntil: "domcontentloaded" });
+  assert.equal(new URL(page.url()).pathname, "/nav/", `访问根路径应落地 /nav/，实得 ${page.url()}`);
+  await page.locator("h1", { hasText: "先看整体，再拆局部，最后亲手体验" }).waitFor({ state: "visible" });
+  assert.equal(await page.title(), "ClaimAgent · 项目总导航");
+  await page.locator("#nav-health-chips", { hasText: "主服务 8790 · 在线" }).waitFor({ state: "visible" });
+  console.log("/nav/ 正常落地，总导航标题与主服务在线状态均可见");
 
-  const routeUrl = origin + "api/route";
-  const input = page.getByPlaceholder("输入报案描述（演示用）");
-  const run = async (text) => {
-    await input.fill(text);
-    await page.getByRole("button", { name: "运行分流" }).click();
-  };
-  const assertRoute = async (text, rule, reason, step, customerMessage) => {
-    await visible("#chat .user", text);
-    await visible("#chat .agent", customerMessage);
-    await visible("#decision", rule);
-    await visible("#decision", reason);
-    await visible("#steps li", step);
-    const customerText = await page.locator("#chat .agent").allTextContents();
-    assert.deepEqual(customerText, [customerMessage]);
-    assert.doesNotMatch(customerText[0], /D9_|R5_|护栏|门槛|风控|¥|\d+\s*元/);
-  };
-
-  // 旧请求的响应取自真实服务，等新操作完成后才交给 Chromium。
-  for (const scenario of ["重案", "空输入", "请求失败", "旧请求失败后的重案"]) {
-    const latestIsMajor = scenario === "重案" || scenario === "旧请求失败后的重案";
-    const older = "合成示例，估损 3200 元，同意自助";
-    const newer = {
-      重案: "合成示例，估损 18000 元",
-      空输入: "",
-      请求失败: "合成示例，估损 6300 元",
-      旧请求失败后的重案: "合成示例，估损 18000 元",
-    }[scenario];
-    const responseReady = Promise.withResolvers();
-    const releaseResponse = Promise.withResolvers();
-    const delayOlder = async (route) => {
-      const { estimatedAmount } = route.request().postDataJSON();
-      if (estimatedAmount === 3200) {
-        try {
-          const reply = scenario === "旧请求失败后的重案"
-            ? { status: 503 }
-            : { response: await route.fetch({ timeout: 8_000 }) };
-          responseReady.resolve();
-          await releaseResponse.promise;
-          await route.fulfill(reply);
-        } catch (error) {
-          responseReady.reject(error);
-          throw error;
-        }
-      } else if (scenario === "请求失败") {
-        await route.fulfill({ status: 503 });
-      } else {
-        await route.continue();
-      }
+  // 3. 在真实浏览器页面上下文内验证规则引擎 HTTP 契约。
+  const apiContract = await page.evaluate(async () => {
+    const postJson = async (url, body) => {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, json: await res.json() };
     };
-    await page.route(routeUrl, delayOlder);
-    try {
-      await Promise.all([page.waitForRequest(routeUrl), run(older), responseReady.promise]);
-      await visible("#decision", "正在分流");
-      assert.equal(await page.locator("#steps li").count(), 0);
-      await run(newer);
-      if (latestIsMajor) {
-        await assertRoute(newer, "R5_MAJOR_CASE", "达到重案门槛", "锁定重案轨", "后续由理赔人员与您联系，确认现场情况。");
-      } else {
-        const message = scenario === "空输入" ? "请输入报案描述" : "分流请求失败，请重试";
-        await visible("#chat .agent", message);
-        await visible("#decision", message);
-        assert.equal(await page.locator("#steps li").count(), 0);
-      }
-      const screens = page.locator("#chat, #decision, #steps");
-      const latest = await screens.allTextContents();
-      const oldResponse = page.waitForResponse((response) =>
-        response.url() === routeUrl && response.request().postDataJSON()?.estimatedAmount === 3200);
-      releaseResponse.resolve();
-      await (await oldResponse).finished();
-      await page.waitForLoadState("networkidle");
-      assert.deepEqual(await screens.allTextContents(), latest, `迟到响应覆盖了${scenario}`);
-      console.log(`迟到响应不会覆盖最新${scenario}`);
-    } finally {
-      releaseResponse.resolve();
-      await page.unroute(routeUrl, delayOlder);
-    }
-  }
+    const getJson = async (url) => {
+      const res = await fetch(url);
+      return { status: res.status, json: await res.json() };
+    };
 
-  const selfService = ["D9_SELF_SERVICE", "放行极速自助", "影像五维防伪校验", "您可以按提示继续线上自助拍照。"];
-  const handover = ["D9_NEED_CONSENT", "转人工确认服务方式", "转人工确认服务方式", "后续由工作人员与您确认办理方式。"];
-  const onsite = ["D9_FORCED_ONSITE", "强制现场查勘", "派专职查勘或合规代查勘", "后续由查勘人员与您联系，请留意来电。"];
-  const major = ["R5_MAJOR_CASE", "达到重案门槛", "锁定重案轨", "后续由理赔人员与您联系，确认现场情况。"];
-  for (const [description, expectedFacts, expectedRoute] of [
-    ["车辆刮擦，估损 3200 元", { consentSelfService: false }, handover],
-    ["估损 3200 元，拒绝自助", { consentSelfService: false }, handover],
-    ["估损 3200 元，不同意自助", { consentSelfService: false }, handover],
-    ["估损 3200 元，请转人工", { consentSelfService: false }, handover],
-    ["估损 3200 元，同意自助，请转人工", { consentSelfService: false }, handover],
-    ["估损 3200 元，同意自助？", { consentSelfService: false }, handover],
-    ["估损 3200 元，同意自助，不同意自助", { consentSelfService: false }, handover],
-    ["估损 3200 元，愿意线上自助，无人伤，不需要到场", { consentSelfService: true, hasInjury: false, customerWantsOnsite: false }, selfService],
-    ["估损 3200 元，同意自助，无人受伤，不要现场查勘", { consentSelfService: true, hasInjury: false, customerWantsOnsite: false }, selfService],
-    ["估损 3200 元，同意自助，有人受伤", { hasInjury: true }, onsite],
-    ["估损 3200 元，同意自助，请查勘员到场", { customerWantsOnsite: true }, onsite],
-    ...["1.2 万元", "12,000 元", "12000 元"].map((amount) => [`估损 ${amount}`, { estimatedAmount: 12000 }, major]),
-    ...["水淹", "火烧", "盗抢"].map((risk) => [`车辆${risk}，估损 3200 元，同意自助`, { riskFlags: ["major_case"] }, major]),
-  ]) {
-    const text = `合成示例，${description}`;
-    const [request] = await Promise.all([page.waitForRequest(routeUrl), run(text)]);
-    const facts = request.postDataJSON();
-    for (const [field, value] of Object.entries({ estimatedAmount: 3200, ...expectedFacts })) {
-      assert.deepEqual(facts[field], value, `${description} 的 ${field}`);
-    }
-    await assertRoute(text, ...expectedRoute);
-    console.log(`${description} → ${expectedRoute[0]}，前后台一致`);
-  }
+    const baseFacts = {
+      id: "SYN-SMOKE-001",
+      reportedAt: "2026-01-12T10:00:00+08:00",
+      estimatedAmount: 3200,
+      hasInjury: false,
+      customerWantsOnsite: false,
+      consentSelfService: true,
+      riskFlags: [],
+    };
 
-  const routeRequests = [];
-  const collectRouteRequest = (request) => { if (request.url() === routeUrl) routeRequests.push(request); };
-  page.on("request", collectRouteRequest);
-  try {
-    for (const text of ["", "合成示例，估损不清楚，编号 12345", "合成示例，保费 3200 元，同意自助", "合成示例，估损 8000 到 12000 元", "合成示例，保费 3200 元，估损不清楚", "合成示例，估损不确定是否 3200 元"]) {
-      await run(text);
-      const message = text ? "请输入明确的估损金额" : "请输入报案描述";
-      await visible("#chat .agent", message);
-      await visible("#decision", message);
-      assert.equal(await page.locator("#steps li").count(), 0);
-    }
-    await page.waitForLoadState("networkidle");
-    assert.deepEqual(routeRequests, [], "无有效金额时发送了分流请求");
-    console.log("空输入和不明确金额不会提交分流");
-  } finally {
-    page.off("request", collectRouteRequest);
-  }
+    return {
+      routes: {
+        selfService: await postJson("/api/route", { ...baseFacts, id: "SYN-SELF" }),
+        needConsent: await postJson("/api/route", { ...baseFacts, id: "SYN-CONSENT", consentSelfService: false }),
+        forcedOnsite: await postJson("/api/route", { ...baseFacts, id: "SYN-ONSITE", hasInjury: true }),
+        majorCase: await postJson("/api/route", { ...baseFacts, id: "SYN-MAJOR", estimatedAmount: 18000 }),
+        empty: await postJson("/api/route", {}),
+        invalid: await postJson("/api/route", { ...baseFacts, id: "", estimatedAmount: -1 }),
+      },
+      fuse: {
+        h0: await getJson("/api/fuse/0"),
+        h12: await getJson("/api/fuse/12"),
+        h24: await getJson("/api/fuse/24"),
+        h30: await getJson("/api/fuse/30"),
+      },
+      guardrails: {
+        assessmentDeny: await postJson("/api/guardrails/assessment", { approved: false }),
+        assessmentAllow: await postJson("/api/guardrails/assessment", { approved: true }),
+        photoGallery: await postJson("/api/guardrails/photo", { source: "gallery" }),
+        acceptanceSame: await postJson("/api/guardrails/acceptance", {
+          lossAssessorId: "SYN-U1",
+          acceptorId: " SYN-U1 ",
+          amount: 1000,
+        }),
+        acceptanceDiff: await postJson("/api/guardrails/acceptance", {
+          lossAssessorId: "SYN-U1",
+          acceptorId: "SYN-U2",
+          amount: 1000,
+        }),
+      },
+    };
+  });
 
-  await page.getByRole("button", { name: "核损锁 R4" }).click();
-  await visible("#guard-out", "R4_ASSESSMENT_LOCK");
-  assert.equal(JSON.parse(await page.locator("#guard-out").innerText()).effect, "deny");
+  assert.equal(apiContract.routes.selfService.status, 200);
+  assert.equal(apiContract.routes.selfService.json.decision.ruleId, "D9_SELF_SERVICE");
+  assert.equal(apiContract.routes.selfService.json.decision.effect, "allow");
+  assert.equal(apiContract.routes.needConsent.status, 200);
+  assert.equal(apiContract.routes.needConsent.json.decision.ruleId, "D9_NEED_CONSENT");
+  assert.equal(apiContract.routes.needConsent.json.decision.effect, "require_human");
+  assert.equal(apiContract.routes.forcedOnsite.status, 200);
+  assert.equal(apiContract.routes.forcedOnsite.json.decision.ruleId, "D9_FORCED_ONSITE");
+  assert.equal(apiContract.routes.forcedOnsite.json.decision.effect, "allow");
+  assert.equal(apiContract.routes.majorCase.status, 200);
+  assert.equal(apiContract.routes.majorCase.json.decision.ruleId, "R5_MAJOR_CASE");
+  assert.equal(apiContract.routes.majorCase.json.decision.effect, "allow");
+  assert.equal(apiContract.routes.empty.status, 400);
+  assert.equal(apiContract.routes.invalid.status, 400);
+
+  assert.deepEqual(apiContract.fuse.h0.json, { hours: 0, level: "none" });
+  assert.deepEqual(apiContract.fuse.h12.json, { hours: 12, level: "L1" });
+  assert.deepEqual(apiContract.fuse.h24.json, { hours: 24, level: "L2" });
+  assert.deepEqual(apiContract.fuse.h30.json, { hours: 30, level: "L3" });
+
+  assert.equal(apiContract.guardrails.assessmentDeny.json.ruleId, "R4_ASSESSMENT_LOCK");
+  assert.equal(apiContract.guardrails.assessmentDeny.json.effect, "deny");
+  assert.equal(apiContract.guardrails.assessmentAllow.json.ruleId, "R4_ASSESSMENT_LOCK");
+  assert.equal(apiContract.guardrails.assessmentAllow.json.effect, "allow");
+  assert.equal(apiContract.guardrails.photoGallery.json.ruleId, "R8_IMAGE_SOURCE");
+  assert.equal(apiContract.guardrails.photoGallery.json.effect, "deny");
+  // frozen src/rules/engine.ts 返回 R3_ACCEPTANCE_SEPARATION。
+  assert.equal(apiContract.guardrails.acceptanceSame.json.ruleId, "R3_ACCEPTANCE_SEPARATION");
+  assert.equal(apiContract.guardrails.acceptanceSame.json.effect, "deny");
+  assert.equal(apiContract.guardrails.acceptanceDiff.json.ruleId, "R3_ACCEPTANCE_SEPARATION");
+  assert.equal(apiContract.guardrails.acceptanceDiff.json.effect, "allow");
+
   assert.deepEqual(errors, []);
-  console.log(`R4_ASSESSMENT_LOCK 通过，核损未通过时拒绝下发。Chromium ${browser.version()}，1440×960`);
+  console.log(`规则引擎 HTTP 契约与 /nav/ 冒烟全部通过。Chromium ${browser.version()}，1440×960`);
 } finally {
   server.kill();
   await browser?.close();

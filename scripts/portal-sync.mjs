@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MANAGED_PAGES = ["index.html", "deck/index.html", "kb/index.html", "blueprint/index.html", "start/index.html"];
+const MANAGED_PAGES = ["index.html", "kb/index.html", "blueprint/index.html"];
 const STALE_PATTERNS = ["当前处于第 2 步", "12/15 节点启动", "134 项主干测试", "待会议确认", "仅列 0001/0002/0004", "按 0c4d7d3 复核", "0c4d7d3"];
 const CDN_PATTERNS = ["cdn.jsdelivr", "unpkg.com", "cdnjs", "fonts.googleapis", "fonts.gstatic", "esm.sh"];
 const SAFE_PATH_RE = /^\/[A-Za-z0-9._/-]+$/;
@@ -20,7 +20,7 @@ const HOST_RE = /^(?!-)[A-Za-z0-9._@-]+$/;
 const HEX_SHA_RE = /^[0-9a-f]{7,40}$/i;
 const IGNORED_NAME = (n) => n === ".DS_Store" || n.startsWith("._") || n.endsWith(".tmp");
 const FALLBACK_KB_CSS = "<style>:root{--bg:#0b1020;--panel:#141b2d;--panel2:#1b2338;--line:#26304a;--text:#e6ebf5;--muted:#8b97b0;--accent:#4da3ff}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;line-height:1.65}.topbar{border-bottom:1px solid var(--line);background:var(--panel);padding:10px 16px}.topbar-inner{max-width:960px;margin:0 auto;display:flex;gap:12px;flex-wrap:wrap;align-items:center}.wrap{max-width:960px;margin:0 auto;padding:20px 16px}a{color:var(--accent)}table{width:100%;border-collapse:collapse}th,td{border:1px solid var(--line);padding:6px 10px;text-align:left}pre{overflow:auto;background:#070c18;padding:12px;border-radius:8px}</style>";
-const PRINT_HIDE_STYLE = '<style data-ps-print-hide="true">@media print{.ps-archive-bar,.ps-start-note,.no-print{display:none!important}}.kb-ext-ref{border-bottom:1px dashed #8b97b0;color:#8b97b0;cursor:help}</style>';
+const PRINT_HIDE_STYLE = '<style data-ps-print-hide="true">@media print{.ps-archive-bar,.ps-start-note,.no-print{display:none!important}}.kb-ext-ref{border-bottom:1px dashed #8b97b0;color:#8b97b0;cursor:help}@media (max-width:640px){.topbar .actions{overflow-x:auto;white-space:nowrap;max-width:100%}}</style>';
 
 const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
@@ -162,7 +162,7 @@ export function collectCoverageInventory(repoRoot = REPO_ROOT) {
   }
   if (fs.existsSync(path.join(repoRoot, "web/nav/index.html"))) managed.push("web/nav/index.html（总导航外壳）");
   if (fs.existsSync(path.join(repoRoot, "web/chat/index.html"))) managed.push("web/chat/index.html（演练中心外壳）");
-  return { managedByMainRepo: managed, managedByPortalSync: ["portal/index.html", "portal/deck/index.html", "portal/kb/", "portal/blueprint/index.html", "portal/start/index.html", "portal/gitlab-letter/index.html"] };
+  return { managedByMainRepo: managed, managedByPortalSync: ["portal/index.html", "portal/kb/", "portal/blueprint/index.html", "portal/gitlab-letter/index.html"] };
 }
 
 /** 纯函数：仅重算/替换 manifest.files 中的 portal/ 键（尾斜杠规范化 + 过滤临时文件），保留主站键与 metrics。 */
@@ -218,7 +218,7 @@ export function checkPortalDir({ distDir, repoRoot = REPO_ROOT, expectedSha, sta
     if (shortSha && got !== shortSha) drift("1-鲜度", `${rel} data-portal-sync-sha (${got ?? "缺失"}) ≠ ${shortSha}`);
   }
   if (statusData) {
-    for (const rel of ["index.html", "deck/index.html"]) {
+    for (const rel of ["index.html"]) {
       const fp = path.join(distDir, rel);
       if (!fs.existsSync(fp)) continue;
       const html = readText(fp);
@@ -269,13 +269,9 @@ export function checkPortalDir({ distDir, repoRoot = REPO_ROOT, expectedSha, sta
         if (!fromWeb.startsWith(webRoot + path.sep) || !fs.existsSync(checkTarget(fromWeb, target))) block("4-死链", `${rel} → ${ref}`);
       }
     }
-    if (rel === "start/index.html") {
-      const nc = html.replace(/<!--[\s\S]*?-->/g, "");
-      if (/<link\b[^>]*rel\s*=\s*["']stylesheet["']/i.test(nc)) block("6-离线", "start/index.html 含外部 stylesheet");
-      if (/<script\b[^>]*\bsrc\s*=/i.test(nc)) block("6-离线", "start/index.html 含外部 script src");
-      if (/<img\b[^>]*\bsrc\s*=\s*["'](?:https?:|\/\/)/i.test(nc)) block("6-离线", "start/index.html 含外链图片");
-      if (/@import\b/i.test(nc)) block("6-离线", "start/index.html 含 CSS @import");
-    }
+  }
+  for (const legacy of ["deck/index.html", "start/index.html"]) {
+    if (fs.existsSync(path.join(distDir, legacy))) block("8-减法回归", `检测到残留已下线页面：${legacy}`);
   }
   if (checkGitClean) {
     try {
@@ -313,6 +309,12 @@ function patchIndexHtml(raw, { statusData, lifecycleData, shortSha, dateStr, adr
   const gates = lifecycleData?.counts ?? { gatesClosed: 0, gatesTotal: 0 };
   const testLabel = testCount ? ` · 主干测试 ${escHtml(testCount)} 项` : "";
   let out = raw;
+  out = out.replace(/\s*<a\s+class="btn"\s+href="deck\/">\s*简报\s*<\/a>/gi, "");
+  out = out.replace(/<p><a href="start\/">第一次交付，从这里开始<\/a>[\s\S]*?<\/p>/, '<p>交付与工具指引已并入 <a href="../workbuddy/">需求采访与工具指引</a> 与 <a href="kb/">知识台</a>（原独立 <code>start/</code> 页已下线归档）。</p>');
+  out = out.replace(/<p><a href="start\/#github">负责人接续与网络排查<\/a>\s*·\s*<a href="#workbuddy">查看同事交付步骤<\/a><\/p>/, '<p><a href="kb/">知识台（仓库文档与治理规则）</a> · <a href="#workbuddy">查看同事交付步骤</a></p>');
+  out = out.replace(/<div class="note"><b>第一次开发：<\/b>打开 <a href="start\/">开发准备（离线版）<\/a>[\s\S]*?<\/div>/, '<div class="note"><b>第一次开发：</b>请先阅读 <a href="kb/AGENTS.html">仓库工作地图（AGENTS.md）</a> 与 <a href="../nav/">项目总导航</a>，核对主干基线并运行 <code>bun run check</code>。</div>');
+  out = out.replace(/href="deck\/(?:index\.html)?(?:#[^"]*)?"/gi, 'href="../status/lifecycle.html"');
+  out = out.replace(/href="start\/(?:index\.html)?(?:#[^"]*)?"/gi, 'href="kb/"');
   if (!out.includes("data-ps-top-nav")) {
     out = out.replace(/(<div class="actions">\s*)(<a class="btn" href="\.\.\/status\/">动态<\/a>)/, `$1<a class="btn" href="../nav/" data-ps-top-nav="1">总导航</a><a class="btn" href="../status/lifecycle.html">导览</a><a class="btn" href="../chat/">演练</a>$2`);
   }
@@ -333,23 +335,8 @@ function patchIndexHtml(raw, { statusData, lifecycleData, shortSha, dateStr, adr
   }
   const extraJs = `\n<script data-ps-live-patch="1">(function(){var iSha=${JSON.stringify(shortSha)},iTest=${JSON.stringify(testCount ?? "")};var esc=function(s){return String(s??'').replace(/[&<>'"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c];});};function sync(){Promise.all([fetch('../status/status.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),fetch('../status/lifecycle-data.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})]).then(function(a){var s=a[0],l=a[1];if(s){var cur=(s.phases||[]).find(function(p){return p.id===s.currentPhase;});var sha=(s.metrics&&typeof s.metrics.lastCiSha==='string'?s.metrics.lastCiSha.slice(0,7):'')||iSha;var tc=(s.metrics&&s.metrics.testCount!=null?String(s.metrics.testCount):'')||iTest;var ov=document.getElementById('ps-overview-status');if(ov&&cur)ov.textContent='当前阶段：第 '+s.currentPhase+' 阶段「'+cur.title+'」· 进度 '+(s.progress??0)+'% · 主干基线 '+sha+(tc?' · 主干测试 '+tc+' 项':'')+'；三服隔离演练（8790 常驻十组 / 8791 02 组单案 26 步 / 8792 11 组涉人伤 18 步），全程示例/合成数据。';var tl=document.querySelector('#process .timeline');if(tl&&Array.isArray(s.phases))tl.innerHTML=s.phases.map(function(p){var c=p.status==='done'?'done':p.status==='current'?'current':'',tg=p.status==='done'?'ok':p.status==='current'?'ok':'warn',tx=p.status==='done'?'完成':p.status==='current'?'进行中':'计划中';return '<div class="phase '+c+'"><div class="rail"><div class="pdot">'+esc(p.id)+'</div></div><div class="card"><div class="head"><span class="title">'+esc(p.title)+'</span><span class="tag '+tg+'">'+tx+'</span></div><div class="date">'+esc(p.date)+'</div><div class="sum">'+esc(p.summary)+'</div></div></div>';}).join('');var nl=document.getElementById('ps-next-list');if(nl&&Array.isArray(s.next))nl.innerHTML=s.next.map(function(n){return '<li>'+esc(n)+'</li>';}).join('');}if(l&&l.counts){var gl=document.getElementById('ps-gates-line');if(gl)gl.textContent='竣工验收门：已闭环 '+l.counts.gatesClosed+' / '+l.counts.gatesTotal+' 项。';}});}sync();var r=document.getElementById('refresh');if(r)r.addEventListener('click',sync);})();</script>\n`;
   out = out.replace(/<script data-ps-live-patch="1">[\s\S]*?<\/script>\s*/gi, "").replace(/<\/body>/i, `${extraJs}</body>`);
-  const styleAdd = `<style data-ps-print-hide="true">details.ps-kickoff-archive{border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:10px 14px}details.ps-kickoff-archive>summary{cursor:pointer;font-weight:600}</style>`;
+  const styleAdd = `${PRINT_HIDE_STYLE}\n  <style data-ps-print-hide="true">details.ps-kickoff-archive{border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:10px 14px}details.ps-kickoff-archive>summary{cursor:pointer;font-weight:600}</style>`;
   return ensureMeta(out, { shortSha, currentPhase: statusData.currentPhase, testCount }, styleAdd);
-}
-
-function patchDeckHtml(raw, { statusData, lifecycleData, shortSha, testCount }) {
-  const gates = lifecycleData?.counts ?? { gatesClosed: 0, gatesTotal: 0 };
-  const nextText = (statusData.next ?? [])[0] ?? "持续核验并按评审意见收口";
-  let out = raw;
-  if (!out.includes("data-ps-deck-nav")) {
-    out = out.replace(/(<header class="top">[\s\S]*?)(<div class="page num">)/, `$1<span data-ps-deck-nav="1" style="font-size:12px;display:flex;gap:10px"><a href="../../nav/">总导航</a><a href="../">协作门户</a></span>$2`);
-  }
-  out = out.replace(/(<td id="deck-test-cell">)[\s\S]*?(<\/td>)/, `$1三服隔离（8790/8791/8792） / 阶段 ${escHtml(statusData.currentPhase)}（${escHtml(statusData.progress ?? 0)}%）${testCount ? ` / ${escHtml(testCount)} 项主干测试通过` : ""}（基线 ${escHtml(shortSha)} · 验收门 ${escHtml(gates.gatesClosed)}/${escHtml(gates.gatesTotal)}）$2`);
-  out = out.replace(/(<tr><td>下一步<\/td><td)(?: id="ps-deck-next")?(>)[\s\S]*?(<\/td><\/tr>)/, `$1 id="ps-deck-next"$2${escHtml(nextText)}$3`);
-  out = out.replace(/0004-optional-pr-review\.md">独立评审按需发起/g, '../kb/">查看全部 ADR 与现行协作规则');
-  const script = `<script>(function(){var iSha=${JSON.stringify(shortSha)},iTest=${JSON.stringify(testCount ?? "")};var cell=document.getElementById("deck-test-cell"),nx=document.getElementById("ps-deck-next");if(!cell||location.protocol==="file:")return;Promise.all([fetch("../../status/status.json?ts="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),fetch("../../status/lifecycle-data.json?ts="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})]).then(function(a){var s=a[0],l=a[1];if(!s)return;var sha=(s.metrics&&typeof s.metrics.lastCiSha==="string"?s.metrics.lastCiSha.slice(0,7):"")||iSha;var tc=(s.metrics&&s.metrics.testCount!=null?String(s.metrics.testCount):"")||iTest;var g=l&&l.counts?" · 验收门 "+l.counts.gatesClosed+"/"+l.counts.gatesTotal:"";cell.textContent="三服隔离（8790/8791/8792） / 阶段 "+s.currentPhase+"（"+(s.progress??0)+"%）"+(tc?" / "+tc+" 项主干测试通过":"")+"（基线 "+sha+g+"）";if(nx&&Array.isArray(s.next)&&s.next[0])nx.textContent=s.next[0];});})();</script>`;
-  out = out.replace(/<script>[\s\S]*?<\/script>(?=\s*<\/body>)/i, script);
-  return ensureMeta(out, { shortSha, currentPhase: statusData.currentPhase, testCount });
 }
 
 function buildKbIndexHtml({ baseHtml, docs, shortSha }) {
@@ -388,7 +375,6 @@ export function updatePortalDir({ config, repoRoot = REPO_ROOT, configPath, outD
   fs.mkdirSync(resolvedOut, { recursive: true });
   writeFile(path.join(resolvedOut, "portal.css"), readBase("portal.css"));
   writeFile(path.join(resolvedOut, "index.html"), patchIndexHtml(readBase("index.html"), { statusData, lifecycleData, shortSha, dateStr, adrCount, testCount }));
-  writeFile(path.join(resolvedOut, "deck/index.html"), patchDeckHtml(readBase("deck/index.html"), { statusData, lifecycleData, shortSha, testCount }));
   writeFile(path.join(resolvedOut, "kb/index.html"), buildKbIndexHtml({ baseHtml: readBaseOpt("kb/index.html"), docs, shortSha }));
   for (const doc of docs) {
     writeFile(path.join(resolvedOut, doc.mdRel), doc.text);
@@ -407,12 +393,6 @@ export function updatePortalDir({ config, repoRoot = REPO_ROOT, configPath, outD
   const bpRaw = readBase("blueprint/index.html").replace(/按\s*(?:0c4d7d3|[0-9a-f]{7}(?:（[^）]+）)?)\s*复核(?:\s*·\s*目标态规划)?/g, `按 ${shortSha}（${dateStr}）复核 · 目标态规划`).replace(/0c4d7d3/g, shortSha);
   const bpPatched = bpRaw.includes("data-ps-bp-nav") ? bpRaw : bpRaw.replace(/<a class="back" href="\.\.\/">[^<]*<\/a>/, (m) => `<span data-ps-bp-nav="true" style="display:inline-flex;gap:12px;align-items:center;white-space:nowrap"><a class="back" href="../../nav/">总导航</a>${m}</span>`);
   writeFile(path.join(resolvedOut, "blueprint/index.html"), ensureMeta(bpPatched, { shortSha }, PRINT_HIDE_STYLE));
-  let startRaw = readBase("start/index.html").replace(/npm install 报 EPERM(?!（现已切换)/g, "npm install 报 EPERM（现已切换 bun，见 ADR 0026）");
-  if (!startRaw.includes("data-ps-start-note")) {
-    const note = `\n<div class="note ps-start-note" data-ps-start-note="true"><b>导航与环境提示：</b><a href="../../nav/">项目总导航</a> · <a href="../">返回协作门户</a> · 包管理器已切换为 <code>bun</code>（ADR 0026，兼容 Node ≥ 22.5）。</div>`;
-    startRaw = /<nav class="stage-nav"[\s\S]*?<\/nav>/i.test(startRaw) ? startRaw.replace(/(<nav class="stage-nav"[\s\S]*?<\/nav>)/i, `$1${note}`) : startRaw.replace(/(<div class="wrap">)/i, `$1${note}`);
-  }
-  writeFile(path.join(resolvedOut, "start/index.html"), ensureMeta(startRaw, { shortSha }, PRINT_HIDE_STYLE));
   let letterRaw = readBase("gitlab-letter/index.html");
   if (!letterRaw.includes("data-ps-archive-banner")) {
     letterRaw = letterRaw.replace(/<body([^>]*)>/i, `<body$1><div class="ps-archive-bar no-print" data-ps-archive-banner="true" style="background:#fffbeb;color:#78350f;border-bottom:1px solid #d97706;padding:8px 16px;font-size:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span>只读历史存档 · 2026-12-14 协助函原件（正文未改动）</span><a href="../../nav/">项目总导航</a><a href="../../status/">项目动态</a><a href="../">返回协作门户</a></div>`);

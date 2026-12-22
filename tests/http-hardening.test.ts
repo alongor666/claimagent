@@ -360,7 +360,6 @@ describe("受管静态缓存头与 /portal/ 回归", () => {
       const origin = `http://127.0.0.1:${port}`;
 
       for (const managedPath of [
-        "/demos/claimagent/",
         "/demos/claimagent/nav/",
         "/demos/claimagent/portal-link.js",
         "/demos/claimagent/core/nav-app.js",
@@ -383,6 +382,20 @@ describe("受管静态缓存头与 /portal/ 回归", () => {
         expect(starRes.status, `${managedPath} (If-None-Match: *)`).toBe(200);
         expect(starRes.headers["cache-control"], `${managedPath} (If-None-Match: *)`).toBe("private, no-store");
         expect(starRes.headers.etag, `${managedPath} (If-None-Match: *)`).toBeUndefined();
+      }
+
+      const redirectHeaders: Record<string, string>[] = [
+        {
+          "If-None-Match": '"stale-etag"',
+          "If-Modified-Since": "Wed, 21 Oct 2015 07:28:00 GMT",
+        },
+        { "If-None-Match": "*" },
+      ];
+      for (const headers of redirectHeaders) {
+        const rootRedirect = await httpGetRaw(`${origin}/demos/claimagent/`, headers);
+        expect(rootRedirect.status, "/demos/claimagent/").toBe(302);
+        expect(rootRedirect.headers.location, "/demos/claimagent/").toBe("/demos/claimagent/nav/");
+        expect(rootRedirect.headers["cache-control"], "/demos/claimagent/").toBe("private, no-store");
       }
 
       const portalFirst = await httpGetRaw(`${origin}/demos/claimagent/portal/`);

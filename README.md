@@ -100,7 +100,7 @@ bun run dev
 
 | 层次 | 技术选择 | 从哪里读代码 |
 | --- | --- | --- |
-| 浏览器 | 原生 HTML、CSS、JavaScript 模块 | [双屏首页](web/index.html) · [客户与管家工作台](web/chat/v3.html) · [管理工作台](web/chat/manager-workspace.html) |
+| 浏览器 | 原生 HTML、CSS、JavaScript 模块 | [项目总导航](web/nav/index.html) · [客户与管家工作台](web/chat/v3.html) · [管理工作台](web/chat/manager-workspace.html) |
 | 服务与实时同步 | Node.js、TypeScript、Express、WebSocket（`ws`） | [服务入口](src/server.ts) · [专项群路由](src/group/router.ts) · [会话通知](src/group/realtime.ts) |
 | 案件与记录 | SQLite（`node:sqlite`），本地合成种子数据 | [案例初始化](src/store.ts) · [群消息与审计](src/group/store.ts) · [领域事件](src/core/domain-events.ts) |
 | 规则与时效 | TypeScript 规则函数、YAML 参数、定时触发器 | [规则引擎](src/rules/engine.ts) · [节点计时](src/sla/node-timing.ts) · [主动跟进](src/core/proactive-worker.ts) |
@@ -158,8 +158,8 @@ flowchart TD
 **客户没有明确同意时，怎样避免自动进入自助查勘？**
 
 1. 在默认日间时段用[报案示例](#试跑一宗报案)最后两行做对照，只改变「同意自助」这一个条件。夜间可以直接运行下方固定时刻的浏览器测试。
-2. 在 [`readRouteFacts`](web/app.js) 检查意愿提取，在浏览器网络面板查看 `POST /api/route` 的 `consentSelfService`。再沿[演示接口](src/adapters/demo/http.ts) → [输入校验](src/api-input.ts) → [编排](src/agents/orchestrator.ts) → [分流规则](src/rules/engine.ts)定位差异。
-3. 在[规则测试](tests/rules.test.ts)核对未同意、已同意与夜间分支。涉及文字解析或客户提示时，同时检查[双屏浏览器用例](scripts/browser-smoke.mjs)。不要为了让示例通过而修改冻结阈值。
+2. 在 `POST /api/route` 检查意愿提取，在浏览器网络面板查看 `consentSelfService`。再沿[演示接口](src/adapters/demo/http.ts) → [输入校验](src/api-input.ts) → [编排](src/agents/orchestrator.ts) → [分流规则](src/rules/engine.ts)定位差异。
+3. 在[规则测试](tests/rules.test.ts)核对未同意、已同意与夜间分支。涉及文字解析或客户提示时，同时检查[浏览器冒烟用例](scripts/browser-smoke.mjs)。不要为了让示例通过而修改冻结阈值。
 
 ```bash
 bun run test tests/rules.test.ts

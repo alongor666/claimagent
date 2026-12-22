@@ -37,3 +37,33 @@ test("编号不能重用、跳过或以任意文件名跳过检查", () => {
   expect(scan({ "0002-two.md": template })).not.toEqual([]);
   expect(scan({ "untracked-name.md": template })).not.toEqual([]);
 });
+
+test("check_links 豁免历史 ADR 的外部已退场链接，但仍拦截同目录断链与普通文档断链", () => {
+  const files = {
+    "docs/decisions/0018-example.md": [
+      "[已退场页面](../../web/chat/v3-show.html)",
+      "[缺失同目录](0099-missing.md)",
+    ].join("\n"),
+    "README.md": "[缺失页面](web/index.html)\n",
+  };
+  const findings = JSON.parse(execFileSync(python, ["-X", "utf8", "-c", `
+import json, runpy, sys, tempfile
+from pathlib import Path
+check_links = runpy.run_path("scripts/check-governance.py")["check_links"]
+payload = json.load(sys.stdin)
+with tempfile.TemporaryDirectory() as root:
+    root_path = Path(root)
+    for rel, content in payload.items():
+        target = root_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    findings = []
+    check_links(list(payload.keys()), findings, root_path)
+    print(json.dumps(findings))
+`], { input: JSON.stringify(files), encoding: "utf8", env: { ...process.env, PYTHONIOENCODING: "utf-8" } }));
+  expect(findings.join("\n")).not.toContain("v3-show.html");
+  expect(findings).toEqual([
+    "[LINK] docs/decisions/0018-example.md -> 0099-missing.md (not found)",
+    "[LINK] README.md -> web/index.html (not found)",
+  ]);
+});

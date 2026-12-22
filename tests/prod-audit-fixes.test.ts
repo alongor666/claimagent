@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import express from "express";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { resolveIdentity } from "../src/group/v3-access-identity";
+
+vi.mock("node:sqlite", () => (process as NodeJS.Process & { getBuiltinModule(name: string): unknown }).getBuiltinModule("node:sqlite"));
 
 const read = (path: string) => readFileSync(path, "utf-8").replace(/\r\n/g, "\n");
 
@@ -57,7 +59,7 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
   it("双挂载与工具链静态契约：home.js / index.html / v4-show.js / portal-link.js / director-console.js", () => {
     const hubHtml = read("web/chat/index.html");
     const paths = hubHtml.match(/data-claimagent-path="[^"]*"/g) ?? [];
-    expect(paths).toHaveLength(7);
+    expect(paths).toHaveLength(6);
     expect(hubHtml).toContain('data-shell-mode="expanded"');
     expect(hubHtml).toContain('data-ultimate-view="hub"');
     expect(hubHtml).not.toContain('class="hub-topbar"');
@@ -67,7 +69,6 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     expect(homeJs).toContain("function resolveClaimagentBase()");
     expect(homeJs).toContain("function checkPlanLinks()");
     expect(homeJs).toContain('probeJson("api/v3/quality?view=capabilities")');
-    expect(homeJs).toContain("seriesMediaAvailable");
     expect(homeJs).toContain('probeJson("api/v3/quality?view=manager")');
     expect(homeJs).toContain("isObserver || isManager");
 
@@ -91,7 +92,6 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     const portalLink = read("web/portal-link.js");
     expect(portalLink).toContain('toggleByHead("[data-portal]")');
     expect(portalLink).toContain('toggleByHead("[data-plan-link]")');
-    expect(read("web/index.html")).toContain('href="plan/" data-plan-link');
     expect(read("web/nav/index.html")).toContain('href="../plan/" data-online-only="true" data-plan-link');
 
     const directorJs = read("web/core/director-console.js");
@@ -99,9 +99,6 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
 
     const replayHtml = read("web/chat/manager-replay.html");
     expect(replayHtml).toContain("三案静态证据对照复盘（无音视频播放器）");
-
-    const classicAppJs = read("web/app.js");
-    expect(classicAppJs).toContain("核损锁已放行（规则 R4_ASSESSMENT_LOCK）");
   });
 
   it("src/adapters/demo/http.ts 在每个 chat mount 挂载 /api/health，src/server.ts 为 plan 未启用提供 HTML 降级", () => {
@@ -141,7 +138,7 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     expect(v3Css).toContain('#connection[data-empty-state="403"]');
   });
 
-  it("PR 2 静态契约：导演台安全区与勾选框、场次下拉宽度、v3-show 超时、管理端激活态与短片口径", () => {
+  it("PR 2 静态契约：导演台安全区与勾选框、场次下拉宽度与管理端激活态", () => {
     const v4ShowHtml = read("web/chat/v4-show.html");
     expect(v4ShowHtml.indexOf("core/director-console.css")).toBeGreaterThan(v4ShowHtml.indexOf("v4-show.css"));
     expect(read("web/chat/v4-show.css")).toContain("padding-inline-end: 138px;");
@@ -156,24 +153,13 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     expect(liveStageCss).toContain("min-width: 12.5rem;");
     expect(liveStageCss).toContain('.claim-frame-actions button[aria-pressed="true"]');
 
-    const v3ShowJs = read("web/chat/v3-show.js");
-    expect(v3ShowJs).toContain("正在缓冲录制配音");
-    expect(v3ShowJs).toContain("录制配音加载超时 · 已切换字幕演示");
-    expect(v3ShowJs).toContain("new AbortController()");
-
     expect(read("web/chat/manager-board.js")).toContain("setActiveAction(view)");
     expect(read("web/chat/manager.css")).toContain(".manager-topnav");
     expect(read("web/chat/manager-workspace.html")).toContain('class="manager-topnav"');
     expect(read("web/chat/manager-replay.html")).toContain('class="manager-topnav"');
-
-    expect(read("scripts/build-series.mjs")).toContain("Math.floor(secondsAt(frames))");
-    expect(read("roadshow/series.html")).toContain('id="total-duration"');
-    expect(read("web/chat/series.js")).toContain("video.onloadedmetadata");
-    expect(read("web/chat/series.css")).toContain("padding-bottom: 44px;");
-    expect(read("roadshow/index.html")).toContain('class="back-link" href="./"');
   });
 
-  it("PR 3 静态契约：status/lifecycle 900px 顶栏不隐藏、workbuddy 语义导航与兜底提示、骨架站内导航", () => {
+  it("PR 3 静态契约：status/lifecycle 900px 顶栏不隐藏、workbuddy 语义导航与兜底提示", () => {
     const shellCss = read("web/status/status-shell.css");
     expect(shellCss).toContain("overflow-x: clip;");
     expect(shellCss).toContain("min-height: var(--topbar-h);");
@@ -185,8 +171,33 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     expect(wbHtml).toContain('<ul class="nav-links" role="list">');
     expect(wbHtml).toContain("#copy-status.is-fallback");
     expect(read("web/workbuddy/copy.js")).toContain('status.classList.add("is-fallback")');
-    expect(read("web/index.html")).toContain('<nav class="top-links" aria-label="站内导航">');
-    expect(read("web/styles.css")).toContain(".top-links");
+  });
+
+  it("mountDemoStatic 根路径 302 跳转至 nav/ 且禁用缓存", async () => {
+    const { mountDemoStatic } = await import("../src/adapters/demo/http");
+    for (const [base, reqPaths, expectedLocation] of [
+      ["", ["/"], "/nav/"],
+      ["/demos/claimagent", ["/demos/claimagent", "/demos/claimagent/"], "/demos/claimagent/nav/"],
+    ] as const) {
+      const app = express();
+      mountDemoStatic(app, base);
+      const server = http.createServer(app);
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const addr = server.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      try {
+        for (const reqPath of reqPaths) {
+          const res = await fetch(`http://127.0.0.1:${port}${reqPath}`, { redirect: "manual" });
+          expect(res.status, `${base || "/"} -> ${reqPath}`).toBe(302);
+          expect(res.headers.get("location"), reqPath).toBe(expectedLocation);
+          expect(res.headers.get("cache-control"), reqPath).toBe("private, no-store");
+        }
+      } finally {
+        server.close();
+        await once(server, "close");
+      }
+    }
   });
 
   it("Evo Round 1 静态回归锁：暗场反白高对比、manager.css 作用域隔离、去双吸顶与 v4-show 移动端品牌", () => {
