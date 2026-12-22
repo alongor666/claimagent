@@ -253,6 +253,21 @@ try {
   await manager.context().addCookies([{ name: "demoSeat", value: "manager", url: app.base }]);
   await manager.goto(app.base + "manager-workspace.html");
   await manager.locator("#measures article").first().waitFor();
+  const foldAudit = await manager.evaluate(() => {
+    const measures = document.getElementById("measures");
+    const scriptPanel = document.getElementById("script-panel");
+    const rect = measures?.getBoundingClientRect();
+    return {
+      measuresTop: rect ? Number(rect.top.toFixed(1)) : Infinity,
+      measuresBeforeScript: Boolean(
+        measures && scriptPanel &&
+        (measures.compareDocumentPosition(scriptPanel) & Node.DOCUMENT_POSITION_FOLLOWING),
+      ),
+    };
+  });
+  assert.ok(foldAudit.measuresTop < 900, `管理总控 1440×900 首屏 #measures 应位于折叠线以上 (<900px)，实测 ${foldAudit.measuresTop}`);
+  assert.equal(foldAudit.measuresBeforeScript, true, "管理总控 #measures DOM 顺序应位于 #script-panel 之前");
+  console.log(`[manager-fold] 1440x900: measuresTop=${foldAudit.measuresTop}px measuresBeforeScript=${foldAudit.measuresBeforeScript}`);
   const topnavGap = await manager.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".manager-topnav")).columnGap || getComputedStyle(document.querySelector(".manager-topnav")).gap || "0"));
   assert.ok(topnavGap >= 12, `管理总控顶栏导航 gap 应 >= 12px，实测 ${topnavGap}`);
   const tabBorderColor = await manager.evaluate(() => getComputedStyle(document.querySelector('.manager-tabs button[aria-selected="true"]')).borderTopColor);
