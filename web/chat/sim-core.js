@@ -58,8 +58,12 @@ export function createCore() {
     const ready = stage !== "assembly";
     const assigned = ready && stage !== "assign";
     const sent = stage === "receipt" || stage === "done";
+    const advisorAuth = assigned ? "本案顾问 · 第 " + generation + " 次授权" : fault === "revoked" ? "已撤权" : "未授权";
+    const roleFacts = fault === "observer"
+      ? [["当前模拟角色", "观察席（只读）"], ["案件授权", advisorAuth]]
+      : [["身份", advisorAuth]];
     const facts = [
-      ["身份", assigned ? "本案顾问 · 第 " + generation + " 次授权" : fault === "revoked" ? "已撤权" : "未授权"],
+      ...roleFacts,
       ["消息", sent ? "模拟消息 01 · " + (stage === "done" ? "已回执" : "待回执") : ready ? "未发送" : "待检查"],
       ["理赔核心", assigned ? "仅限 SIM-02" : "不可读取"],
       ["脱敏模型", ready ? "模拟就绪" : "待检查"],

@@ -23,6 +23,10 @@ test("合成网点交接逐步生成同案回执，凭证核验、发送与客�
   expect(progression(repair).客户通知).toBe("待顾问核验及发送");
   completeStep(repair, "resume");
   completeStep(repair, "verify");
+  expect(progression(repair).客户通知).toBe("已核验，待顾问发送");
+  repair.act("cross-case");
+  expect(progression(repair).客户通知).toBe("已核验，待顾问发送");
+  completeStep(repair, "resume");
   completeStep(repair, "notify");
   expect(progression(repair).客户通知).toBe("顾问已发送，待客户核对");
   completeStep(repair, "delivered");

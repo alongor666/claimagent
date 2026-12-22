@@ -184,22 +184,47 @@ it.each([
   }
 });
 
-it("触点切换不继承授权、摘录或结构化回执", () => {
+it("触点切换不继承授权、摘录、操作历史或结构化回执", () => {
   const session = createManagement();
   session.act("inspect");
   session.act("audio-consent");
   expect(session.view().audio).toBe(spokenSource);
+  expect(session.view().history.at(-1)).toBe("电话报案：客户同意仅为本案查勘偏好核对使用合成转写。");
+  session.act("audio-timeout");
+  expect(session.view().history.at(-1)).toContain("电话报案：模拟转写超时");
   session.act("audio-advisor");
   expectAudioEvidenceHidden(session.view());
   expect(session.view().audioReceipts).toEqual([]);
+  expect(session.view().history.some(entry => entry.includes("电话报案") || entry.includes("转写"))).toBe(false);
   session.act("audio-consent");
   expectAudioEvidenceHidden(session.view());
   expect(session.view().facts.some(([field]) => field === "待核对摘要")).toBe(true);
+  expect(session.view().history.at(-1)).toBe("顾问侧会话：客户同意仅为本案沟通意向核对使用合成摘要。");
+  expect(session.view().history.some(entry => entry.includes("电话报案"))).toBe(false);
   session.act("audio-phone");
   expect(session.view().facts.some(([field]) => field === "待核对摘要")).toBe(false);
   expect(session.view().audioReceipts).toEqual([
     { touchpoint: "audio-phone", event: "同意", role: "合成客户" },
   ]);
+  expect(session.view().history.some(entry => entry.includes("顾问侧会话"))).toBe(false);
+  expect(session.view().history.filter(entry => entry.startsWith("电话报案："))).toHaveLength(2);
+});
+
+it("顾问侧会话撤回授权与拒绝退出仅使用会话摘要文案且不含转写", () => {
+  const revoked = createManagement();
+  for (const action of ["inspect", "audio-advisor", "audio-consent", "audio-revoke"]) revoked.act(action);
+  expect(revoked.view().history.at(-1)).toBe("顾问侧会话：客户撤回授权，已停止展示会话摘要，改由顾问人工核对。");
+  expect(revoked.view().history.at(-1)).not.toContain("转写");
+
+  const denied = createManagement();
+  for (const action of ["inspect", "audio-advisor", "audio-deny"]) denied.act(action);
+  expect(denied.view().history.at(-1)).toBe("顾问侧会话：客户拒绝使用会话摘要，改由顾问人工核对。");
+  expect(denied.view().history.at(-1)).not.toContain("转写");
+  expect(denied.view().history.at(-1)).not.toContain("录音");
+
+  const phoneRevoked = createManagement();
+  for (const action of ["inspect", "audio-consent", "audio-revoke"]) phoneRevoked.act(action);
+  expect(phoneRevoked.view().history.at(-1)).toBe("电话报案：客户撤回授权，已停止展示转写，改由顾问人工核对。");
 });
 
 it.each([

@@ -219,13 +219,25 @@ const audioTouchpoints = {
 export function createManagement() {
   let index = 0;
   let interrupted;
-  const history = [];
+  const preHistory = [];
+  const postHistory = [];
   let touchpoint = "audio-phone";
   let audioBasis;
   const consentIndex = stages.findIndex(stage => stage.id === "audio-consent");
+  const checkIndex = stages.findIndex(stage => stage.id === "check");
   const audioSessions = Object.fromEntries(Object.keys(audioTouchpoints).map(id => [
-    id, { index: consentIndex, interrupted: undefined, receipts: [] },
+    id, { index: consentIndex, interrupted: undefined, receipts: [], history: [] },
   ]));
+
+  function recordHistory(entry) {
+    if (index < consentIndex) {
+      preHistory.push(entry);
+    } else if (index <= checkIndex) {
+      audioSessions[touchpoint].history.push(`${audioTouchpoints[touchpoint].label}：${entry}`);
+    } else {
+      postHistory.push(entry);
+    }
+  }
 
   function receipt(event, role, basis) {
     audioSessions[touchpoint].receipts.push({ touchpoint, event, role, ...(basis ? { basis } : {}) });
@@ -288,7 +300,7 @@ export function createManagement() {
       ]
         .map(([label, value]) => [label, value]),
       actions,
-      history: [...history],
+      history: [...preHistory, ...audioSessions[touchpoint].history, ...postHistory],
       audioReceipts: receipts.map(item => ({ ...item })),
     };
   }
@@ -306,19 +318,22 @@ export function createManagement() {
     if (id === "audio-missing") {
       receipt("凭证缺失转人工", "演练记录");
       interrupted = undefined;
-      history.push("凭证缺失，已隐藏核对内容，转当案顾问人工核实。");
+      recordHistory("凭证缺失，已隐藏核对内容，转当案顾问人工核实。");
       index = stages.findIndex(item => item.id === "correct");
     } else if (id === "audio-deny" || id === "audio-revoke") {
+      const phone = touchpoint === "audio-phone";
       receipt(id === "audio-deny" ? "拒绝" : "撤回", "合成客户");
       interrupted = undefined;
-      history.push(id === "audio-deny" ? "客户拒绝录音，改由顾问人工核对。" : "客户撤回授权，已停止展示转写，改由顾问人工核对。");
+      recordHistory(id === "audio-deny"
+        ? (phone ? "客户拒绝录音，改由顾问人工核对。" : "客户拒绝使用会话摘要，改由顾问人工核对。")
+        : (phone ? "客户撤回授权，已停止展示转写，改由顾问人工核对。" : "客户撤回授权，已停止展示会话摘要，改由顾问人工核对。"));
       index = stages.findIndex(item => item.id === "correct");
     } else if (interrupted) {
-      history.push(interrupted.recovered);
+      recordHistory(interrupted.recovered);
       interrupted = undefined;
     } else if (failure) {
       interrupted = failure;
-      history.push(failure.reason);
+      recordHistory(failure.reason);
     } else {
       if (id === "audio-consent") receipt("同意", "合成客户");
       if (id === "check") audioBasis = touchpoint === "audio-phone" ? "电话转写" : "会话摘要";
@@ -327,11 +342,11 @@ export function createManagement() {
         receipt(event, "当案顾问", audioBasis);
       }
       if (touchpoint === "audio-advisor" && id === "audio-consent") {
-        history.push("客户同意仅为本案沟通意向核对使用合成摘要。");
+        recordHistory("客户同意仅为本案沟通意向核对使用合成摘要。");
       } else if (touchpoint === "audio-advisor" && id === "check") {
-        history.push("已结束本次摘要核对，待当案顾问确认客户意向。");
+        recordHistory("已结束本次摘要核对，待当案顾问确认客户意向。");
       } else {
-        history.push(stage.record);
+        recordHistory(stage.record);
       }
       index += 1;
     }
