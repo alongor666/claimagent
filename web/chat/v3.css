@@ -1,4 +1,11 @@
 .desk { background: var(--ca-bg-canvas, #F5F5F7); min-height: 100dvh; }
+body.has-ultimate-rail:not(.has-codex-shell).desk {
+  box-sizing: border-box;
+  padding-top: 0;
+}
+body.has-ultimate-rail:not(.has-codex-shell).desk::before {
+  display: none;
+}
 .claim-role-shell {
   position: relative;
   display: grid;

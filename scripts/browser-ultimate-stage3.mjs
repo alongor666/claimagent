@@ -54,7 +54,7 @@ try {
   assert.equal(await stage.locator("[data-live-empty-guide]").isVisible(), false, "激活三端同屏后空态引导卡片应隐藏");
   await stage.locator(".claim-live-mirror[data-live-active='true'] > .seat-identity").getByText(/合成观察员/).waitFor();
 
-  // P2-6：激活态 1024×768 / 1280×800 / 1440×900 顶栏 .seat-identity 保姓名不截断且与居中 .ultimate-rail 像素零碰撞
+  // P2-6：激活态 1024×768 / 1280×800 / 1440×900 顶栏 .seat-identity 保姓名不截断且与 .ultimate-rail / .claim-live-toggle 像素零碰撞
   for (const vp of [
     { width: 1024, height: 768 },
     { width: 1280, height: 800 },
@@ -69,7 +69,11 @@ try {
         return { left: Number(r.left.toFixed(1)), right: Number(r.right.toFixed(1)), top: Number(r.top.toFixed(1)), bottom: Number(r.bottom.toFixed(1)), width: Number(r.width.toFixed(1)), height: Number(r.height.toFixed(1)) };
       };
       const nameEl = document.querySelector('.claim-live-mirror[data-live-active="true"] > .seat-identity > strong');
+      const isCodex = document.body.classList.contains("has-codex-shell");
+      const topbarH = isCodex ? (parseFloat(getComputedStyle(document.body).getPropertyValue("--ca-shell-topbar-h")) || 36) : 0;
       return {
+        isCodex,
+        topbarH,
         identity: rect('.claim-live-mirror[data-live-active="true"] > .seat-identity'),
         nameCW: nameEl?.clientWidth ?? 0,
         nameSW: nameEl?.scrollWidth ?? 0,
@@ -83,11 +87,18 @@ try {
     assert.ok(bounds.identity && bounds.rail && bounds.toggle && bounds.grid, `缺少顶栏元素: ${JSON.stringify(bounds)}`);
     assert.ok(bounds.identity.width > 0 && bounds.identity.height > 0, `身份徽标尺寸异常: ${JSON.stringify(bounds.identity)}`);
     assert.ok(bounds.nameSW <= bounds.nameCW + 1, `${vp.width}×${vp.height} 登录人姓名不应被截断: nameCW=${bounds.nameCW} nameSW=${bounds.nameSW}`);
-    assert.ok(bounds.identity.right < bounds.rail.left, `${vp.width}×${vp.height} .seat-identity 与 .ultimate-rail 重叠: ${JSON.stringify(bounds)}`);
-    assert.ok(bounds.rail.right < bounds.toggle.left, `${vp.width}×${vp.height} .ultimate-rail 与 .claim-live-toggle 重叠: ${JSON.stringify(bounds)}`);
-    assert.ok(bounds.identity.bottom <= 30.5 && bounds.rail.bottom <= 30.5 && bounds.grid.top >= 29.5, `${vp.width}×${vp.height} 须保留 30px 顶部呼吸带: ${JSON.stringify(bounds)}`);
+    if (bounds.isCodex) {
+      assert.ok(bounds.identity.top >= bounds.rail.bottom - 1, `${vp.width}×${vp.height} Codex 顶栏与 .seat-identity 重叠: ${JSON.stringify(bounds)}`);
+      assert.ok(bounds.toggle.top >= bounds.rail.bottom - 1, `${vp.width}×${vp.height} Codex 顶栏与 .claim-live-toggle 重叠: ${JSON.stringify(bounds)}`);
+      assert.ok(bounds.identity.right < bounds.toggle.left, `${vp.width}×${vp.height} .seat-identity 与 .claim-live-toggle 重叠: ${JSON.stringify(bounds)}`);
+      assert.ok(bounds.identity.bottom <= bounds.grid.top + 1 && bounds.toggle.bottom <= bounds.grid.top + 1, `${vp.width}×${vp.height} 控制条压盖三栏: ${JSON.stringify(bounds)}`);
+    } else {
+      assert.ok(bounds.identity.right < bounds.rail.left, `${vp.width}×${vp.height} .seat-identity 与 .ultimate-rail 重叠: ${JSON.stringify(bounds)}`);
+      assert.ok(bounds.rail.right < bounds.toggle.left, `${vp.width}×${vp.height} .ultimate-rail 与 .claim-live-toggle 重叠: ${JSON.stringify(bounds)}`);
+      assert.ok(bounds.identity.bottom <= 30.5 && bounds.rail.bottom <= 30.5 && bounds.grid.top >= 29.5, `${vp.width}×${vp.height} 须保留 30px 顶部呼吸带: ${JSON.stringify(bounds)}`);
+    }
     assert.ok(bounds.sw <= bounds.iw + 1, `${vp.width}×${vp.height} 横向溢出: sw=${bounds.sw} iw=${bounds.iw}`);
-    console.log(`[stage-topbar] ${vp.width}x${vp.height}: identity=[${bounds.identity.left}..${bounds.identity.right}] name=${bounds.nameCW}/${bounds.nameSW} rail=[${bounds.rail.left}..${bounds.rail.right}] gap=${(bounds.rail.left - bounds.identity.right).toFixed(1)}px toggle=[${bounds.toggle.left}..${bounds.toggle.right}] gridTop=${bounds.grid.top}`);
+    console.log(`[stage-topbar] ${vp.width}x${vp.height}: codex=${bounds.isCodex} identity=[${bounds.identity.left}..${bounds.identity.right}] name=${bounds.nameCW}/${bounds.nameSW} rail=[${bounds.rail.left}..${bounds.rail.right}] toggle=[${bounds.toggle.left}..${bounds.toggle.right}] gridTop=${bounds.grid.top}`);
   }
 
   // P2-8：管理栏英文内部码映射清晰中文全称（PROPOSAL_EDITED_AND_SENT / hitl · edited_and_sent）
@@ -156,34 +167,78 @@ try {
   await consoleDialog.locator("[data-director-clock]").dispatchEvent("input");
   assert.ok((await watermark.textContent()).includes("[模拟推进 +25h"));
   assert.ok((await watermark.textContent()).includes("L3"));
+  // P1-4 回归锁：模拟时钟 >0h 水印与顶栏、激活态身份徽标、场次控制按钮、三栏像素零碰撞且底部不超视口
+  const simLayout = await stage.evaluate(() => {
+    const rect = sel => {
+      const node = document.querySelector(sel);
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      return { left: Number(r.left.toFixed(1)), right: Number(r.right.toFixed(1)), top: Number(r.top.toFixed(1)), bottom: Number(r.bottom.toFixed(1)), height: Number(r.height.toFixed(1)) };
+    };
+    return {
+      isCodex: document.body.classList.contains("has-codex-shell"),
+      ih: window.innerHeight,
+      rail: rect(".ultimate-rail"),
+      watermark: rect("[data-sim-watermark]"),
+      identity: rect('.claim-live-mirror[data-live-active="true"] > .seat-identity'),
+      toggle: rect(".claim-live-toggle"),
+      grid: rect(".claim-live-grid"),
+    };
+  });
+  if (simLayout.isCodex) {
+    assert.ok(simLayout.rail && simLayout.watermark && simLayout.identity && simLayout.toggle && simLayout.grid,
+      `模拟时钟水印布局元素缺失: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.rail.bottom <= simLayout.watermark.top + 1,
+      `Codex 顶栏与模拟水印重叠: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.watermark.bottom <= simLayout.identity.top + 1,
+      `模拟水印压盖 .seat-identity: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.watermark.bottom <= simLayout.toggle.top + 1,
+      `模拟水印压盖 .claim-live-toggle: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.identity.bottom <= simLayout.grid.top + 1 && simLayout.toggle.bottom <= simLayout.grid.top + 1,
+      `身份/控制条压盖三栏: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.identity.right < simLayout.toggle.left,
+      `身份徽标与控制按钮重叠: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.grid.bottom <= simLayout.ih + 1,
+      `模拟水印推挤三栏超出视口底缘: ${JSON.stringify(simLayout)}`);
+    console.log(`[sim-watermark-codex] rail=[0..${simLayout.rail.bottom}] wm=[${simLayout.watermark.top}..${simLayout.watermark.bottom}] id=[${simLayout.identity.top}..${simLayout.identity.bottom}] toggle=[${simLayout.toggle.top}..${simLayout.toggle.bottom}] grid=[${simLayout.grid.top}..${simLayout.grid.bottom}] ih=${simLayout.ih}`);
+  }
   await consoleDialog.locator('[data-director-tab="session"]').click();
   await consoleDialog.locator("[data-director-dark-toggle]").click();
   assert.equal(await stage.evaluate(() => document.documentElement.classList.contains("theme-dark")), true);
   await consoleDialog.getByRole("button", { name: "关闭" }).click();
 
   assert.ok(stageMethods.length > 0 && stageMethods.every(m => m === "GET"), `镜像只能 GET，实测 ${stageMethods}`);
-  // 窄屏下顶轨隐藏，右下角回退导演台按钮恢复可见，总数仍严格为 1
+  // 窄屏下可见导演台按钮总数仍严格为 1（旧轨隐藏并回退右下角胶囊；Codex 壳顶栏保持唯一按钮）
   await stage.setViewportSize({ width: 880, height: 800 });
-  await stage.locator(".ultimate-rail").waitFor({ state: "hidden" });
-  await stage.locator("[data-director-trigger]").waitFor({ state: "visible" });
+  const stageIsCodex = await stage.evaluate(() => document.body.classList.contains("has-codex-shell"));
+  if (!stageIsCodex) {
+    await stage.locator(".ultimate-rail").waitFor({ state: "hidden" });
+    await stage.locator("[data-director-trigger]").waitFor({ state: "visible" });
+  }
   assert.equal(await countVisibleDirectorButtons(stage), 1, "三端镜像 880×800 回退态可见导演台按钮数应严格为 1");
   await stage.close();
 
-  // 1b. v4-show.html：无顶部轨，920×720 与 1440×900 下导演台触发胶囊保持唯一可见且与底栏 #status 不重叠
+  // 1b. v4-show.html：920×720 与 1440×900 下可见导演台触发按钮保持唯一可见且不遮挡底栏 #status
   for (const vp of [{ width: 1440, height: 900 }, { width: 920, height: 720 }]) {
     const show = await browser.newPage({ viewport: vp });
     await show.goto(app.base + "v4-show.html");
-    const trigger = show.locator("[data-director-trigger]");
-    await trigger.waitFor({ state: "visible" });
-    assert.equal(await show.locator("[data-rail-director-btn]").count(), 0, "v4-show 不应挂载顶轨导演台按钮");
+    const visibleDirector = show.locator("[data-rail-director-btn]:visible, [data-director-trigger]:visible").first();
+    await visibleDirector.waitFor({ state: "visible" });
     assert.equal(await countVisibleDirectorButtons(show), 1, `v4-show (${vp.width}x${vp.height}) 可见导演台按钮数应严格为 1`);
     const overlap = await show.evaluate(() => {
-      const t = document.querySelector("[data-director-trigger]").getBoundingClientRect();
-      const s = document.querySelector("#status").getBoundingClientRect();
+      const btn = [...document.querySelectorAll("[data-director-trigger], [data-rail-director-btn]")].find(el => {
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0;
+      });
+      const status = document.querySelector("#status");
+      if (!btn || !status) return false;
+      const t = btn.getBoundingClientRect();
+      const s = status.getBoundingClientRect();
       return !(t.right <= s.left || t.left >= s.right || t.bottom <= s.top || t.top >= s.bottom);
     });
-    assert.equal(overlap, false, `v4-show (${vp.width}x${vp.height}) 导演台胶囊不应遮挡底栏状态文字`);
-    await trigger.click();
+    assert.equal(overlap, false, `v4-show (${vp.width}x${vp.height}) 导演台按钮不应遮挡底栏状态文字`);
+    await visibleDirector.click();
     await show.locator("dialog.director-console").waitFor({ state: "visible" });
     await show.locator("dialog.director-console").getByRole("button", { name: "关闭" }).click();
     await show.close();
@@ -277,12 +332,12 @@ try {
     const tb = document.querySelector(".topbar").getBoundingClientRect();
     const pill = document.querySelector("#screen-1-body .tag").getBoundingClientRect();
     const rr = rail.getBoundingClientRect();
-    const dr = dirBtn.getBoundingClientRect();
+    const dr = dirBtn ? dirBtn.getBoundingClientRect() : null;
     return {
       railSW: rail.scrollWidth,
       railCW: rail.clientWidth,
       railRight: Number(rr.right.toFixed(1)),
-      dirRight: Number(dr.right.toFixed(1)),
+      dirRight: dr && dr.width > 0 ? Number(dr.right.toFixed(1)) : 0,
       tbBottom: Math.round(tb.bottom),
       pillTop: Math.round(pill.top),
       sw: document.documentElement.scrollWidth,

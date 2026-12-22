@@ -57,7 +57,10 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
   it("双挂载与工具链静态契约：home.js / index.html / v4-show.js / portal-link.js / director-console.js", () => {
     const hubHtml = read("web/chat/index.html");
     const paths = hubHtml.match(/data-claimagent-path="[^"]*"/g) ?? [];
-    expect(paths).toHaveLength(9);
+    expect(paths).toHaveLength(7);
+    expect(hubHtml).toContain('data-shell-mode="expanded"');
+    expect(hubHtml).toContain('data-ultimate-view="hub"');
+    expect(hubHtml).not.toContain('class="hub-topbar"');
     expect(hubHtml).toContain('data-claimagent-path="plan/" data-plan-link');
 
     const homeJs = read("web/chat/home.js");
@@ -75,8 +78,14 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     expect(v4ShowJs).toContain("录制配音未安装，可静音或看字幕继续");
     expect(v4ShowJs).toContain("probeLiveStageCapability");
     expect(v4ShowJs).toContain("restoreLiveChrome");
+    expect(v4ShowJs).toContain("renderLiveDeniedCard");
     expect(v4ShowJs).toContain("switch-injury-stage");
-    expect(read("web/chat/v4-show.html")).toContain('id="switch-injury-stage"');
+    const v4ShowHtml = read("web/chat/v4-show.html");
+    expect(v4ShowHtml).toContain('id="switch-injury-stage"');
+    expect(v4ShowHtml).toContain('href="core/ultimate-rail.css"');
+    expect(v4ShowHtml).toContain('src="core/ultimate-rail.js"');
+    expect(v4ShowHtml).toContain('data-shell-mode="collapsed"');
+    expect(v4ShowHtml).toContain('data-ultimate-view="roadshow"');
     expect(read("web/chat/home.css")).toContain("body.has-ultimate-rail .portal-hero .hero-actions a[data-claimagent-path=\"status/lifecycle.html\"]");
 
     const portalLink = read("web/portal-link.js");
