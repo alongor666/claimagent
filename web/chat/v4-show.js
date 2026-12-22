@@ -1,9 +1,10 @@
 import { el } from "./client.js";
 import { scenes } from "./v3-show-scenes.js";
 import { productionBonus, walkthrough } from "./v3-show-extension.js";
-import { renderStage } from "./v3-show-stage.js";
+import { renderStage, resolveV4StatusUrl } from "./v3-show-stage.js";
 import { createKeySound, mountSummaryBoard, renderPresenterTip } from "./show-host-controls.js";
 import { mountDirectorConsole } from "./core/director-console.js";
+import { resolveProbeTargets, resolveSingleChatBase } from "./core/director-console.js";
 import { v4Anchors, v4AudioFile, v4Duration, v4Narration, v4SourceDuration } from "./v4-show-media.js";
 
 const byId = id => document.getElementById(id);
@@ -39,21 +40,12 @@ const directMirrorLink = byId("open-direct-mirror");
 const liveRoleBadge = liveStage?.querySelector(".live-role-badge");
 const singleStageNotice = byId("single-stage-notice");
 const isOnSingleMount = /^\/demos\/(?:chat-v4-(?:single|injury)|claimagent-v4-(?:single|injury)\/chat)(?:\/|$)/.test(location.pathname);
-const isOnInjuryMount = /^\/demos\/(?:chat-v4-injury|claimagent-v4-injury\/chat)(?:\/|$)/.test(location.pathname);
+const isOnInjuryMount = resolveSingleChatBase(location.pathname, "injury") === "";
 
-function resolveInjuryHealthUrl(pathname = location.pathname) {
-  if (/^\/demos\/claimagent(?:-v4-(?:single|injury))?\/chat(?:\/|$)/.test(pathname)) {
-    return "../../claimagent-v4-injury/api/health";
-  }
-  return "../claimagent-v4-injury/api/health";
-}
-
-function resolveInjuryChatBase(pathname = location.pathname) {
-  if (/^\/demos\/claimagent(?:-v4-single)?\/chat(?:\/|$)/.test(pathname)) {
-    return "../../chat-v4-injury/";
-  }
-  if (isOnInjuryMount) return "";
-  return "../chat-v4-injury/";
+function resolveIsolatedHealthUrl(variant) {
+  const needle = variant === "injury" ? "claimagent-v4-injury" : "claimagent-v4-single";
+  const probeTarget = resolveProbeTargets(location.pathname).find(([, url]) => url.includes(needle));
+  return probeTarget ? probeTarget[1] : `/demos/${needle}/api/health`;
 }
 
 async function probeLiveStageCapability() {
@@ -85,7 +77,7 @@ async function syncInjuryStageLink(entry) {
     return;
   }
   try {
-    const res = await fetch(resolveInjuryHealthUrl(), {
+    const res = await fetch(resolveIsolatedHealthUrl("injury"), {
       cache: "no-store",
       credentials: "same-origin",
       redirect: "error",
@@ -96,7 +88,7 @@ async function syncInjuryStageLink(entry) {
       const data = await res.json();
       if (liveEntry !== entry) return;
       if (data?.ok === true) {
-        switchInjuryLink.setAttribute("href", resolveInjuryChatBase() + "v4-live-stage.html?pack=11");
+        switchInjuryLink.setAttribute("href", resolveSingleChatBase(location.pathname, "injury") + "v4-live-stage.html?pack=11");
         switchInjuryLink.hidden = false;
         return;
       }
@@ -119,9 +111,8 @@ if (switchSingleBtn) {
         singleStageNotice.hidden = true;
         singleStageNotice.textContent = "";
       }
-      const isClaimagentSub = /^\/demos\/claimagent\/chat(?:\/|$)/.test(location.pathname);
-      const healthUrl = isClaimagentSub ? "../../claimagent-v4-single/api/health" : "../claimagent-v4-single/api/health";
-      const singleBase = isClaimagentSub ? "../../chat-v4-single/" : "../chat-v4-single/";
+      const healthUrl = resolveIsolatedHealthUrl("single");
+      const singleBase = resolveSingleChatBase(location.pathname, "single");
       let online = false;
       try {
         const res = await fetch(healthUrl, { cache: "no-store", credentials: "same-origin", redirect: "error" });
@@ -138,7 +129,7 @@ if (switchSingleBtn) {
         return;
       }
       if (singleStageNotice) {
-        singleStageNotice.textContent = "8791 单案专服当前未开启（按需启停），可继续在下方选择当前场次镜像，或按 ⌘K 在导演台查看双服状态。";
+        singleStageNotice.textContent = "8791 单案专服当前未开启（按需启停），可继续在下方选择当前场次镜像，或按 ⌘K 在导演台查看三服状态。";
         singleStageNotice.hidden = false;
       }
       switchSingleBtn.disabled = false;
@@ -193,6 +184,7 @@ let clockPosition;
 let audioFailure = "";
 let showingLive = false;
 let liveReturnPosition = 0;
+let liveSnapshot = null;
 
 
 const displayedTime = seconds => seconds / playbackRate;
@@ -240,7 +232,7 @@ function paint(seconds) {
   }
   const originalSource = Math.min(v4SourceDuration, source) + (chapter.start >= walkthrough.start ? walkthrough.duration : 0);
   byId("cueProgress").value = (source - cue.source) / ((next?.source ?? v4SourceDuration) - cue.source);
-  renderStage(stage, chapter.index, cue, next, originalSource, cues, { v4: true });
+  renderStage(stage, chapter.index, cue, next, originalSource, cues, { v4: true, liveSnapshot });
   const elapsed = displayedTime(position);
   byId("elapsed").textContent = stamp(elapsed);
   seek.value = elapsed;
@@ -555,5 +547,20 @@ async function initCastAudio() {
 
 updateRate();
 void initCastAudio();
+// 静默读取静态 status.json 刷新复盘屏最新主干实测卡（零写入请求，不影响音轨与播放门禁）。
+void fetch(resolveV4StatusUrl(location.pathname), { cache: "no-store", credentials: "same-origin", redirect: "error" })
+  .then(async res => {
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (!res.ok || !ct.includes("application/json")) return;
+    const data = await res.json();
+    const metrics = data?.metrics ?? data?.stats ?? data;
+    const lastCiSha = typeof metrics?.lastCiSha === "string" ? metrics.lastCiSha : "";
+    const testCount = Number.isFinite(metrics?.testCount) ? metrics.testCount : undefined;
+    const lastDeploy = typeof metrics?.lastDeploy === "string" ? metrics.lastDeploy : "";
+    if (!lastCiSha && testCount === undefined) return;
+    liveSnapshot = { lastCiSha, testCount, lastDeploy };
+    if (!showingLive && currentChapter?.title === "研发节奏与模型用量") paint(position);
+  })
+  .catch(() => {});
 // 放映首屏即挂载 ⌘K 导演台；进入三端镜像时 v4-live-stage.js 会检测现有触发器避免重复挂载。
 mountDirectorConsole({ readOnlyStage: true });
