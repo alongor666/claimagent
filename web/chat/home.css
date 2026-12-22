@@ -78,10 +78,12 @@ a[href]:focus-visible, summary:focus-visible {
   color: var(--ca-ink, #1D1D1F);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
-@media (min-width: 961px) {
-  body.has-ultimate-rail .hub-topbar .hub-segmented a[data-claimagent-path="status/lifecycle.html"] {
-    display: none;
-  }
+/* 悬浮总控轨已承载「三端同屏」「管理总控」「30 秒导览」，精简演练中心顶栏与首屏重复项，无顶轨时保留完整回退。 */
+body.has-ultimate-rail .hub-topbar .hub-segmented a[data-live-stage-link],
+body.has-ultimate-rail .hub-topbar .hub-segmented a[data-manager-hub-link],
+body.has-ultimate-rail .hub-topbar .hub-segmented a[data-claimagent-path="status/lifecycle.html"],
+body.has-ultimate-rail .portal-hero .hero-actions a[data-claimagent-path="status/lifecycle.html"] {
+  display: none;
 }
 
 .hub-status-pill {
@@ -219,6 +221,10 @@ a[href]:focus-visible, summary:focus-visible {
 }
 .hero-secondary:hover { border-color: rgba(0, 0, 0, 0.22); }
 
+.isolated-strips {
+  display: grid;
+  gap: 12px;
+}
 .single-case-strip {
   display: flex;
   align-items: center;
@@ -230,6 +236,17 @@ a[href]:focus-visible, summary:focus-visible {
   background: var(--ca-surface, #FFFFFF);
   border: 1.5px solid rgba(0, 113, 227, 0.28);
   box-shadow: 0 2px 10px rgba(0, 113, 227, 0.06);
+}
+.single-case-strip.is-current-instance {
+  order: -1;
+}
+.single-case-strip--injury {
+  border-color: rgba(10, 135, 84, 0.3);
+  box-shadow: 0 2px 10px rgba(10, 135, 84, 0.06);
+}
+.single-case-strip--injury .single-stage-tag,
+.single-case-strip--injury .single-action-primary {
+  background: var(--ca-accent-customer, #0A8754);
 }
 .single-case-copy {
   flex: 1 1 320px;
@@ -530,6 +547,7 @@ a[href]:focus-visible, summary:focus-visible {
   .hub-topbar-inner { align-items: flex-start; }
   .hub-status-pill { order: 2; width: 100%; justify-content: center; text-align: center; }
   .hub-segmented { order: 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 12px; }
+  body.has-ultimate-rail .hub-segmented { display: inline-flex; width: auto; border-radius: 999px; }
   .hub-segmented a { text-align: center; overflow: hidden; text-overflow: ellipsis; }
 }
 

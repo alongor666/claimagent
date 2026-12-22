@@ -140,6 +140,19 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   background: var(--surface-subtle);
 }
 
+/* 导览页挂载顶部 30px 悬浮轨时，为主内容区同步补足顶部安全距 */
+body.has-ultimate-rail .stage-shell {
+  padding-top: calc(var(--topbar-h) + 46px);
+}
+
+@media (max-width: 640px) {
+  .brand { gap: 6px; }
+  .brand-mark { width: 24px; height: 24px; border-radius: 7px; }
+  .brand strong { font-size: 13px; }
+  .topbar-right { gap: 4px; }
+  .nav-link { font-size: 11px; padding: 3px 6px; }
+}
+
 .footbar {
   position: fixed;
   bottom: 0;

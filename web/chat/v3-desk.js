@@ -12,6 +12,34 @@ const phase = r => r.joined ? stages[r.stage - 1] : ({ contact: "待添加", con
 const isUrgentRow = r => Boolean(r.urgent) || ["critical", "high"].includes(deriveUrgencyBand(r));
 const defaultKit = state => ["合成演练现场", state.title || "合成案件体验", "按引导体验专属理赔服务流程。"];
 
+function resolveMainManagerUrl(pathname = location.pathname) {
+  if (/^\/demos\/claimagent-v4-(?:single|injury)\/chat(?:\/|$)/.test(pathname)) {
+    return "../../claimagent/chat/manager-workspace.html";
+  }
+  if (/^\/demos\/chat-v4-(?:single|injury)(?:\/|$)/.test(pathname)) {
+    return "../chat/manager-workspace.html";
+  }
+  return "manager-workspace.html";
+}
+
+async function probeJsonSafe(url) {
+  if (typeof fetch !== "function") return null;
+  try {
+    const res = await fetch(url, {
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (!ct.includes("application/json")) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 // 列表只从平台授权关系恢复。 URL 仅定位案件，不能指定角色。
 export function startDesk({ open, close, openSheet, renderLedger }) {
   const identityNode = byId("seat-identity");
@@ -22,7 +50,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
   const statusActions = byId("connection-actions");
   const query = byId("find");
   const filter = byId("filter");
-  let rows = [], active, signature, revision = 0, refreshing, pollTimer;
+  let rows = [], active, signature, revision = 0, refreshing, pollTimer, cachedHealth = null, cachedCapabilities = null;
   const roomListeners = new Set();
   const inboxApi = {
     getRooms: () => rows,
@@ -283,8 +311,59 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
     const scope = formatSeatScope({ singleCase, packId: active?.packId ?? rows[0]?.packId });
     viewer.update({ role, scope, status: role ? "ready" : "unassigned" });
   }
+  async function refreshDeskContext() {
+    const [health, capBody] = await Promise.all([
+      probeJsonSafe("api/health"),
+      probeJsonSafe("api/v3/quality?view=capabilities"),
+    ]);
+    if (health && typeof health === "object") cachedHealth = health;
+    if (capBody?.ok === true && capBody?.authenticated === true &&
+        capBody?.capabilities && typeof capBody.capabilities === "object") {
+      cachedCapabilities = capBody.capabilities;
+    } else {
+      cachedCapabilities = null;
+    }
+    return { health: cachedHealth, capabilities: cachedCapabilities };
+  }
+  function renderUnassignedState(health, capabilities) {
+    waitingReportRole = reportRequestId = undefined;
+    authStopped = true;
+    clearTimeout(pollTimer);
+    clear();
+    if (!document.hidden) viewer?.update({ status: "unassigned" });
+    status.dataset.offline = "1";
+    status.dataset.emptyState = "403";
+    status.replaceChildren();
+    status.textContent = "当前账号未分配本批次演练席位，请使用演练专席账号或前往管理看板。";
+    if (statusActions) {
+      statusActions.replaceChildren();
+      const backHub = el("a", "v3-status-link", "返回演练中心");
+      backHub.href = "./";
+      const managerDisabled = health?.managerEnabled === false;
+      const singlePack = capabilities?.singleCasePackId || health?.singleCasePackId || "";
+      let goManager;
+      if (managerDisabled && capabilities?.liveStage === true) {
+        goManager = el("a", "v3-status-link", "打开单案三端镜像");
+        goManager.href = singlePack
+          ? ("v4-live-stage.html?pack=" + encodeURIComponent(singlePack))
+          : "v4-live-stage.html";
+      } else {
+        goManager = el("a", "v3-status-link", "打开管理工作台");
+        goManager.href = resolveMainManagerUrl();
+      }
+      statusActions.append(backHub, goManager);
+      statusActions.hidden = false;
+    }
+  }
   async function readDesk() {
     try {
+      if (!active) {
+        const ctx = await refreshDeskContext();
+        if (ctx.capabilities && ctx.capabilities.seat === false) {
+          renderUnassignedState(ctx.health, ctx.capabilities);
+          return;
+        }
+      }
       const { rooms, singleCase: current } = await api("api/v3/rooms", { signal: AbortSignal.timeout(7000) });
       if (!Array.isArray(rooms)) throw new Error("请重新登录");
       authStopped = false;
@@ -331,7 +410,11 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         if (nextRoom) await choose(nextRoom);
       }
     } catch (error) {
-      const authRejected = error.status === 401 || error.status === 403 || error instanceof SyntaxError;
+      if (error.status === 403) {
+        renderUnassignedState(cachedHealth, cachedCapabilities);
+        return;
+      }
+      const authRejected = error.status === 401 || error instanceof SyntaxError;
       const transientBusy = Boolean(active) && [429, 502, 503, 504].includes(error.status);
       if (authRejected) {
         waitingReportRole = reportRequestId = undefined;
@@ -339,7 +422,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
         clearTimeout(pollTimer);
       }
       if (!transientBusy && (error.status || error instanceof SyntaxError)) clear();
-      const seatStatus = error.status === 403 ? "unassigned" : authRejected ? "unauthenticated" : "unavailable";
+      const seatStatus = authRejected ? "unauthenticated" : "unavailable";
       if (!document.hidden) viewer?.update({ status: seatStatus });
       status.dataset.offline = "1";
       delete status.dataset.emptyState;
@@ -351,20 +434,8 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       const message = transientBusy ? "平台会话核验繁忙，保持当前会话并自动重试…" :
         error.status === 503 && waitingReportRole ? "暂时无法核对报案，请刷新。" :
         error.status === 503 || error.status === 404 ? "本环境尚未启用体验席位。可返回演练中心参加双人实时对练。" :
-        error.status === 403 ? "当前账号未分配本批次演练席位，请使用演练专席账号或前往管理看板。" :
         error.status === 401 || error instanceof SyntaxError ? "请重新登录平台。" : "分配刷新失败，请重试。";
       status.textContent = message;
-      if (error.status === 403) {
-        status.dataset.emptyState = "403";
-        const backHub = el("a", "v3-status-link", "返回演练中心");
-        backHub.href = "./";
-        const goManager = el("a", "v3-status-link", "打开管理工作台");
-        goManager.href = "manager-workspace.html";
-        if (statusActions) {
-          statusActions.append(backHub, goManager);
-          statusActions.hidden = false;
-        }
-      }
     }
   }
   byId("quality").onclick = async () => {

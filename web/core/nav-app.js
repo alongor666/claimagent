@@ -313,6 +313,16 @@ export function initNavShell({
       setLinkHref(anchor, show && interactive ? href : null);
       return;
     }
+    if (route.id === "plan-submit") {
+      const hidePlan = !state.offline && state.planEnabled === false && !state.planSessionExpired;
+      anchor.hidden = hidePlan;
+      anchor.dataset.capabilityHidden = hidePlan ? "true" : "false";
+      setLinkHref(anchor, !hidePlan && interactive ? href : null);
+      if (hidePlan || interactive) ensureBadge(anchor, "", "route-state-badge");
+      else if (state.offline && route.onlineOnly) ensureBadge(anchor, "需联网登录", "offline-badge");
+      else if (access.state !== "ready") ensureBadge(anchor, access.label, "route-state-badge", TONE[access.state]);
+      return;
+    }
     if (route.id === "v5-show") {
       setLinkHref(anchor, interactive ? href : null);
       anchor.textContent = interactive ? "V5 观察" : state.offline ? "V5 观察" : `V5 观察（${access.label || "仅受控场次开启时可用"}）`;
@@ -366,7 +376,8 @@ export function initNavShell({
     lastSidebarSig = sig;
     el.sidebarNav.replaceChildren(...sortedGroups.map(group => {
       const routes = NAV_ROUTES.filter(r => r.groupId === group.id
-        && !(r.id === "collab-portal" && (state.offline || state.portalEnabled !== true || state.portalSessionExpired)));
+        && !(r.id === "collab-portal" && (state.offline || state.portalEnabled !== true || state.portalSessionExpired))
+        && !(r.id === "plan-submit" && !state.offline && state.planEnabled === false && !state.planSessionExpired));
       if (!routes.length) return null;
       const sec = doc.createElement("section");
       sec.className = "nav-side-group";
@@ -449,7 +460,8 @@ export function initNavShell({
       const grpOk = state.filter === "all" || grp.groupId === state.filter;
       let count = 0;
       for (const card of grp.cards) {
-        const hit = grpOk && (!q || card.searchText.includes(q));
+        const capHidden = card.el.dataset?.capabilityHidden === "true";
+        const hit = !capHidden && grpOk && (!q || card.searchText.includes(q));
         card.el.hidden = !hit;
         if (hit) count += 1;
       }
@@ -479,7 +491,7 @@ export function initNavShell({
       if (portalRoute) for (const p of portalAnchors) applyAnchor(p, portalRoute, routeStates.get(portalRoute.id));
     }
     renderHealth();
-    renderSidebar(routeStates, `${sig}|${state.portalEnabled}|${state.portalSessionExpired}`);
+    renderSidebar(routeStates, `${sig}|${state.portalEnabled}|${state.portalSessionExpired}|${state.planEnabled}|${state.planSessionExpired}`);
     renderDirectory(routeStates, sig);
     applyFilterAndSearch();
   };

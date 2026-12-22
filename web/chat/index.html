@@ -27,8 +27,8 @@
       <span><strong>ClaimAgent</strong><small>合成演练</small></span>
     </a>
     <nav class="hub-segmented" aria-label="快捷视图切换">
-      <a href="v4-live-stage.html">三端同屏</a>
-      <a href="manager-workspace.html">管理总控</a>
+      <a href="v4-live-stage.html" data-live-stage-link>三端同屏</a>
+      <a href="manager-workspace.html" data-manager-hub-link="manager-workspace.html">管理总控</a>
       <a href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">30 秒导览</a>
       <a href="../nav/" data-claimagent-path="nav/">项目与协作</a>
     </nav>
@@ -60,7 +60,7 @@
     <div class="hero-actions">
       <a class="hero-primary" href="v4-show.html">▶ 开始 V4 正式路演与三端实操</a>
       <a class="hero-secondary" href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">30 秒导览</a>
-      <a class="hero-secondary" href="v4-live-stage.html">三端同案镜像</a>
+      <a class="hero-secondary" href="v4-live-stage.html" data-live-stage-link>三端同案镜像</a>
       <button type="button" id="open-simulator" aria-haspopup="dialog">二期模拟接入 · 受阻演练</button>
       <a class="hero-secondary" href="v5-show.html" data-v5-link hidden>V5 观察与复盘</a>
     </div>
@@ -94,21 +94,39 @@
     </div>
   </dialog>
 
-  <section class="single-case-strip" aria-label="V4 单案 26 步实操入口">
-    <div class="single-case-copy">
-      <div class="single-case-head">
-        <span class="single-stage-tag">正本 ② · 现场演示推荐</span>
-        <span class="single-status-badge" data-single-online-badge>8791 单案专服按需启停</span>
+  <div class="isolated-strips">
+    <section class="single-case-strip" data-isolated-strip="single" aria-label="V4 单案 26 步实操入口">
+      <div class="single-case-copy">
+        <div class="single-case-head">
+          <span class="single-stage-tag" data-single-tag>正本 ② · 现场演示推荐</span>
+          <span class="single-status-badge" data-single-online-badge>8791 单案专服按需启停</span>
+        </div>
+        <h2 data-single-title>V4 单案 26 步实操（独立专服）</h2>
+        <p data-single-desc>物理隔离于十组常驻服务，内置 #01–#26 双端同号唯一高亮步进、AI 三风格改写与 @ 四助手，支持经运维脚本（<code>reset.sh --clean</code>）随时复位重跑。</p>
       </div>
-      <h2>V4 单案 26 步实操（独立专服）</h2>
-      <p>物理隔离于十组常驻服务，内置 #01–#26 双端同号唯一高亮步进、AI 三风格改写与 @ 四助手，支持经运维脚本（<code>reset.sh --clean</code>）随时复位重跑。</p>
-    </div>
-    <div class="single-case-actions">
-      <a class="single-action-primary" data-single-path="v3.html" hidden>进入 V4 单案 26 步办理端（客户 / 管家） →</a>
-      <a class="single-action-secondary" data-single-path="v4-live-stage.html?pack=02" hidden>打开单案超管三端投屏（02 组）</a>
-      <span class="single-offline-note" data-single-offline>单案 26 步专服（8791）按需启停 · 当前未开启，演示前启动服务即可一键直达。</span>
-    </div>
-  </section>
+      <div class="single-case-actions">
+        <a class="single-action-primary" data-single-path="v3.html" hidden>进入 V4 单案 26 步办理端（客户 / 管家） →</a>
+        <a class="single-action-secondary" data-single-path="v4-live-stage.html?pack=02" data-live-stage-link hidden>打开单案超管三端投屏（02 组）</a>
+        <span class="single-offline-note" data-single-offline>单案 26 步专服（8791）按需启停 · 当前未开启，演示前启动服务即可一键直达。</span>
+      </div>
+    </section>
+
+    <section class="single-case-strip single-case-strip--injury" data-isolated-strip="injury" aria-label="V4 双方涉人伤 18 步实操入口">
+      <div class="single-case-copy">
+        <div class="single-case-head">
+          <span class="single-stage-tag" data-injury-tag>正本 ③ · 双方涉人伤 18 步</span>
+          <span class="single-status-badge" data-injury-online-badge>8792 涉人伤专服按需启停</span>
+        </div>
+        <h2 data-injury-title>V4 双方涉人伤单案 18 步实操（8792 · 11 组）</h2>
+        <p data-injury-desc>物理隔离于十组常驻服务，围绕双方事故涉第三者人伤 18 步实操（PI-01–PI-18），覆盖人伤核验、医疗指引与双端协同回执。</p>
+      </div>
+      <div class="single-case-actions">
+        <a class="single-action-primary" data-injury-path="v3.html" hidden>进入 8792 涉人伤 18 步办理端（客户 / 管家） →</a>
+        <a class="single-action-secondary" data-injury-path="v4-live-stage.html?pack=11" data-live-stage-link hidden>打开涉人伤超管三端投屏（11 组）</a>
+        <span class="single-offline-note" data-injury-offline>双方涉人伤专服（8792）按需启停 · 当前未开启，演示前启动服务即可一键直达。</span>
+      </div>
+    </section>
+  </div>
 
   <section class="primary-grid" aria-label="核心三角色端入口">
     <article class="primary-card tone-customer" data-role-card="seat">
@@ -117,12 +135,14 @@
         <path class="accent" d="M92 38H220Q234 38 234 52V94Q234 106 222 106H122L98 110V106H92Q80 106 80 94V52Q80 38 92 38Z"/>
         <path class="dots" d="M130 72h.1m27 0h.1m27 0h.1"/>
       </svg>
-      <small>客户端 / 专属理赔管家端 · 十组常驻多案（8790）</small>
-      <h2>我的服务群（十组常驻多案）</h2>
-      <p>承载十组常驻多案演练、安安（AI 理赔管家）有据直答、补拍双证与整改回填；单案 26 步现场演示请优先使用上方 8791 专服入口。</p>
+      <small data-seat-card-kicker>客户端 / 专属理赔管家端 · 十组常驻多案（8790）</small>
+      <h2 data-seat-card-title>我的服务群（十组常驻多案）</h2>
+      <p data-seat-card-desc>承载十组常驻多案演练、安安（AI 理赔管家）有据直答、补拍双证与整改回填；单案 26 步与双方涉人伤 18 步现场演示可使用上方专服入口。</p>
       <div class="card-links">
-        <a class="card-main-link" href="v3.html">进入十组常驻多案办理端</a>
+        <a class="card-main-link" href="v3.html" data-seat-card-main-link>进入十组常驻多案办理端</a>
+        <a class="card-sub-link" data-main-seat-link hidden>前往 8790 十组常驻多案办理端 →</a>
         <a class="card-sub-link" data-single-path="v3.html" hidden>前往 8791 单案 26 步办理端（现场演示推荐） →</a>
+        <a class="card-sub-link" data-injury-path="v3.html" hidden>前往 8792 双方涉人伤 18 步办理端 →</a>
       </div>
     </article>
 
@@ -132,12 +152,12 @@
         <path d="M28 38H232"/>
         <path class="accent" d="M54 82V62m26 20V50m26 32V68m26 14V46m26 36V58m26 24V42"/>
       </svg>
-      <small>管理端 · 看板与改进闭环</small>
+      <small data-manager-card-kicker>管理端 · 看板与改进闭环</small>
       <h2>案件看板与管理工作台</h2>
       <p>实时查看十群指标、九类客户需求办结与重开，从工作台统一发起整改指派、复验、话术双审及教学回放。</p>
       <div class="card-links">
-        <a class="card-main-link" href="manager.html">打开实时管理看板</a>
-        <a class="card-sub-link" href="manager-workspace.html">进入管理总控工作台（整改 / 话术 / 复盘） →</a>
+        <a class="card-main-link" href="manager.html" data-manager-hub-link="manager.html">打开实时管理看板</a>
+        <a class="card-sub-link" href="manager-workspace.html" data-manager-hub-link="manager-workspace.html">进入管理总控工作台（整改 / 话术 / 复盘） →</a>
       </div>
     </article>
 
@@ -152,7 +172,8 @@
       <h2>三端镜像与 V5 观察</h2>
       <p>受控只读席同屏核对客户、专属理赔管家与管理端消息回执，内嵌安安决策透视、秒表与切后台隐私清屏保护。</p>
       <div class="card-links">
-        <a class="card-main-link" href="v4-live-stage.html">打开三端同案镜像</a>
+        <a class="card-main-link" href="v4-live-stage.html" data-live-stage-link>打开三端同案镜像</a>
+        <span class="card-sub-note" data-live-stage-unavailable hidden>三端同案镜像：仅限已授权项目超管只读观察席可用</span>
         <a class="card-sub-link" href="v5-show.html" data-v5-link hidden>打开 V5 同案观察（受控场次） →</a>
         <span class="card-sub-note" data-v5-unavailable>V5 同案观察：仅受控场次开启且授权观察席可用</span>
       </div>

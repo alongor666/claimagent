@@ -110,6 +110,88 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     return "../chat-v4-single/";
   }
 
+  function resolveInjuryHealthUrl(pathname = location.pathname) {
+    if (/^\/demos\/claimagent(?:-v4-(?:single|injury))?\/chat(?:\/|$)/.test(pathname)) {
+      return "../../claimagent-v4-injury/api/health";
+    }
+    return "../claimagent-v4-injury/api/health";
+  }
+
+  function resolveInjuryChatBase(pathname = location.pathname) {
+    if (/^\/demos\/claimagent(?:-v4-single)?\/chat(?:\/|$)/.test(pathname)) {
+      return "../../chat-v4-injury/";
+    }
+    if (/^\/demos\/(?:chat-v4-injury|claimagent-v4-injury\/chat)(?:\/|$)/.test(pathname)) {
+      return "";
+    }
+    return "../chat-v4-injury/";
+  }
+
+  function resolveMainChatBase(pathname = location.pathname) {
+    if (/^\/demos\/claimagent-v4-(?:single|injury)\/chat(?:\/|$)/.test(pathname)) {
+      return "../../claimagent/chat/";
+    }
+    if (/^\/demos\/chat-v4-(?:single|injury)(?:\/|$)/.test(pathname)) {
+      return "../chat/";
+    }
+    return "";
+  }
+
+  function adaptInstanceCopyAndLinks({ isSingleCase, singleCasePackId, managerEnabled }) {
+    const mainChatBase = resolveMainChatBase();
+    if (managerEnabled === false && mainChatBase) {
+      for (const anchor of document.querySelectorAll("a[data-manager-hub-link]")) {
+        anchor.setAttribute("href", mainChatBase + (anchor.dataset.managerHubLink || ""));
+      }
+      const managerKicker = document.querySelector("[data-manager-card-kicker]");
+      if (managerKicker) managerKicker.textContent = "管理端 · 跨服跳转至 8790 常驻管理总控";
+    }
+
+    const singleStrip = document.querySelector('[data-isolated-strip="single"]');
+    const injuryStrip = document.querySelector('[data-isolated-strip="injury"]');
+    singleStrip?.classList.remove("is-current-instance");
+    injuryStrip?.classList.remove("is-current-instance");
+
+    const seatKicker = document.querySelector("[data-seat-card-kicker]");
+    const seatTitle = document.querySelector("[data-seat-card-title]");
+    const seatDesc = document.querySelector("[data-seat-card-desc]");
+    const seatMainLink = document.querySelector("[data-seat-card-main-link]");
+    const mainSeatSubLink = document.querySelector("[data-main-seat-link]");
+
+    if (isSingleCase && singleCasePackId === "11") {
+      injuryStrip?.classList.add("is-current-instance");
+      const tag = document.querySelector("[data-injury-tag]");
+      const title = document.querySelector("[data-injury-title]");
+      if (tag) tag.textContent = "当前专服 · 11 组双方涉人伤 18 步";
+      if (title) title.textContent = "V4 双方涉人伤单案 18 步实操（当前实例 · 8792）";
+      if (seatKicker) seatKicker.textContent = "客户端 / 专属理赔管家端 · 涉人伤单案 18 步专服（8792 · 11 组）";
+      if (seatTitle) seatTitle.textContent = "我的服务群（11 组双方涉人伤 18 步）";
+      if (seatDesc) seatDesc.textContent = "当前服务物理隔离于十组常驻服务，承载 11 组双方事故涉第三者人伤 18 步实操、安安（AI 理赔管家）有据直答与伤情核验回执。";
+      if (seatMainLink) seatMainLink.textContent = "进入 11 组涉人伤 18 步办理端";
+      if (mainSeatSubLink && mainChatBase) {
+        mainSeatSubLink.setAttribute("href", mainChatBase + "v3.html");
+        mainSeatSubLink.hidden = false;
+      }
+    } else if (isSingleCase && singleCasePackId === "02") {
+      singleStrip?.classList.add("is-current-instance");
+      const tag = document.querySelector("[data-single-tag]");
+      const title = document.querySelector("[data-single-title]");
+      if (tag) tag.textContent = "当前专服 · 02 组单案 26 步";
+      if (title) title.textContent = "V4 单案 26 步实操（当前实例 · 8791）";
+      if (seatKicker) seatKicker.textContent = "客户端 / 专属理赔管家端 · 单案 26 步专服（8791 · 02 组）";
+      if (seatTitle) seatTitle.textContent = "我的服务群（02 组单案 26 步）";
+      if (seatDesc) seatDesc.textContent = "当前服务物理隔离于十组常驻服务，承载 02 组单方无人伤 26 步实操、安安（AI 理赔管家）有据直答与双证回执。";
+      if (seatMainLink) seatMainLink.textContent = "进入 02 组单案 26 步办理端";
+      if (mainSeatSubLink && mainChatBase) {
+        mainSeatSubLink.setAttribute("href", mainChatBase + "v3.html");
+        mainSeatSubLink.hidden = false;
+      }
+    } else if (mainSeatSubLink) {
+      mainSeatSubLink.removeAttribute("href");
+      mainSeatSubLink.hidden = true;
+    }
+  }
+
   async function probeRoleAndServices() {
     const revision = ++probeRevision;
     const statusPill = document.querySelector("#hub-status");
@@ -129,9 +211,10 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     }
 
     const emptyRes = { ok: false, status: 0, data: null };
-    const [currentHealth, singleHealth, capRes] = await Promise.all([
+    const [currentHealth, singleHealth, injuryHealth, capRes] = await Promise.all([
       probeJson("api/health"),
       probeJson(resolveSingleHealthUrl()),
+      probeJson(resolveInjuryHealthUrl()),
       probeJson("api/v3/quality?view=capabilities"),
     ]);
     syncPlanLinks(currentHealth);
@@ -192,10 +275,33 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     }
 
     if (viewer && (document.hidden || revision !== probeRevision)) return;
-    const singleOnline = singleHealth.ok && singleHealth.data?.ok === true;
+    adaptInstanceCopyAndLinks({
+      isSingleCase,
+      singleCasePackId,
+      managerEnabled: healthData?.managerEnabled,
+    });
+    const liveStageAllowed = caps ? isLiveStage : true;
+    const singleOnline = (singleHealth.ok && singleHealth.data?.ok === true) ||
+      (isSingleCase && singleCasePackId === "02" && currentHealth.ok && healthData?.ok === true);
+    const injuryOnline = (injuryHealth.ok && injuryHealth.data?.ok === true) ||
+      (isSingleCase && singleCasePackId === "11" && currentHealth.ok && healthData?.ok === true);
     const singleBase = resolveSingleChatBase();
+    const injuryBase = resolveInjuryChatBase();
+
+    for (const anchor of document.querySelectorAll("[data-live-stage-link]")) {
+      if ("singlePath" in anchor.dataset || "injuryPath" in anchor.dataset) continue;
+      anchor.hidden = !liveStageAllowed;
+    }
+    for (const node of document.querySelectorAll("[data-live-stage-unavailable]")) {
+      node.hidden = liveStageAllowed;
+    }
+
     for (const anchor of document.querySelectorAll("[data-single-path]")) {
-      if (singleOnline) {
+      const requiresLiveStage = "liveStageLink" in anchor.dataset;
+      const isDuplicateSelfSeat = isSingleCase && singleCasePackId === "02" &&
+        anchor.classList?.contains?.("card-sub-link") && anchor.dataset.singlePath === "v3.html";
+      const visible = singleOnline && (!requiresLiveStage || liveStageAllowed) && !isDuplicateSelfSeat;
+      if (visible) {
         anchor.setAttribute("href", singleBase + (anchor.dataset.singlePath || ""));
         anchor.hidden = false;
       } else {
@@ -207,7 +313,31 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
       node.hidden = singleOnline;
     }
     for (const badge of document.querySelectorAll("[data-single-online-badge]")) {
-      badge.textContent = singleOnline ? "8791 单案专服在线 · 推荐演示" : "8791 单案专服按需启停";
+      badge.textContent = singleOnline
+        ? (isSingleCase && singleCasePackId === "02" ? "8791 单案专服在线 · 当前实例" : "8791 单案专服在线 · 推荐演示")
+        : "8791 单案专服按需启停";
+    }
+
+    for (const anchor of document.querySelectorAll("[data-injury-path]")) {
+      const requiresLiveStage = "liveStageLink" in anchor.dataset;
+      const isDuplicateSelfSeat = isSingleCase && singleCasePackId === "11" &&
+        anchor.classList?.contains?.("card-sub-link") && anchor.dataset.injuryPath === "v3.html";
+      const visible = injuryOnline && (!requiresLiveStage || liveStageAllowed) && !isDuplicateSelfSeat;
+      if (visible) {
+        anchor.setAttribute("href", injuryBase + (anchor.dataset.injuryPath || ""));
+        anchor.hidden = false;
+      } else {
+        anchor.removeAttribute("href");
+        anchor.hidden = true;
+      }
+    }
+    for (const node of document.querySelectorAll("[data-injury-offline]")) {
+      node.hidden = injuryOnline;
+    }
+    for (const badge of document.querySelectorAll("[data-injury-online-badge]")) {
+      badge.textContent = injuryOnline
+        ? (isSingleCase && singleCasePackId === "11" ? "8792 涉人伤专服在线 · 当前实例" : "8792 涉人伤专服在线 · 推荐演示")
+        : "8792 涉人伤专服按需启停";
     }
 
     const v5Accessible = caps ? isObserver : (scopeRes.ok && Array.isArray(scopeRes.data?.packs));
@@ -227,6 +357,7 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     else parts.push("当前场次待核实");
     if (singleOnline) parts.push("单案服在线");
     else parts.push("单案服按需启停");
+    if (injuryOnline) parts.push("人伤服在线");
 
     if (isObserver || isManager) {
       parts.push(isObserver ? "管理/观察席" : "管理席");

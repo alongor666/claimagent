@@ -8,6 +8,52 @@ const orderStatus = { completed: "已完成", pending: "待启动", active: "办
 const intakeMaterialLabels = { panorama: "现场全景", closeup: "清晰受损近照", driverLicense: "驾驶证", vehicleLicense: "行驶证" };
 const materialProgressStates = { confirmed: "已核验", submitted: "已提交", rephoto_needed: "待补拍", missing: "待提交" };
 const visionResultLabels = { clear: "清晰通过", glare: "存在反光需补拍", manual: "转人工复核" };
+const auditRuleLabels = {
+  PROPOSAL_EDITED_AND_SENT: "协同提案改写并发送",
+  PROPOSAL_APPROVED: "协同提案已采纳发送",
+  PROPOSAL_REJECTED: "协同提案已驳回",
+  PROPOSAL_CALLBACK_CONFIRMED: "协同提案回调已确认",
+  PROPOSAL_OUTBOUND_BLOCKED: "提案外发合规拦截",
+  KNOWLEDGE_ANSWER: "受控知识直答核验",
+  OB_INTERNAL_RULE_CODE: "禁止泄露内部规则编号",
+  OB_FRAUD_ACCUSATION: "禁止输出欺诈定性措辞",
+  OB_INTERNAL_PRICING: "禁止泄露内部核价底价",
+  OB_INTERNAL_SUPERVISION: "禁止泄露内部督办信息",
+  OB_UNAPPROVED_AMOUNT: "未核损金额禁止外发",
+  OB_SUBROGATION_DISCOURAGE: "禁止劝退车损代位求偿",
+  OB_UNSIGNED_INJURY_FINAL_PAYOUT: "调解未签前禁止宣称最终赔款",
+  OB_INTERNAL_CARD: "内部告警卡禁止外发",
+  OB_BLOCKED: "对客出站合规拦截",
+};
+const auditCategoryLabels = {
+  hitl: "人工确认闭环",
+  outbound_filter: "出站合规过滤",
+  knowledge: "受控知识检索",
+};
+const auditEffectLabels = {
+  edited_and_sent: "改写后发送",
+  approved: "已采纳",
+  rejected: "已驳回",
+  confirmed: "已确认",
+  allow: "已放行",
+  warn: "提醒关注",
+};
+
+function formatAuditRule(item) {
+  const code = item?.ruleId;
+  if (code && Object.hasOwn(auditRuleLabels, code)) return auditRuleLabels[code];
+  return code || item?.reason || "出站门禁拦截";
+}
+
+function formatAuditMeta(item) {
+  const cat = item?.category && Object.hasOwn(auditCategoryLabels, item.category)
+    ? auditCategoryLabels[item.category]
+    : item?.category;
+  const eff = item?.effect && Object.hasOwn(auditEffectLabels, item.effect)
+    ? auditEffectLabels[item.effect]
+    : item?.effect;
+  return [cat, eff].filter(Boolean).join(" · ") || item?.source || "规则门禁";
+}
 export const evidenceViews = {
   summary: "案件总览", customer: "客户留痕", staff: "岗位留痕", full: "查看完整证据",
 };
@@ -367,9 +413,9 @@ function insightsCard(data, compact = true) {
       .slice(0, compact ? 2 : 5);
     for (const item of recentIntercepts) {
       lines.push(row(
-        item.ruleId || item.reason || "出站门禁拦截",
+        formatAuditRule(item),
         item.createdAt ?? item.at,
-        [item.category, item.effect].filter(Boolean).join(" · ") || item.source || "规则门禁",
+        formatAuditMeta(item),
       ));
     }
   }

@@ -18,6 +18,9 @@ const summaryDialog = byId("summaryDialog");
 const presenterTip = byId("presenterTip");
 const keySound = createKeySound();
 const liveStage = byId("live-stage");
+const liveHeading = liveStage?.querySelector(".live-heading");
+const liveContext = liveStage?.querySelector(".live-context");
+const liveMirrorHost = byId("live-mirror");
 const liveStatus = byId("live-load-status");
 const liveUrl = new URL("v4-live-stage.html", location.href);
 const showParams = new URLSearchParams(location.search);
@@ -31,8 +34,81 @@ if (sandboxLink && /^\/demos\/chat(?:-v4-(?:single|injury))?(?:\/|$)/.test(locat
   sandboxLink.setAttribute("href", "../claimagent/status/lifecycle.html#screen=experience");
 }
 const switchSingleBtn = byId("switch-single-stage");
+const switchInjuryLink = byId("switch-injury-stage");
+const directMirrorLink = byId("open-direct-mirror");
+const liveRoleBadge = liveStage?.querySelector(".live-role-badge");
 const singleStageNotice = byId("single-stage-notice");
 const isOnSingleMount = /^\/demos\/(?:chat-v4-(?:single|injury)|claimagent-v4-(?:single|injury)\/chat)(?:\/|$)/.test(location.pathname);
+const isOnInjuryMount = /^\/demos\/(?:chat-v4-injury|claimagent-v4-injury\/chat)(?:\/|$)/.test(location.pathname);
+
+function resolveInjuryHealthUrl(pathname = location.pathname) {
+  if (/^\/demos\/claimagent(?:-v4-(?:single|injury))?\/chat(?:\/|$)/.test(pathname)) {
+    return "../../claimagent-v4-injury/api/health";
+  }
+  return "../claimagent-v4-injury/api/health";
+}
+
+function resolveInjuryChatBase(pathname = location.pathname) {
+  if (/^\/demos\/claimagent(?:-v4-single)?\/chat(?:\/|$)/.test(pathname)) {
+    return "../../chat-v4-injury/";
+  }
+  if (isOnInjuryMount) return "";
+  return "../chat-v4-injury/";
+}
+
+async function probeLiveStageCapability() {
+  try {
+    const res = await fetch("api/v3/quality?view=capabilities", {
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error",
+    });
+    if (res.status === 401) return { allowed: false, unauthenticated: true };
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (res.ok && ct.includes("application/json")) {
+      const data = await res.json();
+      if (data?.ok === true && data?.authenticated === true && data?.capabilities && typeof data.capabilities === "object") {
+        return { allowed: data.capabilities.liveStage === true, unauthenticated: false };
+      }
+    }
+  } catch {
+    // 旧版后端或网络波动时交由后续三端镜像挂载链路兜底。
+  }
+  return { allowed: true, unauthenticated: false };
+}
+
+async function syncInjuryStageLink(entry) {
+  if (!switchInjuryLink) return;
+  if (isOnInjuryMount) {
+    switchInjuryLink.hidden = true;
+    switchInjuryLink.removeAttribute("href");
+    return;
+  }
+  try {
+    const res = await fetch(resolveInjuryHealthUrl(), {
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error",
+    });
+    if (liveEntry !== entry) return;
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (res.ok && ct.includes("application/json")) {
+      const data = await res.json();
+      if (liveEntry !== entry) return;
+      if (data?.ok === true) {
+        switchInjuryLink.setAttribute("href", resolveInjuryChatBase() + "v4-live-stage.html?pack=11");
+        switchInjuryLink.hidden = false;
+        return;
+      }
+    }
+  } catch {
+    // 8792 涉人伤专服离线或未挂载时保持隐藏。
+  }
+  if (liveEntry === entry) {
+    switchInjuryLink.hidden = true;
+    switchInjuryLink.removeAttribute("href");
+  }
+}
 if (switchSingleBtn) {
   if (isOnSingleMount) {
     switchSingleBtn.hidden = true;
@@ -228,6 +304,18 @@ function leaveLive() {
   byId("open-live").focus();
 }
 
+function restoreLiveChrome() {
+  if (live) {
+    live.destroy();
+    live = undefined;
+  }
+  const nodes = [liveHeading, liveContext].filter(Boolean);
+  if (liveStage && nodes.length) {
+    liveStage.prepend(...nodes);
+  }
+  liveMirrorHost?.replaceChildren();
+}
+
 async function enterLive(returnPosition) {
   liveReturnPosition = returnPosition;
   stop();
@@ -240,15 +328,46 @@ async function enterLive(returnPosition) {
   byId("live-title").focus();
   const entry = {};
   liveEntry = entry;
+  if (liveRoleBadge) liveRoleBadge.hidden = true;
   liveStatus.hidden = false;
+  liveStatus.textContent = "正在核对投屏权限…";
+  const capability = await probeLiveStageCapability();
+  if (liveEntry !== entry) return;
+  if (!capability.allowed) {
+    if (liveRoleBadge) liveRoleBadge.hidden = true;
+    if (directMirrorLink) directMirrorLink.hidden = true;
+    if (switchSingleBtn) switchSingleBtn.hidden = true;
+    if (switchInjuryLink) {
+      switchInjuryLink.hidden = true;
+      switchInjuryLink.removeAttribute("href");
+    }
+    restoreLiveChrome();
+    liveStatus.hidden = true;
+    if (liveMirrorHost) {
+      const notice = el("p", "claim-live-status", capability.unauthenticated
+        ? "请先登录已授权的项目超管平台会话后再查看三端投屏镜像；单人体验请前往「单人 6 步沙盘」。"
+        : "当前账号未获项目超管只读投屏权限（仅限已授权只读观察席查看）；动手办案请点击上方「打开办理端」，单人免切号体验请前往「单人 6 步沙盘」。");
+      notice.setAttribute("role", "status");
+      notice.dataset.livePermissionDenied = "true";
+      liveMirrorHost.replaceChildren(notice);
+    }
+    return;
+  }
+  if (liveRoleBadge) liveRoleBadge.hidden = false;
+  if (directMirrorLink) directMirrorLink.hidden = false;
+  if (switchSingleBtn) switchSingleBtn.hidden = isOnSingleMount;
+  void syncInjuryStageLink(entry);
   liveStatus.textContent = "正在打开三端镜像…";
   try {
     const { mountLiveMirror } = await import("./v4-live-stage.js");
     if (liveEntry !== entry) return;
-    live ??= mountLiveMirror(byId("live-mirror"), {
-      ...liveOptions,
-      headerNodes: [liveStage.querySelector(".live-heading"), liveStage.querySelector(".live-context")],
-    });
+    if (!live) {
+      liveMirrorHost?.replaceChildren();
+      live = mountLiveMirror(liveMirrorHost, {
+        ...liveOptions,
+        headerNodes: [liveHeading, liveContext].filter(Boolean),
+      });
+    }
     liveStatus.hidden = true;
     await live.enter();
   } catch {

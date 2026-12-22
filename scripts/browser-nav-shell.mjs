@@ -323,6 +323,7 @@ try {
   await offlinePage.goto(navFileUrl, { waitUntil: "domcontentloaded" });
   assert.equal(await offlinePage.locator("#offline-banner").isVisible(), true);
   assert.equal(await offlinePage.locator("[data-portal]").isHidden(), true);
+  assert.equal(await offlinePage.locator("[data-plan-link]").isVisible(), true, "离线模式下方案收集卡片应保留展示");
   assert.equal(await offlinePage.locator("[data-single-path]").count(), 2);
   assert.equal(await offlinePage.locator("[data-injury-path]").count(), 2);
   assert.equal(await offlinePage.locator("[data-v5-nav-link]").count(), 1);
@@ -484,8 +485,24 @@ try {
   assert.equal(requestLog.some(r => r.mode === "healthy" && r.url.includes("view=scope")), false, "capabilities 模式下不得盲探 view=scope");
   assert.deepEqual(consoleErrors, [], `healthy 模式下不应产生 console.error: ${consoleErrors.join("; ")}`);
 
-  // 四视口（1440 / 1280 / 1024 / 390）全绿零溢出检查
+  // 四视口（1440 / 1280 / 1024 / 390）全绿零溢出检查 + 1440×900 侧栏一屏完整不裁切检查
   await assertNoOverflow(onlinePage, "online-1440x900");
+  const sidebarFit = await onlinePage.evaluate(() => {
+    const scroll = document.getElementById("nav-sidebar-nav");
+    const foot = document.querySelector(".nav-sidebar-foot");
+    const items = [...document.querySelectorAll("#nav-sidebar-nav .nav-side-item")];
+    const last = items.at(-1);
+    return {
+      count: items.length,
+      scrollHeight: scroll?.scrollHeight ?? 0,
+      clientHeight: scroll?.clientHeight ?? 0,
+      lastBottom: last ? Math.round(last.getBoundingClientRect().bottom) : 0,
+      footTop: foot ? Math.round(foot.getBoundingClientRect().top) : 0,
+    };
+  });
+  assert.ok(sidebarFit.scrollHeight <= sidebarFit.clientHeight + 1, `1440×900 侧栏不应溢出内滚裁切底项: ${JSON.stringify(sidebarFit)}`);
+  assert.ok(sidebarFit.lastBottom <= sidebarFit.footTop + 1, `1440×900 侧栏底项被底注裁切: ${JSON.stringify(sidebarFit)}`);
+  console.log(`[sidebar-fit] 1440x900: items=${sidebarFit.count} scrollH=${sidebarFit.scrollHeight} <= clientH=${sidebarFit.clientHeight} lastBottom=${sidebarFit.lastBottom} <= footTop=${sidebarFit.footTop}`);
   await onlinePage.setViewportSize({ width: 1280, height: 800 });
   await assertNoOverflow(onlinePage, "online-1280x800");
   await onlinePage.setViewportSize({ width: 1024, height: 768 });
@@ -516,10 +533,15 @@ try {
   assert.equal(requestLog.some(r => r.mode === "observer-denied" && r.url.includes("view=scope")), false, "observer=false 时不得回退盲探 view=scope");
   assert.deepEqual(consoleErrors, [], `observer-denied 模式下应保持 0 console.error: ${consoleErrors.join("; ")}`);
 
-  // 单案专服（mirrorEnabled=false）跳过 capabilities 与 scope，0 console.error
+  // 单案专服（mirrorEnabled=false, planEnabled=false）跳过 capabilities 与 scope，且隐藏方案收集卡片，0 console.error
   mockMode = "mirror-disabled";
   await onlinePage.locator("#nav-refresh-btn").click();
   await waitChip(onlinePage, "V5 观察 · 受控未开启");
+  assert.equal(await onlinePage.locator("[data-plan-link]").isHidden(), true, "planEnabled=false 时应隐藏方案收集卡片");
+  assert.equal(await onlinePage.locator('[data-sidebar-route-id="plan-submit"]').count(), 0, "planEnabled=false 时侧栏应隐藏方案收集");
+  await onlinePage.locator('.filter-tab[data-filter="collab"]').click();
+  assert.equal(await onlinePage.locator("[data-plan-link]").isHidden(), true, "切换第 4 站筛选后方案收集卡片仍须保持隐藏");
+  await onlinePage.locator('.filter-tab[data-filter="all"]').click();
   assert.equal(requestLog.some(r => r.mode === "mirror-disabled" && r.url.includes("api/v3/quality")), false, "mirrorEnabled=false 时不得探测 quality");
   assert.deepEqual(consoleErrors, [], `mirror-disabled 模式下应保持 0 console.error: ${consoleErrors.join("; ")}`);
 

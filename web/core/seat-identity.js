@@ -34,6 +34,11 @@ export function createSeatIdentity(element, options) {
     element.hidden = !name && !meta;
     if (nameEl.textContent !== name) nameEl.textContent = name;
     if (metaEl.textContent !== meta) metaEl.textContent = meta;
+    const fullTitle = [name, meta].filter(Boolean).join(" · ");
+    if (typeof element.setAttribute === "function") {
+      if (fullTitle) element.setAttribute("title", fullTitle);
+      else element.removeAttribute?.("title");
+    }
   };
   const render = () => {
     const state = authState === 'checking' || authState === 'unauthenticated' || authState === 'unavailable' ? authState : (appStatus || authState);

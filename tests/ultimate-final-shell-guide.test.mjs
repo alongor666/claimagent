@@ -7,6 +7,7 @@ import {
   inferUltimateView,
   mountUltimateRail,
   readSavedTheme,
+  resolveCapabilitiesUrl,
   resolveRailTargets,
   saveTheme,
 } from "../web/core/ultimate-rail.js";
@@ -104,6 +105,8 @@ function matchesSel(node, sel) {
     if (s === "dialog.director-console") return node.tagName === "DIALOG" && node.className.includes("director-console");
     if (s === "[data-rail-theme-toggle]") return "railThemeToggle" in node.dataset;
     if (s === "[data-rail-director-btn]") return "railDirectorBtn" in node.dataset;
+    if (s === '[data-rail-view="stage"]') return node.dataset?.railView === "stage";
+    if (s === '[data-rail-view="manager"]') return node.dataset?.railView === "manager";
     return node.tagName.toLowerCase() === s.toLowerCase();
   });
 }
@@ -283,18 +286,79 @@ describe("ultimate-rail · 路径解析、暗场持久化、幂等挂载与零 C
     expect(readSavedTheme(hubEnv.storage)).toBe(null);
     expect(saveTheme("dark", hubEnv.storage)).toBe(false);
 
-    // 离线 file:// 自动隐藏联网入口与导演台按钮
+    // 离线 file:// 自动隐藏联网入口与导演台按钮，且严格 0 次 fetch
+    let offlineFetchCalls = 0;
     const offlineEnv = createFakeEnv({ pathname: "/tmp/lifecycle.html", protocol: "file:", dataset: { ultimateView: "guide" }, storageMap: new Map() });
-    const offlineRail = mountUltimateRail({ document: offlineEnv.doc, window: offlineEnv.win, storage: offlineEnv.storage });
+    const offlineRail = mountUltimateRail({
+      document: offlineEnv.doc,
+      window: offlineEnv.win,
+      storage: offlineEnv.storage,
+      fetch: () => { offlineFetchCalls += 1; return Promise.reject(new Error("offline")); },
+    });
     const links = offlineRail.querySelectorAll("a");
     expect(links.map(a => a.href)).toEqual(["#overview"]);
     expect(offlineRail.querySelector("[data-rail-director-btn]")).toBe(null);
+    expect(offlineFetchCalls).toBe(0);
   });
 
-  it("新增轨道模块与入口页零 fetch、零内联 style/.style 违规且符合 CSS 几何契约", () => {
+  it("按 capabilities.liveStage 控显无权席位「三端同屏」与跳转型导演台，且 8791/8792 管理总控仍稳定指回 8790", async () => {
+    expect(resolveCapabilitiesUrl("/demos/chat-v4-injury/index.html")).toBe("api/v3/quality?view=capabilities");
+    expect(resolveCapabilitiesUrl("/demos/claimagent/status/lifecycle.html")).toBe("../chat/api/v3/quality?view=capabilities");
+
+    const seenUrls = [];
+    const advisorEnv = createFakeEnv({
+      pathname: "/demos/chat-v4-injury/",
+      dataset: { ultimateView: "hub" },
+      storageMap: new Map(),
+      hasDirector: false,
+    });
+    const rail = mountUltimateRail({
+      document: advisorEnv.doc,
+      window: advisorEnv.win,
+      storage: advisorEnv.storage,
+      fetch: async url => {
+        seenUrls.push(url);
+        return new Response(JSON.stringify({
+          ok: true,
+          authenticated: true,
+          capabilities: { manager: false, observer: false, liveStage: false, seat: true, singleCaseRehearsal: true, singleCasePackId: "11" },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    await new Promise(r => setTimeout(r, 10));
+    expect(seenUrls).toEqual(["api/v3/quality?view=capabilities"]);
+    expect(rail.querySelector('[data-rail-view="stage"]').hidden).toBe(true);
+    expect(rail.querySelector("[data-rail-director-btn]").hidden).toBe(true);
+    expect(rail.querySelector('[data-rail-view="manager"]').href).toBe("../claimagent/chat/manager-workspace.html");
+
+    // 管理工作台自带本地导演台：liveStage===false 时隐藏「三端同屏」，但保留顶轨 ⌘K 导演台按钮
+    const mgrEnv = createFakeEnv({
+      pathname: "/demos/chat/manager-workspace.html",
+      dataset: { ultimateView: "manager" },
+      storageMap: new Map(),
+      hasDirector: false,
+    });
+    const mgrRail = mountUltimateRail({
+      document: mgrEnv.doc,
+      window: mgrEnv.win,
+      storage: mgrEnv.storage,
+      fetch: async () => new Response(JSON.stringify({
+        ok: true,
+        authenticated: true,
+        capabilities: { manager: true, observer: false, liveStage: false, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+      }), { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    await new Promise(r => setTimeout(r, 10));
+    expect(mgrRail.querySelector('[data-rail-view="stage"]').hidden).toBe(true);
+    expect(mgrRail.querySelector("[data-rail-director-btn]").hidden).toBe(false);
+  });
+
+  it("轨道模块仅只读探测 capabilities、零内联 style/.style 违规且符合 CSS 几何契约", () => {
     const railJs = read("web/core/ultimate-rail.js");
     const railCss = read("web/core/ultimate-rail.css");
-    expect(railJs).not.toMatch(/\bfetch\s*\(/);
+    expect(railJs).not.toMatch(/method\s*:\s*["'](?:POST|PUT|DELETE|PATCH)["']/i);
+    expect(railJs).not.toContain("view=scope");
+    expect(railJs).not.toContain("view=manager");
     expect(railJs).not.toMatch(/\.style\./);
     expect(railJs).not.toContain('style="');
     expect(railCss).not.toContain("@view-transition");
@@ -302,6 +366,7 @@ describe("ultimate-rail · 路径解析、暗场持久化、幂等挂载与零 C
     expect(railCss).toContain("top: 3px;");
     expect(railCss).toContain("height: 24px;");
     expect(railCss).toContain("padding-top: 34px;");
+    expect(railCss).toContain("@media (max-width: 480px)");
 
     for (const file of ["web/chat/v4-live-stage.html", "web/chat/index.html"]) {
       const html = read(file);
@@ -392,6 +457,14 @@ describe("web/status/lifecycle.html · 6×3 矩阵、反光补拍沙盒、6 项�
     expect(html).toContain('id="ug-check-count"');
     expect(html).toContain('id="ug-check-progress"');
     expect(html).toContain("claimagent_ultimate_acceptance_v1");
+
+    // 清除业务界面英文内部码与旧硬编码测试数
+    expect(html).not.toContain("OB_NO_PROMISE_PAYOUT");
+    expect(html).not.toContain("R8_IMAGE_SOURCE");
+    expect(html).not.toContain("1,083");
+    const manifestText = read("web/status/lifecycle-manifest.json");
+    expect(manifestText).not.toContain("1,083");
+    expect(manifestText).not.toContain("77 校验集");
 
     // 确认新增模块脚本零 .style.* 操作
     const moduleScript = html.slice(html.indexOf("function initUltimateModules()"));
