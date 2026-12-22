@@ -1,13 +1,39 @@
-// 车险理赔管家 V4.1 路演数据正本（全部业务数据均为示例/合成，零敏感词）
+// 车险理赔管家 V4.1 路演数据正本（与 docs/v4.1-presentation.json 逐句同源 · 全部业务数据均为示例/合成，零敏感词）
 export const HEAD_SILENCE_SEC = 0.4;
 export const BASE_CPS = 4.0;
+export const PAUSE_DAMPING_ALPHA = 0.5;
 export const CORE_SLOGAN = "让理赔服务有速度、更有温度";
 
+// 与 presentation-production/scripts/lint_presentation.py DEFAULT_PAUSES 完全一致
+export const PAUSE_SPEC = {
+  L0: { base: 0.0, min: 0.0, max: 0.0 },
+  L1: { base: 0.4, min: 0.26, max: 0.55 },
+  L2: { base: 0.6, min: 0.38, max: 0.8 },
+  L3: { base: 0.45, min: 0.3, max: 0.6 },
+  L4: { base: 1.0, min: 0.65, max: 1.3 },
+  L5: { base: 1.8, min: 1.1, max: 2.4 },
+  L6_head: { base: 0.4, min: 0.3, max: 0.6 },
+  L6_tail: { base: 1.8, min: 1.2, max: 2.5 },
+};
+
+export function roundHalfUp(val, digits = 3) {
+  const factor = 10 ** digits;
+  return Math.floor(val * factor + 0.5 + 1e-12) / factor;
+}
+
+export function effectivePause(level, rate = 1.0, alpha = PAUSE_DAMPING_ALPHA) {
+  const spec = PAUSE_SPEC[level] || PAUSE_SPEC.L1;
+  if (spec.base === 0 && spec.min === 0 && spec.max === 0) return 0;
+  const r = Math.max(0.5, Math.min(2.5, Number(rate) || 1.0));
+  const scaled = spec.base / (r ** alpha);
+  return roundHalfUp(Math.min(Math.max(scaled, spec.min), spec.max), 3);
+}
+
 export const ROLE_META = {
-  n: { label: "解说", short: "解说", tone: "n" },
-  c: { label: "客户", short: "客户", tone: "c" },
-  w: { label: "专属管家", short: "管家", tone: "w" },
-  a: { label: "安安（智能管家）", short: "安安", tone: "a" },
+  n: { label: "解说", short: "解说", tone: "n", rateOffset: 0.0 },
+  c: { label: "客户", short: "客户", tone: "c", rateOffset: 0.0 },
+  w: { label: "专属管家", short: "管家", tone: "w", rateOffset: 0.0 },
+  a: { label: "安安（智能管家）", short: "安安", tone: "a", rateOffset: 0.03 },
 };
 
 export const TEAM_MEMBERS = [
@@ -78,485 +104,1085 @@ export const SYNTH_BILL = {
 export const SCENES = [
   {
     "id": "s00",
+    "slideId": "P01",
+    "sectionId": "S01",
     "no": "00",
     "part": 0,
     "partLabel": "开场",
-    "title": "黑客松第二组亮相",
+    "title": "黑客松第2组亮相",
     "badge": "开场封面",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "A01",
+        "id": "B001",
         "role": "n",
-        "pause": 0.5,
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "members",
-        "text": "接下来是黑客松第二组作品汇报。我们组由乐曼、贺常红、张旭、刘晓茹、薛成龙、戴鼎、韩沛、李麟君组成。"
+        "subtitle": "接下来是黑客松第2组作品汇报",
+        "spoken": "接下来是黑客松第2组作品汇报。",
+        "text": "接下来是黑客松第2组作品汇报"
       },
       {
-        "id": "A02",
+        "id": "B002",
         "role": "n",
-        "pause": 1.1,
+        "pauseLevel": "L1",
+        "pause": 0.4,
+        "beat": "members",
+        "subtitle": "成员有乐曼、贺常红、张旭、刘晓茹",
+        "spoken": "成员有乐曼、贺常红、张旭、刘晓茹。",
+        "text": "成员有乐曼、贺常红、张旭、刘晓茹"
+      },
+      {
+        "id": "B003",
+        "role": "n",
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "members",
+        "subtitle": "还有薛成龙、戴鼎、韩沛、李麟君",
+        "spoken": "还有薛成龙、戴鼎、韩沛、李麟君。",
+        "text": "还有薛成龙、戴鼎、韩沛、李麟君"
+      },
+      {
+        "id": "B004",
+        "role": "n",
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "tagline",
-        "text": "作品是一套基于人工智能的理赔服务管家，让理赔服务有速度、更有温度。"
+        "subtitle": "我们的作品是基于人工智能的理赔管家",
+        "spoken": "我们的作品是基于人工智能的理赔管家。",
+        "text": "我们的作品是基于人工智能的理赔管家"
+      },
+      {
+        "id": "B005",
+        "role": "n",
+        "pauseLevel": "L5",
+        "pause": 1.8,
+        "beat": "tagline",
+        "subtitle": "让理赔服务有速度、更有温度",
+        "spoken": "让理赔服务有速度、更有温度。",
+        "text": "让理赔服务有速度、更有温度"
       }
     ]
   },
   {
     "id": "s01",
+    "slideId": "P02",
+    "sectionId": "S02",
     "no": "01",
     "part": 1,
     "partLabel": "痛点与共创",
     "title": "客户在等什么",
     "badge": "业务痛点",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "B01",
+        "id": "B006",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "anxious",
-        "text": "小刮擦修车半天，车主最煎熬的是干等：照片清不清、谁来办、明天能不能用车。"
+        "subtitle": "小刮擦修车只要半天，干等却最煎熬",
+        "spoken": "小刮擦修车只要半天，干等却最煎熬。",
+        "text": "小刮擦修车只要半天，干等却最煎熬"
       },
       {
-        "id": "B02",
+        "id": "B007",
         "role": "n",
-        "pause": 0.9,
+        "pauseLevel": "L1",
+        "pause": 0.4,
+        "beat": "anxious",
+        "subtitle": "照片清不清、谁来办、明天能否用车？",
+        "spoken": "照片清不清、谁来办、明天能否用车？",
+        "text": "照片清不清、谁来办、明天能否用车？"
+      },
+      {
+        "id": "B008",
+        "role": "n",
+        "pauseLevel": "L2",
+        "pause": 0.6,
         "beat": "vision",
-        "text": "换人还得重讲。我们的愿景，是让理赔服务有速度、更有温度，每一步都有人回应。"
+        "subtitle": "最烦换了接待人，情况还得重讲",
+        "spoken": "最烦换了接待人，情况还得重讲。",
+        "text": "最烦换了接待人，情况还得重讲"
+      },
+      {
+        "id": "B009",
+        "role": "n",
+        "pauseLevel": "L1",
+        "pause": 0.4,
+        "beat": "vision",
+        "subtitle": "我们要让理赔服务有速度、更有温度",
+        "spoken": "我们要让理赔服务有速度、更有温度。",
+        "text": "我们要让理赔服务有速度、更有温度"
+      },
+      {
+        "id": "B010",
+        "role": "n",
+        "pauseLevel": "L4",
+        "pause": 1.0,
+        "beat": "vision",
+        "subtitle": "从报案到回执，每步都有人回应",
+        "spoken": "从报案到回执，每步都有人回应。",
+        "text": "从报案到回执，每步都有人回应"
       }
     ]
   },
   {
     "id": "s02",
+    "slideId": "P03",
+    "sectionId": "S02",
     "no": "02",
     "part": 1,
     "partLabel": "痛点与共创",
     "title": "一张照片背后的共创",
-    "badge": "五岗走查",
+    "badge": "5岗走查",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "B03",
+        "id": "B011",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "walkthrough",
-        "text": "一张反光近照，五个岗位对照同一案例两端走查，把客户和内部补件清单拆清。"
+        "subtitle": "围绕反光近照，5个岗位做双端走查",
+        "spoken": "围绕反光近照，5个岗位做双端走查。",
+        "text": "围绕反光近照，5个岗位做双端走查"
       },
       {
-        "id": "B04",
+        "id": "B012",
         "role": "n",
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "walkthrough",
+        "subtitle": "对照原案例，把客户与内部清单拆清",
+        "spoken": "对照原案例，把客户与内部清单拆清。",
+        "text": "对照原案例，把客户与内部清单拆清"
+      },
+      {
+        "id": "B013",
+        "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "mission",
-        "text": "使命是让理赔从客户催着办，变成公司主动办。"
+        "subtitle": "项目使命是把客户催着办变成主动办",
+        "spoken": "项目使命是把客户催着办变成主动办。",
+        "text": "项目使命是把客户催着办变成主动办"
       },
       {
-        "id": "B05",
+        "id": "B014",
         "role": "n",
-        "pause": 0.9,
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "boundary",
-        "text": "智能体把信息、任务与责任传给各岗位，相应岗位对专业判断和对客承诺负责。"
+        "subtitle": "智能体只负责传递信息、任务和责任",
+        "spoken": "智能体只负责传递信息、任务和责任。",
+        "text": "智能体只负责传递信息、任务和责任"
+      },
+      {
+        "id": "B015",
+        "role": "n",
+        "pauseLevel": "L4",
+        "pause": 1.0,
+        "beat": "boundary",
+        "subtitle": "专业判断与对客承诺，由相应岗位负责",
+        "spoken": "专业判断与对客承诺，由相应岗位负责。",
+        "text": "专业判断与对客承诺，由相应岗位负责"
       }
     ]
   },
   {
     "id": "s03",
+    "slideId": "P04",
+    "sectionId": "S02",
     "no": "03",
     "part": 1,
     "partLabel": "痛点与共创",
     "title": "怎么衡量变好了",
     "badge": "评价体系",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "B06",
+        "id": "B016",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "dualview",
-        "text": "怎么衡量变好了？看客户少重复、进度可查，看专属管家一单看全。"
+        "subtitle": "怎么衡量变好了？先看双端直观感受",
+        "spoken": "怎么衡量变好了？先看双端直观感受。",
+        "text": "怎么衡量变好了？先看双端直观感受"
       },
       {
-        "id": "B07",
+        "id": "B017",
         "role": "n",
-        "pause": 1.2,
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "dualview",
+        "subtitle": "客户少重复且进度可查，管家看全案",
+        "spoken": "客户少重复且进度可查，管家看全案。",
+        "text": "客户少重复且进度可查，管家看全案"
+      },
+      {
+        "id": "B018",
+        "role": "n",
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "metrics",
-        "text": "记下请求、认领、首次说清安排三个时间点，由客户为关怀、掌控、速度、便捷打分。"
+        "subtitle": "记下请求、认领、首说安排3个时间点",
+        "spoken": "记下请求、认领、首说安排3个时间点。",
+        "text": "记下请求、认领、首说安排3个时间点"
+      },
+      {
+        "id": "B019",
+        "role": "n",
+        "pauseLevel": "L5",
+        "pause": 1.8,
+        "beat": "metrics",
+        "subtitle": "再请客户为关怀、掌控、速度、便捷打分",
+        "spoken": "再请客户为关怀、掌控、速度、便捷打分。",
+        "text": "再请客户为关怀、掌控、速度、便捷打分"
       }
     ]
   },
   {
     "id": "s04",
+    "slideId": "P05",
+    "sectionId": "S03",
     "no": "04",
     "part": 2,
-    "partLabel": "AI 原生复盘",
-    "title": "从一线痛点到双引擎方案",
+    "partLabel": "智能原生复盘",
+    "title": "从痛点到双引擎方案",
     "badge": "方案收敛",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "C01",
+        "id": "B020",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "pains",
-        "text": "开工前，我们瞄准三大痛点：自助错位、时效两头紧中间空，以及风控渗漏。"
+        "subtitle": "开工前我们盯住前线痛点",
+        "spoken": "开工前我们盯住前线痛点。",
+        "text": "开工前我们盯住前线痛点"
       },
       {
-        "id": "C02",
+        "id": "B021",
         "role": "n",
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "pains",
+        "subtitle": "自助错位、首尾紧中间空、风控易渗漏",
+        "spoken": "自助错位、首尾紧中间空、风控易渗漏。",
+        "text": "自助错位、首尾紧中间空、风控易渗漏"
+      },
+      {
+        "id": "B022",
+        "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "interviews",
-        "text": "团队把访谈做成技能，快速收回三十份一线需求与十份原型，经聚类收敛出克制方案。"
+        "subtitle": "团队把访谈做成技能，收回30份需求",
+        "spoken": "团队把访谈做成技能，收回30份需求。",
+        "text": "团队把访谈做成技能，收回30份需求"
       },
       {
-        "id": "C03",
+        "id": "B023",
         "role": "n",
-        "pause": 0.9,
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "interviews",
+        "subtitle": "加上10份原型，聚类收敛出克制方案",
+        "spoken": "加上10份原型，聚类收敛出克制方案。",
+        "text": "加上10份原型，聚类收敛出克制方案"
+      },
+      {
+        "id": "B024",
+        "role": "n",
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "dualengine",
-        "text": "确定性规则引擎守底线，国产大模型补温度；客户只对一个界面、一位真人。"
+        "subtitle": "确定性规则守底线，国产大模型补温度",
+        "spoken": "确定性规则守底线，国产大模型补温度。",
+        "text": "确定性规则守底线，国产大模型补温度"
+      },
+      {
+        "id": "B025",
+        "role": "n",
+        "pauseLevel": "L4",
+        "pause": 1.0,
+        "beat": "dualengine",
+        "subtitle": "客户只对1个界面，对接1位真人",
+        "spoken": "客户只对1个界面，对接1位真人。",
+        "text": "客户只对1个界面，对接1位真人"
       }
     ]
   },
   {
     "id": "s05",
+    "slideId": "P06",
+    "sectionId": "S03",
     "no": "05",
     "part": 2,
-    "partLabel": "AI 原生复盘",
+    "partLabel": "智能原生复盘",
     "title": "人定方向，模型分工",
     "badge": "协作机制",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "C04",
+        "id": "B026",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "matrix",
-        "text": "想法变系统，靠人管定义、拍板与验收，多工具、多模型按长板并行协作。"
+        "subtitle": "想法变系统，靠人管定义、拍板和验收",
+        "spoken": "想法变系统，靠人管定义、拍板和验收。",
+        "text": "想法变系统，靠人管定义、拍板和验收"
       },
       {
-        "id": "C05",
+        "id": "B027",
         "role": "n",
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "matrix",
+        "subtitle": "多工具与多模型按长板并行协作",
+        "spoken": "多工具与多模型按长板并行协作。",
+        "text": "多工具与多模型按长板并行协作"
+      },
+      {
+        "id": "B028",
+        "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "pipeline",
-        "text": "线上业务推理锁定国产大模型，无任务卡不开工，全部走独立分支评审合并。"
+        "subtitle": "线上推理锁定国产大模型",
+        "spoken": "线上推理锁定国产大模型。",
+        "text": "线上推理锁定国产大模型"
       },
       {
-        "id": "C06",
+        "id": "B029",
         "role": "n",
-        "pause": 0.9,
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "pipeline",
+        "subtitle": "无任务卡不开工，改动走独立分支评审",
+        "spoken": "无任务卡不开工，改动走独立分支评审。",
+        "text": "无任务卡不开工，改动走独立分支评审"
+      },
+      {
+        "id": "B030",
+        "role": "n",
+        "pauseLevel": "L4",
+        "pause": 1.0,
         "beat": "lock",
-        "text": "严禁直接覆盖主干，高速迭代同时守住工程秩序。"
+        "subtitle": "严禁直接覆盖主干，守住工程秩序",
+        "spoken": "严禁直接覆盖主干，守住工程秩序。",
+        "text": "严禁直接覆盖主干，守住工程秩序"
       }
     ]
   },
   {
     "id": "s06",
+    "slideId": "P07",
+    "sectionId": "S03",
     "no": "06",
     "part": 2,
-    "partLabel": "AI 原生复盘",
-    "title": "手机调度多台电脑",
+    "partLabel": "智能原生复盘",
+    "title": "跨端加密调度多机",
     "badge": "多机协同",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "C07",
+        "id": "B031",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "topology",
-        "text": "手机和平板就是随身派工台，经加密组网协同调度多台开发机、测试机与云端主机。"
+        "subtitle": "手机和平板就是随身派工台",
+        "spoken": "手机和平板就是随身派工台。",
+        "text": "手机和平板就是随身派工台"
       },
       {
-        "id": "C08",
+        "id": "B032",
         "role": "n",
-        "pause": 0.9,
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "topology",
+        "subtitle": "经加密组网，调度开发、测试与云主机",
+        "spoken": "经加密组网，调度开发、测试与云主机。",
+        "text": "经加密组网，调度开发、测试与云主机"
+      },
+      {
+        "id": "B033",
+        "role": "n",
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "protocol",
-        "text": "每条派单写清目标机器、操作边界和验收条件，结果原路回传、无缝接棒。"
+        "subtitle": "每条派单写清机器、边界和验收条件",
+        "spoken": "每条派单写清机器、边界和验收条件。",
+        "text": "每条派单写清机器、边界和验收条件"
+      },
+      {
+        "id": "B034",
+        "role": "n",
+        "pauseLevel": "L4",
+        "pause": 1.0,
+        "beat": "protocol",
+        "subtitle": "结果原路回传，跨端无缝接棒",
+        "spoken": "结果原路回传，跨端无缝接棒。",
+        "text": "结果原路回传，跨端无缝接棒"
       }
     ]
   },
   {
     "id": "s07",
+    "slideId": "P08",
+    "sectionId": "S03",
     "no": "07",
     "part": 2,
-    "partLabel": "AI 原生复盘",
-    "title": "四道质量闸与合成边界",
+    "partLabel": "智能原生复盘",
+    "title": "质量护盾与合成边界",
     "badge": "质量护盾",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "C09",
+        "id": "B035",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "gates12",
-        "text": "四道质量闸保底：自动化单测与架构决策记录把关，回答前由规则引擎硬过闸。"
+        "subtitle": "靠质量护盾保底：单测与决策记录把关",
+        "spoken": "靠质量护盾保底：单测与决策记录把关。",
+        "text": "靠质量护盾保底：单测与决策记录把关"
       },
       {
-        "id": "C10",
+        "id": "B036",
         "role": "n",
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "gates12",
+        "subtitle": "每次回答前，必须先过规则引擎硬闸",
+        "spoken": "每次回答前，必须先过规则引擎硬闸。",
+        "text": "每次回答前，必须先过规则引擎硬闸"
+      },
+      {
+        "id": "B037",
+        "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "gates34",
-        "text": "敏感密钥隔离、脱敏扫描零命中，同核异壳架构经审批后可平滑对接企业微信。"
+        "subtitle": "密钥隔离存放，脱敏扫描无敏感命中",
+        "spoken": "密钥隔离存放，脱敏扫描无敏感命中。",
+        "text": "密钥隔离存放，脱敏扫描无敏感命中"
       },
       {
-        "id": "C11",
+        "id": "B038",
         "role": "n",
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "gates34",
+        "subtitle": "同核异壳经审批可平滑接企微侧边栏",
+        "spoken": "同核异壳经审批可平滑接企微侧边栏。",
+        "text": "同核异壳经审批可平滑接企微侧边栏"
+      },
+      {
+        "id": "B039",
+        "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "stats",
-        "text": "首轮七十九小时四十二笔提交约三万行代码，现已验证同服十群与全流程闭环。"
+        "subtitle": "首轮79小时、42笔提交，约3万行代码",
+        "spoken": "首轮79小时、42笔提交，约3万行代码。",
+        "text": "首轮79小时、42笔提交，约3万行代码"
       },
       {
-        "id": "C12",
+        "id": "B040",
         "role": "n",
-        "pause": 1.4,
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "stats",
+        "subtitle": "现已验证同服10个群全流程闭环",
+        "spoken": "现已验证同服10个群全流程闭环。",
+        "text": "现已验证同服10个群全流程闭环"
+      },
+      {
+        "id": "B041",
+        "role": "n",
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "boundary",
-        "text": "以下为线上合成演练，效能靠试点验证。下面看三层创新实战！"
+        "subtitle": "以下为线上合成演练，效能靠试点验证",
+        "spoken": "以下为线上合成演练，效能靠试点验证。",
+        "text": "以下为线上合成演练，效能靠试点验证"
+      },
+      {
+        "id": "B042",
+        "role": "n",
+        "pauseLevel": "L5",
+        "pause": 1.8,
+        "beat": "boundary",
+        "subtitle": "下面进入客户、管理与延展层实战",
+        "spoken": "下面进入客户、管理与延展层实战。",
+        "text": "下面进入客户、管理与延展层实战"
       }
     ]
   },
   {
     "id": "s08",
+    "slideId": "P09",
+    "sectionId": "S04",
     "no": "08",
     "part": 3,
-    "partLabel": "三端实战",
-    "title": "客户侧：报案智能建群与自主拍照指引",
+    "partLabel": "三层创新实战",
+    "title": "客户侧：报案建群与拍照指引",
     "badge": "客户侧创新 · 上",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "D01",
+        "id": "B043",
         "role": "n",
-        "pause": 0.4,
+        "pauseLevel": "L3",
+        "pause": 0.45,
         "beat": "intro3",
-        "text": "三端同屏：左看客户，中看专属管家，右看看板。先看客户侧。"
+        "subtitle": "3部手机同屏：客户、管家、看板联动",
+        "spoken": "3部手机同屏：客户、管家、看板联动。",
+        "text": "3部手机同屏：客户、管家、看板联动"
       },
       {
-        "id": "D02",
+        "id": "B044",
         "role": "c",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "report",
-        "text": "地库倒车蹭到柱子，尾灯刮了，人没事、车能开。"
+        "subtitle": "地库倒车蹭到柱子，尾灯刮了",
+        "spoken": "地库倒车蹭到柱子，尾灯刮了。",
+        "text": "地库倒车蹭到柱子，尾灯刮了"
       },
       {
-        "id": "D03",
+        "id": "B045",
+        "role": "c",
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "report",
+        "subtitle": "人没事，车子还能正常开",
+        "spoken": "人没事，车子还能正常开。",
+        "text": "人没事，车子还能正常开"
+      },
+      {
+        "id": "B046",
         "role": "a",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "greet",
-        "text": "您好，我是安安。已确认安全智能建群并带入案情，进度实时通知。"
+        "subtitle": "您好，我是安安，已确认安全智能建群",
+        "spoken": "您好，我是安安，已确认安全智能建群。",
+        "text": "您好，我是安安，已确认安全智能建群"
       },
       {
-        "id": "D04",
+        "id": "B047",
+        "role": "a",
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "greet",
+        "subtitle": "案情自动带入，进度全程实时通知",
+        "spoken": "案情自动带入，进度全程实时通知。",
+        "text": "案情自动带入，进度全程实时通知"
+      },
+      {
+        "id": "B048",
         "role": "c",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "askPhoto",
-        "text": "我选自助拍照。尾灯被撞了怎么拍，还要准备什么材料？"
+        "subtitle": "我选自助拍照，尾灯怎么拍？",
+        "spoken": "我选自助拍照，尾灯怎么拍？",
+        "text": "我选自助拍照，尾灯怎么拍？"
       },
       {
-        "id": "D05",
+        "id": "B049",
+        "role": "c",
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "askPhoto",
+        "subtitle": "后面还要准备什么材料？",
+        "spoken": "后面还要准备什么材料？",
+        "text": "后面还要准备什么材料？"
+      },
+      {
+        "id": "B050",
         "role": "a",
-        "pause": 0.9,
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "photoGuide",
-        "text": "安全位置拍一张全景和一两张近照，避开反光；再分步传驾驶证、行驶证就行。"
+        "subtitle": "安全位置拍1张全景，再拍1–2张近照",
+        "spoken": "安全位置拍1张全景，再拍1–2张近照。",
+        "text": "安全位置拍1张全景，再拍1–2张近照"
+      },
+      {
+        "id": "B051",
+        "role": "a",
+        "pauseLevel": "L4",
+        "pause": 1.0,
+        "beat": "photoGuide",
+        "subtitle": "注意避开反光，再传驾驶证和行驶证",
+        "spoken": "注意避开反光，再传驾驶证和行驶证。",
+        "text": "注意避开反光，再传驾驶证和行驶证"
       }
     ]
   },
   {
     "id": "s09",
+    "slideId": "P10",
+    "sectionId": "S04",
     "no": "09",
     "part": 3,
-    "partLabel": "三端实战",
-    "title": "客户侧：照片质量智能检测与单张补拍",
+    "partLabel": "三层创新实战",
+    "title": "客户侧：视觉预检与单张补拍",
     "badge": "客户侧创新 · 下",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "D06",
+        "id": "B052",
         "role": "n",
-        "pause": 0.4,
+        "pauseLevel": "L3",
+        "pause": 0.45,
         "beat": "upload",
-        "text": "客户传完两张示例照，视觉模型立刻检测质量并实时反馈。"
+        "subtitle": "客户传完2张示例照，视觉模型秒检",
+        "spoken": "客户传完2张示例照，视觉模型秒检。",
+        "text": "客户传完2张示例照，视觉模型秒检"
       },
       {
-        "id": "D07",
+        "id": "B053",
         "role": "a",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "glare",
-        "text": "全景合格已保留。尾灯近照反光强，避开反光只补这一张即可。"
+        "subtitle": "全景合格已保留，不用重拍",
+        "spoken": "全景合格已保留，不用重拍。",
+        "text": "全景合格已保留，不用重拍"
       },
       {
-        "id": "D08",
-        "role": "c",
-        "pause": 0.4,
-        "beat": "rephoto",
-        "text": "确实反光了，侧一点重拍了一张，清楚吗？"
-      },
-      {
-        "id": "D09",
+        "id": "B054",
         "role": "a",
-        "pause": 0.4,
-        "beat": "passPhoto",
-        "text": "过检！裂纹擦痕清晰，材料齐备，进度已更新，马上转定损。"
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "glare",
+        "subtitle": "尾灯近照反光强，只补这张就行",
+        "spoken": "尾灯近照反光强，只补这张就行。",
+        "text": "尾灯近照反光强，只补这张就行"
       },
       {
-        "id": "D10",
+        "id": "B055",
+        "role": "c",
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "rephoto",
+        "subtitle": "确实反光了，我换个角度重拍了",
+        "spoken": "确实反光了，我换个角度重拍了。",
+        "text": "确实反光了，我换个角度重拍了"
+      },
+      {
+        "id": "B056",
+        "role": "a",
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "passPhoto",
+        "subtitle": "过检，裂纹清晰，材料齐备马上转定损",
+        "spoken": "过检，裂纹清晰，材料齐备马上转定损。",
+        "text": "过检，裂纹清晰，材料齐备马上转定损"
+      },
+      {
+        "id": "B057",
         "role": "n",
-        "pause": 0.9,
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "latency",
-        "text": "检反光六百二十毫秒，复检五百四十毫秒。留住合格的，不折腾整套重拍。"
+        "subtitle": "检反光620毫秒，复检540毫秒",
+        "spoken": "检反光620毫秒，复检540毫秒。",
+        "text": "检反光620毫秒，复检540毫秒"
+      },
+      {
+        "id": "B058",
+        "role": "n",
+        "pauseLevel": "L4",
+        "pause": 1.0,
+        "beat": "latency",
+        "subtitle": "留住合格照片，不折腾客户整套重拍",
+        "spoken": "留住合格照片，不折腾客户整套重拍。",
+        "text": "留住合格照片，不折腾客户整套重拍"
       }
     ]
   },
   {
     "id": "s10",
+    "slideId": "P11",
+    "sectionId": "S04",
     "no": "10",
     "part": 3,
-    "partLabel": "三端实战",
-    "title": "管理侧：人工作业智能辅助与推修实演",
+    "partLabel": "三层创新实战",
+    "title": "管理侧：智能辅助与推修实演",
     "badge": "管理侧与推修",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "D11",
+        "id": "B059",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "focusStaff",
-        "text": "切到管理侧，看智能如何辅助人工作业、稳住效率与合规。"
+        "subtitle": "切到管理侧，看智能怎么辅助人工作业",
+        "spoken": "切到管理侧，看智能怎么辅助人工作业。",
+        "text": "切到管理侧，看智能怎么辅助人工作业"
       },
       {
-        "id": "D12",
+        "id": "B060",
         "role": "n",
-        "pause": 0.4,
+        "pauseLevel": "L3",
+        "pause": 0.45,
         "beat": "inbox",
-        "text": "待办收件箱按紧迫度排序：投诉急单置顶，右栏实时秒表紧盯六十秒首次回应。"
+        "subtitle": "待办箱投诉急单置顶，盯60秒首回",
+        "spoken": "待办箱投诉急单置顶，盯60秒首回。",
+        "text": "待办箱投诉急单置顶，盯60秒首回"
       },
       {
-        "id": "D13",
+        "id": "B061",
         "role": "w",
-        "pause": 0.4,
+        "pauseLevel": "L3",
+        "pause": 0.45,
         "beat": "atMenu",
-        "text": "切回本案，查勘助手核对双证，维修助手匹配直赔网点。"
+        "subtitle": "查勘助手核对双证，维修助手配网点",
+        "spoken": "查勘助手核对双证，维修助手配网点。",
+        "text": "查勘助手核对双证，维修助手配网点"
       },
       {
-        "id": "D14",
+        "id": "B062",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "internalCard",
-        "text": "关心、统筹、查勘、维修四位助手装进琥珀色内部卡，与客户群物理隔离、零泄漏。"
+        "subtitle": "关心、统筹、查勘、维修进琥珀内部卡",
+        "spoken": "关心、统筹、查勘、维修进琥珀内部卡。",
+        "text": "关心、统筹、查勘、维修进琥珀内部卡"
       },
       {
-        "id": "D15",
+        "id": "B063",
         "role": "n",
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "internalCard",
+        "subtitle": "它和客户群物理隔离，确保无泄漏",
+        "spoken": "它和客户群物理隔离，确保无泄漏。",
+        "text": "它和客户群物理隔离，确保无泄漏"
+      },
+      {
+        "id": "B064",
+        "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "proposalSheet",
-        "text": "能力先落推修场景：吸底提案打开毛玻璃抽屉，支持四档表达风格一键改写。"
+        "subtitle": "能力先落推修，吸底胶囊开改写抽屉",
+        "spoken": "能力先落推修，吸底胶囊开改写抽屉。",
+        "text": "能力先落推修，吸底胶囊开改写抽屉"
       },
       {
-        "id": "D16",
+        "id": "B065",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
-        "beat": "complianceLock",
-        "text": "无论怎么换语气，自主选择维修机构权益不变的合规底线自动锁死，一字不许删。"
+        "beat": "proposalSheet",
+        "subtitle": "支持4档语气切换，表达更贴心",
+        "spoken": "支持4档语气切换，表达更贴心。",
+        "text": "支持4档语气切换，表达更贴心"
       },
       {
-        "id": "D17",
+        "id": "B066",
+        "role": "n",
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "complianceLock",
+        "subtitle": "但自主选择权条款自动锁死，禁删改",
+        "spoken": "但自主选择权条款自动锁死，禁删改。",
+        "text": "但自主选择权条款自动锁死，禁删改"
+      },
+      {
+        "id": "B067",
         "role": "w",
-        "pause": 0.9,
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "proposalSent",
-        "text": "为您整理了两家合作网点参考，含质保接车。您可自主选择维修机构，权益不变。"
+        "subtitle": "推荐2家合作网点，含质保和接车",
+        "spoken": "推荐2家合作网点，含质保和接车。",
+        "text": "推荐2家合作网点，含质保和接车"
+      },
+      {
+        "id": "B068",
+        "role": "w",
+        "pauseLevel": "L4",
+        "pause": 1.0,
+        "beat": "proposalSent",
+        "subtitle": "您可自主选择维修机构，权益不变",
+        "spoken": "您可自主选择维修机构，权益不变。",
+        "text": "您可自主选择维修机构，权益不变"
       }
     ]
   },
   {
     "id": "s11",
+    "slideId": "P12",
+    "sectionId": "S04",
     "no": "11",
     "part": 3,
-    "partLabel": "三端实战",
-    "title": "情绪转人工、分级督办、场景延展与闭环",
+    "partLabel": "三层创新实战",
+    "title": "转人工、督办、延展与闭环",
     "badge": "兜底与场景延展",
+    "visualLeadMs": 350,
     "lines": [
       {
-        "id": "D18",
+        "id": "B069",
         "role": "c",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "dispute",
-        "text": "等半天了，到底赔多少、为啥扣免赔？我要找人工！"
+        "subtitle": "等半天了，到底赔多少、为啥扣免赔？",
+        "spoken": "等半天了，到底赔多少、为啥扣免赔？",
+        "text": "等半天了，到底赔多少、为啥扣免赔？"
       },
       {
-        "id": "D19",
+        "id": "B070",
+        "role": "c",
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "dispute",
+        "subtitle": "我现在就要找人工处理",
+        "spoken": "我现在就要找人工处理。",
+        "text": "我现在就要找人工处理"
+      },
+      {
+        "id": "B071",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "r4Lock",
-        "text": "自动识别异常与情绪，预警变红、安安静音转人工；核损前门禁锁死金额承诺。"
+        "subtitle": "系统识出焦急情绪，红警转人工",
+        "spoken": "系统识出焦急情绪，红警转人工。",
+        "text": "系统识出焦急情绪，红警转人工"
       },
       {
-        "id": "D20",
+        "id": "B072",
+        "role": "n",
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "r4Lock",
+        "subtitle": "安安即刻静音，核损前锁死金额承诺",
+        "spoken": "安安即刻静音，核损前锁死金额承诺。",
+        "text": "安安即刻静音，核损前锁死金额承诺"
+      },
+      {
+        "id": "B073",
         "role": "w",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "takeover",
-        "text": "由我专人跟进。核损前不预估金额，我沿同一工单追查，核准立刻同步您。"
+        "subtitle": "由我专人跟进，核损前不预估金额",
+        "spoken": "由我专人跟进，核损前不预估金额。",
+        "text": "由我专人跟进，核损前不预估金额"
       },
       {
-        "id": "D21",
+        "id": "B074",
+        "role": "w",
+        "pauseLevel": "L3",
+        "pause": 0.45,
+        "beat": "takeover",
+        "subtitle": "我沿原工单追查，核准立刻同步您",
+        "spoken": "我沿原工单追查，核准立刻同步您。",
+        "text": "我沿原工单追查，核准立刻同步您"
+      },
+      {
+        "id": "B075",
         "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "clock",
-        "text": "超时分级预警升级：三小时到岗位、十八小时到经理、超二十四小时报分公司，督办可追溯。"
+        "subtitle": "超时分级预警：3小时提醒到岗位",
+        "spoken": "超时分级预警：3小时提醒到岗位。",
+        "text": "超时分级预警：3小时提醒到岗位"
       },
       {
-        "id": "D22",
+        "id": "B076",
         "role": "n",
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "clock",
+        "subtitle": "18小时推经理，超24小时报分公司",
+        "spoken": "18小时推经理，超24小时报分公司。",
+        "text": "18小时推经理，超24小时报分公司"
+      },
+      {
+        "id": "B077",
+        "role": "n",
+        "pauseLevel": "L1",
         "pause": 0.4,
         "beat": "bill",
-        "text": "核损后解锁透明示例账单：三千减免赔一百五，应赔两千八百五，附验真数据。"
+        "subtitle": "核损后解锁示例账单，并附验真数据",
+        "spoken": "核损后解锁示例账单，并附验真数据。",
+        "text": "核损后解锁示例账单，并附验真数据"
       },
       {
-        "id": "D23",
+        "id": "B078",
         "role": "n",
-        "pause": 0.4,
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "bill",
+        "subtitle": "3,000元减150元，应赔2,850元",
+        "spoken": "3,000元减150元，应赔2,850元。",
+        "text": "3,000元减150元，应赔2,850元"
+      },
+      {
+        "id": "B079",
+        "role": "n",
+        "pauseLevel": "L3",
+        "pause": 0.45,
         "beat": "triState",
-        "text": "核赔、付款、回执三态分离，见合成到账回执才解锁报喜。"
+        "subtitle": "核赔、付款、回执分离，见回执报喜",
+        "spoken": "核赔、付款、回执分离，见回执报喜。",
+        "text": "核赔、付款、回执分离，见回执报喜"
       },
       {
-        "id": "D24",
+        "id": "B080",
         "role": "w",
-        "pause": 0.4,
+        "pauseLevel": "L2",
+        "pause": 0.6,
         "beat": "paid",
-        "text": "您的两千八百五十元赔款已到账，回执已发群内，祝出行平安。"
+        "subtitle": "您的2,850元赔款已到账，回执已发",
+        "spoken": "您的2,850元赔款已到账，回执已发。",
+        "text": "您的2,850元赔款已到账，回执已发"
       },
       {
-        "id": "D25",
+        "id": "B081",
         "role": "n",
-        "pause": 0.8,
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "rating",
-        "text": "依托规则引擎与知识库沉淀，能力可平滑延伸至推修、返修等更多车险服务场景。"
+        "subtitle": "依托规则引擎与知识库持续沉淀",
+        "spoken": "依托规则引擎与知识库持续沉淀。",
+        "text": "依托规则引擎与知识库持续沉淀"
       },
       {
-        "id": "D26",
+        "id": "B082",
         "role": "n",
-        "pause": 1.2,
+        "pauseLevel": "L2",
+        "pause": 0.6,
+        "beat": "rating",
+        "subtitle": "能力可平滑延展至推修、返修等场景",
+        "spoken": "能力可平滑延展至推修、返修等场景。",
+        "text": "能力可平滑延展至推修、返修等场景"
+      },
+      {
+        "id": "B083",
+        "role": "n",
+        "pauseLevel": "L1",
+        "pause": 0.4,
         "beat": "credits",
-        "text": "车险理赔管家，让理赔服务有速度、更有温度！本演示由人工智能协作制成，感谢聆听。"
+        "subtitle": "让理赔服务有速度、更有温度！",
+        "spoken": "让理赔服务有速度、更有温度！",
+        "text": "让理赔服务有速度、更有温度！"
+      },
+      {
+        "id": "B084",
+        "role": "n",
+        "pauseLevel": "L6_tail",
+        "pause": 1.8,
+        "beat": "credits",
+        "subtitle": "本演示由人工智能协作制成，感谢聆听",
+        "spoken": "本演示由人工智能协作制成，感谢聆听。",
+        "text": "本演示由人工智能协作制成，感谢聆听"
       }
     ]
   }
 ];
 
 export function countSpokenUnits(text) {
-  return (String(text).match(/[\u4e00-\u9fff0-9]/g) || []).length;
+  return String(text || "").replace(/[\s，。！？；：、（）《》「」“”‘’…—·]/g, "").length;
 }
 
-export function buildDefaultTimeline(scenesList = SCENES, cps = BASE_CPS) {
-  const cues = [];
-  let cursor = HEAD_SILENCE_SEC;
+export function buildDefaultTimeline(scenesList = SCENES, cps = BASE_CPS, rate = 1.0) {
+  const rEff = roundHalfUp(Math.max(0.5, Math.min(2.5, Number(rate) || 1.0)), 3);
+  const flat = [];
   scenesList.forEach((scene, sceneIndex) => {
     scene.lines.forEach((line, sceneCueIndex) => {
-      const units = countSpokenUnits(line.text);
-      const speech = Math.max(1.2, units / cps);
-      const start = Math.round(cursor * 1000) / 1000;
-      const speechEnd = Math.round((cursor + speech) * 1000) / 1000;
-      const end = Math.round((cursor + speech + line.pause) * 1000) / 1000;
-      cues.push({
-        ...line,
-        sceneId: scene.id,
-        sceneIndex,
-        sceneCueIndex,
-        units,
-        start,
-        speechEnd,
-        end,
-      });
-      cursor = end;
+      flat.push({ scene, sceneIndex, line, sceneCueIndex });
     });
   });
+
+  const firstLead = ((flat[0]?.scene?.visualLeadMs) ?? 350) / 1000;
+  const headSec = Math.max(effectivePause("L6_head", rEff), roundHalfUp(firstLead, 3));
+  let cursor = headSec;
+  const cues = [];
+
+  for (let i = 0; i < flat.length; i++) {
+    const { scene, sceneIndex, line, sceneCueIndex } = flat[i];
+    const roleMeta = ROLE_META[line.role] || ROLE_META.n;
+    const effCps = cps * (1 + (roleMeta.rateOffset || 0));
+    const subText = line.subtitle || line.text || "";
+    const chars = Math.max(1, countSpokenUnits(subText));
+    const speechBase = roundHalfUp(chars / effCps + 0.08, 3);
+    const speechDur = roundHalfUp(speechBase / rEff, 3);
+    const start = roundHalfUp(cursor, 3);
+    const speechEnd = roundHalfUp(cursor + speechDur, 3);
+
+    let gapSec;
+    let gapReason;
+    if (i === flat.length - 1) {
+      gapSec = effectivePause("L6_tail", rEff);
+      gapReason = "L6_tail";
+    } else {
+      const next = flat[i + 1];
+      const nextLead = ((next.scene?.visualLeadMs) ?? 350) / 1000;
+      let structGap;
+      if (next.scene.sectionId !== scene.sectionId) {
+        structGap = Math.max(effectivePause("L5", rEff), roundHalfUp(nextLead + 0.65, 3));
+        gapReason = "L5";
+      } else if (next.sceneIndex !== sceneIndex) {
+        const np = (s) => roundHalfUp(Math.min(Math.max(s / (rEff ** PAUSE_DAMPING_ALPHA), roundHalfUp(s * 0.65, 3)), roundHalfUp(s * 1.35, 3)), 3);
+        structGap = Math.max(effectivePause("L4", rEff), roundHalfUp(np(0.30) + np(0.35) + nextLead, 3));
+        gapReason = "L4";
+      } else if (next.line.role !== line.role) {
+        structGap = effectivePause("L3", rEff);
+        gapReason = "L3";
+      } else {
+        structGap = effectivePause("L1", rEff);
+        gapReason = "L1";
+      }
+      const explicitGap = line.pauseLevel && PAUSE_SPEC[line.pauseLevel]
+        ? effectivePause(line.pauseLevel, rEff)
+        : 0;
+      gapSec = Math.max(structGap, explicitGap);
+      if (explicitGap > structGap) gapReason = `explicit:${line.pauseLevel}`;
+    }
+
+    const end = roundHalfUp(speechEnd + gapSec, 3);
+    cues.push({
+      ...line,
+      text: subText,
+      subtitle: subText,
+      sceneId: scene.id,
+      sceneIndex,
+      sceneCueIndex,
+      units: chars,
+      start,
+      speechEnd,
+      end,
+      gapSec,
+      gapReason,
+    });
+    cursor = end;
+  }
+
   return {
     source: "default",
-    totalDuration: Math.round(cursor * 1000) / 1000,
+    rate: rEff,
+    headSec,
+    tailSec: cues.length ? cues[cues.length - 1].gapSec : 0,
+    totalDuration: roundHalfUp(cursor, 3),
     cues,
   };
 }

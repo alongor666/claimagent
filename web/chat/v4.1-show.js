@@ -1,5 +1,6 @@
-// 车险理赔管家 V4.1 路演剧场主控脚本（静音审阅默认零 404，按需挂载本地试听音轨）
+// 车险理赔管家 V4.1 路演剧场主控脚本（静音审阅默认零 404，按需挂载本地试听音轨；静音倍速按 L0–L6 开方阻尼求解）
 import {
+  BASE_CPS,
   buildDefaultTimeline,
   resolveStatusUrl,
   ROLE_META,
@@ -28,6 +29,7 @@ const themeBtn = byId("v41-btn-theme");
 const fullBtn = byId("v41-btn-fullscreen");
 const catalogBtn = byId("v41-btn-catalog");
 const catalogDialog = byId("v41-catalog");
+const catalogTitle = byId("v41-catalog-title");
 const catalogCloseBtn = byId("v41-btn-close-catalog");
 const catalogList = byId("v41-catalog-list");
 const cast = byId("v41-cast");
@@ -92,17 +94,47 @@ function buildCatalog() {
 function updateTimelineMeta() {
   seek.max = String(timeline.totalDuration);
   totalOut.textContent = fmtTime(timeline.totalDuration);
+  if (catalogTitle) {
+    catalogTitle.textContent = `V4.1 路演目录（${SCENES.length} 幕 · ${timeline.cues.length} 条台词）`;
+  }
   buildCatalog();
 }
 
 function updateStatus() {
+  const rateLabel = `${Number(playbackRate).toFixed(2).replace(/\.?0+$/, "")}×`;
   if (useAudio && audioReady) {
-    statusEl.textContent = `本地试听配音 · ${playbackRate.toFixed(1)}×`;
+    statusEl.textContent = `本地试听配音 · ${rateLabel}`;
+  } else if (timeline.source === "preview") {
+    statusEl.textContent = `静音审阅 · ${rateLabel} · 实测时轴`;
   } else {
-    statusEl.textContent = `静音审阅 · ${playbackRate.toFixed(1)}× · ${timeline.source === "preview" ? "实测时轴" : "4.0 字/秒"}`;
+    statusEl.textContent = `静音审阅 · ${rateLabel} · L0–L6 阻尼停顿`;
   }
   audioBtn.setAttribute("aria-pressed", String(useAudio && audioReady));
   audioBtn.textContent = useAudio && audioReady ? "试听配音开" : "静音审阅";
+}
+
+function computeBeatGroupRatio(tl, idx, pos) {
+  const cue = tl.cues[idx];
+  if (!cue) return 0;
+  let gStartIdx = idx;
+  while (
+    gStartIdx > 0 &&
+    tl.cues[gStartIdx - 1].sceneId === cue.sceneId &&
+    tl.cues[gStartIdx - 1].beat === cue.beat
+  ) {
+    gStartIdx--;
+  }
+  let gEndIdx = idx;
+  while (
+    gEndIdx < tl.cues.length - 1 &&
+    tl.cues[gEndIdx + 1].sceneId === cue.sceneId &&
+    tl.cues[gEndIdx + 1].beat === cue.beat
+  ) {
+    gEndIdx++;
+  }
+  const gStart = tl.cues[gStartIdx].start;
+  const gEnd = tl.cues[gEndIdx].end;
+  return Math.max(0, Math.min(1, (pos - gStart) / Math.max(0.1, gEnd - gStart)));
 }
 
 function paint(sec, force = false) {
@@ -112,19 +144,20 @@ function paint(sec, force = false) {
   const scene = SCENES[cue.sceneIndex];
   const cueLen = Math.max(0.1, cue.end - cue.start);
   const elapsedInCue = Math.max(0, position - cue.start);
-  const elapsedRatio = Math.min(1, elapsedInCue / cueLen);
+  const cueRatio = Math.min(1, elapsedInCue / cueLen);
+  const elapsedRatio = computeBeatGroupRatio(timeline, idx, position);
 
   // 高频更新进度条与字幕时钟
   elapsedOut.textContent = fmtTime(position);
   seek.value = String(position);
-  cueProgress.value = elapsedRatio;
+  cueProgress.value = cueRatio;
 
-  if (idx !== currentCueIdx) {
+  if (idx !== currentCueIdx || force) {
     currentCueIdx = idx;
     const role = ROLE_META[cue.role] || ROLE_META.n;
     speakerEl.textContent = role.label;
     speakerEl.dataset.role = role.tone;
-    lineEl.textContent = cue.text;
+    lineEl.textContent = cue.subtitle || cue.text;
     prevBtn.disabled = cue.sceneIndex === 0;
     nextBtn.disabled = cue.sceneIndex === SCENES.length - 1;
     partButtons.forEach((btn) => {
@@ -174,7 +207,8 @@ function tick(ts) {
   } else {
     const dt = lastFrameTs ? Math.min(0.25, (ts - lastFrameTs) / 1000) : 0;
     lastFrameTs = ts;
-    const nextPos = position + dt * playbackRate;
+    // 默认阻尼时间轴的每一段物理时长已按 playbackRate 求解，按真实 dt 推进；实测音轨静音兜底时按倍率推进
+    const nextPos = position + (timeline.source === "default" ? dt : dt * playbackRate);
     if (stepMode) {
       const curr = timeline.cues[currentCueIdx];
       if (curr && nextPos >= curr.end) {
@@ -304,8 +338,19 @@ replayBtn.addEventListener("click", () => {
 });
 seek.addEventListener("input", () => jumpTo(Number(seek.value)));
 rateSel.addEventListener("change", () => {
+  const prevIdx = Math.max(0, currentCueIdx);
+  const prevCue = timeline.cues[prevIdx];
+  const prevRatio = prevCue
+    ? Math.max(0, Math.min(1, (position - prevCue.start) / Math.max(0.1, prevCue.end - prevCue.start)))
+    : 0;
   playbackRate = Number(rateSel.value) || 1;
   cast.playbackRate = playbackRate;
+  if (!useAudio && timeline.source === "default") {
+    timeline = buildDefaultTimeline(SCENES, BASE_CPS, playbackRate);
+    updateTimelineMeta();
+    const nextCue = timeline.cues[prevIdx] || timeline.cues[0];
+    paint(nextCue ? nextCue.start + prevRatio * (nextCue.end - nextCue.start) : 0, true);
+  }
   updateStatus();
 });
 stepBtn.addEventListener("click", () => {
