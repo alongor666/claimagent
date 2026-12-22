@@ -2,15 +2,17 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   buildDefaultTimeline,
+  CORE_SLOGAN,
   PROPOSAL_STYLES,
   SCENES,
+  STEP_SHORT,
   TEAM_MEMBERS,
 } from "../web/chat/v4.1-show-data.js";
 
 const read = (path) => readFileSync(path, "utf8");
 
-describe("V4.1 路演剧场（独立路径 · 零内联 CSP · 示例/合成）", () => {
-  it("v4.1-show.html 严格遵守无内联 CSP 且已纳入 hardenedStaticPages 安全头", () => {
+describe("V4.1 路演剧场（1:1 对齐桌面原型 · 三层创新 · 零内联 CSP）", () => {
+  it("v4.1-show.html 与 stage 严格遵守无内联 CSP 且已纳入 hardenedStaticPages 安全头", () => {
     const html = read("web/chat/v4.1-show.html");
     expect(html).toContain('http-equiv="Content-Security-Policy"');
     expect(html).not.toMatch(/<style\b/i);
@@ -27,16 +29,40 @@ describe("V4.1 路演剧场（独立路径 · 零内联 CSP · 示例/合成）"
     expect(httpSrc).toContain('"v4.1-show.html"');
   });
 
-  it("剧本正本涵盖 12 幕 47 条台词、口播零裸英文缩写且时长落在 6 分钟目标窗", () => {
+  it("剧本正本采用新核心 Slogan、涵盖 12 幕 47 条台词、口播零裸英文缩写且时长落在 6 分钟目标窗", () => {
+    expect(CORE_SLOGAN).toBe("让理赔服务有速度、更有温度");
     expect(SCENES).toHaveLength(12);
     expect(TEAM_MEMBERS).toHaveLength(8);
+    expect(Object.keys(STEP_SHORT)).toHaveLength(26);
+
     const tl = buildDefaultTimeline();
     expect(tl.cues).toHaveLength(47);
     expect(tl.totalDuration).toBeGreaterThanOrEqual(340);
     expect(tl.totalDuration).toBeLessThanOrEqual(380);
 
+    const allText = tl.cues.map((c) => c.text).join("\n");
+    expect(allText).toContain(CORE_SLOGAN);
+    expect(allText).toContain("推修、返修");
     for (const cue of tl.cues) {
       expect(cue.text).not.toMatch(/[A-Za-z]{2,}/);
+    }
+  });
+
+  it("幕 08–11 完整包含桌面原型 1:1 核心视觉类", () => {
+    const stageSrc = read("web/chat/v4.1-show-stage.js");
+    for (const cls of [
+      "chat-avatar",
+      "stage-dots",
+      "milestone-rail",
+      "tabbar",
+      "pill-grid-4",
+      "mat-pills",
+      "proposal-pill",
+      "sheet-panel",
+      "msg-card-internal",
+      "pre-report",
+    ]) {
+      expect(stageSrc).toContain(cls);
     }
   });
 

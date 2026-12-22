@@ -1,5 +1,5 @@
-// 车险理赔管家 V4.1 路演舞台 · 确定性渲染引擎（零 inline style / 零 inline script，严格遵守 CSP）
-import { AVATARS, PROPOSAL_STYLES, ROLE_META, SYNTH_BILL, TEAM_MEMBERS } from "./v4.1-show-data.js";
+// 车险理赔管家 V4.1 路演舞台 · 确定性渲染引擎（幕 08–11 像素级对齐桌面交互原型；零 inline style / 零 inline script）
+import { AVATARS, CORE_SLOGAN, PROPOSAL_STYLES, ROLE_META, STEP_SHORT, SYNTH_BILL, TEAM_MEMBERS } from "./v4.1-show-data.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -23,90 +23,145 @@ function h(tag, attrs = {}, ...children) {
   return node;
 }
 
+function s(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    node.setAttribute(k, String(v));
+  }
+  for (const child of children.flat()) {
+    if (child) node.append(child);
+  }
+  return node;
+}
+
 function svgDataUri(svgMarkup) {
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup);
 }
 
-// 合成地库示例照片（纯矢量无外部依赖，Retina 锐利，带「合成影像」标识）
+// 合成地库示例照片（纯矢量无外部依赖，对齐原型 .photo-card 比例 210×92）
 const SYNTH_PHOTOS = {
-  panorama: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 360 220">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#28313D"/><stop offset="1" stop-color="#14181F"/></linearGradient></defs>
-    <rect width="360" height="220" fill="url(#g)"/>
-    <rect x="0" y="138" width="360" height="82" fill="#3A4048"/>
-    <path d="M0 156h360M42 138l-38 82M318 138l38 82" stroke="#E5C158" stroke-opacity=".55" stroke-width="3" fill="none"/>
-    <rect x="278" y="22" width="46" height="122" rx="4" fill="#636A73"/>
-    <rect x="278" y="96" width="46" height="16" fill="#E5C158"/>
-    <rect x="278" y="120" width="46" height="12" fill="#222"/>
-    <rect x="58" y="92" width="212" height="58" rx="18" fill="#E5EAF0"/>
-    <path d="M90 92l24-30h96l26 30z" fill="#CFD7E2"/>
-    <path d="M100 90l18-22h84l20 22z" fill="#222C38"/>
-    <rect x="130" y="124" width="68" height="18" rx="3" fill="#0B5CAD"/>
-    <text x="164" y="137" fill="#fff" font-size="10" font-family="sans-serif" text-anchor="middle">京·合成02</text>
-    <rect x="64" y="106" width="28" height="12" rx="4" fill="#C9342B"/>
-    <rect x="236" y="106" width="28" height="12" rx="4" fill="#C9342B"/>
-    <circle cx="96" cy="150" r="18" fill="#1C1F24"/><circle cx="232" cy="150" r="18" fill="#1C1F24"/>
-    <rect x="10" y="10" width="110" height="22" rx="11" fill="#000" fill-opacity=".6"/>
-    <text x="65" y="25" fill="#fff" font-size="11" font-family="sans-serif" text-anchor="middle">斜角全景 · 合成示例</text>
+  panorama: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 210 92">
+    <rect width="210" height="92" fill="#DCE4EC"/>
+    <rect x="0" y="58" width="210" height="34" fill="#9AA7B5"/>
+    <rect x="162" y="14" width="24" height="50" rx="2" fill="#5D6773"/>
+    <rect x="162" y="42" width="24" height="10" fill="#E5C158"/>
+    <rect x="30" y="34" width="124" height="34" rx="10" fill="#EEF2F6"/>
+    <rect x="34" y="42" width="18" height="8" rx="3" fill="#C9342B"/>
+    <rect x="74" y="52" width="36" height="10" rx="2" fill="#0B5CAD"/>
+    <text x="92" y="60" fill="#fff" font-size="6.5" font-family="sans-serif" text-anchor="middle">合成02</text>
+    <text x="8" y="14" font-size="9" fill="#1D1D1F" font-family="sans-serif">合成图 · 车库斜角全景</text>
   </svg>`),
-  glare: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 360 220">
-    <defs>
-      <radialGradient id="gl" cx="62%" cy="44%" r="36%"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".45" stop-color="#FFEBA8" stop-opacity=".85"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
-    </defs>
-    <rect width="360" height="220" fill="#2A3038"/>
-    <rect x="28" y="34" width="304" height="156" rx="28" fill="#D9DEE6"/>
-    <rect x="52" y="68" width="256" height="62" rx="24" fill="#8D1919"/>
-    <rect x="64" y="78" width="232" height="42" rx="16" fill="#C9342B"/>
-    <path d="M98 118l28 24 44-16 26 22" stroke="#5A636E" stroke-width="4" fill="none" stroke-linecap="round"/>
-    <circle cx="222" cy="96" r="78" fill="url(#gl)"/>
-    <circle cx="222" cy="96" r="46" fill="none" stroke="#FF453A" stroke-width="3.5" stroke-dasharray="7 5"/>
-    <rect x="166" y="156" width="118" height="22" rx="11" fill="#C9342B"/>
-    <text x="225" y="171" fill="#fff" font-size="11" font-family="sans-serif" text-anchor="middle">检出强反光 · 遮挡</text>
-    <rect x="10" y="10" width="110" height="22" rx="11" fill="#000" fill-opacity=".6"/>
-    <text x="65" y="25" fill="#fff" font-size="11" font-family="sans-serif" text-anchor="middle">尾灯近照 · 合成示例</text>
+  glare: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 210 92">
+    <rect width="210" height="92" fill="#DCE4EC"/>
+    <rect x="18" y="24" width="174" height="52" rx="14" fill="#9AA7B5"/>
+    <rect x="34" y="34" width="46" height="22" rx="6" fill="#C9342B" opacity=".82"/>
+    <circle cx="132" cy="40" r="24" fill="#FFFFFF" opacity=".86"/>
+    <circle cx="132" cy="40" r="18" fill="none" stroke="#C9342B" stroke-width="2" stroke-dasharray="4 3"/>
+    <text x="10" y="15" font-size="9" fill="#48484A" font-family="sans-serif">合成图 · 尾灯近照（强反光）</text>
   </svg>`),
-  clear: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 360 220">
-    <rect width="360" height="220" fill="#28313D"/>
-    <rect x="28" y="34" width="304" height="156" rx="28" fill="#E4E9F0"/>
-    <rect x="52" y="68" width="256" height="62" rx="24" fill="#8D1919"/>
-    <rect x="64" y="78" width="232" height="42" rx="16" fill="#D13B32"/>
-    <path d="M108 82l18 20-8 16M152 80l14 14 26 8" stroke="#FFFFFF" stroke-opacity=".85" stroke-width="2.5" fill="none"/>
-    <path d="M98 142l34 18 46-12 36 16" stroke="#4F5966" stroke-width="4" fill="none" stroke-linecap="round"/>
-    <rect x="218" y="156" width="116" height="22" rx="11" fill="#0A8754"/>
-    <text x="276" y="171" fill="#fff" font-size="11" font-family="sans-serif" text-anchor="middle">裂纹清晰 · 已过检</text>
-    <rect x="10" y="10" width="110" height="22" rx="11" fill="#000" fill-opacity=".6"/>
-    <text x="65" y="25" fill="#fff" font-size="11" font-family="sans-serif" text-anchor="middle">侧角补拍 · 合成示例</text>
+  clear: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 210 92">
+    <rect width="210" height="92" fill="#E3EFE8"/>
+    <rect x="18" y="24" width="174" height="52" rx="14" fill="#7D8C9B"/>
+    <rect x="34" y="34" width="46" height="22" rx="6" fill="#C9342B"/>
+    <path d="M84 48 L128 48" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="4 3"/>
+    <text x="10" y="15" font-size="9" fill="#0A8754" font-family="sans-serif">合成图 · 尾灯清晰补拍 ✓</text>
   </svg>`),
 };
 
-// 26 步里程碑映射（幕 08–11）
+// iOS 状态栏图标 SVG（对齐桌面原型）
+function makeStatusIcons() {
+  return h("span", { class: "ios-icons" },
+    s("svg", { viewBox: "0 0 16 12", fill: "currentColor" },
+      s("rect", { x: 1, y: 8, width: 2.4, height: 3.5, rx: 0.7 }),
+      s("rect", { x: 4.6, y: 6, width: 2.4, height: 5.5, rx: 0.7 }),
+      s("rect", { x: 8.2, y: 3.5, width: 2.4, height: 8, rx: 0.7 }),
+      s("rect", { x: 11.8, y: 1, width: 2.4, height: 10.5, rx: 0.7 }),
+    ),
+    s("svg", { viewBox: "0 0 16 12", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" },
+      s("path", { d: "M1.5 4.2a9.5 9.5 0 0 1 13 0" }),
+      s("path", { d: "M4.2 7a5.8 5.8 0 0 1 7.6 0" }),
+      s("circle", { cx: 8, cy: 10, r: 1.1, fill: "currentColor", stroke: "none" }),
+    ),
+    s("svg", { viewBox: "0 0 22 12", class: "ios-bat" },
+      s("rect", { x: 1, y: 1.5, width: 17.5, height: 9, rx: 2.4, fill: "none", stroke: "currentColor", "stroke-width": 1.3, opacity: 0.55 }),
+      s("rect", { x: 2.8, y: 3.2, width: 13.8, height: 5.6, rx: 1.2, fill: "currentColor" }),
+      s("path", { d: "M19.8 4.2v3.6a1.1 1.1 0 0 0 0-3.6z", fill: "currentColor", opacity: 0.55 }),
+    ),
+  );
+}
+
+// 底栏 4 图标 SVG（严格对齐桌面原型）
+function tabIcon(kind) {
+  if (kind === "chat") {
+    return s("svg", { viewBox: "0 0 24 24" }, s("path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" }));
+  }
+  if (kind === "progress") {
+    return s("svg", { viewBox: "0 0 24 24" }, s("circle", { cx: 12, cy: 12, r: 9 }), s("path", { d: "M12 7v5l3 2" }));
+  }
+  if (kind === "bill") {
+    return s("svg", { viewBox: "0 0 24 24" }, s("path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" }), s("path", { d: "M14 2v6h6M8 13h8M8 17h5" }));
+  }
+  if (kind === "handover") {
+    return s("svg", { viewBox: "0 0 24 24" }, s("circle", { cx: 12, cy: 8, r: 4 }), s("path", { d: "M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6" }));
+  }
+  if (kind === "proposal") {
+    return s("svg", { viewBox: "0 0 24 24" }, s("path", { d: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" }));
+  }
+  if (kind === "workorder") {
+    return s("svg", { viewBox: "0 0 24 24" }, s("rect", { x: 4, y: 4, width: 16, height: 16, rx: 3 }), s("path", { d: "M8 10h8M8 14h5" }));
+  }
+  return s("svg", { viewBox: "0 0 24 24" },
+    s("circle", { cx: 6, cy: 12, r: 1.5, fill: "currentColor", stroke: "none" }),
+    s("circle", { cx: 12, cy: 12, r: 1.5, fill: "currentColor", stroke: "none" }),
+    s("circle", { cx: 18, cy: 12, r: 1.5, fill: "currentColor", stroke: "none" }),
+  );
+}
+
+const STAGE_LABELS = ["接报案", "入群接待", "查勘取证", "定损推修", "理算核赔", "到账回执", "结案回访"];
+const STEP_GROUPS = [
+  { label: "1-9", from: 1, to: 9 },
+  { label: "10-18", from: 10, to: 18 },
+  { label: "19-26", from: 19, to: 26 },
+];
+
+// 26 步里程碑与聚焦映射（幕 08–11）
 const BEAT_META = {
-  intro3: { stepNo: 1, focus: "all", progress: 1 },
-  report: { stepNo: 2, focus: "customer", progress: 2 },
-  greet: { stepNo: 4, focus: "manager", progress: 4 },
-  askPhoto: { stepNo: 6, focus: "customer", progress: 6 },
-  photoGuide: { stepNo: 7, focus: "manager", progress: 7 },
-  upload: { stepNo: 9, focus: "customer", progress: 9 },
-  glare: { stepNo: 10, focus: "customer", progress: 10 },
-  rephoto: { stepNo: 11, focus: "customer", progress: 11 },
-  passPhoto: { stepNo: 12, focus: "manager", progress: 12 },
-  latency: { stepNo: 12, focus: "manager", progress: 12 },
-  focusStaff: { stepNo: 13, focus: "staff", progress: 13 },
-  inbox: { stepNo: 13, focus: "staff", progress: 13 },
-  atMenu: { stepNo: 14, focus: "staff", progress: 14 },
-  internalCard: { stepNo: 14, focus: "staff", progress: 14 },
-  proposalSheet: { stepNo: 15, focus: "staff", progress: 15 },
-  complianceLock: { stepNo: 16, focus: "staff", progress: 16 },
-  proposalSent: { stepNo: 17, focus: "all", progress: 17 },
-  dispute: { stepNo: 18, focus: "customer", progress: 18 },
-  r4Lock: { stepNo: 19, focus: "staff", progress: 19 },
-  takeover: { stepNo: 20, focus: "staff", progress: 20 },
-  clock: { stepNo: 21, focus: "warn", progress: 21 },
-  bill: { stepNo: 22, focus: "customer", progress: 22 },
-  triState: { stepNo: 23, focus: "manager", progress: 23 },
-  paid: { stepNo: 24, focus: "customer", progress: 24 },
-  rating: { stepNo: 26, focus: "all", progress: 26 },
-  credits: { stepNo: 26, focus: "all", progress: 26 },
+  intro3: { stepNo: 0, stage: 0, focus: "all" },
+  report: { stepNo: 1, stage: 0, focus: "customer" },
+  greet: { stepNo: 2, stage: 0, focus: "manager" },
+  askPhoto: { stepNo: 4, stage: 1, focus: "customer" },
+  photoGuide: { stepNo: 6, stage: 2, focus: "manager" },
+  upload: { stepNo: 7, stage: 2, focus: "customer" },
+  glare: { stepNo: 8, stage: 2, focus: "customer" },
+  rephoto: { stepNo: 9, stage: 2, focus: "customer" },
+  passPhoto: { stepNo: 10, stage: 2, focus: "manager" },
+  latency: { stepNo: 12, stage: 3, focus: "manager" },
+  focusStaff: { stepNo: 12, stage: 3, focus: "staff" },
+  inbox: { stepNo: 13, stage: 3, focus: "staff" },
+  atMenu: { stepNo: 13, stage: 3, focus: "staff" },
+  internalCard: { stepNo: 14, stage: 3, focus: "staff" },
+  proposalSheet: { stepNo: 15, stage: 3, focus: "staff" },
+  complianceLock: { stepNo: 15, stage: 3, focus: "staff" },
+  proposalSent: { stepNo: 16, stage: 3, focus: "all" },
+  dispute: { stepNo: 18, stage: 4, focus: "customer" },
+  r4Lock: { stepNo: 19, stage: 4, focus: "manager" },
+  takeover: { stepNo: 20, stage: 4, focus: "staff" },
+  clock: { stepNo: 21, stage: 4, focus: "manager" },
+  bill: { stepNo: 22, stage: 5, focus: "customer" },
+  triState: { stepNo: 23, stage: 5, focus: "manager" },
+  paid: { stepNo: 24, stage: 5, focus: "customer" },
+  rating: { stepNo: 26, stage: 6, focus: "all" },
+  credits: { stepNo: 26, stage: 6, focus: "all" },
 };
+
+const NBA_CASES = [
+  { id: "SIM-08", title: "08 · 投诉升级与人工接手", meta: "等待首次人工回应 · 74s", level: "critical", badge: "L3 优先" },
+  { id: "SIM-02", title: "02 · 地库倒车碰柱（当前）", meta: "安安协同中 · 含待批提案", level: "high", badge: "当前案" },
+  { id: "SIM-07", title: "07 · 等待反馈约定临期", meta: "距下次反馈剩余 03:20", level: "high", badge: "约定预警" },
+  { id: "SIM-06", title: "06 · 账单扣减异议", meta: "客户申请白话复核", level: "normal", badge: "待核对" },
+  { id: "SIM-04", title: "04 · 申请到场查勘", meta: "常规推进中", level: "normal", badge: "处理中" },
+];
 
 const ALL_PHONE_BEATS = Object.keys(BEAT_META);
 const beatRank = (beat) => ALL_PHONE_BEATS.indexOf(beat);
@@ -120,7 +175,7 @@ function fmtHeader(scene) {
 }
 
 // === 幕 00：开场封面 ===
-function renderS00({ scene, cue, elapsedRatio }) {
+function renderS00({ cue, elapsedRatio }) {
   const isMembers = cue.beat === "members";
   const litIdx = isMembers ? Math.min(7, Math.floor(elapsedRatio * 8.4)) : 8;
   return h("section", { class: "k-canvas k-cover" },
@@ -129,7 +184,7 @@ function renderS00({ scene, cue, elapsedRatio }) {
       "黑客松 · 第二组作品汇报",
     ),
     h("h1", { class: "k-cover-title" }, "车险理赔管家"),
-    h("p", { class: "k-cover-sub" }, "基于人工智能的理赔服务管家 · 让理赔更透明、更高效"),
+    h("p", { class: "k-cover-sub" }, `基于人工智能的理赔服务管家 · ${CORE_SLOGAN}`),
     h("div", { class: "k-team-grid", dataset: { beat: cue.beat } },
       ...TEAM_MEMBERS.map((name, i) =>
         h("div", {
@@ -141,12 +196,12 @@ function renderS00({ scene, cue, elapsedRatio }) {
       ),
     ),
     h("div", { class: `k-cover-preview ${cue.beat === "tagline" ? "is-visible" : ""}` },
-      h("div", { class: "k-mini-phones", ariaHidden: "true" },
-        h("span", { class: "k-mini-phone is-cust" }, "客户端"),
-        h("span", { class: "k-mini-phone is-staff" }, "专属管家端"),
-        h("span", { class: "k-mini-phone is-mgr" }, "只读看板"),
+      h("div", { class: "k-mini-phones", "aria-hidden": "true" },
+        h("span", { class: "k-mini-phone is-cust" }, "客户侧创新"),
+        h("span", { class: "k-mini-phone is-staff" }, "管理侧辅助"),
+        h("span", { class: "k-mini-phone is-mgr" }, "场景延展沉淀"),
       ),
-      h("p", { class: "k-cover-note" }, "全程示例/合成数据演练 · 12 幕 6 分钟 · 聚焦智能自动回复与员工副驾驶"),
+      h("p", { class: "k-cover-note" }, "全程示例/合成数据演练 · 12 幕 6 分钟 · 1:1 复刻最新版三端交互原型"),
     ),
   );
 }
@@ -166,8 +221,8 @@ function renderS01({ scene, cue }) {
         h("p", { class: "k-lead is-accent" }, resolved ? "每一步都有人回应。" : "干等却最煎熬。"),
         h("p", { class: "k-desc" }, "客户最担心的不是小刮擦本身，而是拍完照没人回、换了人还得从头讲一遍。"),
         h("div", { class: `k-callout-box ${resolved ? "is-green" : ""}` },
-          h("span", { class: "k-callout-label" }, resolved ? "服务愿景 · 已点亮" : "核心痛点"),
-          h("strong", {}, resolved ? "让客户感受到被关怀，从第一次联系到最后一笔回执，每一步都有人回应。" : "把「不知道谁管、不知道到哪步」的黑盒等待，变成即时确定性。"),
+          h("span", { class: "k-callout-label" }, resolved ? "核心 Slogan · 服务愿景" : "核心痛点"),
+          h("strong", {}, resolved ? `${CORE_SLOGAN}——从第一次联系到最后一笔回执，每一步都有人回应。` : "把「不知道谁管、不知道到哪步」的黑盒等待，变成即时确定性。"),
         ),
       ),
       h("div", { class: `k-split-visual ${resolved ? "is-resolved" : ""}` },
@@ -175,7 +230,7 @@ function renderS01({ scene, cue }) {
           h("div", { class: "k-tilt-island" }),
           h("div", { class: "k-tilt-head" },
             h("span", { class: "k-tilt-dot" }),
-            resolved ? "专属理赔服务群 · 在线" : "地库刮擦报案 · 等待回应",
+            resolved ? "车险理赔专属群 · 在线" : "地库刮擦报案 · 等待回应",
           ),
           h("img", { class: "k-tilt-img", src: resolved ? SYNTH_PHOTOS.clear : SYNTH_PHOTOS.glare, alt: "地库尾灯合成示例图" }),
           h("div", { class: "k-tilt-status" },
@@ -209,15 +264,13 @@ function renderS02({ scene, cue }) {
         h("img", { class: "k-card-img", src: SYNTH_PHOTOS.glare, alt: "尾灯反光近照合成示例" }),
         h("p", { class: "k-muted" }, "全景其实够用，客户却最怕被要求整套重拍。"),
       ),
-      h("div", { class: "k-arrow", ariaHidden: "true" }, "→"),
+      h("div", { class: "k-arrow", "aria-hidden": "true" }, "→"),
       h("div", { class: "k-card k-roles-card" },
         h("span", { class: "k-tag is-staff" }, "五岗位 · 两端同案走查"),
-        h("div", { class: "k-role-chips" },
-          ...roles.map(r => h("span", { class: "k-role-chip" }, r)),
-        ),
+        h("div", { class: "k-role-chips" }, ...roles.map((r) => h("span", { class: "k-role-chip" }, r))),
         h("p", { class: "k-muted" }, "对照同一案例，从客户与员工两端逐条拆清责任与凭证。"),
       ),
-      h("div", { class: "k-arrow", ariaHidden: "true" }, "→"),
+      h("div", { class: "k-arrow", "aria-hidden": "true" }, "→"),
       h("div", { class: "k-dual-lists" },
         h("div", { class: "k-mini-card is-cust" },
           h("strong", {}, "客户清单（绿）"),
@@ -305,7 +358,7 @@ function renderS04({ scene, cue }) {
           h("div", { class: "k-card k-compact" }, h("strong", {}, t), h("p", {}, d))
         ),
       ),
-      h("div", { class: "k-arrow", ariaHidden: "true" }, "→"),
+      h("div", { class: "k-arrow", "aria-hidden": "true" }, "→"),
       h("div", { class: `k-funnel-col ${step >= 2 ? "is-lit" : "is-dim"}` },
         h("span", { class: "k-tag is-staff" }, "② 访谈技能化收敛"),
         h("div", { class: "k-card k-kpi-card" },
@@ -316,7 +369,7 @@ function renderS04({ scene, cue }) {
           h("p", { class: "k-muted" }, "WorkBuddy 访谈技能一线回收 · 聚类对齐去伪存真"),
         ),
       ),
-      h("div", { class: "k-arrow", ariaHidden: "true" }, "→"),
+      h("div", { class: "k-arrow", "aria-hidden": "true" }, "→"),
       h("div", { class: `k-funnel-col ${step >= 3 ? "is-lit" : "is-dim"}` },
         h("span", { class: "k-tag is-cust" }, "③ 克制双引擎方案"),
         h("div", { class: "k-stack-arch" },
@@ -462,392 +515,604 @@ function renderS07({ scene, cue, liveSnapshot }) {
     ),
     h("div", { class: `k-boundary-banner ${showBoundary ? "is-pulse" : ""}` },
       h("strong", {}, "线上合成演练边界："),
-      "不接入正式核心理赔与真实资金系统 · 工时节省与成本降幅须经试点数据验证 · 即将切入三部钛金 iPhone 实战 →",
+      "不接入正式核心理赔与真实资金系统 · 工时节省与成本降幅须经试点数据验证 · 即将进入三层创新实战 →",
     ),
   );
 }
 
-// === 幕 08–11：三部钛金 iPhone 自动演播剧场 ===
-function makePhoneChrome({ role, islandText, islandDot, headerAvatar, headerTitle, headerSub, badgeText, focusCls, bodyNode, bottomNode }) {
-  return h("section", { class: `p-col ${focusCls}`, ariaLabel: headerTitle },
-    h("span", { class: "p-hw p-mute", ariaHidden: "true" }),
-    h("span", { class: "p-hw p-vol-up", ariaHidden: "true" }),
-    h("span", { class: "p-hw p-vol-dn", ariaHidden: "true" }),
-    h("span", { class: "p-hw p-power", ariaHidden: "true" }),
-    h("div", { class: "p-screen" },
-      h("div", { class: "p-status" },
-        h("span", { class: "num" }, "09:41"),
-        h("span", { class: "p-island" },
-          h("span", { class: `p-island-dot ${islandDot}` }),
-          islandText,
+// === 幕 08–11：1:1 复刻桌面交互原型（三段式红底步骤条 + 三部钛金 iPhone） ===
+function renderMilestoneRail(stepNo, simHours) {
+  const grpIdx = stepNo <= 9 ? 0 : stepNo <= 18 ? 1 : 2;
+  const grp = STEP_GROUPS[grpIdx];
+  const pills = [];
+  for (let n = grp.from; n <= grp.to; n++) {
+    const cls = n < stepNo ? "is-past" : n === stepNo ? "is-curr" : "is-future";
+    pills.push(h("span", { class: `step-btn ${cls}` }, `#${String(n).padStart(2, "0")} ${STEP_SHORT[n]}`));
+  }
+  return h("div", { class: "t-strip-wrap" },
+    h("nav", { class: "milestone-rail", "aria-label": "26 步全流程步骤条" },
+      h("span", { class: `step-btn ${stepNo === 0 ? "is-curr" : "is-past"}` }, "#00"),
+      h("span", { class: "step-groups" },
+        ...STEP_GROUPS.map((g, i) =>
+          h("span", { class: i === grpIdx ? "is-grp-active" : "" }, g.label)
         ),
-        h("span", { class: "p-sig num" }, "5G · 100%"),
       ),
-      h("div", { class: "p-head" },
-        h("img", { class: `p-avatar is-${role}`, src: headerAvatar, alt: `${headerTitle}头像` }),
-        h("div", { class: "p-head-meta" },
-          h("strong", {}, headerTitle),
-          h("small", {}, headerSub),
+      h("span", { class: "step-sep", "aria-hidden": "true" }),
+      h("span", { class: "step-pills" }, ...pills),
+      h("span", { class: "step-live-readout num" }, `#${String(stepNo).padStart(2, "0")}/26`),
+    ),
+    simHours > 0 ? h("span", { class: "sim-watermark-pill num" }, `⚠ 模拟推进 +${simHours}h`) : null,
+  );
+}
+
+function makePhoneChrome({ role, islandText, islandDot, headerAvatar, headerTitle, headerSub, headRightNode, subbarNode, focusCls, bodyNode, composerNode, tabbarNode, footNode, sheetNode }) {
+  return h("section", { class: `phone-col ${focusCls}`, "aria-label": islandText },
+    h("span", { class: "hw-btn mute", "aria-hidden": "true" }),
+    h("span", { class: "hw-btn vol-up", "aria-hidden": "true" }),
+    h("span", { class: "hw-btn vol-dn", "aria-hidden": "true" }),
+    h("span", { class: "hw-btn power", "aria-hidden": "true" }),
+    h("div", { class: "phone-screen" },
+      h("div", { class: "ios-statusbar", "aria-hidden": "true" },
+        h("span", { class: "num" }, "9:41"),
+        h("span", { class: "ios-island" },
+          h("span", { class: `ios-island-dot ${islandDot}` }),
+          h("span", {}, islandText),
         ),
-        badgeText ? h("span", { class: `p-pill is-${role}` }, badgeText) : null,
+        makeStatusIcons(),
       ),
-      h("div", { class: "p-body" }, bodyNode),
-      bottomNode || h("div", { class: "p-foot-spacer" }),
-      h("div", { class: "p-homebar", ariaHidden: "true" }, h("span", {})),
+      h("div", { class: "col-head" },
+        h("div", { class: "col-title-wrap" },
+          h("div", { class: `role-avatar ${role}` },
+            h("img", { src: headerAvatar, alt: `${headerTitle}头像` }),
+          ),
+          h("div", { class: "col-title-text" },
+            h("div", { class: "col-title" }, headerTitle),
+            h("div", { class: "col-sub" }, headerSub),
+          ),
+        ),
+        headRightNode,
+      ),
+      subbarNode || null,
+      bodyNode,
+      composerNode || null,
+      tabbarNode || null,
+      footNode || null,
+      h("div", { class: "ios-homebar", "aria-hidden": "true" }),
+      sheetNode || null,
     ),
   );
 }
 
-function bubble(role, who, text, extraChild = null, tag = "") {
-  const cls = role === "c" ? "is-cust" : role === "w" ? "is-staff" : role === "a" ? "is-ai" : "is-sys";
-  return h("div", { class: `p-msg ${cls}` },
-    h("div", { class: "p-msg-meta" },
-      h("span", { class: "p-msg-who" }, who),
-      tag ? h("span", { class: "p-msg-tag" }, tag) : null,
-    ),
-    h("div", { class: "p-bubble" },
-      h("p", {}, text),
-      extraChild,
+function renderMsgRow({ side, role, who, text, time, tag = "", photo = "", billInline = false, highlighted = false, showReact = false }) {
+  const avatarKey = role === "customer" ? "customer" : role === "staff" ? "staff" : "ai";
+  const bubbleCls = role === "customer" ? "cust" : role === "staff" ? "staff" : "ai";
+  return h("div", { class: `msg-row ${side === "right" ? "is-right" : "is-left"} ${role === "ai" ? "is-ai" : ""}` },
+    h("img", { class: `chat-avatar ${bubbleCls}`, src: AVATARS[avatarKey], alt: `${who}头像` }),
+    h("div", { class: "msg-content" },
+      h("div", { class: "msg-meta" },
+        h("span", { class: "msg-sender" }, who),
+        h("span", { class: "num" }, time),
+      ),
+      h("div", { class: `msg-bubble ${bubbleCls} ${highlighted ? "is-highlighted" : ""}` },
+        h("span", {}, text),
+        tag ? h("div", { class: "msg-tag-wrap" }, h("span", { class: `msg-tag ${role === "staff" ? "staff" : role === "customer" ? "cust" : ""}` }, tag)) : null,
+        photo ? h("div", { class: "photo-card" },
+          h("img", { src: SYNTH_PHOTOS[photo], alt: photo === "glare" ? "尾灯反光近照" : "清晰补拍近照" }),
+          h("div", { class: "photo-card-foot" },
+            h("span", {}, "合成影像"),
+            h("span", {}, photo === "glare" ? "需补拍 1 张" : "预检通过"),
+          ),
+        ) : null,
+        billInline ? h("div", { class: "inline-card" },
+          h("span", { class: "inline-card-sub" }, "核定赔款（示例/合成）"),
+          h("span", { class: "inline-card-amt num" }, "¥2,850.00"),
+          h("span", { class: "inline-card-ok" }, "含免赔拆解与个人 AI 验真 JSON"),
+          h("span", { class: "inline-card-btn cust" }, "查看人机双读透明账单"),
+        ) : null,
+      ),
+      showReact ? h("div", { class: "msg-actions" },
+        h("span", { class: "msg-react" }, "👍 赞"),
+        h("span", { class: "msg-react" }, "👎 踩"),
+      ) : null,
     ),
   );
 }
 
-function buildCustomerBody(beat, r, elapsedRatio) {
-  const msgs = [];
+function makeMessages(r) {
+  const list = [];
   if (r >= beatRank("report")) {
-    msgs.push(bubble("c", "客户", "地库倒车蹭到柱子，尾灯刮了，人没事、车能开。"));
+    list.push({ type: "msg", role: "customer", who: "客户", text: "已确认现场安全、无人伤，地库倒车蹭到柱子，尾灯刮了，车能开。", time: "09:41:02" });
   }
   if (r >= beatRank("greet")) {
-    msgs.push(bubble("a", "安安 · AI 管家", "已确认安全并建群带入案情，不用重说，专属管家会全程跟进。", null, "先问人再问车"));
+    list.push({ type: "sys", text: "已建立专属理赔群（SIM-02），安安（AI 理赔管家）与专属理赔管家已待命。" });
+    list.push({ type: "msg", role: "ai", who: "安安（AI 理赔管家）", text: "您好，我是安安。已确认安全智能建群并带入案情，进度实时通知，不用再重复。", time: "09:41:04", tag: "报案即智能建群" });
   }
   if (r >= beatRank("askPhoto")) {
-    msgs.push(bubble("c", "客户", "我选自助拍照。尾灯被撞了怎么拍，还要准备什么材料？"));
+    list.push({ type: "msg", role: "customer", who: "客户", text: "我选自助拍照。尾灯被撞了怎么拍，还要准备什么材料？", time: "09:41:12" });
   }
   if (r >= beatRank("photoGuide")) {
-    msgs.push(bubble("a", "安安 · AI 管家", "安全位置拍 1 张带车牌全景 + 1–2 张近照，避开反光；再传驾驶证、行驶证。",
-      h("div", { class: "p-mini-check" }, "✓ 口语提问有据直答 · 附现场查勘备选"),
-    ));
+    list.push({ type: "msg", role: "ai", who: "安安（AI 理赔管家）", text: "安全位置拍：① 45° 斜角全景 1 张；② 受损近照 1–2 张避开反光。随后分步传驾驶证、行驶证即可。", time: "09:41:14", tag: "知识直答 · 查勘照片与材料" });
   }
   if (r >= beatRank("upload")) {
-    const kept = r >= beatRank("glare");
-    msgs.push(bubble("c", "客户", "上传 2 张示例照片（合成影像）",
-      h("div", { class: "p-photo-row" },
-        h("figure", { class: `p-thumb ${kept ? "is-kept" : ""}` },
-          h("img", { src: SYNTH_PHOTOS.panorama, alt: "带车牌全景照" }),
-          h("figcaption", {}, kept ? "✓ 全景已保留" : "斜角全景"),
-        ),
-        h("figure", { class: `p-thumb ${kept && r < beatRank("passPhoto") ? "is-glare" : ""}` },
-          h("img", { src: SYNTH_PHOTOS.glare, alt: "尾灯反光近照" }),
-          h("figcaption", {}, kept ? "⚠ 强反光待补" : "尾灯近照"),
-        ),
-      ),
-    ));
+    list.push({ type: "msg", role: "customer", who: "客户", text: "这是全景和尾灯受损近照，帮看看行不行。", time: "09:41:28", photo: "glare" });
   }
-  if (r >= beatRank("glare") && r < beatRank("passPhoto")) {
-    msgs.push(bubble("a", "安安 · AI 管家", "全景合格已保留。尾灯近照反光强，避开反光只补这一张即可。", null, "单张定向补传"));
+  if (r >= beatRank("glare")) {
+    list.push({ type: "msg", role: "ai", who: "安安（AI 理赔管家）", text: "全景照合格已保留，不用重拍！尾灯近照反光较强，避开反光只补这一张即可。", time: "09:41:29", tag: "DeepSeek Flash · 620ms 检出反光" });
   }
   if (r >= beatRank("rephoto")) {
-    msgs.push(bubble("c", "客户", "侧一点重拍了一张，清楚吗？",
-      h("div", { class: "p-photo-row" },
-        h("figure", { class: `p-thumb ${r >= beatRank("passPhoto") ? "is-kept" : ""}` },
-          h("img", { src: SYNTH_PHOTOS.clear, alt: "清晰补拍近照" }),
-          h("figcaption", {}, r >= beatRank("passPhoto") ? "✓ 清晰过检" : "侧角补拍"),
-        ),
-      ),
-    ));
+    list.push({ type: "msg", role: "customer", who: "客户", text: "确实反光了，侧一点重拍了一张，清楚吗？", time: "09:41:45", photo: "clear" });
   }
   if (r >= beatRank("passPhoto")) {
-    msgs.push(bubble("a", "安安 · AI 管家", "过检！裂纹擦痕清晰，材料齐备，马上转定损。", null, "540ms 复检通过"));
+    list.push({ type: "msg", role: "ai", who: "安安（AI 理赔管家）", text: "过检！裂纹擦痕清晰，材料齐备，进度已更新，马上转入定损环节。", time: "09:41:46", tag: "DeepSeek Flash · 540ms 过检" });
   }
   if (r >= beatRank("proposalSent")) {
-    msgs.push(bubble("w", "专属管家", "为您整理了 2 家合作直赔网点参考（免垫付/质保）。您可自主选择维修机构，权益不变。", null, "L2 已审阅发送"));
+    list.push({ type: "msg", role: "staff", who: "专属理赔管家", text: "为您整理了 2 家合作直赔网点参考（免垫付/原厂质保）。您可自主选择维修机构，权益不变。", time: "09:42:10", tag: "L2 已采纳 · 更温和" });
   }
   if (r >= beatRank("dispute")) {
-    msgs.push(bubble("c", "客户", "修完大概赔多少，为啥扣免赔？我想找人工。"));
+    list.push({ type: "msg", role: "customer", who: "客户", text: "等半天了，到底赔多少、为啥扣免赔？我要找人工！", time: "09:42:32" });
+  }
+  if (r >= beatRank("r4Lock")) {
+    list.push({ type: "sys", text: "系统已自动识别异常/焦急情绪，安安静音待命，已转接专属理赔管家。" });
   }
   if (r >= beatRank("takeover")) {
-    msgs.push(bubble("w", "专属管家", "我来专人跟进。核损前不预估金额，已沿同一工单追查上游，核准后立刻同步您。", null, "L3 人工接管"));
+    list.push({ type: "msg", role: "staff", who: "专属理赔管家", text: "由我专人跟进。核损前不预估金额，我沿同一工单追查上游，核准立刻同步您。", time: "09:42:43", tag: "L3 人工接管 · 42.8s 响应" });
   }
   if (r >= beatRank("bill")) {
-    const showJson = beat === "bill" && elapsedRatio > 0.56;
-    msgs.push(h("div", { class: "p-bill-card" },
-      h("div", { class: "p-bill-head" },
-        h("strong", {}, showJson ? "结构化验真 JSON（供个人 AI）" : "人机双读透明账单（示例）"),
-        h("span", { class: "p-bill-tag" }, showJson ? "JSON 视图" : "白话视图"),
-      ),
-      showJson
-        ? h("pre", { class: "p-json" }, SYNTH_BILL.verifyJson)
-        : h("div", { class: "p-bill-rows num" },
-            h("div", {}, h("span", {}, "核定损失合计"), h("strong", {}, "¥3,000")),
-            h("div", {}, h("span", {}, "免赔额（示例）"), h("strong", { class: "is-warn-txt" }, "− ¥150")),
-            h("div", { class: "p-bill-total" }, h("span", {}, "应赔付金额"), h("strong", {}, "¥2,850")),
-            h("small", { class: "p-muted" }, `凭证 ${SYNTH_BILL.repairVoucher} · ${SYNTH_BILL.receiptId}`),
-          ),
-    ));
+    list.push({ type: "msg", role: "staff", who: "专属理赔管家", text: "核损通过，理算账单已生成，请核对透明拆解明细与验真数据。", time: "09:43:10", billInline: true });
   }
   if (r >= beatRank("paid")) {
-    msgs.push(bubble("w", "专属管家", "您的 ¥2,850 赔款已到账，电子回执已发群内，祝出行平安。", null, "见回执报喜"));
+    list.push({ type: "msg", role: "staff", who: "专属理赔管家", text: "您的 ¥2,850.00 赔款已到账，电子回执 RCP-SYNTH-0092 已发群内，祝出行平安。", time: "09:43:35", tag: "见回执解锁报喜" });
   }
-  if (r >= beatRank("rating")) {
-    msgs.push(h("div", { class: "p-rating-card" },
-      h("strong", {}, "四维自愿评价（结案 · #26/26）"),
-      h("div", { class: "p-rating-grid" },
-        h("span", {}, "关怀 ★★★★★"),
-        h("span", {}, "掌控 ★★★★★"),
-        h("span", {}, "速度 ★★★★★"),
-        h("span", {}, "便捷 ★★★★★"),
-      ),
-    ));
-  }
-
-  return h("div", { class: "p-chat-stream" }, ...msgs);
+  return list;
 }
 
-function buildStaffBody(beat, r, elapsedRatio) {
-  // 待办收件箱视图
-  if (beat === "inbox" || beat === "focusStaff") {
-    return h("div", { class: "p-inbox" },
-      h("div", { class: "p-seg" }, h("span", {}, "本案 SIM-02"), h("span", { class: "is-active" }, "待办收件箱 (3)")),
-      h("div", { class: "p-todo is-urgent" },
-        h("div", { class: "p-todo-top" }, h("strong", {}, "SIM-08 · 投诉升级"), h("span", { class: "p-todo-timer num" }, "已等 74s")),
-        h("p", {}, "客户连续追问理算周期，建议优先人工安抚接手。"),
+function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio) {
+  const showPreReport = beat === "intro3";
+  const messages = makeMessages(r);
+  const activeTab = beat === "bill" ? "bill" : beat === "dispute" ? "handover" : beat === "rating" ? "progress" : "chat";
+
+  const bodyNode = showPreReport
+    ? h("div", { class: "stream" },
+        h("div", { class: "pre-report" },
+          h("div", { class: "pre-card" },
+            h("h3", {}, "报案前安全确认"),
+            h("p", {}, "先问人、再问车：确认人员安全后展开车况（示例/合成案件）。"),
+            h("div", { class: "check-row" },
+              h("span", { class: "fake-chk" }, "✓"),
+              h("span", {}, "我已确认现场处于安全区域，无人受伤且无二次事故风险"),
+            ),
+            h("div", { class: "pre-fields" },
+              h("div", { class: "field-line" }, h("span", {}, "事故类型"), h("b", {}, "单方轻微刮擦 / 倒车碰柱")),
+              h("div", { class: "field-line" }, h("span", {}, "车辆状态"), h("b", {}, "可正常安全移动")),
+              h("div", { class: "field-line" }, h("span", {}, "救援需求"), h("b", {}, "暂不需要道路救援")),
+            ),
+            h("div", { class: "btn-primary" }, "提交合成报案并建群"),
+          ),
+          h("div", { class: "sys-pill" }, "客户侧创新 · 报案即智能建群"),
+        ),
+      )
+    : h("div", { class: "stream" },
+        ...messages.map((m) =>
+          m.type === "sys"
+            ? h("div", { class: "sys-pill" }, m.text)
+            : renderMsgRow({
+                side: m.role === "customer" ? "right" : "left",
+                role: m.role,
+                who: m.who,
+                text: m.text,
+                time: m.time,
+                tag: m.tag || "",
+                photo: m.photo || "",
+                billInline: Boolean(m.billInline),
+                showReact: m.role !== "customer",
+              })
+        ),
+      );
+
+  // 客户端毛玻璃 Bottom Sheet（D22 透明账单 / D25 四维评价）
+  let sheetNode = null;
+  if (beat === "bill") {
+    const showJson = elapsedRatio > 0.55;
+    sheetNode = h("div", { class: "sheet-layer" },
+      h("div", { class: "sheet-backdrop" }),
+      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "人机双读透明理算账单" },
+        h("div", { class: "sheet-grabber" }),
+        h("div", { class: "sheet-head" },
+          h("h4", {}, "人机双读透明理算账单"),
+          h("span", { class: "sheet-close" }, "✕"),
+        ),
+        h("div", { class: "sheet-body" },
+          h("div", { class: "seg-ctrl" },
+            h("span", { class: !showJson ? "is-active" : "" }, "白话账单（给客户）"),
+            h("span", { class: showJson ? "is-active" : "" }, "验真 JSON（给个人 AI）"),
+          ),
+          showJson
+            ? h("pre", { class: "json-box" }, SYNTH_BILL.verifyJson)
+            : h("div", { class: "obs-card" },
+                h("div", { class: "obs-kv" }, h("span", {}, "核定维修损失"), h("b", { class: "num" }, "¥3,000.00")),
+                h("div", { class: "obs-kv" }, h("span", {}, "约定免赔扣减"), h("b", { class: "num is-warn-txt" }, "− ¥150.00")),
+                h("div", { class: "obs-divider" }),
+                h("div", { class: "obs-kv" }, h("b", {}, "应赔付金额"), h("strong", { class: "num bill-amt-green" }, "¥2,850.00")),
+                h("div", { class: "obs-note" }, "注：示例/合成数字；核赔、付款与到账回执三态分离记录。"),
+              ),
+          h("div", { class: "btn-primary" }, "确认账单并继续（#22）"),
+        ),
       ),
-      h("div", { class: "p-todo is-staff" },
-        h("div", { class: "p-todo-top" }, h("strong", {}, "SIM-02 · 待批推修提案"), h("span", { class: "p-todo-chip" }, "当前本案")),
-        h("p", {}, "2 家合作直赔网点已匹配，含自主选择合规条款。"),
-      ),
-      h("div", { class: "p-todo" },
-        h("div", { class: "p-todo-top" }, h("strong", {}, "SIM-07 · 约定反馈临期"), h("span", { class: "p-todo-chip" }, "剩 18 分")),
-        h("p", {}, "定损结论待复核回填，需提前向客户同步状态。"),
+    );
+  } else if (beat === "rating") {
+    sheetNode = h("div", { class: "sheet-layer" },
+      h("div", { class: "sheet-backdrop" }),
+      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "结案四维自愿评价" },
+        h("div", { class: "sheet-grabber" }),
+        h("div", { class: "sheet-head" },
+          h("h4", {}, "结案四维自愿评价（统一口径）"),
+          h("span", { class: "sheet-close" }, "✕"),
+        ),
+        h("div", { class: "sheet-body" },
+          ...["关怀", "掌控感", "速度", "便捷"].map((lbl) =>
+            h("div", { class: "star-row" },
+              h("span", { class: "star-lbl" }, lbl),
+              h("span", { class: "stars" }, "★★★★★"),
+            )
+          ),
+          h("div", { class: "btn-primary" }, "评价已提交 · 全流程闭环"),
+        ),
       ),
     );
   }
 
-  const showAtMenu = beat === "atMenu";
+  return makePhoneChrome({
+    role: "cust",
+    islandText: "客户端",
+    islandDot: "cust",
+    headerAvatar: AVATARS.customer,
+    headerTitle: "车险理赔专属群",
+    headerSub: "示例/合成 · 单方地库碰柱",
+    headRightNode: h("span", { class: "head-chip cust" }, stepNo === 0 ? "待报案" : beat === "rating" || beat === "credits" ? "已结案" : STAGE_LABELS[stageIdx]),
+    subbarNode: h("div", { class: "col-subbar" },
+      h("span", {}, `阶段 ${stageIdx + 1}/7 · ${STAGE_LABELS[stageIdx]}`),
+      h("span", { class: "stage-dots" },
+        ...STAGE_LABELS.map((_, i) =>
+          h("i", { class: i < stageIdx ? "done" : i === stageIdx ? "curr" : "" })
+        ),
+      ),
+    ),
+    focusCls,
+    bodyNode,
+    composerNode: showPreReport ? null : h("div", { class: "composer-wrap" },
+      h("div", { class: "composer" },
+        h("div", { class: "composer-input" }, "问安安或留言…"),
+        h("div", { class: "composer-send" }, "发送"),
+      ),
+    ),
+    tabbarNode: h("nav", { class: "tabbar", "aria-label": "客户快捷服务" },
+      ...[["chat", "会话"], ["progress", "进度"], ["bill", "账单"], ["handover", "找人工"]].map(([k, lbl]) =>
+        h("div", { class: `tab-btn is-cust ${activeTab === k ? "is-active" : ""}` },
+          h("span", { class: "tab-ico" }, tabIcon(k)),
+          h("span", {}, lbl),
+        )
+      ),
+    ),
+    sheetNode,
+  });
+}
+
+function buildStaffColumn(beat, r, focusCls, simHours, elapsedRatio) {
+  const isInbox = beat === "focusStaff" || beat === "inbox";
+  const showAtPop = beat === "atMenu";
   const showInternal = r >= beatRank("internalCard");
+  const showPropPill = beat === "internalCard";
   const showSheet = beat === "proposalSheet" || beat === "complianceLock";
   const styleIdx = beat === "proposalSheet" ? Math.min(3, Math.floor(elapsedRatio * 4)) : 1;
   const activeStyle = PROPOSAL_STYLES[styleIdx];
-  const lockHighlight = beat === "complianceLock";
-  const showR4 = beat === "r4Lock" || beat === "takeover";
+  const propBadge = showPropPill || showSheet;
+  const activeTab = showSheet ? "proposal" : beat === "takeover" || beat === "r4Lock" ? "workorder" : "chat";
+  const slaLabel = simHours >= 24 ? "三级熔断：L3 >24h" : simHours >= 18 ? "三级熔断：L2 18h" : simHours >= 3 ? "三级熔断：L1 3h" : "首次响应 SLA：正常";
 
-  const mainChildren = [
-    h("div", { class: "p-seg" }, h("span", { class: "is-active" }, "本案 SIM-02"), h("span", {}, "待办 (3)")),
+  let bodyNode;
+  if (isInbox) {
+    bodyNode = h("div", { class: "nba-list" },
+      ...NBA_CASES.map((c) =>
+        h("div", { class: `nba-item ${c.level}` },
+          h("div", { class: "nba-item-top" },
+            h("span", {}, c.title),
+            h("span", { class: `head-chip ${c.level === "critical" ? "danger" : c.level === "high" ? "warn" : ""}` }, c.badge),
+          ),
+          h("div", { class: "nba-item-sub" },
+            h("span", {}, c.meta),
+            h("span", {}, "进入专属群 →"),
+          ),
+        )
+      ),
+    );
+  } else {
+    const messages = makeMessages(r);
+    const rows = messages.map((m) =>
+      m.type === "sys"
+        ? h("div", { class: "sys-pill" }, m.text)
+        : renderMsgRow({
+            side: m.role === "staff" ? "right" : "left",
+            role: m.role,
+            who: m.role === "staff" ? "我（专属理赔管家）" : m.who,
+            text: m.text,
+            time: m.time,
+            tag: m.tag || "",
+            photo: m.photo || "",
+          })
+    );
+    if (showInternal) {
+      rows.push(
+        h("div", { class: "msg-row is-internal" },
+          h("div", { class: "msg-card-internal" },
+            h("span", { class: "msg-tag warn" }, "🔒 内部协同 · 客户不可见"),
+            h("div", { class: "internal-lines" },
+              h("div", {}, h("b", {}, "@查勘助手："), "双证齐全，尾灯近照 540ms 过检，建议转定损。"),
+              h("div", {}, h("b", {}, "@维修助手："), "匹配 2 家合作直赔网点，务必保留自主选择权。"),
+            ),
+          ),
+        ),
+      );
+    }
+    if (beat === "r4Lock" || beat === "takeover") {
+      rows.push(
+        h("div", { class: "msg-row is-internal" },
+          h("div", { class: "gate-alert-card" },
+            h("span", { class: "msg-tag danger" }, "⛔ R4 出站硬门禁 · 已拦截"),
+            h("div", { class: "internal-lines" }, "草稿含「大概赔三千」触发拦截，核损正式通过前禁止承诺金额；同一工单已锁定追查上游。"),
+          ),
+        ),
+      );
+    }
+    bodyNode = h("div", { class: "stream" },
+      ...(rows.length ? rows : [h("div", { class: "sys-pill" }, "等待客户从左侧提交报案…")]),
+    );
+  }
+
+  const layer1Node = !isInbox && showPropPill
+    ? h("div", { class: "layer1-slot" },
+        h("div", { class: "proposal-pill" },
+          h("span", { class: "proposal-pill-main" },
+            h("span", { class: "proposal-dot" }),
+            h("span", { class: "proposal-pill-title" }, "L2 推修合作网点提案待审批（支持 AI 四档改写）"),
+          ),
+          h("span", { class: "proposal-pill-cta" }, "审阅 ›"),
+        ),
+      )
+    : null;
+
+  const composerWrap = isInbox ? null : h("div", { class: "composer-wrap" },
+    showAtPop ? h("div", { class: "mention-pop" },
+      h("div", { class: "mention-head" }, "@ 后台协同助手（仅管家可见，与客户物理隔离）"),
+      ...[["@关心助手", "情绪安抚话术建议"], ["@统筹助手", "SLA / 升级与排期核对"], ["@查勘助手", "反光补拍与双证缺口"], ["@维修助手", "合作网点与自主选择权"]].map(([k, v]) =>
+        h("div", { class: "mention-item" }, h("b", {}, k), h("small", {}, v))
+      ),
+    ) : null,
+    h("div", { class: "composer" },
+      h("div", { class: "composer-at" }, "@"),
+      h("div", { class: "composer-input" }, "回复客户，或输入 @ 呼叫助手…"),
+      h("div", { class: "composer-send staff" }, "发送"),
+    ),
+  );
+
+  // 员工端栏内毛玻璃 Bottom Sheet（推修提案四档改写）
+  let sheetNode = null;
+  if (showSheet) {
+    const lockGlow = beat === "complianceLock";
+    sheetNode = h("div", { class: "sheet-layer" },
+      h("div", { class: "sheet-backdrop" }),
+      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "L2 协同提案 · AI 风格改写" },
+        h("div", { class: "sheet-grabber" }),
+        h("div", { class: "sheet-head" },
+          h("h4", {}, "L2 协同提案 · AI 四档改写"),
+          h("span", { class: "sheet-close" }, "✕"),
+        ),
+        h("div", { class: "sheet-body" },
+          h("div", { class: "sheet-tip" }, "一键切换表达风格，不改变核心合规权益条款："),
+          h("div", { class: "seg-ctrl" },
+            ...PROPOSAL_STYLES.map((st, idx) => h("span", { class: idx === styleIdx ? "is-active" : "" }, st.label)),
+          ),
+          h("div", { class: "draft-box" },
+            h("span", {}, activeStyle.prefix),
+            h("span", { class: `locked-clause ${lockGlow ? "is-locked-glow" : ""}` }, `🔒 ${activeStyle.lockedClause}`),
+          ),
+          h("div", { class: "ev-box" },
+            h("strong", {}, "核验依据与原子附带动作（3 条）"),
+            h("div", {}, "• 合作网点匹配：2 家直赔网点（免垫付 / 原厂质保）"),
+            h("div", {}, "• 合规门禁：强制保留「自主选择维修机构」表述"),
+            h("div", {}, "• 原子动作：发送后自动写入推荐回执与时间线"),
+          ),
+          h("div", { class: "sheet-btn-row" },
+            h("span", { class: "btn-primary staff" }, "采纳并发送给客户"),
+            h("span", { class: "btn-danger" }, "驳回"),
+          ),
+        ),
+      ),
+    );
+  }
+
+  const stackBody = h("div", { class: "staff-body-stack" }, bodyNode, layer1Node);
+
+  return makePhoneChrome({
+    role: "staff",
+    islandText: "员工端",
+    islandDot: "staff",
+    headerAvatar: AVATARS.staff,
+    headerTitle: "专属理赔管家",
+    headerSub: "SIM-02 · 安安协同中",
+    headRightNode: h("span", { class: "mini-seg" },
+      h("span", { class: !isInbox ? "is-active" : "" }, "本案"),
+      h("span", { class: isInbox ? "is-active" : "" }, "待办"),
+    ),
+    subbarNode: h("div", { class: "col-subbar" },
+      h("span", { class: simHours > 0 ? "is-warn-txt" : "" }, slaLabel),
+      h("span", { class: "head-chip staff" }, "自由 + 提词"),
+    ),
+    focusCls,
+    bodyNode: stackBody,
+    composerNode: composerWrap,
+    tabbarNode: h("nav", { class: "tabbar", "aria-label": "管家底栏 4 入口" },
+      ...[["chat", "消息"], ["proposal", "提案"], ["workorder", "工单"], ["more", "更多"]].map(([k, lbl]) =>
+        h("div", { class: `tab-btn ${activeTab === k ? "is-active" : ""}` },
+          h("span", { class: "tab-ico" }, tabIcon(k)),
+          h("span", {}, lbl),
+          k === "proposal" && propBadge ? h("span", { class: "tab-badge" }, "1") : null,
+        )
+      ),
+    ),
+    sheetNode,
+  });
+}
+
+function buildManagerColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio) {
+  const isEmotionAlert = beat === "dispute" || beat === "r4Lock" || beat === "takeover";
+  const clockStage = beat === "clock" ? (elapsedRatio < 0.33 ? 1 : elapsedRatio < 0.66 ? 2 : 3) : 0;
+  const fuseInfo = simHours >= 24 ? ["danger", "L3 >24h"] : simHours >= 18 ? ["warn", "L2 18h"] : simHours >= 3 ? ["warn", "L1 3h"] : ["ok", "正常"];
+  const stopwatch = beat === "intro3" ? "00:00.0" : beat === "inbox" ? `00:${String(31 + Math.floor(elapsedRatio * 9)).padStart(2, "0")}.4` : r >= beatRank("takeover") ? "00:42.8" : "00:18.2";
+  const visionTag = r >= beatRank("passPhoto") ? "DeepSeek Flash · 540ms 通过" : r >= beatRank("glare") ? "DeepSeek Flash · 620ms 反光" : "待提交合成影像";
+  const p1Done = r >= beatRank("upload");
+  const p2Done = r >= beatRank("rephoto");
+  const d1Done = r >= beatRank("passPhoto");
+  const propLabel = r >= beatRank("proposalSent") ? "已采纳发送" : r >= beatRank("internalCard") ? "待管家审批" : "暂未触发";
+  const intercepts = r >= beatRank("triState")
+    ? ["出站门禁护栏：已拦截无回执提前报到账", "R4 门禁拦截：提前报固定金额（已阻断）"]
+    : r >= beatRank("r4Lock")
+      ? ["R4 门禁拦截：提前报固定金额（已阻断）", "异常/情绪识别：已触发安安静音转人工"]
+      : ["R4 门禁已就绪（核损前锁金额）", "无回执禁报到账门禁已就绪"];
+
+  const mgrCards = [
+    // 1. 2×2 四胶囊（1:1 对齐原型 .pill-grid-4；情绪风控动态变红！）
+    h("div", { class: "pill-grid-4" },
+      h("div", { class: `status-cap ${stepNo === 0 ? "" : "ok"}` },
+        h("span", {}, "响应 SLA"),
+        h("b", {}, stepNo === 0 ? "待报案" : r >= beatRank("takeover") ? "42.8s 达标" : "计时监控中"),
+      ),
+      h("div", { class: `status-cap ${fuseInfo[0]}` },
+        h("span", {}, "三级熔断"),
+        h("b", {}, fuseInfo[1]),
+      ),
+      h("div", { class: `status-cap ${isEmotionAlert ? "danger" : "ok"}` },
+        h("span", {}, "情绪风控"),
+        h("b", {}, isEmotionAlert ? "异常/焦急 · 转人工" : "平稳 · 0 投诉"),
+      ),
+      h("div", { class: "status-cap ok" },
+        h("span", {}, "自主选择权"),
+        h("b", {}, "合规强制保留"),
+      ),
+    ),
+
+    // 2. 安安状态 & 视觉预检卡
+    h("div", { class: "obs-card" },
+      h("div", { class: "obs-card-head" },
+        h("span", {}, "安安状态 & 视觉预检"),
+        h("span", { class: "msg-tag" }, visionTag),
+      ),
+      h("div", { class: "obs-kv" }, h("span", {}, "当前步骤进度"), h("b", { class: "num" }, `#${String(stepNo).padStart(2, "0")} / 26`)),
+      h("div", { class: "obs-kv" }, h("span", {}, "知识直答命中"), h("b", {}, r >= beatRank("photoGuide") ? "2 / 2（含口语正则）" : "待提问")),
+      h("div", { class: "obs-kv" }, h("span", {}, "安安状态"), h("b", { class: isEmotionAlert ? "is-danger-txt" : "is-cust-txt" }, isEmotionAlert ? "静默待命 · L3 接管" : "协同活跃中")),
+    ),
+
+    // 3. 4 宫格材料与双证核验胶囊
+    h("div", { class: "obs-card" },
+      h("div", { class: "obs-card-head" },
+        h("span", {}, "材料与双证核验进度"),
+        h("span", { class: "obs-sub-lbl" }, "原照保留 · 定向补拍"),
+      ),
+      h("div", { class: "mat-pills" },
+        h("div", { class: `mat-p ${p1Done ? "done" : ""}` }, "全景"),
+        h("div", { class: `mat-p ${p2Done ? "done" : p1Done ? "warn" : ""}` }, p2Done ? "近照 ✓" : p1Done ? "反光待补" : "近照"),
+        h("div", { class: `mat-p ${d1Done ? "done" : ""}` }, "驾驶证"),
+        h("div", { class: `mat-p ${d1Done ? "done" : ""}` }, "行驶证"),
+      ),
+    ),
   ];
 
-  if (r < beatRank("atMenu")) {
-    mainChildren.push(
-      h("div", { class: "p-obs-card" },
-        h("strong", {}, "安安已接住前置流程"),
-        h("p", {}, "报案摘要、拍照引导与 620ms/540ms 视觉预检自动完成，等待管家介入协同。"),
-      ),
-    );
-  }
-
-  if (showInternal) {
-    mainChildren.push(
-      h("div", { class: "p-internal-card" },
-        h("div", { class: "p-internal-head" },
-          h("strong", {}, "🔒 内部协同 · 客户不可见"),
-          h("span", {}, "零泄漏隔离"),
-        ),
-        h("p", {}, h("b", {}, "@查勘助手："), "双证齐全，尾灯近照 540ms 复检通过，建议直接转入定损。"),
-        h("p", {}, h("b", {}, "@维修助手："), "已匹配 2 家合作直赔网点，支持免垫付及原厂质保。"),
-      ),
-    );
-  }
-
-  if (showAtMenu) {
-    mainChildren.push(
-      h("div", { class: "p-at-menu" },
-        ...[["@关心助手", "情绪安抚与回访草稿"], ["@统筹助手", "跨岗节点与时效催办"], ["@查勘助手", "影像与双证缺口核查"], ["@维修助手", "合作网点与工期匹配"]].map(([k, v]) =>
-          h("div", { class: "p-at-row" }, h("strong", {}, k), h("span", {}, v))
-        ),
-      ),
-    );
-  }
-
-  if (showR4) {
-    mainChildren.push(
-      h("div", { class: "p-gate-alert" },
-        h("div", { class: "p-gate-head" }, h("strong", {}, "⛔ R4 出站硬门禁 · 核损前锁金额"), h("span", {}, "已拦截")),
-        h("p", {}, "草稿含「大概能赔三千」→ 触发违规高亮，禁止在核损通过前作出金额承诺。"),
-      ),
-      h("div", { class: "p-workorder-card" },
-        h("strong", {}, "同一工单 · 上游追踪"),
-        h("div", { class: "p-wo-row" }, h("span", {}, "查勘影像核验"), h("b", { class: "is-cust-txt" }, "已完成")),
-        h("div", { class: "p-wo-row" }, h("span", {}, "定损与免赔依据"), h("b", { class: "is-warn-txt" }, "核准中")),
-      ),
-    );
-  }
-
-  if (r >= beatRank("proposalSent") && !showSheet && !showR4) {
-    mainChildren.push(
-      h("div", { class: "p-obs-card is-done" },
-        h("strong", {}, "✓ L2 推修提案已采纳发送"),
-        h("p", {}, "已原子写入推荐回执（含自主选择维修机构条款），驳回路径须经二次确认。"),
-      ),
-    );
-  }
-
-  // 吸底唤醒胶囊
-  if (r >= beatRank("internalCard") && r < beatRank("proposalSent") && !showSheet) {
-    mainChildren.push(
-      h("div", { class: "p-prop-pill" },
-        h("span", { class: "p-prop-dot" }),
-        h("span", {}, "L2 推修合作网点提案待审批"),
-        h("b", {}, "审阅 ›"),
-      ),
-    );
-  }
-
-  // 栏内毛玻璃抽屉（仅虚化中栏内部）
-  const wrap = h("div", { class: "p-staff-wrap" }, h("div", { class: "p-staff-scroll" }, ...mainChildren));
-  if (showSheet) {
-    wrap.append(
-      h("div", { class: "p-glass-backdrop" },
-        h("div", { class: "p-glass-sheet" },
-          h("div", { class: "p-sheet-head" },
-            h("strong", {}, "L2 推修合作网点提案"),
-            h("span", { class: "p-pill is-staff" }, "3 条核验依据"),
-          ),
-          h("div", { class: "p-style-tabs" },
-            ...PROPOSAL_STYLES.map((st, idx) =>
-              h("span", { class: idx === styleIdx ? "is-active" : "" }, st.label)
-            ),
-          ),
-          h("div", { class: "p-draft-box" },
-            h("span", {}, activeStyle.prefix),
-            h("span", { class: `p-locked-clause ${lockHighlight ? "is-locked-glow" : ""}` },
-              "🔒 ", activeStyle.lockedClause,
-            ),
-          ),
-          h("div", { class: "p-sheet-meta" }, "依据：① 合作网点匹配 · ② 合规锁不可删 · ③ 原子写入回执"),
-          h("div", { class: "p-sheet-actions" },
-            h("span", { class: "p-btn-ghost" }, "驳回（二次确认）"),
-            h("span", { class: "p-btn-primary" }, "采纳并发送"),
-          ),
-        ),
-      ),
-    );
-  }
-  return wrap;
-}
-
-function buildManagerBody(beat, r, elapsedRatio) {
-  const isSilent = r >= beatRank("r4Lock") && r < beatRank("bill");
-  const clockStage = beat === "clock" ? (elapsedRatio < 0.33 ? 1 : elapsedRatio < 0.66 ? 2 : 3) : 0;
-  const slaSec = beat === "inbox" ? 42 + Math.floor(elapsedRatio * 14) : 18;
-  const triState = r >= beatRank("paid") ? 3 : r >= beatRank("triState") ? 2 : r >= beatRank("bill") ? 1 : 0;
-
-  const cards = [];
-
-  // 实时 SLA / 预检耗时
-  if (beat === "inbox" || beat === "focusStaff") {
-    cards.push(h("div", { class: "p-obs-card is-alert" },
-      h("div", { class: "p-obs-head" }, h("strong", {}, "60s 首次有效回应 SLA"), h("span", { class: "num p-sla-live" }, `00:${String(slaSec).padStart(2, "0")}`)),
-      h("p", {}, "实时监控多案首响倒计时（250ms 刷新），急单 SIM-08 优先置顶。"),
-    ));
-  }
-
-  cards.push(h("div", { class: "p-obs-card" },
-    h("div", { class: "p-obs-head" },
-      h("strong", {}, "AI 决策与状态透视"),
-      h("span", { class: `p-pill ${isSilent ? "is-warn" : "is-ai"}` }, isSilent ? "静默 · L3 接管" : "安安活跃中"),
-    ),
-    h("div", { class: "p-kv" }, h("span", {}, "当前案号"), h("b", { class: "num" }, "SIM-02")),
-    h("div", { class: "p-kv" }, h("span", {}, "视觉预检"), h("b", { class: r >= beatRank("upload") ? "is-cust-txt num" : "" }, r >= beatRank("passPhoto") ? "620ms 检出 / 540ms 过检" : r >= beatRank("glare") ? "620ms 检出反光" : "待上传")),
-    h("div", { class: "p-kv" }, h("span", {}, "隔离状态"), h("b", { class: r >= beatRank("internalCard") ? "is-cust-txt" : "" }, r >= beatRank("internalCard") ? "内部卡物理隔离 · 0 泄漏" : "双端严格分域")),
-    h("div", { class: "p-kv" }, h("span", {}, "R4 金额锁"), h("b", { class: r >= beatRank("bill") ? "is-cust-txt" : "is-warn-txt" }, r >= beatRank("bill") ? "核损完成 · 已解锁" : "核损前 · 锁定禁承诺")),
-  ));
-
-  // 模拟时钟三级督办
+  // 4. 分级督办追溯卡（D21）或 场景延展卡（D25）或 L2 证据链卡
   if (beat === "clock") {
-    cards.push(h("div", { class: "p-clock-card" },
-      h("div", { class: "p-obs-head" }, h("strong", {}, "⌘K 模拟时钟 · 三级督办"), h("span", { class: "p-pill is-warn" }, "模拟推进")),
-      h("div", { class: `p-esc-row ${clockStage >= 1 ? "is-l1" : ""}` }, h("span", { class: "num" }, "满 3h"), h("strong", {}, "橙色提醒 · 责任岗位")),
-      h("div", { class: `p-esc-row ${clockStage >= 2 ? "is-l2" : ""}` }, h("span", { class: "num" }, "满 18h"), h("strong", {}, "红色预警 · 理赔经理")),
-      h("div", { class: `p-esc-row ${clockStage >= 3 ? "is-l3" : ""}` }, h("span", { class: "num" }, "> 24h"), h("strong", {}, "上报分公司管理岗熔断")),
+    mgrCards.push(h("div", { class: "obs-card esc-trace-card" },
+      h("div", { class: "obs-card-head" },
+        h("span", {}, "超时分级预警与逐级督办追溯"),
+        h("span", { class: "msg-tag warn" }, "模拟推进"),
+      ),
+      h("div", { class: `esc-row ${clockStage >= 1 ? "is-l1" : ""}` }, h("span", { class: "num" }, "L1 · 3h"), h("b", {}, "橙色提醒 → 责任岗位留痕")),
+      h("div", { class: `esc-row ${clockStage >= 2 ? "is-l2" : ""}` }, h("span", { class: "num" }, "L2 · 18h"), h("b", {}, "红色预警 → 机构理赔经理")),
+      h("div", { class: `esc-row ${clockStage >= 3 ? "is-l3" : ""}` }, h("span", { class: "num" }, "L3 · >24h"), h("b", {}, "升级上报 → 分公司管理岗")),
+    ));
+  } else if (beat === "rating" || beat === "credits") {
+    mgrCards.push(h("div", { class: "obs-card ext-card" },
+      h("div", { class: "obs-card-head" },
+        h("span", {}, "场景延展（规则引擎 + 知识库）"),
+        h("span", { class: "msg-tag cust" }, "可平滑复用"),
+      ),
+      h("div", { class: "obs-kv" }, h("span", {}, "推修（合作网点）"), h("b", { class: "is-cust-txt" }, "已实演 (#14–#17)")),
+      h("div", { class: "obs-kv" }, h("span", {}, "返修等更多车险服务"), h("b", { class: "is-staff-txt" }, "平滑延展方向")),
+    ));
+  } else {
+    mgrCards.push(h("div", { class: "obs-card" },
+      h("div", { class: "obs-card-head" },
+        h("span", {}, "L2 提案证据链与采纳状态"),
+        h("span", { class: "msg-tag staff" }, propLabel),
+      ),
+      h("div", { class: "obs-kv" }, h("span", {}, "改写风格"), h("b", {}, r >= beatRank("proposalSent") ? "更温和" : "原稿")),
+      h("div", { class: "obs-kv" }, h("span", {}, "合作网点推荐"), h("b", {}, r >= beatRank("proposalSent") ? "已发（含自主选店）" : "待发")),
     ));
   }
 
-  // 三态分离核销
-  cards.push(h("div", { class: "p-obs-card" },
-    h("div", { class: "p-obs-head" }, h("strong", {}, "核赔 · 付款 · 回执三态分离"), h("span", { class: "p-pill is-cust" }, `${triState}/3`)),
-    h("div", { class: `p-tri-row ${triState >= 1 ? "is-green" : ""}` }, h("span", {}, triState >= 1 ? "●" : "○"), "核赔通过", h("b", { class: "num" }, "¥2,850")),
-    h("div", { class: `p-tri-row ${triState >= 2 ? "is-green" : ""}` }, h("span", {}, triState >= 2 ? "●" : "○"), "模拟付款流水", h("b", { class: "num" }, SYNTH_BILL.payFlow)),
-    h("div", { class: `p-tri-row ${triState >= 3 ? "is-green" : ""}` }, h("span", {}, triState >= 3 ? "●" : "○"), "合成到账回执", h("b", { class: "num" }, SYNTH_BILL.receiptId)),
+  // 5. 出站硬门禁实时拦截回执
+  mgrCards.push(h("div", { class: "obs-card" },
+    h("div", { class: "obs-card-head" },
+      h("span", {}, "出站硬门禁实时拦截回执"),
+      h("span", { class: "msg-tag warn" }, `${intercepts.length} 条`),
+    ),
+    ...intercepts.map((t) => h("div", { class: "intercept-line" }, t)),
   ));
 
-  return h("div", { class: "p-mgr-scroll" }, ...cards);
+  // 6. 同案四回执（核赔/付款/到账分离）
+  mgrCards.push(h("div", { class: "obs-card" },
+    h("div", { class: "obs-card-head" }, h("span", {}, "同案四回执（核赔/付款/到账分离）")),
+    h("div", { class: "obs-kv" }, h("span", {}, "合成维修凭证"), h("b", { class: r >= beatRank("bill") ? "is-cust-txt num" : "num" }, r >= beatRank("bill") ? "REP-2026-02 ✓" : "待提交")),
+    h("div", { class: "obs-kv" }, h("span", {}, "模拟付款流水"), h("b", { class: r >= beatRank("triState") ? "is-cust-txt num" : "num" }, r >= beatRank("triState") ? "PAY-SYNTH-8841" : "待生成")),
+    h("div", { class: "obs-kv" }, h("span", {}, "匹配到账回执"), h("b", { class: r >= beatRank("paid") ? "is-cust-txt num" : "num" }, r >= beatRank("paid") ? "RCP-SYNTH-0092 ✓" : "待核验")),
+  ));
+
+  return makePhoneChrome({
+    role: "mgr",
+    islandText: "案件看板",
+    islandDot: "mgr",
+    headerAvatar: AVATARS.ai,
+    headerTitle: "管理 + AI 决策透视",
+    headerSub: "只读投屏 · 切后台自动清屏",
+    headRightNode: h("span", { class: "head-chip num" }, stopwatch),
+    focusCls,
+    bodyNode: h("div", { class: "mgr-scroll" }, ...mgrCards),
+    footNode: h("div", { class: "obs-foot" },
+      h("span", {}, "只读投影 · 头像由人工智能生成仅供演示"),
+      h("span", { class: "obs-shield-pill" }, "清屏保护"),
+    ),
+  });
 }
 
-function renderTheater({ scene, cue, elapsedRatio }) {
+function renderTheater({ cue, elapsedRatio }) {
   const beat = cue.beat;
   const r = beatRank(beat);
-  const meta = BEAT_META[beat] || { stepNo: 1, focus: "all", progress: 1 };
-  const focusCust = meta.focus === "customer" || meta.focus === "all" ? "is-focus-cust" : "is-dim-col";
-  const focusStaff = meta.focus === "staff" || meta.focus === "all" ? "is-focus-staff" : "is-dim-col";
-  const focusMgr = meta.focus === "manager" || meta.focus === "warn" || meta.focus === "all"
-    ? (meta.focus === "warn" ? "is-focus-warn" : "is-focus-mgr")
-    : "is-dim-col";
+  const meta = BEAT_META[beat] || { stepNo: 0, stage: 0, focus: "all" };
+  const simHours = beat === "clock" ? (elapsedRatio < 0.33 ? 3 : elapsedRatio < 0.66 ? 18 : 25) : 0;
+  const focusCust = meta.focus === "customer" ? "pulse-cust" : "";
+  const focusStaff = meta.focus === "staff" ? "pulse-staff" : "";
+  const focusMgr = meta.focus === "manager" ? "pulse-ai" : "";
   const isCredits = beat === "credits";
-  const isClock = beat === "clock";
 
   return h("section", { class: `t-stage ${isCredits ? "is-credits" : ""}` },
-    h("div", { class: "t-strip" },
-      h("div", { class: "t-strip-left" },
-        h("span", { class: "k-eyebrow" }, `${scene.no} · ${scene.badge}`),
-        h("strong", { class: "t-strip-title" }, scene.title),
-      ),
-      h("div", { class: "t-strip-right" },
-        isClock ? h("span", { class: "t-sim-watermark" }, "⚠ 模拟推进 · 演练时钟") : null,
-        h("span", { class: "t-step-pill num" }, `步骤 #${String(meta.stepNo).padStart(2, "0")} / 26`),
-        h("progress", { class: "t-step-bar", max: "26", value: String(meta.progress) }),
-      ),
-    ),
-
+    renderMilestoneRail(meta.stepNo, simHours),
     h("div", { class: "t-phones" },
-      makePhoneChrome({
-        role: "customer",
-        islandText: "客户端",
-        islandDot: "is-cust",
-        headerAvatar: AVATARS.customer,
-        headerTitle: "专属理赔服务群",
-        headerSub: "SIM-02 · 地库倒车碰柱",
-        badgeText: r >= beatRank("rating") ? "已结案" : "合成案例",
-        focusCls: focusCust,
-        bodyNode: buildCustomerBody(beat, r, elapsedRatio),
-      }),
-      makePhoneChrome({
-        role: "staff",
-        islandText: "员工端",
-        islandDot: "is-staff",
-        headerAvatar: AVATARS.staff,
-        headerTitle: "专属理赔管家",
-        headerSub: "副驾驶辅助 · 人工拍板",
-        badgeText: r >= beatRank("r4Lock") ? "人工接管" : "待办 3",
-        focusCls: focusStaff,
-        bodyNode: buildStaffBody(beat, r, elapsedRatio),
-      }),
-      makePhoneChrome({
-        role: "manager",
-        islandText: "看板",
-        islandDot: "is-ai",
-        headerAvatar: AVATARS.ai,
-        headerTitle: "安安与管理透视",
-        headerSub: "只读投影 · 头像由人工智能生成仅供演示",
-        badgeText: "只读",
-        focusCls: focusMgr,
-        bodyNode: buildManagerBody(beat, r, elapsedRatio),
-      }),
+      buildCustomerColumn(beat, r, meta.stage, meta.stepNo, focusCust, elapsedRatio),
+      buildStaffColumn(beat, r, focusStaff, simHours, elapsedRatio),
+      buildManagerColumn(beat, r, meta.stepNo, focusMgr, simHours, elapsedRatio),
     ),
-
     isCredits ? h("div", { class: "t-credits-overlay" },
       h("div", { class: "t-credits-card" },
-        h("span", { class: "k-cover-pill" }, "片尾收束 · 制作彩蛋"),
-        h("h2", { class: "t-credits-title" }, "从客户催着办，到公司主动办"),
-        h("p", { class: "t-credits-sub" }, "车险理赔管家 · 让每一步都有人回应"),
+        h("span", { class: "k-cover-pill" }, "核心 Slogan · 三层创新闭环"),
+        h("h2", { class: "t-credits-title" }, CORE_SLOGAN),
+        h("p", { class: "t-credits-sub" }, "客户侧智能接待 · 管理侧辅助督办 · 规则知识平滑延展"),
         h("div", { class: "t-credits-meta" },
           h("div", {}, h("strong", {}, "剧场编排"), h("span", {}, "Codex 网页分镜与双模舞台")),
           h("div", {}, h("strong", {}, "配音合轨"), h("span", {}, "语音模型配音 · FFmpeg 合轨")),
@@ -872,8 +1137,8 @@ export function renderV41Stage(stageEl, ctx) {
   else if (scene.id === "s07") node = renderS07(ctx);
   else node = renderTheater(ctx);
   stageEl.replaceChildren(node);
-  // 三端同屏剧场：始终把最新消息/卡片滚动至可视底部，保证关键动作（如补拍、透明账单、四维评价）居中清晰可见
-  for (const scroller of stageEl.querySelectorAll(".p-chat-stream, .p-staff-scroll, .p-mgr-scroll")) {
+  // 三端同屏剧场：始终把最新消息/卡片滚动至可视底部，保证关键动作居中清晰可见
+  for (const scroller of stageEl.querySelectorAll(".stream, .mgr-scroll")) {
     scroller.scrollTop = scroller.scrollHeight;
   }
 }
