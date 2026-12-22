@@ -2,7 +2,11 @@
 
 export const THEME_STORAGE_KEY = "claimagent-theme";
 export const SIDEBAR_STORAGE_KEY = "claimagent-sidebar-collapsed";
+export const SESSION_CAPS_KEY = "claimagent-shell-main-caps-v1";
+export const SESSION_SERVICES_KEY = "claimagent-shell-services-v1";
 export const DESKTOP_BREAKPOINT = 1024;
+const SESSION_CAPS_TTL_MS = 5 * 60 * 1000;
+const SESSION_SERVICES_TTL_MS = 60 * 1000;
 
 const KNOWN_VIEWS = new Set(["stage", "hub", "manager", "guide", "roadshow", "desk", "nav", "workbuddy"]);
 const OFFLINE_LIFECYCLE = "./ClaimAgent-三端全生命周期与体验导览.html";
@@ -498,11 +502,14 @@ export function resolveCodexShellModel({
         href,
         hint: st === "online" ? "" : "离线",
         railView: caps?.manager === true ? "manager" : "hub",
-        active: ctx.instance === "main" && (view === "hub" || isManagerBoard),
+        active: caps?.manager === true ? (ctx.instance === "main" && isManagerBoard) : false,
         visible: true,
         disabled: !href,
       });
     }
+    const hubTargetKind = ws.instance === "single" ? "singleChat" : ws.instance === "injury" ? "injuryChat" : "mainChat";
+    const hubHref = st === "online" ? (joinTarget(hubTargetKind, "", ctx) || "./") : null;
+    const hubActive = ctx.instance === ws.instance && view === "hub";
     return {
       id: ws.id,
       instance: ws.instance,
@@ -511,6 +518,8 @@ export function resolveCodexShellModel({
       shortLabel: ws.shortLabel,
       status: st,
       current: ctx.instance === ws.instance,
+      hubHref,
+      hubActive,
       items,
     };
   });
@@ -696,6 +705,51 @@ function getSafeStorage(win) {
   }
 }
 
+function getSafeSessionStorage(win) {
+  try {
+    return win?.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readSessionJson(sessionStore, key, maxAgeMs) {
+  if (!sessionStore) return null;
+  try {
+    const raw = sessionStore.getItem?.(key);
+    if (!raw || typeof raw !== "string") return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const ts = Number(parsed.ts);
+    const now = Date.now();
+    if (!Number.isFinite(ts) || now - ts > maxAgeMs || ts > now + 60_000) {
+      sessionStore.removeItem?.(key);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionJson(sessionStore, key, payload) {
+  if (!sessionStore) return false;
+  try {
+    sessionStore.setItem?.(key, JSON.stringify({ ...payload, ts: Date.now() }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearSessionCache(sessionStore) {
+  if (!sessionStore) return;
+  try {
+    sessionStore.removeItem?.(SESSION_CAPS_KEY);
+    sessionStore.removeItem?.(SESSION_SERVICES_KEY);
+  } catch { /* ignore */ }
+}
+
 function makeEl(doc, tag, className, text) {
   const node = doc.createElement(tag);
   if (className) node.className = className;
@@ -735,14 +789,28 @@ function cleanDisplayText(raw, maxLen = 40) {
   return Array.from(raw.replace(/[\u0000-\u001F\u007F-\u009F]/g, "").trim()).slice(0, maxLen).join("");
 }
 
-function deriveRoleLabel(capabilities, offline) {
+export function deriveRoleLabel(capabilities, offline = false) {
   if (offline) return "离线预览";
   if (!capabilities || typeof capabilities !== "object") return "平台会话";
-  if (capabilities.liveStage === true && capabilities.manager === true) return "超管只读观察席";
-  if (capabilities.liveStage === true || capabilities.observer === true) return "超管只读观察席";
-  if (capabilities.manager === true) return "经理管理席";
-  if (capabilities.seat === true) return "演练办理席";
-  return "平台已登录";
+  if (capabilities.liveStage === true) return "超管只读观察席";
+  if (capabilities.manager === true) return "管理观察席";
+  if (capabilities.observer === true) return "受控观察席";
+  if (capabilities.seat === true) return "一线办理席";
+  return "平台访问视角";
+}
+
+function hasActiveStageSeatIdentity(doc) {
+  const mirrors = doc?.querySelectorAll?.(".claim-live-mirror") ?? [];
+  for (const mirror of mirrors) {
+    const isActive = mirror?.dataset?.liveActive === "true"
+      || mirror?.getAttribute?.("data-live-active") === "true";
+    if (!isActive) continue;
+    const seatEl = mirror.querySelector?.(".seat-identity");
+    if (seatEl && !seatEl.hidden && cleanDisplayText(seatEl.textContent || "", 120).length > 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function readIdentityFromSeatDom(doc) {
@@ -814,15 +882,31 @@ export function mountUltimateRail(options = {}) {
   const targets = resolveRailTargets({ pathname, protocol, offlineBundle });
   const initialCtx = resolveCodexShellContext({ pathname, protocol, offlineBundle, offlineSuite });
 
-  const mediaQuery = typeof win.matchMedia === "function" ? win.matchMedia(`(min-width: ${DESKTOP_BREAKPOINT}px)`) : null;
-  const isDesktop = () => (mediaQuery ? mediaQuery.matches : (win.innerWidth ?? 1280) >= DESKTOP_BREAKPOINT);
+  const narrowMq = typeof win.matchMedia === "function" ? win.matchMedia(`(max-width: ${DESKTOP_BREAKPOINT - 1}px)`) : null;
+  const isDesktop = () => {
+    if (narrowMq && typeof narrowMq.matches === "boolean" && narrowMq.matches) return false;
+    const viewportWidth = Number(win.innerWidth);
+    if (Number.isFinite(viewportWidth) && viewportWidth > 0) {
+      return viewportWidth >= DESKTOP_BREAKPOINT;
+    }
+    return narrowMq ? !narrowMq.matches : true;
+  };
   const autoPeers = !targets.offline && shouldAutoProbePeers(win, options);
+  const sessionStore = initialCtx.offline
+    ? null
+    : (options.sessionStorage !== undefined ? options.sessionStorage : getSafeSessionStorage(win));
+
+  const initialLocalCaps = (win.__CLAIMAGENT_CAPABILITIES__ && typeof win.__CLAIMAGENT_CAPABILITIES__ === "object")
+    ? { ...win.__CLAIMAGENT_CAPABILITIES__ }
+    : null;
 
   const state = {
-    capabilities: (win.__CLAIMAGENT_CAPABILITIES__ && typeof win.__CLAIMAGENT_CAPABILITIES__ === "object")
-      ? { ...win.__CLAIMAGENT_CAPABILITIES__ }
-      : null,
-    authenticated: false,
+    localCapabilities: initialLocalCaps,
+    mainCapabilities: null,
+    mainCapsFromCache: false,
+    cachedViewer: "",
+    capabilities: initialLocalCaps ? { ...initialLocalCaps } : null,
+    authenticated: Boolean(initialLocalCaps && typeof initialLocalCaps.liveStage === "boolean"),
     services: {
       main: initialCtx.offline ? "offline" : (initialCtx.instance === "main" ? "online" : (autoPeers ? "checking" : "standby")),
       single: initialCtx.offline ? "offline" : (initialCtx.instance === "single" ? "online" : (autoPeers ? "checking" : "standby")),
@@ -830,7 +914,7 @@ export function mountUltimateRail(options = {}) {
     },
     identity: {
       name: initialCtx.offline ? "离线预览模式" : "",
-      role: deriveRoleLabel(win.__CLAIMAGENT_CAPABILITIES__, initialCtx.offline),
+      role: deriveRoleLabel(initialLocalCaps, initialCtx.offline),
     },
     regularCollapsed: shellMode === "expanded" ? readSavedSidebarCollapsed(storage) : true,
     drawerOpen: false,
@@ -838,6 +922,95 @@ export function mountUltimateRail(options = {}) {
     lastTrigger: null,
     hash: win.location.hash || "",
   };
+
+  const getKnownViewer = () => readIdentityFromSeatDom(doc)?.name
+    || cleanDisplayText(win?.__CLAIMAGENT_AUTH_ME__?.name || state.identity.name || "", 48);
+
+  const recomputeCapabilities = () => {
+    const local = state.localCapabilities;
+    const main = state.mainCapabilities;
+    if (initialCtx.instance === "main") {
+      state.capabilities = local ? { ...local } : (main ? { ...main } : null);
+    } else if (!local && !main) {
+      state.capabilities = null;
+    } else {
+      // 8791/8792 单案专服不配 CLAIM_V3_MANAGER_CONFIG（ADR 0035 / ADR 0042）：
+      // 1) 已有校验通过的 8790 能力结论时优先取其 manager/observer；
+      // 2) 冷启动尚未拿到 8790 且本服已验证超管（liveStage===true && singleCaseRehearsal===true）时直接放行跨服管理与观察入口；
+      // 3) 非超管严禁凭本服推断 manager/observer，杜绝向无权席闪现未授权链接。
+      const provisionalSuper = !main && local?.liveStage === true && local?.singleCaseRehearsal === true;
+      const manager = main ? Boolean(main.manager) : (local?.manager === true || provisionalSuper);
+      const observer = main ? Boolean(main.observer) : (local?.observer === true || provisionalSuper);
+      state.capabilities = {
+        ...(main || {}),
+        ...(local || {}),
+        manager,
+        observer,
+        liveStage: local ? Boolean(local.liveStage) : Boolean(main?.liveStage),
+        seat: local ? Boolean(local.seat) : Boolean(main?.seat),
+      };
+    }
+    if (state.capabilities) {
+      state.identity.role = deriveRoleLabel(state.capabilities, initialCtx.offline);
+    }
+  };
+
+  const persistMainCapsCache = caps => {
+    if (initialCtx.offline || !sessionStore || !caps || typeof caps !== "object") return;
+    writeSessionJson(sessionStore, SESSION_CAPS_KEY, {
+      capabilities: {
+        manager: Boolean(caps.manager),
+        observer: Boolean(caps.observer),
+        liveStage: Boolean(caps.liveStage),
+        seat: Boolean(caps.seat),
+      },
+      viewer: getKnownViewer(),
+    });
+  };
+
+  const invalidateSessionCache = () => {
+    clearSessionCache(sessionStore);
+    if (state.mainCapsFromCache) {
+      state.mainCapabilities = null;
+      state.mainCapsFromCache = false;
+      state.cachedViewer = "";
+      recomputeCapabilities();
+    }
+  };
+
+  // 同标签页 sessionStorage 安全回填（仅在线态；离线自动跳过；按 viewer 与 liveStage 双重校验防串号闪显）
+  if (!initialCtx.offline && sessionStore) {
+    const cachedCaps = readSessionJson(sessionStore, SESSION_CAPS_KEY, SESSION_CAPS_TTL_MS);
+    if (cachedCaps?.capabilities && typeof cachedCaps.capabilities === "object" && typeof cachedCaps.capabilities.liveStage === "boolean") {
+      const knownViewer = getKnownViewer();
+      const cachedViewer = cleanDisplayText(cachedCaps.viewer || "", 48);
+      const viewerMismatch = Boolean(cachedViewer && knownViewer && cachedViewer !== knownViewer);
+      const liveStageMismatch = Boolean(
+        state.localCapabilities
+        && typeof state.localCapabilities.liveStage === "boolean"
+        && cachedCaps.capabilities.liveStage !== state.localCapabilities.liveStage,
+      );
+      if (viewerMismatch || liveStageMismatch) {
+        clearSessionCache(sessionStore);
+      } else {
+        state.mainCapabilities = { ...cachedCaps.capabilities };
+        state.mainCapsFromCache = true;
+        state.cachedViewer = cachedViewer;
+        state.authenticated = true;
+      }
+    }
+    if (autoPeers && !(win.__CLAIMAGENT_SERVICES__ && typeof win.__CLAIMAGENT_SERVICES__ === "object")) {
+      const cachedSvc = readSessionJson(sessionStore, SESSION_SERVICES_KEY, SESSION_SERVICES_TTL_MS);
+      if (cachedSvc?.services && typeof cachedSvc.services === "object") {
+        for (const key of ["main", "single", "injury"]) {
+          if (key === initialCtx.instance) continue;
+          const val = cachedSvc.services[key];
+          if (val === "online" || val === "offline") state.services[key] = val;
+        }
+      }
+    }
+  }
+  recomputeCapabilities();
 
   if (win.__CLAIMAGENT_SERVICES__ && typeof win.__CLAIMAGENT_SERVICES__ === "object" && !initialCtx.offline) {
     for (const key of ["main", "single", "injury"]) {
@@ -847,6 +1020,7 @@ export function mountUltimateRail(options = {}) {
 
   // ===== 1. 顶栏（保留 .ultimate-rail 契约 + Codex 3 级视角切换器） =====
   const rail = makeEl(doc, "header", "ultimate-rail codex-topbar");
+  rail.id = "codex-app-topbar";
   rail.setAttribute("aria-label", "全站应用顶栏");
   rail.dataset.ultimateRail = "";
   rail.dataset.codexShellEl = "topbar";
@@ -876,6 +1050,13 @@ export function mountUltimateRail(options = {}) {
   const topIdentity = makeEl(doc, "span", "codex-topbar-identity");
   topIdentity.dataset.codexTopbarIdentity = "";
   topIdentity.hidden = true;
+  const topIdentityName = makeEl(doc, "span", "codex-topbar-identity__name");
+  topIdentityName.dataset.codexTopbarName = "";
+  const topIdentitySep = makeEl(doc, "span", "codex-topbar-identity__sep", "·");
+  topIdentitySep.setAttribute("aria-hidden", "true");
+  const topIdentityRole = makeEl(doc, "span", "codex-topbar-identity__role");
+  topIdentityRole.dataset.codexTopbarRole = "";
+  topIdentity.append(topIdentityName, topIdentitySep, topIdentityRole);
 
   const themeBtn = makeEl(doc, "button", "ultimate-rail__btn codex-topbar-btn", "暗场 ◐");
   themeBtn.type = "button";
@@ -1059,18 +1240,45 @@ export function mountUltimateRail(options = {}) {
 
   const syncIdentityUi = () => {
     const domId = readIdentityFromSeatDom(doc);
+    const liveViewer = domId?.name || state.identity.name || "";
+    if (state.mainCapsFromCache && state.cachedViewer && liveViewer && liveViewer !== state.cachedViewer) {
+      invalidateSessionCache();
+      renderModel();
+      return;
+    }
+
     const name = domId?.name || state.identity.name || (targets.offline ? "离线预览模式" : "当前平台会话");
-    const role = domId?.role || state.identity.role || deriveRoleLabel(state.capabilities, targets.offline);
+    let role = domId?.role || state.identity.role || deriveRoleLabel(state.capabilities, targets.offline);
+    if (state.capabilities && state.capabilities.liveStage === false && role === "超管只读观察席") {
+      role = deriveRoleLabel(state.capabilities, targets.offline);
+    }
     userNameEl.textContent = name;
     userRoleEl.textContent = role;
     userInfo.setAttribute("title", `${name} · ${role}`);
 
-    const compactText = domId?.name
-      ? (role ? `${domId.name} · ${role}` : domId.name)
-      : (state.identity.name && !targets.offline ? `${state.identity.name} · ${role}` : (role && state.authenticated ? role : ""));
-    topIdentity.textContent = compactText;
-    topIdentity.hidden = !compactText;
-    if (compactText) topIdentity.setAttribute("title", compactText);
+    // P3-2：三端大屏激活态页内已呈现 .seat-identity，自动隐藏顶栏重复身份胶囊
+    if (hasActiveStageSeatIdentity(doc)) {
+      topIdentityName.textContent = "";
+      topIdentityRole.textContent = "";
+      topIdentity.hidden = true;
+      setAttrOrRemove(topIdentity, "title", null);
+      return;
+    }
+
+    const compactName = domId?.name || (!targets.offline ? state.identity.name : "");
+    const compactRole = (compactName || state.authenticated) ? role : "";
+    const hasContent = Boolean(compactName || compactRole);
+    topIdentityName.textContent = compactName;
+    topIdentityName.hidden = !compactName;
+    topIdentitySep.hidden = !(compactName && compactRole);
+    topIdentityRole.textContent = compactRole;
+    topIdentityRole.hidden = !compactRole;
+    topIdentity.hidden = !hasContent;
+    if (hasContent) {
+      topIdentity.setAttribute("title", [compactName, compactRole].filter(Boolean).join(" · "));
+    } else {
+      setAttrOrRemove(topIdentity, "title", null);
+    }
   };
 
   const closePopover = (restoreFocus = false) => {
@@ -1249,7 +1457,16 @@ export function mountUltimateRail(options = {}) {
       for (const ws of model.workspaces) {
         const card = makeEl(doc, "div", `codex-ws${ws.current ? " is-current" : ""}`);
         card.dataset.codexWorkspace = ws.id;
-        const head = makeEl(doc, "div", "codex-ws__head");
+        const head = makeEl(doc, ws.hubHref ? "a" : "div", "codex-ws__head");
+        head.dataset.codexWsHub = ws.id;
+        if (ws.hubHref) {
+          head.href = ws.hubHref;
+          head.setAttribute("title", `进入 ${ws.shortLabel} 演练中心总览`);
+          if (ws.hubActive) {
+            head.classList.add("is-active");
+            head.setAttribute("aria-current", "page");
+          }
+        }
         const dot = makeEl(doc, "span", `codex-dot is-${ws.status}`);
         dot.setAttribute("aria-hidden", "true");
         const title = makeEl(doc, "span", "codex-ws__title", ws.label);
@@ -1337,6 +1554,9 @@ export function mountUltimateRail(options = {}) {
     if (win) {
       win.__CLAIMAGENT_SERVICES__ = { ...(win.__CLAIMAGENT_SERVICES__ || {}), [key]: state.services[key] };
     }
+    if (!initialCtx.offline && sessionStore) {
+      writeSessionJson(sessionStore, SESSION_SERVICES_KEY, { services: { ...state.services } });
+    }
     return healthy;
   };
 
@@ -1371,12 +1591,25 @@ export function mountUltimateRail(options = {}) {
       return;
     }
     const res = await fetchJsonSafe(fetchFn, "/api/auth/me", 3000);
+    if (res.status === 401 || res.status === 403) {
+      invalidateSessionCache();
+      renderModel();
+      return;
+    }
     const data = res.ok && res.data?.success === true ? res.data.data : null;
     if (data?.tokenType === "session" && data.mustChangePassword === false) {
       const displayName = cleanDisplayText(data.displayName, 48);
       if (displayName) {
         state.identity.name = displayName;
         if (win) win.__CLAIMAGENT_AUTH_ME__ = { name: displayName };
+        if (state.mainCapsFromCache && state.cachedViewer && displayName !== state.cachedViewer) {
+          invalidateSessionCache();
+          renderModel();
+          return;
+        }
+        if (state.mainCapabilities && !state.mainCapsFromCache) {
+          persistMainCapsCache(state.mainCapabilities);
+        }
         syncIdentityUi();
       }
     }
@@ -1386,23 +1619,43 @@ export function mountUltimateRail(options = {}) {
     if (initialCtx.offline || typeof fetchFn !== "function") return;
 
     const tasks = [];
-    // 1. 优先复用共享全局 __CLAIMAGENT_CAPABILITIES__
-    const cachedCaps = win?.__CLAIMAGENT_CAPABILITIES__;
-    if (cachedCaps && typeof cachedCaps === "object" && typeof cachedCaps.liveStage === "boolean") {
-      state.capabilities = { ...cachedCaps };
+    // 1. 优先复用共享全局 __CLAIMAGENT_CAPABILITIES__ 作为本服能力，并与 8790 能力分轨合并（互不覆盖）
+    const preloadedCaps = win?.__CLAIMAGENT_CAPABILITIES__;
+    if (preloadedCaps && typeof preloadedCaps === "object" && typeof preloadedCaps.liveStage === "boolean") {
+      state.localCapabilities = { ...preloadedCaps };
+      if (initialCtx.instance === "main") {
+        state.mainCapabilities = { ...preloadedCaps };
+        state.mainCapsFromCache = false;
+        persistMainCapsCache(preloadedCaps);
+      } else if (state.mainCapsFromCache && state.mainCapabilities?.liveStage !== preloadedCaps.liveStage) {
+        invalidateSessionCache();
+      }
       state.authenticated = true;
-      state.identity.role = deriveRoleLabel(state.capabilities, false);
+      recomputeCapabilities();
       renderModel();
     } else if (initialCtx.capabilitiesUrl) {
       tasks.push(fetchJsonSafe(fetchFn, initialCtx.capabilitiesUrl, 3000).then(res => {
+        if (res.status === 401 || (res.ok && res.data?.authenticated === false)) {
+          state.authenticated = false;
+          invalidateSessionCache();
+          return;
+        }
         const caps = res.ok && res.data?.ok === true && res.data?.authenticated === true && res.data?.capabilities
           ? res.data.capabilities
           : null;
         if (!caps || typeof caps !== "object") return;
-        state.capabilities = { ...caps };
+        state.localCapabilities = { ...caps };
+        if (initialCtx.instance === "main") {
+          state.mainCapabilities = { ...caps };
+          state.mainCapsFromCache = false;
+          persistMainCapsCache(caps);
+        } else if (state.mainCapsFromCache && state.mainCapabilities?.liveStage !== caps.liveStage) {
+          invalidateSessionCache();
+        }
         state.authenticated = true;
-        state.identity.role = deriveRoleLabel(state.capabilities, false);
         if (win) win.__CLAIMAGENT_CAPABILITIES__ = { ...caps };
+        recomputeCapabilities();
+        renderModel();
       }));
     }
 
@@ -1421,19 +1674,24 @@ export function mountUltimateRail(options = {}) {
       }
       if (initialCtx.instance !== "main" && initialCtx.mainChatBase) {
         tasks.push(fetchJsonSafe(fetchFn, `${initialCtx.mainChatBase}api/v3/quality?view=capabilities`, 3000).then(res => {
+          if (res.status === 401 || (res.ok && res.data?.authenticated === false)) {
+            invalidateSessionCache();
+            return;
+          }
           const mainCaps = res.ok && res.data?.ok === true && res.data?.authenticated === true ? res.data.capabilities : null;
           if (!mainCaps || typeof mainCaps !== "object") return;
-          state.capabilities = {
-            ...(state.capabilities || {}),
-            manager: Boolean(mainCaps.manager),
-            observer: Boolean(mainCaps.observer),
-          };
+          state.mainCapabilities = { ...mainCaps };
+          state.mainCapsFromCache = false;
           state.authenticated = true;
+          persistMainCapsCache(mainCaps);
+          recomputeCapabilities();
+          renderModel();
         }));
       }
     }
 
     await Promise.all(tasks);
+    recomputeCapabilities();
     renderModel();
     await syncAuthMeIfNeeded();
   };
@@ -1502,14 +1760,32 @@ export function mountUltimateRail(options = {}) {
   });
 
   const onBreakpoint = () => syncSidebarLayout();
-  mediaQuery?.addEventListener?.("change", onBreakpoint);
+  if (narrowMq) {
+    if (typeof narrowMq.addEventListener === "function") narrowMq.addEventListener("change", onBreakpoint);
+    else if (typeof narrowMq.addListener === "function") narrowMq.addListener(onBreakpoint);
+  }
   win.addEventListener?.("resize", onBreakpoint);
+  win.visualViewport?.addEventListener?.("resize", onBreakpoint);
+  const ResizeObs = win.ResizeObserver ?? (typeof ResizeObserver !== "undefined" ? ResizeObserver : null);
+  if (ResizeObs && doc.documentElement) {
+    try {
+      let lastDesktop = isDesktop();
+      const ro = new ResizeObs(() => {
+        const nextDesktop = isDesktop();
+        if (nextDesktop !== lastDesktop) {
+          lastDesktop = nextDesktop;
+          syncSidebarLayout();
+        }
+      });
+      ro.observe(doc.documentElement);
+    } catch { /* 兼容非标准 DOM */ }
+  }
   win.addEventListener?.("hashchange", () => {
     state.hash = win.location.hash || "";
     renderModel();
   });
 
-  // 双向同步暗场类与 .seat-identity 身份节点
+  // 双向同步暗场类、.seat-identity 身份节点与三端大屏激活态（P3-2）
   const Observer = win.MutationObserver ?? (typeof MutationObserver !== "undefined" ? MutationObserver : null);
   if (Observer) {
     let syncingTheme = false;
@@ -1528,22 +1804,37 @@ export function mountUltimateRail(options = {}) {
     });
     themeMo.observe(doc.documentElement, { attributes: true, attributeFilter: ["class"] });
 
+    let seatObserved = false;
+    let mirrorObserved = false;
     const attachSeatObserver = node => {
-      if (!node) return;
+      if (!node || seatObserved) return;
+      seatObserved = true;
       const idMo = new Observer(() => syncIdentityUi());
       idMo.observe(node, { childList: true, subtree: true, characterData: true, attributes: true });
       syncIdentityUi();
     };
-    const seatEl = doc.querySelector?.(".seat-identity");
-    if (seatEl) {
-      attachSeatObserver(seatEl);
-    } else {
+    const attachMirrorObserver = node => {
+      if (!node || mirrorObserved) return;
+      mirrorObserved = true;
+      const mirrorMo = new Observer(() => syncIdentityUi());
+      mirrorMo.observe(node, { attributes: true, attributeFilter: ["data-live-active"] });
+      syncIdentityUi();
+    };
+    const initialSeat = doc.querySelector?.(".seat-identity");
+    const initialMirror = doc.querySelector?.(".claim-live-mirror");
+    if (initialSeat) attachSeatObserver(initialSeat);
+    if (initialMirror) attachMirrorObserver(initialMirror);
+    if (!seatObserved || !mirrorObserved) {
       const bodyMo = new Observer(() => {
-        const lateSeat = doc.querySelector?.(".seat-identity");
-        if (lateSeat) {
-          bodyMo.disconnect?.();
-          attachSeatObserver(lateSeat);
+        if (!seatObserved) {
+          const lateSeat = doc.querySelector?.(".seat-identity");
+          if (lateSeat) attachSeatObserver(lateSeat);
         }
+        if (!mirrorObserved) {
+          const lateMirror = doc.querySelector?.(".claim-live-mirror");
+          if (lateMirror) attachMirrorObserver(lateMirror);
+        }
+        if (seatObserved && mirrorObserved) bodyMo.disconnect?.();
       });
       bodyMo.observe(doc.body, { childList: true, subtree: true });
     }

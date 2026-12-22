@@ -4,8 +4,11 @@ import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   DESKTOP_BREAKPOINT,
+  SESSION_CAPS_KEY,
+  SESSION_SERVICES_KEY,
   SIDEBAR_STORAGE_KEY,
   THEME_STORAGE_KEY,
+  deriveRoleLabel,
   inferShellMode,
   inferUltimateView,
   mountUltimateRail,
@@ -166,17 +169,20 @@ function createFakeEnv({
   hash = "",
   dataset = {},
   storageMap = null,
+  sessionStorageMap = null,
   hasDirector = false,
   hasSeatIdentity = false,
+  hasActiveLiveMirror = false,
   offlineBundle = false,
   offlineSuite = false,
   desktop = true,
+  width = null,
 } = {}) {
   const dispatched = [];
   const assigned = [];
   const docListeners = new Map();
   const winListeners = new Map();
-  const mqListeners = new Set();
+  const mqRegistry = [];
   const doc = {
     documentElement: {
       classList: makeClassList(),
@@ -217,7 +223,20 @@ function createFakeEnv({
     dir.dataset.directorTrigger = "";
     doc.body.append(dir);
   }
-  if (hasSeatIdentity) {
+  if (hasActiveLiveMirror) {
+    const mirror = makeFakeElement("section", doc);
+    mirror.className = "claim-live-mirror";
+    mirror.dataset.liveActive = "true";
+    const seatEl = makeFakeElement("div", doc);
+    seatEl.className = "seat-identity";
+    const strong = makeFakeElement("strong", doc);
+    strong.textContent = "当前登录 · 合成超管甲";
+    const span = makeFakeElement("span", doc);
+    span.textContent = "超管只读观察席 · 02 组";
+    seatEl.append(strong, span);
+    mirror.append(seatEl);
+    mainContent.append(mirror);
+  } else if (hasSeatIdentity) {
     const seatEl = makeFakeElement("div", doc);
     seatEl.className = "seat-identity";
     const strong = makeFakeElement("strong", doc);
@@ -235,14 +254,18 @@ function createFakeEnv({
     }
   }
 
-  let isDesktopNow = desktop;
-  const mq = {
-    get matches() { return isDesktopNow; },
-    addEventListener(_t, fn) { mqListeners.add(fn); },
+  let currentWidth = typeof width === "number" ? width : (desktop ? 1440 : 390);
+  const evalMedia = query => {
+    const maxM = String(query || "").match(/max-width:\s*(\d+)px/i);
+    if (maxM) return currentWidth <= Number(maxM[1]);
+    const minM = String(query || "").match(/min-width:\s*(\d+)px/i);
+    if (minM) return currentWidth >= Number(minM[1]);
+    return currentWidth >= DESKTOP_BREAKPOINT;
   };
 
   const win = {
-    innerWidth: desktop ? 1440 : 390,
+    get innerWidth() { return currentWidth; },
+    set innerWidth(v) { currentWidth = Number(v); },
     location: {
       pathname,
       protocol,
@@ -253,16 +276,37 @@ function createFakeEnv({
         assigned.push(url);
       },
     },
-    matchMedia: () => mq,
+    matchMedia(query) {
+      const listeners = new Set();
+      const mql = {
+        media: String(query || ""),
+        get matches() { return evalMedia(this.media); },
+        addEventListener(_t, fn) { listeners.add(fn); },
+        _listeners: listeners,
+        _last: evalMedia(query),
+      };
+      mqRegistry.push(mql);
+      return mql;
+    },
     addEventListener(type, fn) {
       if (!winListeners.has(type)) winListeners.set(type, []);
       winListeners.get(type).push(fn);
     },
+    setWidth(px, { fireResize = false } = {}) {
+      currentWidth = Number(px);
+      for (const mql of mqRegistry) {
+        const nextMatches = mql.matches;
+        if (nextMatches !== mql._last) {
+          mql._last = nextMatches;
+          for (const fn of mql._listeners) fn({ matches: nextMatches, media: mql.media });
+        }
+      }
+      if (fireResize) {
+        for (const fn of winListeners.get("resize") ?? []) fn();
+      }
+    },
     setDesktop(next) {
-      isDesktopNow = next;
-      win.innerWidth = next ? 1440 : 390;
-      for (const fn of mqListeners) fn({ matches: next });
-      for (const fn of winListeners.get("resize") ?? []) fn();
+      this.setWidth(next ? 1440 : 390, { fireResize: true });
     },
     KeyboardEvent: FakeKeyEvent,
     MutationObserver: null,
@@ -271,12 +315,22 @@ function createFakeEnv({
     ? {
         getItem: k => storageMap.get(k) ?? null,
         setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: k => storageMap.delete(k),
       }
     : {
         getItem: () => { throw new Error("storage blocked"); },
         setItem: () => { throw new Error("storage blocked"); },
+        removeItem: () => { throw new Error("storage blocked"); },
       };
-  return { doc, win, storage, dispatched, assigned, mainContent };
+  const sessionStorage = sessionStorageMap
+    ? {
+        getItem: k => sessionStorageMap.get(k) ?? null,
+        setItem: (k, v) => sessionStorageMap.set(k, String(v)),
+        removeItem: k => sessionStorageMap.delete(k),
+      }
+    : null;
+  if (sessionStorage) win.sessionStorage = sessionStorage;
+  return { doc, win, storage, sessionStorage, dispatched, assigned, mainContent };
 }
 
 function extractResolveSuiteLink({ offline = false, inSuite = false } = {}) {
@@ -618,7 +672,7 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
     expect(mgrEnv.doc.querySelector('[data-codex-ws-item="main-stage"]').hidden).toBe(true);
     expect(mgrRail.querySelector("[data-rail-director-btn]").hidden).toBe(false);
     expect(mgrEnv.doc.querySelector("[data-codex-user-name]").textContent).toBe("合成经理乙");
-    expect(mgrEnv.doc.querySelector("[data-codex-user-role]").textContent).toBe("经理管理席");
+    expect(mgrEnv.doc.querySelector("[data-codex-user-role]").textContent).toBe("管理观察席");
 
     // 3. P1-2 回归锁：manager.html 无本地导演台，纯经理席（manager:true, liveStage:false）必须隐藏顶栏与设置菜单导演台且点击绝不跳转无权大屏
     const boardEnv = createFakeEnv({
@@ -673,6 +727,217 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
     expect(boardAdminEnv.assigned).toEqual(["v4-live-stage.html"]);
   });
 
+  it("Evo Round 1 回归锁：P1-2/P3-2 角色层级与顶栏胶囊、P2-4 三服 Hub 高亮与防闪隐分轨合并、P2-5 跨 1024px 即时同步", async () => {
+    // 1. P1-2：非超管（manager+observer, liveStage=false）在 v4-show.html 显示「管理观察席」绝不误标超管，且姓名/角色拆分 DOM
+    expect(deriveRoleLabel({ liveStage: true, manager: true, observer: true, seat: false }, false)).toBe("超管只读观察席");
+    expect(deriveRoleLabel({ liveStage: false, manager: true, observer: true, seat: true }, false)).toBe("管理观察席");
+    expect(deriveRoleLabel({ liveStage: false, manager: false, observer: true, seat: false }, false)).toBe("受控观察席");
+    expect(deriveRoleLabel({ liveStage: false, manager: false, observer: false, seat: true }, false)).toBe("一线办理席");
+    expect(deriveRoleLabel({ liveStage: false, manager: false, observer: false, seat: false }, false)).toBe("平台访问视角");
+
+    const showEnv = createFakeEnv({
+      pathname: "/demos/chat/v4-show.html",
+      dataset: { ultimateView: "roadshow", shellMode: "collapsed" },
+      storageMap: new Map(),
+      hasDirector: true,
+    });
+    const showRail = mountUltimateRail({
+      document: showEnv.doc,
+      window: showEnv.win,
+      storage: showEnv.storage,
+      probePeers: false,
+      fetch: async url => {
+        if (url.includes("/api/auth/me")) {
+          return new Response(JSON.stringify({
+            success: true,
+            data: { displayName: "合成经理丙", tokenType: "session", mustChangePassword: false },
+          }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (url.includes("api/health")) {
+          return new Response(JSON.stringify({ ok: true, service: "claimagent" }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify({
+          ok: true,
+          authenticated: true,
+          capabilities: { manager: true, observer: true, liveStage: false, seat: true },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    await new Promise(r => setTimeout(r, 15));
+    expect(showRail.querySelector("[data-codex-topbar-identity]").hidden).toBe(false);
+    expect(showRail.querySelector("[data-codex-topbar-name]").textContent).toBe("合成经理丙");
+    expect(showRail.querySelector("[data-codex-topbar-role]").textContent).toBe("管理观察席");
+    expect(showEnv.doc.querySelector("[data-codex-user-role]").textContent).toBe("管理观察席");
+
+    // 2. P3-2：v4-live-stage.html 激活态页内 .seat-identity 可见时隐藏顶栏重复身份胶囊
+    const activeStageEnv = createFakeEnv({
+      pathname: "/demos/chat-v4-single/v4-live-stage.html",
+      dataset: { ultimateView: "stage", shellMode: "collapsed" },
+      storageMap: new Map(),
+      hasActiveLiveMirror: true,
+    });
+    activeStageEnv.win.__CLAIMAGENT_CAPABILITIES__ = { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true };
+    const activeStageRail = mountUltimateRail({
+      document: activeStageEnv.doc,
+      window: activeStageEnv.win,
+      storage: activeStageEnv.storage,
+      probePeers: false,
+      fetch: null,
+    });
+    expect(activeStageRail.querySelector("[data-codex-topbar-identity]").hidden).toBe(true);
+
+    // 3. P2-4a：三服 Hub 左侧工作区标题为直达链接并高亮当前实例 aria-current="page"
+    const injuryHubEnv = createFakeEnv({
+      pathname: "/demos/chat-v4-injury/index.html",
+      dataset: { ultimateView: "hub", shellMode: "expanded" },
+      storageMap: new Map(),
+      sessionStorageMap: new Map(),
+    });
+    let resolveLocalCaps;
+    let resolveMainCaps;
+    mountUltimateRail({
+      document: injuryHubEnv.doc,
+      window: injuryHubEnv.win,
+      storage: injuryHubEnv.storage,
+      sessionStorage: injuryHubEnv.sessionStorage,
+      probePeers: true,
+      fetch: url => {
+        if (url.includes("api/health")) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, service: "claimagent" }), { status: 200, headers: { "content-type": "application/json" } }));
+        }
+        if (url.includes("../claimagent/chat/api/v3/quality?view=capabilities")) {
+          return new Promise(r => { resolveMainCaps = r; });
+        }
+        if (url === "api/v3/quality?view=capabilities") {
+          return new Promise(r => { resolveLocalCaps = r; });
+        }
+        return Promise.resolve(new Response(JSON.stringify({ success: false }), { status: 404, headers: { "content-type": "application/json" } }));
+      },
+    });
+    const injuryHubHead = injuryHubEnv.doc.querySelector('[data-codex-ws-hub="injury-8792"]');
+    expect(injuryHubHead.tagName).toBe("A");
+    expect(injuryHubHead.href).toBe("./");
+    expect(injuryHubHead.getAttribute("aria-current")).toBe("page");
+    expect(injuryHubHead.classList.contains("is-active")).toBe(true);
+
+    // 4. P2-4b：竞态回归锁——若 8790 能力先返回、8792 本服后返回（manager:false, observer:false），绝不得覆盖 8790 的 manager/observer
+    resolveMainCaps(new Response(JSON.stringify({
+      ok: true,
+      authenticated: true,
+      capabilities: { manager: true, observer: true, liveStage: true, seat: false },
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    await new Promise(r => setTimeout(r, 10));
+    resolveLocalCaps(new Response(JSON.stringify({
+      ok: true,
+      authenticated: true,
+      capabilities: { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true, singleCasePackId: "11" },
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    await new Promise(r => setTimeout(r, 15));
+    expect(injuryHubEnv.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(false);
+    expect(injuryHubEnv.doc.querySelector('[data-codex-ws-item="main-v5"]').hidden).toBe(false);
+    expect(injuryHubEnv.doc.querySelector('[data-segment-id="session-manager"]').hidden).toBe(false);
+    expect(injuryHubEnv.sessionStorage.getItem(SESSION_CAPS_KEY)).toBeTruthy();
+
+    // 5. P2-4c：同标签页 sessionStorage 缓存安全校验——暖跳转即刻可见；换号/401/viewer 失配立即清空，离线零读写
+    const warmMap = new Map(injuryHubEnv.sessionStorage.getItem(SESSION_CAPS_KEY)
+      ? [[SESSION_CAPS_KEY, injuryHubEnv.sessionStorage.getItem(SESSION_CAPS_KEY)], [SESSION_SERVICES_KEY, JSON.stringify({ services: { main: "online", single: "online", injury: "online" }, ts: Date.now() })]]
+      : []);
+    const warmSingleEnv = createFakeEnv({
+      pathname: "/demos/chat-v4-single/index.html",
+      dataset: { ultimateView: "hub", shellMode: "expanded" },
+      storageMap: new Map(),
+      sessionStorageMap: warmMap,
+    });
+    mountUltimateRail({
+      document: warmSingleEnv.doc,
+      window: warmSingleEnv.win,
+      storage: warmSingleEnv.storage,
+      sessionStorage: warmSingleEnv.sessionStorage,
+      probePeers: true,
+      fetch: () => new Promise(() => {}), // 尚未回包前已零闪隐呈现
+    });
+    expect(warmSingleEnv.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(false);
+    expect(warmSingleEnv.doc.querySelector('[data-codex-ws-item="main-v5"]').hidden).toBe(false);
+
+    // 账号切换（缓存为 liveStage:true，但本服返回 liveStage:false 办理席）必须立即清缓存并隐藏未授权入口
+    const switchedMap = new Map([
+      [SESSION_CAPS_KEY, JSON.stringify({ capabilities: { manager: true, observer: true, liveStage: true, seat: false }, viewer: "合成超管甲", ts: Date.now() })],
+    ]);
+    const switchedEnv = createFakeEnv({
+      pathname: "/demos/chat-v4-single/index.html",
+      dataset: { ultimateView: "hub", shellMode: "expanded" },
+      storageMap: new Map(),
+      sessionStorageMap: switchedMap,
+      hasSeatIdentity: true, // DOM 已显示「合成顾问甲」≠「合成超管甲」
+    });
+    mountUltimateRail({
+      document: switchedEnv.doc,
+      window: switchedEnv.win,
+      storage: switchedEnv.storage,
+      sessionStorage: switchedEnv.sessionStorage,
+      probePeers: false,
+      fetch: null,
+    });
+    expect(switchedEnv.doc.querySelector('[data-codex-entry="manager-control"]').hidden).toBe(true);
+    expect(switchedMap.has(SESSION_CAPS_KEY)).toBe(false);
+
+    // 离线模式严禁触碰 sessionStorage
+    let offlineSessionTouched = false;
+    const offlineGuardEnv = createFakeEnv({
+      pathname: "/tmp/lifecycle.html",
+      protocol: "file:",
+      dataset: { ultimateView: "guide" },
+      storageMap: new Map(),
+      offlineBundle: true,
+    });
+    mountUltimateRail({
+      document: offlineGuardEnv.doc,
+      window: offlineGuardEnv.win,
+      storage: offlineGuardEnv.storage,
+      sessionStorage: {
+        getItem: () => { offlineSessionTouched = true; return null; },
+        setItem: () => { offlineSessionTouched = true; },
+        removeItem: () => { offlineSessionTouched = true; },
+      },
+      fetch: null,
+    });
+    expect(offlineSessionTouched).toBe(false);
+
+    // 6. P2-5：动态跨 1024px ↔ 1023px 仅由 matchMedia("(max-width: 1023px)") change 触发即刻同步，无需点击
+    const bpEnv = createFakeEnv({
+      pathname: "/demos/chat/index.html",
+      dataset: { ultimateView: "hub", shellMode: "expanded" },
+      storageMap: new Map(),
+      width: 1440,
+    });
+    const bpRail = mountUltimateRail({
+      document: bpEnv.doc,
+      window: bpEnv.win,
+      storage: bpEnv.storage,
+      probePeers: false,
+      fetch: null,
+    });
+    const bpToggle = bpRail.querySelector("[data-codex-sidebar-toggle]");
+    expect(bpEnv.doc.body.dataset.codexSidebar).toBe("expanded");
+    expect(bpToggle.getAttribute("aria-expanded")).toBe("true");
+
+    // 仅缩窗到 1023px（不手动点击 [☰]，不额外发 resize），立即同步为 drawer + aria-expanded=false
+    bpEnv.win.setWidth(1023, { fireResize: false });
+    expect(bpEnv.doc.body.dataset.codexSidebar).toBe("drawer");
+    expect(bpToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(bpEnv.doc.querySelector("#codex-app-sidebar").hidden).toBe(true);
+
+    // 打开抽屉后回扩至 1024px，立即清 inert/遮罩并恢复 expanded
+    bpToggle.click();
+    expect(bpEnv.mainContent.inert).toBe(true);
+    expect(bpEnv.doc.querySelector(".codex-backdrop").hidden).toBe(false);
+    bpEnv.win.setWidth(1024, { fireResize: false });
+    expect(bpEnv.doc.body.dataset.codexSidebar).toBe("expanded");
+    expect(bpToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(bpEnv.mainContent.inert).toBe(false);
+    expect(bpEnv.doc.querySelector(".codex-backdrop").hidden).toBe(true);
+  });
+
   it("应用壳模块零写操作、零相对静态 import、零内联 style/.style 违规且符合 Codex 三态 CSS 契约", () => {
     const railJs = read("web/core/ultimate-rail.js");
     const railCss = read("web/core/ultimate-rail.css");
@@ -688,12 +953,30 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
     expect(railCss).toContain("transition:");
     expect(railCss).toContain("--ca-shell-sidebar-w");
     expect(railCss).toContain("--ca-shell-topbar-h");
+    expect(railCss).toContain("--codex-topbar-h");
     expect(railCss).toContain("244px");
     expect(railCss).toContain("44px");
     expect(railCss).toContain("36px");
     expect(railCss).toContain("padding-inline-start: var(--ca-shell-sidebar-w);");
     expect(railCss).toContain("padding-block-start: var(--ca-shell-topbar-h);");
     expect(railCss).toContain("@media (max-width: 1023px)");
+    expect(railCss).toContain("@media (max-width: 767px)");
+    // P1-3 强隔离：侧栏标题使用 ID 特异性锁定 11px/1.4/600
+    expect(railCss).toContain("aside#codex-app-sidebar.codex-sidebar h2.codex-section-title");
+    expect(railCss).toContain("font-size: 11px;");
+    expect(railCss).toContain("line-height: 1.4;");
+    // P2-1 严禁对 .codex-topbar__center 使用 justify-content: center（防左缘负溢出裁切）
+    const topbarCenterBlocks = [...railCss.matchAll(/\.codex-topbar__center\s*\{([^}]*)\}/g)].map(m => m[1]);
+    expect(topbarCenterBlocks.length).toBeGreaterThan(0);
+    for (const block of topbarCenterBlocks) {
+      expect(block).not.toMatch(/justify-content\s*:\s*center/i);
+    }
+    expect(railCss).toContain("justify-content: flex-start;");
+    expect(railCss).toContain("--ca-shell-topbar-h: 72px;");
+    // P1-2/P3-2 顶栏胶囊拆分与激活态隐藏
+    expect(railCss).toContain(".codex-topbar-identity__role");
+    expect(railCss).toContain("flex-shrink: 0;");
+    expect(railCss).toContain('body.has-codex-shell:has(.claim-live-mirror[data-live-active="true"] > .seat-identity:not([hidden]))');
     // 零彩色阴影：所有 rgba 阴影必须为中性灰（R===G===B）
     for (const [, r, g, b] of railCss.matchAll(/box-shadow:[^;]*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/gi)) {
       expect(r).toBe(g);

@@ -533,6 +533,11 @@ describe("⌘K 导演控制台 3 分段页签与 0–30h 模拟时钟重构", ()
     expect(directorCss).toContain("inset-inline-end: 0;");
     expect(directorCss).toContain("width: 380px;");
     expect(directorCss).toContain("height: 100vh;");
+    // P2-3：桌面右滑 100vh 抽屉内卡片紧凑顶对齐，杜绝纵向拉伸空白
+    expect(directorCss).toContain("align-content: start;");
+    expect(directorCss).toContain("align-items: start;");
+    expect(directorCss).toContain("grid-auto-rows: max-content;");
+    expect(directorCss).toContain("flex: 0 0 auto;");
 
     const directorJs = read("web/core/director-console.js");
     expect(directorJs).not.toMatch(/method\s*:\s*["'](?:POST|PUT|DELETE|PATCH)["']/i);

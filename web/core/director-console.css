@@ -177,11 +177,17 @@ dialog.director-console::backdrop {
   min-height: 0;
   overflow-y: auto;
   display: grid;
+  align-content: start;
+  align-items: start;
+  grid-auto-rows: max-content;
   gap: 10px;
   padding: 12px 16px 16px;
 }
 .director-panel {
   display: grid;
+  align-content: start;
+  align-items: start;
+  grid-auto-rows: max-content;
   gap: 10px;
 }
 .director-panel[hidden] {
@@ -189,6 +195,9 @@ dialog.director-console::backdrop {
 }
 .director-card {
   display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
+  flex: 0 0 auto;
   gap: 8px;
   padding: 12px;
   border-radius: 14px;
