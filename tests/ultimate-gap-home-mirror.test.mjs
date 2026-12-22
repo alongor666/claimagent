@@ -204,9 +204,6 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
   const seatCard = createFakeNode("article", { dataset: { roleCard: "seat" } });
   const managerCard = createFakeNode("article", { dataset: { roleCard: "manager" } });
   const mirrorCard = createFakeNode("article", { dataset: { roleCard: "mirror" } });
-  const simCard = createFakeNode("a", { id: "simulation" });
-  const simLabel = createFakeNode("b");
-  simCard.append(simLabel);
 
   const singleDeskLink = createFakeNode("a", { hidden: true, dataset: { singlePath: "v3.html" } });
   const singleStageLink = createFakeNode("a", { hidden: true, dataset: { singlePath: "v4-live-stage.html?pack=02", liveStageLink: "" } });
@@ -251,7 +248,6 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
   ];
 
   const elementsBySelector = {
-    "#simulation": simCard,
     "#hub-status": statusPill,
     "#role-banner": banner,
     "#role-banner-title": bannerTitle,
@@ -333,8 +329,6 @@ async function runHomeJs({ href = "https://demo.invalid/demos/claimagent/chat/in
     v5CardLink,
     v5Unavailable,
     claimagentNavLink,
-    simCard,
-    simLabel,
   };
 }
 
@@ -364,7 +358,6 @@ describe("W1 · 首页角色预探测 P0 修复与单案服健康探测路径", 
     expect(adjusterUrls).not.toContain("api/v3/quality?view=scope");
     expect(adjusterUrls).not.toContain("api/v3/quality?view=manager");
     expect(adjuster.fetched.some(x => x.method === "HEAD")).toBe(false);
-    expect(adjuster.simLabel.textContent).toBe("本环境未安装短片");
     expect(adjuster.statusPill.textContent).toContain("办理席");
     expect(adjuster.bannerCta.href).toBe("v3.html");
     expect(adjuster.v5HeroLink.hidden).toBe(true);
@@ -461,8 +454,6 @@ describe("W1 · 首页角色预探测 P0 修复与单案服健康探测路径", 
     });
     expect(unassigned.fetched.map(x => x.url)).not.toContain("api/v3/rooms");
     expect(unassigned.fetched.some(x => x.method === "HEAD")).toBe(false);
-    expect(unassigned.simCard.getAttribute("href")).toBe("series.local.html");
-    expect(unassigned.simLabel.textContent).toBe("连播与选段");
     expect(unassigned.banner.hidden).toBe(true);
   });
 

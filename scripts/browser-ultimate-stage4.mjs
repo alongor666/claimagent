@@ -69,12 +69,12 @@ try {
       await page.locator("#role-banner").waitFor({ state: "visible", timeout: 5000 });
       assert.match(await page.locator("#role-banner").innerText(), expectedBannerText);
     }
-    // 核对历史兼容归档默认折叠、可展开/收起且 #simulation 无死链 href
+    // 核对历史兼容归档默认折叠、可展开/收起且不含已退场旧入口
     const archive = page.locator("details.legacy-archive");
     assert.equal(await archive.evaluate(el => el.open), false);
     await archive.locator("summary").click();
     assert.equal(await archive.evaluate(el => el.open), true);
-    assert.equal(await page.locator("#simulation").getAttribute("href"), null);
+    assert.equal(await page.locator("#simulation").count(), 0, "已退场 #simulation 不应保留");
     await archive.locator("summary").click();
     assert.equal(await archive.evaluate(el => el.open), false);
     // 核对 #open-simulator WAI-ARIA 1.2 模态 dialog 属性契约，且打开/关闭期间零 console.error 与零 CSP 违规
@@ -214,14 +214,15 @@ try {
   await wbPage.locator("#copy-status.is-fallback").waitFor({ state: "visible" });
   assert.equal(await wbPage.locator("#copy-status").textContent(), "已选中指令，请手动复制");
   await wbPage.close();
-  // 2d. /demos/claimagent/ 双屏骨架 900×720：站内导航独立可达且不溢出
-  const skeletonPage = await browser.newPage({ viewport: { width: 900, height: 720 } });
-  await skeletonPage.goto(webRootUrl, { waitUntil: "domcontentloaded" });
-  const navLinks = skeletonPage.locator('nav[aria-label="站内导航"] a');
-  assert.ok((await navLinks.count()) >= 3, "双屏骨架站内导航应含至少 3 个链接");
-  assert.equal(await skeletonPage.getByRole("link", { name: "专项群体验" }).isVisible(), true);
-  assert.ok(await skeletonPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "双屏骨架 900px 不得横向溢出");
-  await skeletonPage.close();
+  // 2d. /demos/claimagent/ 302 跳转至 /demos/claimagent/nav/ 且 900×720 不溢出
+  const rootRedirectPage = await browser.newPage({ viewport: { width: 900, height: 720 } });
+  const rootRedirectRes = await rootRedirectPage.request.get(webRootUrl, { maxRedirects: 0 });
+  assert.equal(rootRedirectRes.status(), 302, `/demos/claimagent/ 应返回 302，实得 ${rootRedirectRes.status()}`);
+  assert.equal(rootRedirectRes.headers().location, "/demos/claimagent/nav/");
+  await rootRedirectPage.goto(webRootUrl, { waitUntil: "domcontentloaded" });
+  assert.ok(new URL(rootRedirectPage.url()).pathname.endsWith("/nav/"), `应落地 nav/，实得 ${rootRedirectPage.url()}`);
+  assert.ok(await rootRedirectPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "nav/ 900px 不得横向溢出");
+  await rootRedirectPage.close();
   // plan/ 在无外部表配置夹具下可能返回 503，直接通过静态文件验证其样式与表单契约无报错。
   const planPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const planErrs = [];
@@ -286,16 +287,22 @@ try {
     await p.close();
   }
 
-  // 4. classic.html：空文本引用不崩溃 & 财务硬账 h3 位于明细之前
-  const classicPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  const classicErrs = [];
-  classicPage.on("pageerror", err => classicErrs.push(err.message));
-  await classicPage.goto(app.base + "classic.html", { waitUntil: "domcontentloaded" });
-  await classicPage.getByText(/登录既有平台会话后/).waitFor({ timeout: 5000 });
-  assert.deepEqual(classicErrs, [], `classic.html pageerror: ${classicErrs.join("; ")}`);
-  await classicPage.close();
+  // 4. 已退场旧版入口返回 404，live.html 正常加载且无 classic.html 链接、零 pageerror
+  const livePage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  for (const retired of ["classic.html", "roadshow.html", "v3-show.html"]) {
+    const retiredRes = await livePage.request.get(app.base + retired);
+    assert.equal(retiredRes.status(), 404, `预期已退场页面返回 404: ${retired} -> ${retiredRes.status()}`);
+  }
+  const liveErrs = [];
+  livePage.on("pageerror", err => liveErrs.push(err.message));
+  const liveRes = await livePage.goto(app.base + "live.html", { waitUntil: "domcontentloaded" });
+  assert.ok(liveRes?.ok(), `live.html HTTP ${liveRes?.status()}`);
+  await livePage.getByRole("button", { name: "双人实时对练" }).waitFor({ state: "visible", timeout: 5000 });
+  assert.equal(await livePage.locator('a[href*="classic.html"]').count(), 0, "live.html 不应保留 classic.html 链接");
+  assert.deepEqual(liveErrs, [], `live.html pageerror: ${liveErrs.join("; ")}`);
+  await livePage.close();
 
-  console.log("Stage 4 browser verification PASSED (hub, peripheral, offline zero dead links, classic safe).");
+  console.log("Stage 4 browser verification PASSED (hub, peripheral, offline zero dead links, retired 404 & live.html safe).");
 } finally {
   await browser?.close();
   await app.stop();
