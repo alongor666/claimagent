@@ -17,6 +17,8 @@ const origin = new URL(app.base).origin;
 const isLive = url => url.pathname.includes("/api/v4/live-stage/");
 const isCurrentUser = url => url.origin === origin && url.pathname === "/api/auth/me" && !url.search;
 const isHealth = url => url.origin === origin && url.pathname === new URL("api/health", app.base).pathname && !url.search;
+const isInjuryHealth = url => url.origin === origin && url.pathname.endsWith("/claimagent-v4-injury/api/health") && !url.search;
+const isCapabilities = url => url.origin === origin && url.pathname === new URL("api/v3/quality", app.base).pathname && url.search === "?view=capabilities";
 const isSnapshot = url => url.pathname.endsWith("/api/v4/live-stage/snapshot");
 const errors = [];
 const viewport = { width: 430, height: 844 };
@@ -830,7 +832,8 @@ try {
     await expectCleared(manager);
     assert.ok(outbound.every(request => {
       const url = new URL(request.url());
-      return request.method() === "GET" && url.origin === origin && (isLive(url) || isCurrentUser(url) || isHealth(url));
+      return request.method() === "GET" && url.origin === origin &&
+        (isLive(url) || isCurrentUser(url) || isHealth(url) || isInjuryHealth(url) || isCapabilities(url));
     }));
     assert.ok(outbound.some(request => isSnapshot(new URL(request.url()))));
 

@@ -105,7 +105,7 @@ async function withMountedInstance(
     chatBase: string;
     request: (
       path: string,
-      options?: { user?: string; mode?: "regular" | "experience"; method?: string },
+      options?: { user?: string; mode?: "regular" | "experience"; method?: string; accept?: string },
     ) => Promise<{ status: number; body: any; rawText: string; headers: Headers }>;
   }) => Promise<void>,
 ) {
@@ -174,11 +174,12 @@ async function withMountedInstance(
 
   const request = async (
     relPath: string,
-    options: { user?: string; mode?: "regular" | "experience"; method?: string } = {},
+    options: { user?: string; mode?: "regular" | "experience"; method?: string; accept?: string } = {},
   ) => {
     const headers: Record<string, string> = {};
     if (options.user) headers.cookie = `demo_session=${options.user}`;
     if (options.mode) headers["x-claim-platform-mode"] = options.mode;
+    if (options.accept) headers.accept = options.accept;
     const response = await fetch(`${origin}${relPath}`, {
       method: options.method ?? "GET",
       headers,
@@ -350,9 +351,30 @@ describe("全角色零噪化：/api/health 扩展、quality?view=capabilities �
         expect((await request(`${chatBase}/api/v3/quality?view=scope`, { user: "pure-mgr", mode: "regular" })).status).toBe(403);
         expect((await request(`${chatBase}/api/v4/live-stage/sessions`, { user: "c02", mode: "regular" })).status).toBe(403);
         expect((await request(`${chatBase}/v5-show.html`, { user: "c02", mode: "regular" })).status).toBe(403);
-        expect((await request(`${chatBase}/v4-live-stage.html`, { user: "c02", mode: "regular" })).status).toBe(403);
+        const stageJson403 = await request(`${chatBase}/v4-live-stage.html`, { user: "c02", mode: "regular", accept: "application/json" });
+        expect(stageJson403.status).toBe(403);
+        expect(stageJson403.headers.get("content-type")).toContain("application/json");
+        expect(stageJson403.body).toEqual({ error: "当前会话无法查看项目演练镜像" });
+
+        // 浏览器直访 v4-live-stage.html（Accept: text/html）遇 403 返回中文友好提示页且零内联样式/脚本
+        const stageHtml403 = await request(`${chatBase}/v4-live-stage.html`, {
+          user: "c02",
+          mode: "regular",
+          accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        });
+        expect(stageHtml403.status).toBe(403);
+        expect(stageHtml403.headers.get("content-type")).toContain("text/html");
+        expect(stageHtml403.rawText).toContain("当前账号暂不可查看三端投屏镜像");
+        expect(stageHtml403.rawText).toContain('href="./"');
+        expect(stageHtml403.rawText).toContain('href="v3.html"');
+        expect(stageHtml403.rawText).not.toContain("<style");
+        expect(stageHtml403.rawText).not.toContain("<script");
+
+        // 匿名访问仍恒返 401 JSON（与 mirror-access-contract.json 摘要一致）
         expect((await request(`${chatBase}/v5-show.html`)).status).toBe(401);
-        expect((await request(`${chatBase}/v4-live-stage.html`)).status).toBe(401);
+        const stageAnonHtml = await request(`${chatBase}/v4-live-stage.html`, { accept: "text/html,*/*;q=0.8" });
+        expect(stageAnonHtml.status).toBe(401);
+        expect(stageAnonHtml.headers.get("content-type")).toContain("application/json");
       },
     );
     behavior.seatEndpoint404ForNonSeat = false;

@@ -8,7 +8,7 @@ import { openCoreStores } from "../../core/ports";
 import { drainDueProactiveTriggers } from "../../core/proactive-worker";
 import { activeSingleCasePack, activeV3Batch, isSingleCaseV3Batch } from "../../group/v3-access";
 import { authenticateManagerRequest, readManagerCapabilities } from "../../group/v3-manager";
-import { authenticateLiveStage, isLiveStageEnabled } from "../../group/v4-live-stage";
+import { evaluateLiveStageRequest, isLiveStageEnabled } from "../../group/v4-live-stage";
 import { isActiveJourneyTrigger, reconcileProactiveTriggers } from "../../group/proactive-bridge";
 import { recoverV5Questions, scanWorkOrders, scanV3Services } from "../../group/journey";
 import { attachGroupRealtime } from "../../group/realtime";
@@ -48,6 +48,35 @@ export function readInstanceHealthCapabilities(cwd = process.cwd()): InstanceHea
       existsSync(path.join(cwd, "web", "chat", "story.local.mp4")),
     v4AudioAvailable: existsSync(path.join(cwd, "web", "chat", "v4-show-original.local.mp3")),
   };
+}
+
+export function renderLiveStageForbiddenHtml(): string {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>暂不可查看三端投屏镜像 · ClaimAgent</title>
+  <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="home.css">
+</head>
+<body>
+  <main class="hub-shell">
+    <section class="portal-hero" aria-labelledby="forbidden-title">
+      <div class="hero-copy">
+        <small>只读观察权限隔离 · ClaimAgent</small>
+        <h2 id="forbidden-title">当前账号暂不可查看三端投屏镜像</h2>
+        <p>三端同案投屏镜像仅限已授权的项目只读观察席使用，办理席与观察席物理隔离。请返回演练中心，或进入「我的服务群」继续办理当前合成案件。</p>
+      </div>
+      <div class="hero-actions">
+        <a class="hero-primary" href="./">返回演练中心</a>
+        <a class="hero-secondary" href="v3.html">进入我的服务群</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>`;
 }
 
 export function mountDemoHttp(
@@ -115,8 +144,22 @@ export function mountDemoHttp(
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'",
     });
-    const authorized = stage ? await authenticateLiveStage(req, res)
-      : await authenticateManagerRequest(req, res, activeV3Batch, "mirror", true);
+    if (stage) {
+      const stageEval = await evaluateLiveStageRequest(req);
+      if (stageEval.ok) {
+        res.sendFile(path.join(process.cwd(), "web", "chat", page), { cacheControl: false });
+        return;
+      }
+      const acceptHeader = String(req.headers.accept ?? "");
+      if (stageEval.status === 403 && req.method === "GET" && acceptHeader.includes("text/html") &&
+          req.accepts(["json", "html"]) === "html") {
+        res.status(403).type("html").send(renderLiveStageForbiddenHtml());
+        return;
+      }
+      res.status(stageEval.status).json({ error: stageEval.error });
+      return;
+    }
+    const authorized = await authenticateManagerRequest(req, res, activeV3Batch, "mirror", true);
     if (authorized) res.sendFile(path.join(process.cwd(), "web", "chat", page), { cacheControl: false });
   }));
 

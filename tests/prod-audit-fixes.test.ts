@@ -73,6 +73,10 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     expect(v4ShowJs).toContain("mountDirectorConsole({ readOnlyStage: true });");
     expect(v4ShowJs).toContain("v4AudioAvailable");
     expect(v4ShowJs).toContain("录制配音未安装，可静音或看字幕继续");
+    expect(v4ShowJs).toContain("probeLiveStageCapability");
+    expect(v4ShowJs).toContain("switch-injury-stage");
+    expect(read("web/chat/v4-show.html")).toContain('id="switch-injury-stage"');
+    expect(read("web/chat/home.css")).toContain("body.has-ultimate-rail .portal-hero .hero-actions a[data-claimagent-path=\"status/lifecycle.html\"]");
 
     const portalLink = read("web/portal-link.js");
     expect(portalLink).toContain('toggleByHead("[data-portal]")');

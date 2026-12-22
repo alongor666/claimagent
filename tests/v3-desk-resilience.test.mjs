@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
 import vm from "node:vm";
 
-function loadDeskHarness({ initialRooms, fetchImpl }) {
+function loadDeskHarness({ initialRooms, fetchImpl, globalFetch, href = "https://example.test/demos/chat-v4-single/v3.html" }) {
   const elements = new Map();
   const makeEl = (tag, id = "") => {
     const el = {
@@ -61,7 +61,8 @@ function loadDeskHarness({ initialRooms, fetchImpl }) {
     Event: class { constructor(type) { this.type = type; } },
     AbortSignal: { timeout: () => undefined },
     crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000001" },
-    location: { href: "https://example.test/demos/chat-v4-single/v3.html", reload: vi.fn() },
+    location: { href, pathname: new URL(href).pathname, reload: vi.fn() },
+    ...(globalFetch ? { fetch: globalFetch } : {}),
     history: { replaceState },
     document: {
       body,
@@ -201,5 +202,73 @@ describe("v3-desk.js 活跃群聊容错与单案轮询降频", () => {
     await h2.flush();
     expect(h2.closeSpy).toHaveBeenCalled();
     expect(h2.elements.get("connection").textContent).toContain("本环境尚未启用体验席位");
+  });
+
+  test("单案服无席位超管与普通用户通过 capabilities 跳过 403 并渲染正确跨服/投屏动作链接", async () => {
+    const makeJsonRes = (status, body) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/json; charset=utf-8" : null) },
+      json: async () => body,
+    });
+
+    // 1. 8792 超管（managerEnabled=false, liveStage=true, seat=false）：跳过 api/v3/rooms 403，引导「打开单案三端镜像」
+    const hAdmin = loadDeskHarness({
+      href: "https://example.test/demos/chat-v4-injury/v3.html",
+      initialRooms: [],
+      globalFetch: async (url) => {
+        if (url === "api/health") {
+          return makeJsonRes(200, { ok: true, managerEnabled: false, singleCaseRehearsal: true, singleCasePackId: "11" });
+        }
+        if (url === "api/v3/quality?view=capabilities") {
+          return makeJsonRes(200, {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: true, seat: false, singleCaseRehearsal: true, singleCasePackId: "11" },
+          });
+        }
+        return makeJsonRes(404, {});
+      },
+      fetchImpl: async (path) => {
+        throw new Error(`should skip ${path}`);
+      },
+    });
+    await hAdmin.flush();
+    expect(hAdmin.api).not.toHaveBeenCalled();
+    expect(hAdmin.elements.get("connection").dataset.emptyState).toBe("403");
+    const adminActions = hAdmin.elements.get("connection-actions").children;
+    expect(adminActions.map((n) => [n.textContent, n.href])).toEqual([
+      ["返回演练中心", "./"],
+      ["打开单案三端镜像", "v4-live-stage.html?pack=11"],
+    ]);
+
+    // 2. 8791 无席位且无投屏权限用户（managerEnabled=false, liveStage=false, seat=false）：跳过 403，指向 8790 管理工作台
+    const hOutsider = loadDeskHarness({
+      href: "https://example.test/demos/chat-v4-single/v3.html",
+      initialRooms: [],
+      globalFetch: async (url) => {
+        if (url === "api/health") {
+          return makeJsonRes(200, { ok: true, managerEnabled: false, singleCaseRehearsal: true, singleCasePackId: "02" });
+        }
+        if (url === "api/v3/quality?view=capabilities") {
+          return makeJsonRes(200, {
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: false, observer: false, liveStage: false, seat: false, singleCaseRehearsal: true, singleCasePackId: "02" },
+          });
+        }
+        return makeJsonRes(404, {});
+      },
+      fetchImpl: async (path) => {
+        throw new Error(`should skip ${path}`);
+      },
+    });
+    await hOutsider.flush();
+    expect(hOutsider.api).not.toHaveBeenCalled();
+    const outsiderActions = hOutsider.elements.get("connection-actions").children;
+    expect(outsiderActions.map((n) => [n.textContent, n.href])).toEqual([
+      ["返回演练中心", "./"],
+      ["打开管理工作台", "../chat/manager-workspace.html"],
+    ]);
   });
 });
