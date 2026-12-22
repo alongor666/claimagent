@@ -167,6 +167,41 @@ try {
   await consoleDialog.locator("[data-director-clock]").dispatchEvent("input");
   assert.ok((await watermark.textContent()).includes("[模拟推进 +25h"));
   assert.ok((await watermark.textContent()).includes("L3"));
+  // P1-4 回归锁：模拟时钟 >0h 水印与顶栏、激活态身份徽标、场次控制按钮、三栏像素零碰撞且底部不超视口
+  const simLayout = await stage.evaluate(() => {
+    const rect = sel => {
+      const node = document.querySelector(sel);
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      return { left: Number(r.left.toFixed(1)), right: Number(r.right.toFixed(1)), top: Number(r.top.toFixed(1)), bottom: Number(r.bottom.toFixed(1)), height: Number(r.height.toFixed(1)) };
+    };
+    return {
+      isCodex: document.body.classList.contains("has-codex-shell"),
+      ih: window.innerHeight,
+      rail: rect(".ultimate-rail"),
+      watermark: rect("[data-sim-watermark]"),
+      identity: rect('.claim-live-mirror[data-live-active="true"] > .seat-identity'),
+      toggle: rect(".claim-live-toggle"),
+      grid: rect(".claim-live-grid"),
+    };
+  });
+  if (simLayout.isCodex) {
+    assert.ok(simLayout.rail && simLayout.watermark && simLayout.identity && simLayout.toggle && simLayout.grid,
+      `模拟时钟水印布局元素缺失: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.rail.bottom <= simLayout.watermark.top + 1,
+      `Codex 顶栏与模拟水印重叠: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.watermark.bottom <= simLayout.identity.top + 1,
+      `模拟水印压盖 .seat-identity: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.watermark.bottom <= simLayout.toggle.top + 1,
+      `模拟水印压盖 .claim-live-toggle: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.identity.bottom <= simLayout.grid.top + 1 && simLayout.toggle.bottom <= simLayout.grid.top + 1,
+      `身份/控制条压盖三栏: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.identity.right < simLayout.toggle.left,
+      `身份徽标与控制按钮重叠: ${JSON.stringify(simLayout)}`);
+    assert.ok(simLayout.grid.bottom <= simLayout.ih + 1,
+      `模拟水印推挤三栏超出视口底缘: ${JSON.stringify(simLayout)}`);
+    console.log(`[sim-watermark-codex] rail=[0..${simLayout.rail.bottom}] wm=[${simLayout.watermark.top}..${simLayout.watermark.bottom}] id=[${simLayout.identity.top}..${simLayout.identity.bottom}] toggle=[${simLayout.toggle.top}..${simLayout.toggle.bottom}] grid=[${simLayout.grid.top}..${simLayout.grid.bottom}] ih=${simLayout.ih}`);
+  }
   await consoleDialog.locator('[data-director-tab="session"]').click();
   await consoleDialog.locator("[data-director-dark-toggle]").click();
   assert.equal(await stage.evaluate(() => document.documentElement.classList.contains("theme-dark")), true);

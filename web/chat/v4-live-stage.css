@@ -50,17 +50,27 @@ body.has-ultimate-rail:not(.has-codex-shell).claim-stage-page:has(.claim-live-mi
   padding-top: 62px;
 }
 
+body.has-codex-shell.claim-stage-page:has(.sim-watermark:not([hidden])) {
+  --claim-column-height: calc(100dvh - var(--ca-shell-topbar-h, 36px) - 34px - 2 * var(--claim-stage-gap));
+}
+
 body.has-codex-shell.claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
 body.has-codex-shell.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone {
-  padding-top: 32px;
+  padding-top: 34px;
 }
 
 body.claim-stage-page:not(.has-codex-shell):has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
   inset-block-start: 64px;
 }
 
-body.has-codex-shell.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
-  inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 64px);
+body.has-codex-shell:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"] > .seat-identity,
+body.has-codex-shell:has(.sim-watermark:not([hidden])) .claim-live-toggle {
+  inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 34px);
+}
+
+body.has-codex-shell:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+  inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 66px);
+  max-height: calc(100dvh - var(--ca-shell-topbar-h, 36px) - 74px);
 }
 
 @media (max-width: 960px), (max-height: 540px) {
@@ -501,14 +511,32 @@ body.has-codex-shell .claim-live-mirror[data-live-active="true"][data-controls-o
     --claim-column-height: calc(100dvh - var(--ca-shell-topbar-h, 36px));
   }
 
+  body.has-codex-shell.claim-stage-page:has(.sim-watermark:not([hidden])) {
+    --claim-column-height: calc(100dvh - var(--ca-shell-topbar-h, 36px) - 52px);
+  }
+
+  body.has-codex-shell.claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
+  body.has-codex-shell.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone {
+    padding-top: 52px;
+  }
+
   body.has-codex-shell .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
     inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 56px);
     inset-inline: 6px;
     max-height: calc(100dvh - var(--ca-shell-topbar-h, 36px) - 64px);
   }
 
+  body.has-codex-shell:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+    inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 104px);
+    max-height: calc(100dvh - var(--ca-shell-topbar-h, 36px) - 112px);
+  }
+
   body.has-codex-shell .claim-live-toggle {
     inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 4px);
+  }
+
+  body.has-codex-shell:has(.sim-watermark:not([hidden])) .claim-live-toggle {
+    inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 56px);
   }
 
   body.has-codex-shell .claim-live-mirror[data-live-active="true"] > .seat-identity {

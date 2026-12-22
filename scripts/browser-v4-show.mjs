@@ -798,6 +798,28 @@ try {
     if (liveOnly) {
       await manager.goto(path);
       assert.equal(await manager.locator("#live-stage").isVisible(), false);
+      // P1-3 回归锁：v4-show.html 放映态在桌面与移动端左右内边距对称且 > 0，不被应用壳覆写归零
+      for (const vp of [
+        { width: 1440, height: 900 },
+        { width: 1280, height: 800 },
+        { width: 1024, height: 768 },
+        { width: 390, height: 844 },
+      ]) {
+        await manager.setViewportSize(vp);
+        const pad = await manager.evaluate(() => {
+          const cs = getComputedStyle(document.body);
+          return {
+            padL: parseFloat(cs.paddingLeft),
+            padR: parseFloat(cs.paddingRight),
+            sw: document.documentElement.scrollWidth,
+            iw: window.innerWidth,
+          };
+        });
+        assert.ok(pad.padL > 0 && Math.abs(pad.padL - pad.padR) <= 1,
+          `v4-show.html ${vp.width}×${vp.height} 左右边距应非零且对称: ${JSON.stringify(pad)}`);
+        assert.ok(pad.sw <= pad.iw + 1, `v4-show.html ${vp.width}×${vp.height} 不得横向溢出: ${JSON.stringify(pad)}`);
+      }
+      await manager.setViewportSize({ width: 1440, height: 900 });
       await move(manager, 120);
       await enterLive(manager);
       await button(manager, "返回路演").click();
