@@ -98,7 +98,7 @@ export function mountDemoHttp(
   );
   const runtime = createDemoAssembly({ onNotifyRoom: (roomId) => realtime.notifyRoom(roomId) });
   const groupRouter = createGroupRouter(realtime, runtime.flags);
-  const hardenedStaticPages = new Set(["manager.html", "manager-workspace.html", "manager-replay.html", "v4-show.html"]);
+  const hardenedStaticPages = new Set(["manager.html", "manager-workspace.html", "manager-replay.html", "v4-show.html", "v4.1-show.html"]);
   const chatStatic = express.static(path.join(process.cwd(), "web", "chat"), {
     setHeaders(res, filePath) {
       if (hardenedStaticPages.has(path.posix.basename(filePath.replace(/\\/g, "/")))) {
