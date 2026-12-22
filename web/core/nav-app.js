@@ -2,10 +2,54 @@
 import { NAV_GROUPS, NAV_ROUTES, evaluateRouteAccess, resolveNavContext, resolveRouteHref } from "./route-registry.js";
 import { createProbeClient } from "./api-client.js";
 
-const SIDEBAR_KEY = "claimagent:nav-sidebar-collapsed";
-const THEME_KEY = "claimagent:nav-theme";
+const SIDEBAR_KEY = "claimagent-sidebar-collapsed";
+const LEGACY_SIDEBAR_KEY = "claimagent:nav-sidebar-collapsed";
+const THEME_KEY = "claimagent-theme";
+const LEGACY_THEME_KEY = "claimagent:nav-theme";
 const DESKTOP_MQ = "(min-width: 1024px)";
 const COPY_RESET_MS = 1800;
+
+const CODEX_GLOBAL_ENTRIES = [
+  { routeId: "v4-show", icon: "▶", label: "V4 正式路演" },
+  { routeId: "lifecycle-overview", icon: "◎", label: "30 秒全貌与沙盘" },
+  { routeId: "status-overview", icon: "⊞", label: "项目动态与进展" },
+  { routeId: "manager-workspace", icon: "⚖", label: "质检与管理总控", managerOnly: true },
+];
+
+const CODEX_WORKSPACES = [
+  {
+    id: "8791",
+    label: "车损单案 · 26 步（8791）",
+    items: [
+      { routeId: "single-v3", label: "02 组 · 单案 26 步" },
+      { routeId: "single-live-stage", label: "02 组 · 单案三端投屏" },
+    ],
+  },
+  {
+    id: "8792",
+    label: "人伤单案 · 18 步（8792）",
+    items: [
+      { routeId: "injury-v3", label: "11 组 · 人伤 18 步" },
+      { routeId: "injury-live-stage", label: "11 组 · 人伤三端投屏" },
+    ],
+  },
+  {
+    id: "8790",
+    label: "十组常驻多案（8790）",
+    items: [
+      { routeId: "chat-v3", label: "我的服务群" },
+      { routeId: "v4-live-stage", label: "十组同案镜像大屏" },
+      { routeId: "v5-show", label: "V5 同案观察复盘" },
+    ],
+  },
+];
+
+const CODEX_FOOT_ENTRIES = [
+  { routeId: "workbuddy-guide", label: "需求采访指引" },
+  { routeId: "readiness-checks", label: "17 项验收单" },
+  { routeId: "plan-submit", label: "方案收集" },
+  { routeId: "collab-portal", label: "协作门户" },
+];
 
 const TONE = { ready: "is-ok", checking: "is-info", session_expired: "is-danger", unavailable_session: "is-warn", offline: "is-warn" };
 const HEALTH_META = {
@@ -116,6 +160,8 @@ export function initNavShell({
 } = {}) {
   const ids = {
     root: "nav-app", sidebar: "nav-sidebar", sidebarNav: "nav-sidebar-nav", backdrop: "nav-backdrop",
+    sidebarFootLinks: "nav-sidebar-foot-links", userName: "nav-user-name", userRole: "nav-user-role",
+    settingsBtn: "nav-settings-btn", settingsMenu: "nav-settings-menu",
     topbar: "nav-topbar", main: "nav-main", footer: "nav-footer", sidebarToggle: "nav-sidebar-toggle",
     sidebarCollapse: "nav-sidebar-collapse", drawerClose: "nav-drawer-close", searchInput: "nav-search",
     searchKbd: "nav-search-kbd", searchClear: "nav-search-clear", searchStatus: "nav-search-status",
@@ -137,17 +183,19 @@ export function initNavShell({
   const isOffline = context.mode === "offline-file";
   const routeMap = new Map(NAV_ROUTES.map(r => [r.id, r]));
   const groupMap = new Map(NAV_GROUPS.map(g => [g.id, g]));
-  const sortedGroups = [...NAV_GROUPS].sort((a, b) => a.order - b.order);
   const probeClient = createProbeClient({ fetchImpl, timeoutMs });
   const copyTimers = new Map();
   let destroyed = false, copySeq = 0;
   let activeEpoch = 0, lastTrigger = null, dirDirty = true;
   let lastAnchorSig = "", lastHealthSig = "", lastSidebarSig = "", lastDirSig = "";
 
+  const savedCollapsed = safeGet(resolvedStorage, SIDEBAR_KEY) ?? safeGet(resolvedStorage, LEGACY_SIDEBAR_KEY);
+  const savedTheme = safeGet(resolvedStorage, THEME_KEY) ?? safeGet(resolvedStorage, LEGACY_THEME_KEY);
   const state = {
     offline: isOffline, filter: "all", query: "",
-    sidebarCollapsed: safeGet(resolvedStorage, SIDEBAR_KEY) === "true",
-    drawerOpen: false, darkTheme: safeGet(resolvedStorage, THEME_KEY) === "dark",
+    sidebarCollapsed: savedCollapsed === "true",
+    drawerOpen: false, settingsOpen: false, darkTheme: savedTheme === "dark",
+    capabilities: null,
     healthKind: isOffline ? "offline" : "idle", healthStatus: null,
     singleKind: isOffline ? "offline" : "idle", singleReady: isOffline ? false : null,
     injuryKind: isOffline ? "offline" : "idle", injuryReady: isOffline ? false : null,
@@ -371,45 +419,185 @@ export function initNavShell({
     }
   };
 
+  const buildSideLink = (route, routeStates, { labelText, iconText = "" } = {}) => {
+    const { href, access, interactive } = routeStates.get(route.id);
+    const link = doc.createElement("a");
+    link.className = "nav-side-item";
+    link.dataset.sidebarRouteId = route.id;
+    setLinkHref(link, interactive ? href : null);
+    if (iconText) {
+      const icon = doc.createElement("span");
+      icon.className = "nav-side-item-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = iconText;
+      link.appendChild(icon);
+    }
+    const label = doc.createElement("span");
+    label.className = "nav-side-item-label";
+    label.textContent = labelText || route.title;
+    link.appendChild(label);
+    if (!interactive) {
+      const fullLabel = state.offline && route.onlineOnly ? "需联网登录" : (access.label || "不可用");
+      const tag = doc.createElement("span");
+      tag.className = `nav-side-tag${TONE[access.state] ? ` ${TONE[access.state]}` : ""}`;
+      tag.textContent = formatSidebarTag(route, access, state.offline);
+      tag.setAttribute("title", fullLabel);
+      link.setAttribute("title", `${labelText || route.title}（${fullLabel}）`);
+      link.appendChild(tag);
+    } else {
+      link.setAttribute("title", labelText || route.title);
+    }
+    return link;
+  };
+
+  const workspaceTone = wsId => {
+    if (state.offline) return "is-warn";
+    if (wsId === "8791") {
+      return state.singleReady === true ? "is-ok"
+        : state.singleKind === "session_expired" ? "is-danger"
+        : state.singleKind === "idle" ? "is-info" : "";
+    }
+    if (wsId === "8792") {
+      return state.injuryReady === true ? "is-ok"
+        : state.injuryKind === "session_expired" ? "is-danger"
+        : state.injuryKind === "idle" ? "is-info" : "";
+    }
+    return state.healthKind === "ok" ? "is-ok"
+      : state.healthKind === "session_expired" ? "is-danger"
+      : state.healthKind === "idle" ? "is-info" : "is-warn";
+  };
+
+  const closeSettingsMenu = (restoreFocus = false) => {
+    if (!state.settingsOpen) return;
+    state.settingsOpen = false;
+    if (el.settingsMenu) el.settingsMenu.hidden = true;
+    el.settingsBtn?.setAttribute("aria-expanded", "false");
+    if (restoreFocus) el.settingsBtn?.focus?.();
+  };
+
+  const renderUserPanel = routeStates => {
+    const expired = !state.offline && (state.healthKind === "session_expired" || state.singleKind === "session_expired"
+      || state.injuryKind === "session_expired" || state.scopeProbe.kind === "session_expired");
+    if (el.userName && el.userRole) {
+      if (state.offline) {
+        el.userName.textContent = "本地离线预览";
+        el.userRole.textContent = "三件套零外联模式";
+      } else if (expired) {
+        el.userName.textContent = "平台登录已失效";
+        el.userRole.textContent = "请重新登录既有平台";
+      } else {
+        const caps = state.capabilities;
+        const roleLabel = caps
+          ? (caps.manager && (caps.observer || caps.liveStage) ? "管理 / 只读观察席"
+            : caps.manager ? "管理席"
+            : (caps.observer || caps.liveStage) ? "只读观察席"
+            : caps.seat ? "客户 / 管家办理席" : "平台已登录")
+          : (state.healthKind === "ok" ? "平台已登录" : "探测中…");
+        el.userName.textContent = "既有平台会话";
+        el.userRole.textContent = roleLabel;
+      }
+    }
+    if (el.settingsMenu) {
+      const rows = [];
+      const themeItem = doc.createElement("button");
+      themeItem.type = "button";
+      themeItem.className = "nav-settings-item";
+      themeItem.setAttribute("role", "menuitem");
+      themeItem.dataset.settingsAction = "theme";
+      themeItem.textContent = state.darkTheme ? "切换浅色极简模式" : "切换投影暗场模式";
+      rows.push(themeItem);
+
+      if (!state.offline) {
+        const probeItem = doc.createElement("button");
+        probeItem.type = "button";
+        probeItem.className = "nav-settings-item";
+        probeItem.setAttribute("role", "menuitem");
+        probeItem.dataset.settingsAction = "refresh";
+        probeItem.textContent = "重新探测三服状态";
+        rows.push(probeItem);
+      }
+
+      const centerRoute = routeMap.get("chat-center");
+      if (centerRoute) {
+        const centerState = routeStates.get(centerRoute.id);
+        const centerLink = doc.createElement("a");
+        centerLink.className = "nav-settings-item";
+        centerLink.setAttribute("role", "menuitem");
+        centerLink.textContent = "演练中心总览";
+        setLinkHref(centerLink, centerState?.interactive ? centerState.href : null);
+        rows.push(centerLink);
+      }
+
+      const summary = doc.createElement("div");
+      summary.className = "nav-settings-summary";
+      const s8790 = state.offline ? "离线" : state.healthKind === "ok" ? "在线" : state.healthKind === "idle" ? "探测中" : "异常";
+      const s8791 = state.offline ? "离线" : state.singleReady === true ? "在线" : state.singleKind === "idle" ? "探测中" : "离线";
+      const s8792 = state.offline ? "离线" : state.injuryReady === true ? "在线" : state.injuryKind === "idle" ? "探测中" : "离线";
+      summary.textContent = `三服：8790 ${s8790} · 8791 ${s8791} · 8792 ${s8792}`;
+      rows.push(summary);
+      el.settingsMenu.replaceChildren(...rows);
+    }
+  };
+
   const renderSidebar = (routeStates, sig) => {
     if (!el.sidebarNav || sig === lastSidebarSig) return;
     lastSidebarSig = sig;
-    el.sidebarNav.replaceChildren(...sortedGroups.map(group => {
-      const routes = NAV_ROUTES.filter(r => r.groupId === group.id
-        && !(r.id === "collab-portal" && (state.offline || state.portalEnabled !== true || state.portalSessionExpired))
-        && !(r.id === "plan-submit" && !state.offline && state.planEnabled === false && !state.planSessionExpired));
-      if (!routes.length) return null;
+    const sections = [];
+
+    // 1. Codex 顶部 4 项全局平铺
+    const globalSec = doc.createElement("section");
+    globalSec.className = "nav-side-group nav-side-global";
+    globalSec.dataset.codexSection = "global";
+    for (const entry of CODEX_GLOBAL_ENTRIES) {
+      if (entry.managerOnly && !state.offline && state.capabilities?.manager === false) continue;
+      const route = routeMap.get(entry.routeId);
+      if (!route) continue;
+      globalSec.appendChild(buildSideLink(route, routeStates, { labelText: entry.label, iconText: entry.icon }));
+    }
+    sections.push(globalSec);
+
+    // 2. Codex 中部 3 个演练工作区对象（8791 / 8792 / 8790）
+    const wsHeading = doc.createElement("div");
+    wsHeading.className = "nav-side-section-title";
+    wsHeading.textContent = "演练工作区";
+    sections.push(wsHeading);
+
+    for (const ws of CODEX_WORKSPACES) {
       const sec = doc.createElement("section");
-      sec.className = "nav-side-group";
+      sec.className = "nav-side-group nav-side-workspace";
+      sec.dataset.workspaceId = ws.id;
       const h = doc.createElement("h2");
-      h.className = "nav-side-group-title";
-      h.textContent = group.label;
+      h.className = "nav-side-group-title nav-side-ws-head";
+      const dot = doc.createElement("span");
+      const tone = workspaceTone(ws.id);
+      dot.className = `nav-side-ws-dot${tone ? ` ${tone}` : ""}`;
+      dot.setAttribute("aria-hidden", "true");
+      h.append(dot, doc.createTextNode(ws.label));
       sec.appendChild(h);
-      for (const route of routes) {
-        const { href, access, interactive } = routeStates.get(route.id);
-        const link = doc.createElement("a");
-        link.className = "nav-side-item";
-        link.dataset.sidebarRouteId = route.id;
-        setLinkHref(link, interactive ? href : null);
-        const label = doc.createElement("span");
-        label.className = "nav-side-item-label";
-        label.textContent = route.title;
-        link.appendChild(label);
-        if (!interactive) {
-          const fullLabel = state.offline && route.onlineOnly ? "需联网登录" : (access.label || "不可用");
-          const tag = doc.createElement("span");
-          tag.className = `nav-side-tag${TONE[access.state] ? ` ${TONE[access.state]}` : ""}`;
-          tag.textContent = formatSidebarTag(route, access, state.offline);
-          tag.setAttribute("title", fullLabel);
-          link.setAttribute("title", `${route.title}（${fullLabel}）`);
-          link.appendChild(tag);
-        } else {
-          link.setAttribute("title", route.title);
-        }
-        sec.appendChild(link);
+      for (const item of ws.items) {
+        const route = routeMap.get(item.routeId);
+        if (!route) continue;
+        sec.appendChild(buildSideLink(route, routeStates, { labelText: item.label }));
       }
-      return sec;
-    }).filter(Boolean));
+      sections.push(sec);
+    }
+
+    el.sidebarNav.replaceChildren(...sections);
+
+    // 3. Codex 底部轻入口区（需求采访 / 17 项验收单 / 条件展示方案收集与协作门户）
+    if (el.sidebarFootLinks) {
+      const footNodes = [];
+      for (const entry of CODEX_FOOT_ENTRIES) {
+        if (entry.routeId === "collab-portal" && (state.offline || state.portalEnabled !== true || state.portalSessionExpired)) continue;
+        if (entry.routeId === "plan-submit" && !state.offline && state.planEnabled === false && !state.planSessionExpired) continue;
+        const route = routeMap.get(entry.routeId);
+        if (!route) continue;
+        footNodes.push(buildSideLink(route, routeStates, { labelText: entry.label }));
+      }
+      el.sidebarFootLinks.replaceChildren(...footNodes);
+    }
+
+    renderUserPanel(routeStates);
   };
 
   const renderDirectory = (routeStates, sig) => {
@@ -491,7 +679,13 @@ export function initNavShell({
       if (portalRoute) for (const p of portalAnchors) applyAnchor(p, portalRoute, routeStates.get(portalRoute.id));
     }
     renderHealth();
-    renderSidebar(routeStates, `${sig}|${state.portalEnabled}|${state.portalSessionExpired}|${state.planEnabled}|${state.planSessionExpired}`);
+    const capSig = state.capabilities
+      ? `${state.capabilities.manager ? 1 : 0}${state.capabilities.observer ? 1 : 0}${state.capabilities.liveStage ? 1 : 0}${state.capabilities.seat ? 1 : 0}`
+      : "none";
+    renderSidebar(
+      routeStates,
+      `${sig}|${state.portalEnabled}|${state.portalSessionExpired}|${state.planEnabled}|${state.planSessionExpired}|${state.healthKind}|${state.singleKind}|${state.singleReady}|${state.injuryKind}|${state.injuryReady}|${state.darkTheme ? 1 : 0}|${capSig}`,
+    );
     renderDirectory(routeStates, sig);
     applyFilterAndSearch();
   };
@@ -529,6 +723,7 @@ export function initNavShell({
         return;
       }
       if (capRes.kind === "ok") {
+        state.capabilities = capRes.capabilities && typeof capRes.capabilities === "object" ? capRes.capabilities : null;
         state.scopeProbe = capRes.capabilities?.observer === true
           ? { kind: "ok", packs: null, observer: true }
           : { kind: "forbidden", packs: null, observer: false };
@@ -564,6 +759,7 @@ export function initNavShell({
     const epoch = probeClient.nextEpoch();
     activeEpoch = epoch;
     Object.assign(state, {
+      capabilities: null,
       healthKind: "idle", healthStatus: null,
       singleKind: "idle", singleReady: null,
       injuryKind: "idle", injuryReady: null,
@@ -631,6 +827,30 @@ export function initNavShell({
     const link = ev.target?.closest?.("a[data-sidebar-route-id]");
     if (link && !isDesktop() && !link.hasAttribute("aria-disabled")) closeDrawer(false);
   });
+  el.sidebarFootLinks?.addEventListener("click", ev => {
+    const link = ev.target?.closest?.("a[data-sidebar-route-id]");
+    if (link && !isDesktop() && !link.hasAttribute("aria-disabled")) closeDrawer(false);
+  });
+  el.settingsBtn?.addEventListener("click", ev => {
+    ev.stopPropagation?.();
+    state.settingsOpen = !state.settingsOpen;
+    if (el.settingsMenu) el.settingsMenu.hidden = !state.settingsOpen;
+    el.settingsBtn.setAttribute("aria-expanded", String(state.settingsOpen));
+  });
+  el.settingsMenu?.addEventListener("click", ev => {
+    const btn = ev.target?.closest?.("[data-settings-action]");
+    if (!btn) return;
+    const action = btn.dataset.settingsAction;
+    closeSettingsMenu(false);
+    if (action === "theme") el.themeToggle?.click?.();
+    else if (action === "refresh") void runProbes();
+  });
+  const onDocClick = ev => {
+    if (!state.settingsOpen) return;
+    if (el.settingsMenu?.contains?.(ev.target) || el.settingsBtn?.contains?.(ev.target)) return;
+    closeSettingsMenu(false);
+  };
+  doc.addEventListener("click", onDocClick);
   el.dirDetails?.addEventListener("toggle", () => {
     if (el.dirDetails.open) renderDirectory(new Map(NAV_ROUTES.map(r => [r.id, resolveRouteState(r)])), lastAnchorSig);
   });
@@ -701,6 +921,7 @@ export function initNavShell({
     const html = doc.documentElement;
     html.classList.add("nav-theme-switching");
     applyTheme();
+    renderAll();
     win?.getComputedStyle?.(doc.body)?.backgroundColor;
     if (typeof win?.requestAnimationFrame === "function") win.requestAnimationFrame(() => html.classList.remove("nav-theme-switching"));
     else html.classList.remove("nav-theme-switching");
@@ -709,6 +930,7 @@ export function initNavShell({
   el.recheckBtn?.addEventListener("click", () => { void runProbes(); });
 
   const onKeyDown = ev => {
+    if (ev.key === "Escape" && state.settingsOpen) { ev.preventDefault(); closeSettingsMenu(true); return; }
     if (ev.key === "Escape" && state.drawerOpen && !isDesktop()) { ev.preventDefault(); closeDrawer(true); return; }
     if (ev.key === "/" && !isIme(ev) && !ev.metaKey && !ev.ctrlKey && !ev.altKey
       && !isEditableTarget(ev.target) && !(state.drawerOpen && !isDesktop()) && el.searchInput?.focus) {
@@ -740,6 +962,7 @@ export function initNavShell({
       for (const timer of copyTimers.values()) clearTimeout(timer);
       copyTimers.clear();
       doc.removeEventListener("keydown", onKeyDown);
+      doc.removeEventListener("click", onDocClick);
       mediaQuery?.removeEventListener?.("change", onBp);
       win?.removeEventListener?.("resize", onBp);
     },

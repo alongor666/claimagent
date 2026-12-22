@@ -11,16 +11,21 @@ import {
 const read = path => readFileSync(path, "utf-8");
 
 describe("Stage 4 终极整合版：角色首页、外围壳、协作换装与 classic 修复", () => {
-  it("web/chat/index.html 符合 Role-First Apple 极简壳与回归锁", () => {
+  it("web/chat/index.html 符合 Role-First + Codex 展开壳与回归锁", () => {
     const html = read("web/chat/index.html");
     const typographyLinks = html.match(/href="typography\.css"/g) ?? [];
     expect(typographyLinks).toHaveLength(1);
     expect(html).toContain('href="core/design-tokens.css"');
+    expect(html).toContain('href="core/ultimate-rail.css"');
+    expect(html).toContain('src="core/ultimate-rail.js"');
     expect(html).toContain('href="home.css"');
-    expect(html).toContain("三端同屏");
+    expect(html).toContain('data-shell-mode="expanded"');
+    expect(html).toContain('data-ultimate-view="hub"');
+    expect(html).not.toContain('class="hub-topbar"');
+    expect(html).not.toContain('class="hub-segmented"');
     expect(html).toContain("管理总控");
     expect(html).toContain("30 秒导览");
-    expect(html).toContain("项目与协作");
+    expect(html).toContain("项目总导航");
     expect(html).toContain("打开实时管理看板");
     expect(html).toContain('id="simulation"');
     expect(html).toContain('id="hub-status"');

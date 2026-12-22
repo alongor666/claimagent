@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="../core/design-tokens.css">
   <link rel="stylesheet" href="../core/nav-shell.css">
 </head>
-<body class="nav-app-body">
+<body class="nav-app-body" data-shell-mode="expanded" data-ultimate-view="nav">
   <div id="nav-app" class="nav-app" data-sidebar-collapsed="false">
     <div id="nav-backdrop" class="nav-backdrop" hidden></div>
 
@@ -27,11 +27,27 @@
             <span>项目总导航</span>
           </div>
         </div>
-        <button id="nav-sidebar-collapse" type="button" class="nav-icon-btn nav-sidebar-collapse-desktop" aria-label="收起左侧导航栏">收起</button>
+        <button id="nav-sidebar-collapse" type="button" class="nav-icon-btn nav-sidebar-collapse-desktop" aria-label="收起左侧导航栏" title="收起左侧导航栏">◧</button>
         <button id="nav-drawer-close" type="button" class="nav-icon-btn nav-drawer-close" aria-label="关闭导航抽屉">关闭</button>
       </div>
-      <nav id="nav-sidebar-nav" class="nav-sidebar-scroll" aria-label="按域分组入口"></nav>
-      <div class="nav-sidebar-foot">合成演练 · 未接入正式业务系统</div>
+      <nav id="nav-sidebar-nav" class="nav-sidebar-scroll" aria-label="Codex 结构全站导航"></nav>
+      <div class="nav-sidebar-foot">
+        <div id="nav-sidebar-foot-links" class="nav-side-foot-links" aria-label="配套轻入口"></div>
+        <div class="nav-side-user-panel">
+          <div id="nav-settings-menu" class="nav-settings-popover" role="menu" aria-label="快捷设置与三服状态" hidden></div>
+          <div class="nav-side-user-row">
+            <div class="nav-side-user-info">
+              <span class="nav-side-user-avatar" aria-hidden="true">👤</span>
+              <div class="nav-side-user-meta">
+                <strong id="nav-user-name">合成演练会话</strong>
+                <span id="nav-user-role">正在核对席位…</span>
+              </div>
+            </div>
+            <button id="nav-settings-btn" type="button" class="nav-icon-btn nav-settings-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="nav-settings-menu" aria-label="打开快捷设置" title="快捷设置与三服状态">⚙</button>
+          </div>
+        </div>
+        <div class="nav-sidebar-compliance">合成演练 · 未接入正式业务系统</div>
+      </div>
     </aside>
 
     <div class="nav-frame">

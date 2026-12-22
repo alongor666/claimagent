@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <title>ClaimAgent · 理赔数字客服导览</title>
-  <link rel="stylesheet" href="./status-shell.css">
+  <link rel="stylesheet" href="../core/design-tokens.css">
   <link rel="stylesheet" href="../core/ultimate-rail.css">
+  <link rel="stylesheet" href="./status-shell.css">
   <script type="module" src="../core/ultimate-rail.js"></script>
   <style>
     .screen-nav {
@@ -1166,7 +1167,8 @@
       }
       .screen-tab { padding: 5px 9px; font-size: 12px; }
       .stage-shell { padding: calc(var(--topbar-h) + 18px) 12px calc(var(--footbar-h) + 20px); }
-      body.has-ultimate-rail .stage-shell { padding-top: calc(var(--topbar-h) + 46px); }
+      body.has-ultimate-rail:not(.has-codex-shell) .stage-shell { padding-top: calc(var(--topbar-h) + 46px); }
+      body.has-codex-shell .stage-shell { padding-top: 14px; }
       .s1-wrap { min-height: auto; gap: 16px; }
       .s1-roles, .s1-facts { grid-template-columns: 1fr; }
       .s1-fact + .s1-fact { border-left: 0; border-top: 1px solid var(--border); }
@@ -1522,7 +1524,7 @@
     }
   </style>
 </head>
-<body data-ultimate-view="guide">
+<body data-shell-mode="expanded" data-ultimate-view="guide">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">

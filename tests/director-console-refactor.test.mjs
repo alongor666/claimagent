@@ -309,6 +309,7 @@ describe("⌘K 导演控制台 3 分段页签与 0–30h 模拟时钟重构", ()
       const handle = mountDirectorConsole({ readOnlyStage: true });
       const dialog = env.body.querySelector("dialog.director-console");
       expect(dialog).not.toBeNull();
+      expect(dialog.id).toBe("director-console");
 
       // 3 分段页签
       const tabs = dialog.querySelectorAll("[role=\"tab\"]");
@@ -521,10 +522,17 @@ describe("⌘K 导演控制台 3 分段页签与 0–30h 模拟时钟重构", ()
     expect(directorCss).toContain(".director-fuse--none");
     expect(directorCss).not.toContain(".director-fuse--L0");
     expect(directorCss).toContain("body.has-ultimate-rail .sim-watermark");
-    expect(directorCss).toContain("top: 30px;");
+    expect(directorCss).toContain("top: var(--ca-shell-topbar-h, 36px);");
+    expect(directorCss).toContain("left: var(--ca-shell-sidebar-w, 0px);");
     expect(directorCss).toContain("overflow: hidden;");
     expect(directorCss).toContain("dialog.director-console[open]");
     expect(directorCss).toContain(".director-sim-banner");
+    // Codex 桌面右侧滑出检查器（≥ 1024px 贴靠右缘 380px × 100vh）
+    expect(directorCss).toContain("@media (min-width: 1024px)");
+    expect(directorCss).toContain("dialog#director-console");
+    expect(directorCss).toContain("inset-inline-end: 0;");
+    expect(directorCss).toContain("width: 380px;");
+    expect(directorCss).toContain("height: 100vh;");
 
     const directorJs = read("web/core/director-console.js");
     expect(directorJs).not.toMatch(/method\s*:\s*["'](?:POST|PUT|DELETE|PATCH)["']/i);

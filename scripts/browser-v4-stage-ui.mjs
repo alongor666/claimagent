@@ -129,9 +129,14 @@ try {
   assert.equal(await toggle.isVisible(), true);
   const panes = ["customer", "desk", "manager"].map(role => grid.locator("[data-pane='" + role + "']"));
   const boxes = await Promise.all(panes.map(pane => pane.boundingBox()));
+  const stageTopbarH = await stage.evaluate(() => (
+    document.body.classList.contains("has-codex-shell")
+      ? (parseFloat(getComputedStyle(document.body).getPropertyValue("--ca-shell-topbar-h")) || 36)
+      : 0
+  ));
   for (const box of boxes) {
     assert.ok(Math.abs(box.width - (1600 - 120) / 3) <= 1, JSON.stringify(box));
-    assert.ok(Math.abs(box.height - (1000 - 60)) <= 1, JSON.stringify(box));
+    assert.ok(Math.abs(box.height - (1000 - stageTopbarH - 60)) <= 1, JSON.stringify({ box, stageTopbarH }));
   }
   assert.ok(boxes[1].x > boxes[0].x + boxes[0].width);
   assert.ok(boxes[2].x > boxes[1].x + boxes[1].width);

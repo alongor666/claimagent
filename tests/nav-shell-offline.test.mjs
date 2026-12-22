@@ -204,7 +204,12 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
   const sidebarCollapse = reg("button", { id: "nav-sidebar-collapse" });
   const drawerClose = reg("button", { id: "nav-drawer-close" });
   const sidebarNav = reg("nav", { id: "nav-sidebar-nav" });
-  sidebar.append(sidebarCollapse, drawerClose, sidebarNav);
+  const sidebarFootLinks = reg("div", { id: "nav-sidebar-foot-links" });
+  const userName = reg("strong", { id: "nav-user-name" });
+  const userRole = reg("span", { id: "nav-user-role" });
+  const settingsBtn = reg("button", { id: "nav-settings-btn" });
+  const settingsMenu = reg("div", { id: "nav-settings-menu", attrs: { hidden: "" } });
+  sidebar.append(sidebarCollapse, drawerClose, sidebarNav, sidebarFootLinks, userName, userRole, settingsBtn, settingsMenu);
 
   const topbar = reg("header", { id: "nav-topbar" });
   const sidebarToggle = reg("button", { id: "nav-sidebar-toggle" });
@@ -309,7 +314,8 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
     win,
     storage,
     els: {
-      sidebar, sidebarNav, topbar, main, footer, sidebarToggle, drawerClose, refreshBtn,
+      sidebar, sidebarNav, sidebarFootLinks, userName, userRole, settingsBtn, settingsMenu,
+      topbar, main, footer, sidebarToggle, drawerClose, refreshBtn,
       searchInput, healthChips, authAlert, portalLink, planLink, singleV3, singleBadge,
       injuryV3, injuryStage, injuryBadge, v5Link, offlineBanner,
       dirDetails, dirList, dirCopyAll, dirFeedback,
@@ -343,10 +349,21 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(html).toContain('data-injury-path="v3.html"');
     expect(html).toContain('data-injury-path="v4-live-stage.html?pack=11"');
     expect(html).toContain('<script type="module" src="../core/nav-app.js"></script>');
+    expect(html).toContain('data-shell-mode="expanded"');
+    expect(html).toContain('data-ultimate-view="nav"');
+    expect(html).toContain('id="nav-sidebar-foot-links"');
+    expect(html).toContain('id="nav-user-name"');
+    expect(html).toContain('id="nav-settings-btn"');
+    expect(html).toContain('id="nav-settings-menu"');
+    expect(read("web/core/nav-shell.css")).toContain("grid-template-columns: 244px minmax(0, 1fr);");
 
     const v3Html = read("web/chat/v3.html");
     expect(v3Html).toContain("<title>专属理赔群 · ClaimAgent V4</title>");
     expect(v3Html).toContain('<a href="v4-show.html">V4 路演 ↗</a>');
+    expect(v3Html).toContain('href="core/ultimate-rail.css"');
+    expect(v3Html).toContain('src="core/ultimate-rail.js"');
+    expect(v3Html).toContain('data-shell-mode="collapsed"');
+    expect(v3Html).toContain('data-ultimate-view="desk"');
     expect(v3Html).not.toContain("v3-show.html");
     expect(v3Html).not.toContain("V3 路演");
   });
@@ -378,6 +395,15 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(navOut).not.toMatch(/<link[^>]*\s+href=["']https?:/i);
     expect(navOut).toContain(`./${OFFLINE_FILES.lifecycle}#screen=overview`);
     expect(navOut).toContain(`./${OFFLINE_FILES.status}#screen=phases`);
+
+    // 项目动态与生命周期导览离线产物均完整内联 ultimate-rail.css / ultimate-rail.js（零外链、零 import.meta）
+    for (const file of [OFFLINE_FILES.lifecycle, OFFLINE_FILES.status]) {
+      const out = suite[file];
+      expect(out).toContain('data-inlined-href="../core/ultimate-rail.css"');
+      expect(out).toContain('data-inlined-src="../core/ultimate-rail.js"');
+      expect(out).not.toMatch(/(?<!data-inlined-)src="\.\.\/core\/ultimate-rail\.js"/);
+      expect(out).not.toMatch(/\bimport\.meta\b/);
+    }
   });
 
   it("nav-app.js 严格丢弃过期 epoch / stale 结果，防止慢响应覆盖新状态", async () => {
@@ -481,14 +507,27 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(dom1.els.planLink.hidden).toBe(true);
     expect(dom1.els.healthChips.textContent).toContain("人伤 8792 · 在线");
     expect(dom1.els.healthChips.textContent).toContain("V5 观察 · 当前会话不可用");
-    // 侧栏离线标签收短为「离线」，完整说明写入 title；且 planEnabled===false 时侧栏隐藏方案收集
+    // 侧栏采用 Codex 同构三区：顶部全局平铺 + 中部 8791/8792/8790 工作区 + 底部轻入口与身份设置；planEnabled===false 隐藏方案收集，manager===false 隐藏管理总控
     const sidebarItems = dom1.els.sidebarNav.children.flatMap(sec => sec.children.filter(c => c.tagName === "A"));
+    const footItems = dom1.els.sidebarFootLinks.children.filter(c => c.tagName === "A");
     expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "plan-submit")).toBe(false);
+    expect(footItems.some(a => a.dataset.sidebarRouteId === "plan-submit")).toBe(false);
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "manager-workspace")).toBe(false);
+    expect(dom1.els.sidebarNav.children.filter(c => c.dataset?.workspaceId).map(c => c.dataset.workspaceId)).toEqual(["8791", "8792", "8790"]);
+    expect(dom1.els.userRole.textContent).toBe("客户 / 管家办理席");
     const singleSide = sidebarItems.find(a => a.dataset.sidebarRouteId === "single-v3");
     const singleSideTag = singleSide?.children.find(c => c.className?.includes("nav-side-tag"));
     expect(singleSideTag?.textContent).toBe("离线");
     expect(singleSideTag?.getAttribute("title")).toBe("独立单案服务离线或未挂载");
     expect(singleSide?.getAttribute("title")).toContain("独立单案服务离线或未挂载");
+    // 底部 ⚙ 上弹设置菜单：打开 → Esc 关闭并归还焦点
+    dom1.els.settingsBtn.click();
+    expect(dom1.els.settingsMenu.hidden).toBe(false);
+    expect(dom1.els.settingsBtn.getAttribute("aria-expanded")).toBe("true");
+    dom1.doc.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(dom1.els.settingsMenu.hidden).toBe(true);
+    expect(dom1.els.settingsBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(dom1.doc.activeElement).toBe(dom1.els.settingsBtn);
     shell1.destroy();
 
     // 2. 单案专服 mirrorEnabled===false：完全跳过 capabilities 与 scope，0 次盲探

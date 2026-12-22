@@ -41,15 +41,11 @@
   display: none !important;
 }
 body.has-ultimate-rail .sim-watermark {
-  top: 30px;
+  top: var(--ca-shell-topbar-h, 36px);
+  left: var(--ca-shell-sidebar-w, 0px);
 }
 body.has-ultimate-rail:not(.claim-stage-page) .sim-watermark {
-  top: 34px;
-}
-@media (max-width: 960px), (max-height: 540px) {
-  body.has-ultimate-rail.claim-stage-page .sim-watermark {
-    top: 0;
-  }
+  top: var(--ca-shell-topbar-h, 44px);
 }
 
 dialog.director-console {
@@ -73,6 +69,46 @@ dialog.director-console[open] {
 dialog.director-console::backdrop {
   background: rgba(0, 0, 0, 0.32);
   backdrop-filter: blur(6px);
+}
+/* Codex 风格桌面右侧滑出检查器（≥ 1024px 贴靠右缘 380px × 100vh，不遮挡主画布） */
+@media (min-width: 1024px) {
+  dialog.director-console,
+  dialog#director-console {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+    margin: 0;
+    margin-inline-start: auto;
+    width: 380px;
+    max-width: min(380px, 100vw);
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-inline-start: 1px solid var(--ca-line-strong, rgba(0, 0, 0, 0.14));
+    border-radius: 0;
+    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.12);
+  }
+  dialog.director-console::backdrop,
+  dialog#director-console::backdrop {
+    background: rgba(0, 0, 0, 0.18);
+    backdrop-filter: none;
+  }
+  dialog.director-console .director-console__head h2 {
+    font-size: 14.5px;
+  }
+  dialog.director-console .director-tab {
+    font-size: 11.5px;
+    padding: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :is(html.theme-dark, body.theme-dark) dialog.director-console,
+  :is(html.theme-dark, body.theme-dark) dialog#director-console {
+    border-inline-start-color: rgba(255, 255, 255, 0.16);
+    box-shadow: -10px 0 36px rgba(0, 0, 0, 0.52);
+  }
 }
 .director-console__head {
   flex: 0 0 auto;

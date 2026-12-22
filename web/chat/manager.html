@@ -7,10 +7,12 @@
   <title>案件看板 · ClaimAgent</title>
   <link rel="stylesheet" href="typography.css">
   <link rel="stylesheet" href="core/design-tokens.css">
+  <link rel="stylesheet" href="core/ultimate-rail.css">
   <link rel="stylesheet" href="v4-live-stage.css">
+  <script type="module" src="core/ultimate-rail.js"></script>
   <script type="module" src="manager-board.js"></script>
 </head>
-<body class="claim-manager-page">
+<body class="claim-manager-page" data-shell-mode="expanded" data-ultimate-view="manager">
   <main class="claim-frame claim-frame--manager">
     <div class="claim-frame-base">
       <header class="claim-frame-head">
@@ -18,7 +20,7 @@
           <h1>管理端</h1>
           <span>案件监看 · 只读</span>
         </div>
-        <a href="./">演练中心</a>
+        <a class="claim-frame-home-link" href="./">演练中心</a>
       </header>
       <div id="seat-identity" class="seat-identity"></div>
       <div class="claim-manager-toolbar">
