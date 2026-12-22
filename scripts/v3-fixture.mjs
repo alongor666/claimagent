@@ -129,7 +129,7 @@ export async function fixture({ shared = false, port = 0, simulate, experience =
           proposer: subject(id === "10" ? "other" : "proposer"), seat: hash(options.seat?.[id] ?? "a" + (shared ? "01" : id)) })),
       });
       activeScript = [policy, JSON.stringify({
-        policyDigest: hash(policy), reviewedBy: subject("reviewer"), reviewedAt: Date.now(), approvalRef: "script-fixture",
+        policyDigest: hash(policy), reviewedBy: subject("reviewer"), reviewedAt: notBefore, approvalRef: "script-fixture",
       })];
       restoreScriptFiles();
     };

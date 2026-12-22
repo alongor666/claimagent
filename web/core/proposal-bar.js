@@ -29,6 +29,7 @@ const STYLE_OPTIONS = [
 const pendingRequestIds = new Map();
 const rewriteCache = new Map();
 const selectedStyleByProposal = new Map();
+const statusByProposal = new Map();
 
 function node(tag, className, text) {
   const el = document.createElement(tag);
@@ -123,6 +124,7 @@ export function renderProposalBar(container, options) {
         if (styleKey === "original") {
           activeStyle = "original";
           selectedStyleByProposal.set(proposal.id, activeStyle);
+          statusByProposal.delete(proposal.id);
           buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === activeStyle)));
           body.textContent = proposal.suggestedBody;
           statusLine.textContent = "";
@@ -130,29 +132,44 @@ export function renderProposalBar(container, options) {
         }
         const cacheKey = `${proposal.id}:${styleKey}`;
         if (rewriteCache.has(cacheKey)) {
+          const nextStatus = `已切换至「${label}」草稿`;
           activeStyle = styleKey;
           selectedStyleByProposal.set(proposal.id, activeStyle);
+          statusByProposal.set(proposal.id, nextStatus);
           buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === activeStyle)));
           body.textContent = rewriteCache.get(cacheKey);
-          statusLine.textContent = `已切换至「${label}」草稿`;
+          statusLine.textContent = nextStatus;
           return;
         }
         buttons.forEach(b => { b.disabled = true; });
         statusLine.textContent = `正在生成「${label}」改写…`;
+        const resolveLiveCard = () => card.isConnected
+          ? card
+          : [...container.querySelectorAll(".proposal-bar")].find(el => el.dataset.proposalId === proposal.id);
         try {
           const rewritten = await onRewrite(proposal, styleKey);
           if (typeof rewritten !== "string" || !rewritten.trim()) throw new Error("改写结果为空");
-          rewriteCache.set(cacheKey, rewritten.trim());
+          const trimmed = rewritten.trim();
+          const nextStatus = `已生成「${label}」改写，点击发送将记录为改写采纳`;
+          rewriteCache.set(cacheKey, trimmed);
           activeStyle = styleKey;
           selectedStyleByProposal.set(proposal.id, activeStyle);
-          body.textContent = rewritten.trim();
-          statusLine.textContent = `已生成「${label}」改写，点击发送将记录为改写采纳`;
+          statusByProposal.set(proposal.id, nextStatus);
+          const liveCard = resolveLiveCard();
+          const liveBody = liveCard?.querySelector(".proposal-bar__body");
+          const liveStatus = liveCard?.querySelector(".proposal-bar__status");
+          if (liveBody) liveBody.textContent = trimmed;
+          if (liveStatus) liveStatus.textContent = nextStatus;
         } catch (error) {
-          statusLine.textContent = error?.message || "改写失败，已保留当前草稿";
+          const liveStatus = resolveLiveCard()?.querySelector(".proposal-bar__status");
+          if (liveStatus) liveStatus.textContent = error?.message || "改写失败，已保留当前草稿";
         } finally {
-          buttons.forEach(b => {
+          const liveCard = resolveLiveCard();
+          const liveButtons = liveCard?.querySelectorAll(".proposal-styles__btn") ?? [];
+          const pressedStyle = selectedStyleByProposal.get(proposal.id) || "original";
+          liveButtons.forEach(b => {
             b.disabled = false;
-            b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === activeStyle));
+            b.setAttribute("aria-pressed", String(b.dataset.rewriteStyle === pressedStyle));
           });
         }
       };
@@ -193,6 +210,10 @@ export function renderProposalBar(container, options) {
   const controls = node("div", "proposal-bar__actions");
   const statusLine = node("small", "proposal-bar__status");
   statusLine.setAttribute("role", "status");
+  const savedStatus = statusByProposal.get(proposal.id);
+  if (savedStatus && activeStyle !== "original" && rewriteCache.has(`${proposal.id}:${activeStyle}`)) {
+    statusLine.textContent = savedStatus;
+  }
 
   let busy = Boolean(externalBusy);
   async function runAction(actionKey, payloadBuilder) {
@@ -206,6 +227,7 @@ export function renderProposalBar(container, options) {
     try {
       await onResolve(proposal, payloadBuilder(requestId));
       pendingRequestIds.delete(key);
+      statusByProposal.delete(proposal.id);
     } catch (error) {
       const isStale = error?.code === "PROPOSAL_STALE" || error?.status === 409;
       if (error?.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) {

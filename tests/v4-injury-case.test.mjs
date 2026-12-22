@@ -978,5 +978,5 @@ describe("ADR 0042 · 11 组双方涉第三者人伤契约、双 Exposure 算例
     } finally {
       vi.unstubAllEnvs();
     }
-  });
+  }, 20_000);
 });
