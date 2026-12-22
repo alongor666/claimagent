@@ -14,6 +14,8 @@
 }
 .simulation { grid-template-rows: auto minmax(0,1fr) auto }
 .v4-rehearsal-boundary { color: var(--mint); margin-top: .45em }
+.show-card p { text-wrap: pretty; }
+.show-card-nowrap { display: inline-block; white-space: nowrap; max-width: 100%; }
 @media (max-width: 680px) {
   header.show-header { flex-wrap: wrap }
   header.show-header nav { order: 1; width: 100%; justify-content: space-between }

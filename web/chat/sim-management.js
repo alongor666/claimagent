@@ -243,6 +243,15 @@ export function createManagement() {
     audioSessions[touchpoint].receipts.push({ touchpoint, event, role, ...(basis ? { basis } : {}) });
   }
 
+  function receiptLabel(event) {
+    if (event === "同意") return "同意回执";
+    if (event === "撤回") return "撤回回执";
+    if (event === "拒绝") return "拒绝回执";
+    if (event === "凭证缺失转人工") return "凭证缺失回执";
+    if (event.startsWith("已核")) return "核实回执";
+    return "合成回执";
+  }
+
   function view() {
     const stage = stages[index];
     const actions = [];
@@ -293,7 +302,7 @@ export function createManagement() {
         ["案件", "SIM-02 · 合成演练"],
         ...(inAudio || receipts.length ? [
           ["录音触点", source.label], ["合成来源", source.source], ["用途", source.purpose],
-          ...receipts.map(({ event, role }) => ["合成回执", event + " · " + role]),
+          ...receipts.map(({ event, role }) => [receiptLabel(event), event + " · " + role]),
         ] : []),
         ...stageFacts,
         ...(reviewAudioBasis ? [["待当案顾问核对", reviewAudioBasis + "依据与独立客户确认回执"]] : []),

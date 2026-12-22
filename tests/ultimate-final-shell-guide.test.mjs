@@ -755,11 +755,17 @@ describe("web/status/index.html · resolveSuiteLink 单文件离线兜底", () =
     });
   });
 
-  it("renderScreenOverview 不再无条件回退到死链 lifecycle.html#screen=overview", () => {
+  it("renderScreenOverview 不再无条件回退到死链 lifecycle.html#screen=overview，且防括号折行", () => {
     const html = read("web/status/index.html");
+    const shellCss = read("web/status/status-shell.css");
     expect(html).not.toContain('guideLink.href || "lifecycle.html#screen=overview"');
     expect(html).toContain("resolved.suiteMissing");
     expect(html).toContain("function applyOfflineLinks()");
+    expect(html).toContain("function formatCardHeadline(text)");
+    expect(html).toContain('class="s1-card-latest"');
+    expect(html).not.toContain('<strong style="font-size:16px;">');
+    expect(shellCss).toContain(".s1-paren-note");
+    expect(shellCss).toContain("white-space: nowrap;");
   });
 });
 
@@ -790,9 +796,14 @@ describe("web/status/lifecycle.html · 6×3 矩阵、反光补拍沙盒、6 项�
     expect(html).toContain('id="ug-check-progress"');
     expect(html).toContain("claimagent_ultimate_acceptance_v1");
 
-    // 清除业务界面英文内部码与旧硬编码测试数
+    // 清除业务界面英文内部码、技术术语（localStorage/R8）与旧硬编码测试数
     expect(html).not.toContain("OB_NO_PROMISE_PAYOUT");
     expect(html).not.toContain("R8_IMAGE_SOURCE");
+    expect(html).not.toContain("本机 localStorage");
+    expect(html).not.toContain("透视 R8");
+    expect(html).not.toContain("触发 R8");
+    expect(html).toContain("本机浏览器缓存");
+    expect(html).toContain("影像真实性核验");
     expect(html).not.toContain("1,083");
     const manifestText = read("web/status/lifecycle-manifest.json");
     expect(manifestText).not.toContain("1,083");
