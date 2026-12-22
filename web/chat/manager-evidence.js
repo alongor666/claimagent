@@ -22,6 +22,11 @@ const auditRuleLabels = {
   OB_UNAPPROVED_AMOUNT: "未核损金额禁止外发",
   OB_SUBROGATION_DISCOURAGE: "禁止劝退车损代位求偿",
   OB_UNSIGNED_INJURY_FINAL_PAYOUT: "调解未签前禁止宣称最终赔款",
+  OB_PROHIBITED_PROMISE: "禁止作出越权赔付承诺",
+  OB_UNVERIFIED_RECEIPT: "未收到回执禁止宣称已到账",
+  OB_REPAIR_REFERRAL_REQUIRES_APPROVAL: "推修网点须核准后经正式提案发送",
+  OB_REPAIR_CHOICE_NOTICE_REQUIRED: "推修须告知客户自主选择修理厂权利",
+  OB_EMPTY: "禁止发送空白提案话术",
   OB_INTERNAL_CARD: "内部告警卡禁止外发",
   OB_BLOCKED: "对客出站合规拦截",
 };

@@ -199,6 +199,75 @@ function applyRailCapabilities(rail, doc, capabilities, view) {
   if (directorBtn && !hasLocalDirector) directorBtn.hidden = true;
 }
 
+export function normalizeCapabilitiesCacheKey(url, locationLike) {
+  try {
+    if (locationLike?.href) return new URL(url, locationLike.href).href;
+    const proto = locationLike?.protocol || "https:";
+    const host = locationLike?.host || "claimagent.local";
+    const pathname = locationLike?.pathname || "/";
+    return new URL(url, `${proto}//${host}${pathname}`).href;
+  } catch {
+    return String(url || "");
+  }
+}
+
+export function fetchSharedCapabilities(url, { win = globalThis.window ?? globalThis, fetchFn } = {}) {
+  const resolvedFetch = typeof fetchFn === "function" ? fetchFn : win?.fetch;
+  if (typeof resolvedFetch !== "function") {
+    return Promise.resolve({ ok: false, status: 0, data: null });
+  }
+  const key = normalizeCapabilitiesCacheKey(url, win?.location);
+  const holder = win && typeof win === "object" ? win : null;
+  let store = holder?.__CLAIMAGENT_CAPABILITIES_PROMISES__;
+  if (holder && (!store || typeof store !== "object")) {
+    store = Object.create(null);
+    holder.__CLAIMAGENT_CAPABILITIES_PROMISES__ = store;
+  }
+  if (store && key && typeof store[key]?.then === "function") {
+    return store[key];
+  }
+  const evictIfSelf = pending => {
+    if (store && key && store[key] === pending) {
+      delete store[key];
+    }
+  };
+  const pending = (async () => {
+    try {
+      const res = await resolvedFetch(url, {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "manual",
+      });
+      if (!res?.ok) {
+        evictIfSelf(pending);
+        return { ok: false, status: res?.status ?? 0, data: null };
+      }
+      const ct = (res.headers?.get?.("content-type") || "").toLowerCase();
+      if (!ct.includes("application/json")) {
+        evictIfSelf(pending);
+        return { ok: false, status: res.status, data: null };
+      }
+      const data = await res.json();
+      const caps = data?.ok === true && data?.authenticated === true &&
+        data?.capabilities && typeof data.capabilities === "object"
+        ? data.capabilities
+        : null;
+      if (!caps) {
+        evictIfSelf(pending);
+        return { ok: true, status: res.status, data };
+      }
+      if (holder) holder.__CLAIMAGENT_CAPABILITIES__ = caps;
+      return { ok: true, status: res.status, data };
+    } catch {
+      evictIfSelf(pending);
+      return { ok: false, status: 0, data: null };
+    }
+  })();
+  if (store && key) store[key] = pending;
+  return pending;
+}
+
 async function syncRailCapabilities(rail, doc, win, fetchFn, view) {
   const cached = win?.__CLAIMAGENT_CAPABILITIES__;
   if (cached && typeof cached === "object" && typeof cached.liveStage === "boolean") {
@@ -207,24 +276,12 @@ async function syncRailCapabilities(rail, doc, win, fetchFn, view) {
   }
   if (typeof fetchFn !== "function") return;
   const url = resolveCapabilitiesUrl(win?.location?.pathname);
-  try {
-    const res = await fetchFn(url, {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      redirect: "manual",
-    });
-    if (!res?.ok) return;
-    const ct = (res.headers?.get?.("content-type") || "").toLowerCase();
-    if (!ct.includes("application/json")) return;
-    const body = await res.json();
-    const caps = body?.ok === true && body?.authenticated === true ? body.capabilities : null;
-    if (!caps || typeof caps !== "object") return;
-    if (win) win.__CLAIMAGENT_CAPABILITIES__ = caps;
-    applyRailCapabilities(rail, doc, caps, view);
-  } catch {
-    // 旧后端或网络异常时保持默认可见，不阻塞总控轨交互
-  }
+  const result = await fetchSharedCapabilities(url, { win, fetchFn });
+  const caps = result.ok && result.data?.ok === true && result.data?.authenticated === true
+    ? result.data.capabilities
+    : null;
+  if (!caps || typeof caps !== "object") return;
+  applyRailCapabilities(rail, doc, caps, view);
 }
 
 export function mountUltimateRail(options = {}) {
