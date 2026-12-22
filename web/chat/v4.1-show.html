@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#F5F5F7">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'">
-  <title>车险理赔管家 · V4.1 路演剧场（示例/合成）</title>
+  <title>车险理赔管家 · V4.1 三分钟纯实战剧场（示例/合成）</title>
   <link rel="stylesheet" href="typography.css">
   <link rel="stylesheet" href="v4.1-show.css">
   <script type="module" src="v4.1-show.js"></script>
@@ -27,25 +27,26 @@
           <span class="v41-brand-ver">V4.1</span>
         </a>
         <nav class="rail-seg v41-part-nav" aria-label="章节导航">
-          <button type="button" data-part="0">开场</button>
-          <button type="button" data-part="1">痛点与共创</button>
-          <button type="button" data-part="2">智能原生复盘</button>
-          <button type="button" data-part="3">三层创新实战</button>
+          <button type="button" data-part="0">客户屏实演</button>
+          <button type="button" data-part="1">三端同屏协同</button>
+          <button type="button" data-part="2">管理总控与闭环</button>
         </nav>
       </div>
       <div class="left-rail-sep" aria-hidden="true"></div>
       <div class="rail-pill">
-        <span class="rail-group-label">三端视角</span>
+        <span class="rail-group-label">舞台视角</span>
         <div class="rail-seg" id="v41-view-switch" aria-label="舞台布局切换">
-          <button type="button" data-view="stage" class="is-active">三端同屏</button>
+          <button type="button" data-view="auto" class="is-active">自动演播</button>
           <button type="button" data-view="single-customer">客户端</button>
+          <button type="button" data-view="stage">三端同屏</button>
           <button type="button" data-view="single-staff">管家端</button>
+          <button type="button" data-view="manager-hub">管理总控</button>
         </div>
       </div>
       <div class="left-rail-sep" aria-hidden="true"></div>
       <div class="rail-pill rail-actions">
-        <button type="button" id="v41-btn-catalog" aria-haspopup="dialog" title="查看全部 12 幕目录">目录 · 12 幕</button>
-        <button type="button" id="v41-btn-prompter" class="is-on" aria-pressed="true" title="切换可隐身 36px 提词器">提词器：开</button>
+        <button type="button" id="v41-btn-catalog" aria-haspopup="dialog" title="查看全部 6 幕目录">目录 · 6 幕</button>
+        <button type="button" id="v41-btn-prompter" class="is-on" aria-pressed="true" title="切换可隐身 32px 提词器">提词器：开</button>
         <button type="button" id="v41-btn-theme" aria-pressed="false" title="切换浅色极简 / 投影暗场（T）">投影暗场</button>
         <button type="button" id="v41-btn-step" aria-pressed="false" title="逐句步进模式">步进模式</button>
         <button type="button" id="v41-btn-fullscreen" title="切换全屏（F）">全屏</button>
@@ -55,20 +56,20 @@
     </aside>
   </div>
 
-  <!-- 右上角轻量浮标区（不挤偏居中红底 26 步导轨） -->
+  <!-- 右上角轻量浮标区（不挤偏居中红底 29 步导轨） -->
   <div class="v41-corner-badges" aria-live="polite">
-    <span class="v41-synth-float" title="本页所有案件、资料、金额与回执均为示例/合成数据">示例/合成演练</span>
-    <span id="v41-sim-watermark" class="sim-watermark-float num" hidden>模拟推进 +0h</span>
+    <span class="v41-synth-float" title="本页所有案件、资料、金额与回执均为示例/合成数据">深圳南山 · 示例/合成</span>
+    <span id="v41-sim-watermark" class="sim-watermark-float num" hidden>时效推演 +0 小时</span>
   </div>
 
-  <main id="v41-stage" class="v41-stage" aria-label="V4.1 路演主舞台"></main>
+  <main id="v41-stage" class="v41-stage" aria-label="V4.1 三分钟纯实战主舞台"></main>
 
   <footer id="v41-dock" class="v41-dock" aria-label="字幕与播放控制">
     <progress id="v41-cue-progress" class="v41-cue-progress" max="1" value="0" aria-hidden="true"></progress>
     <div class="v41-dock-inner">
       <section id="v41-captions" class="v41-captions" aria-label="角色字幕" aria-live="polite">
         <span id="v41-speaker" class="v41-speaker" data-role="n">解说</span>
-        <p id="v41-line" class="v41-line">准备就绪，点击「开始路演」开启 6 分钟 V4.1 剧场演示</p>
+        <p id="v41-line" class="v41-line">准备就绪，点击「开始路演」开启 3 分钟纯实战剧场演示</p>
       </section>
 
       <div class="v41-controls">
@@ -82,8 +83,8 @@
 
         <div class="v41-timeline">
           <output id="v41-elapsed" class="v41-time num" for="v41-seek">00:00</output>
-          <input id="v41-seek" class="v41-seek" type="range" min="0" max="355.0" step="0.1" value="0" aria-label="路演播放进度">
-          <span id="v41-total" class="v41-time num">05:55</span>
+          <input id="v41-seek" class="v41-seek" type="range" min="0" max="178.8" step="0.1" value="0" aria-label="路演播放进度">
+          <span id="v41-total" class="v41-time num">02:58</span>
         </div>
 
         <div class="v41-ctl-group v41-ctl-right">
@@ -106,7 +107,7 @@
   <dialog id="v41-catalog" class="v41-dialog" aria-labelledby="v41-catalog-title">
     <div class="v41-dialog-head">
       <div>
-        <h2 id="v41-catalog-title">V4.1 路演目录（12 幕 · 84 条台词）</h2>
+        <h2 id="v41-catalog-title">V4.1 三分钟纯实战目录（6 幕 · 38 条台词）</h2>
         <p class="v41-dialog-sub">空格播停 · 左右方向键切幕 · F 全屏 · T 切换浅色极简 / 投影暗场 · Esc 收起导航</p>
       </div>
       <button type="button" id="v41-btn-close-catalog" class="v41-dialog-close" aria-label="关闭目录">×</button>

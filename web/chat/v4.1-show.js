@@ -1,8 +1,7 @@
-// 车险理赔管家 V4.1 路演剧场主控脚本（静音审阅默认零 404，按需挂载本地试听音轨；静音倍速按 L0–L6 开方阻尼求解）
+// 车险理赔管家 V4.1 三分钟纯实战剧场主控脚本（默认自动渐进分屏 + 静音审阅零 404，按需挂载本地试听音轨）
 import {
   BASE_CPS,
   buildDefaultTimeline,
-  resolveStatusUrl,
   ROLE_META,
   SCENES,
 } from "./v4.1-show-data.js";
@@ -49,14 +48,13 @@ let stepMode = false;
 let useAudio = false;
 let audioReady = false;
 let prompterOn = true;
-let stageLayout = "stage";
+let stageLayout = "auto";
 let playbackRate = 1;
 let navHideTimer = null;
 let rafId = 0;
 let lastFrameTs = 0;
 let lastRenderKey = "";
 let currentCueIdx = -1;
-let liveSnapshot = null;
 
 function fmtTime(sec) {
   const s = Math.max(0, Math.floor(sec));
@@ -105,7 +103,7 @@ function updateTimelineMeta() {
   seek.max = String(timeline.totalDuration);
   totalOut.textContent = fmtTime(timeline.totalDuration);
   if (catalogTitle) {
-    catalogTitle.textContent = `V4.1 路演目录（${SCENES.length} 幕 · ${timeline.cues.length} 条台词）`;
+    catalogTitle.textContent = `V4.1 三分钟纯实战目录（${SCENES.length} 幕 · ${timeline.cues.length} 条台词）`;
   }
   buildCatalog();
 }
@@ -157,7 +155,6 @@ function paint(sec, force = false) {
   const cueRatio = Math.min(1, elapsedInCue / cueLen);
   const elapsedRatio = computeBeatGroupRatio(timeline, idx, position);
 
-  // 高频更新进度条与字幕时钟
   elapsedOut.textContent = fmtTime(position);
   seek.value = String(position);
   cueProgress.value = cueRatio;
@@ -178,22 +175,22 @@ function paint(sec, force = false) {
     });
   }
 
-  // 更新右上角模拟推进水印浮标（仅 clock 节拍可见，绝不挤偏居中红底导轨）
+  // 右上角时效推演浮标（仅 B035 三级督办句可见）
   if (simWatermark) {
-    if (cue.beat === "clock") {
-      const simHours = elapsedRatio < 0.33 ? 3 : elapsedRatio < 0.66 ? 18 : 25;
-      simWatermark.textContent = `⚠ 模拟推进 +${simHours}h`;
+    if (cue.id === "B035") {
+      const simHours = cueRatio < 0.34 ? 3 : cueRatio < 0.67 ? 18 : 25;
+      simWatermark.textContent = `⚠ 时效推演 +${simHours} 小时`;
       simWatermark.hidden = false;
     } else {
       simWatermark.hidden = true;
     }
   }
 
-  // 量化重绘键（避免无意义的每帧整树重建，同时保证句内动画精准推进）
-  const quant = ["members", "proposalSheet", "bill", "clock", "inbox"].includes(cue.beat)
-    ? Math.floor(elapsedRatio * 12)
+  const quantRatio = cue.beat === "sz_proposal_sheet" ? elapsedRatio : cueRatio;
+  const quant = ["sz_dispatch", "sz_proposal_sheet", "sz_bill_sheet", "sz_mgr_hub"].includes(cue.beat)
+    ? Math.floor(quantRatio * 12)
     : 0;
-  const renderKey = `${cue.id}:${quant}:${liveSnapshot ? 1 : 0}:${stageLayout}:${prompterOn ? 1 : 0}`;
+  const renderKey = `${cue.id}:${quant}:${stageLayout}:${prompterOn ? 1 : 0}`;
   if (force || renderKey !== lastRenderKey) {
     lastRenderKey = renderKey;
     renderV41Stage(stage, {
@@ -203,8 +200,8 @@ function paint(sec, force = false) {
       sceneCueIndex: cue.sceneCueIndex,
       elapsedInCue,
       elapsedRatio,
+      cueRatio,
       timelineProgress: position / Math.max(1, timeline.totalDuration),
-      liveSnapshot,
       stageLayout,
       prompterOn,
     });
@@ -230,7 +227,6 @@ function tick(ts) {
   } else {
     const dt = lastFrameTs ? Math.min(0.25, (ts - lastFrameTs) / 1000) : 0;
     lastFrameTs = ts;
-    // 默认阻尼时间轴的每一段物理时长已按 playbackRate 求解，按真实 dt 推进；实测音轨静音兜底时按倍率推进
     const nextPos = position + (timeline.source === "default" ? dt : dt * playbackRate);
     if (stepMode) {
       const curr = timeline.cues[currentCueIdx];
@@ -438,7 +434,7 @@ leftTrigger?.addEventListener("click", () => {
 stage.addEventListener("click", () => closeLeftNav());
 viewButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
-    stageLayout = btn.dataset.view || "stage";
+    stageLayout = btn.dataset.view || "auto";
     viewButtons.forEach((b) => b.classList.toggle("is-active", b === btn));
     paint(position, true);
   });
@@ -485,13 +481,3 @@ if (params.get("cue")) {
   paint(0, true);
 }
 if (params.get("audio") === "preview") void enablePreviewAudio();
-
-// 静默只读拉取 status.json 刷新幕 07 右侧最新主干实测卡
-void fetch(resolveStatusUrl(location.pathname), { cache: "no-store", credentials: "same-origin", redirect: "error" })
-  .then((res) => (res.ok && (res.headers.get("content-type") || "").includes("application/json") ? res.json() : null))
-  .then((data) => {
-    if (!data) return;
-    liveSnapshot = data?.metrics ?? data?.stats ?? data;
-    paint(position, true);
-  })
-  .catch(() => { /* 离线或无 status.json 时保持兜底文字 */ });

@@ -3,13 +3,18 @@ import { describe, expect, it } from "vitest";
 import {
   BASE_CPS,
   buildDefaultTimeline,
+  CASE_META,
   CORE_SLOGAN,
   effectivePause,
+  MGR_KPI_6,
+  NBA_CASES,
+  NEEDS_9,
   PROPOSAL_STYLES,
   SCENES,
   STEP_SHORT,
-  TEAM_MEMBERS,
+  SYNTH_BILL,
 } from "../web/chat/v4.1-show-data.js";
+import { resolveAutoLayout } from "../web/chat/v4.1-show-stage.js";
 
 const read = (path) => readFileSync(path, "utf8");
 
@@ -37,7 +42,7 @@ function maskWhitelist(text) {
   return s;
 }
 
-describe("V4.1 路演剧场（四轨规范 L001–L013 · 1:1 桌面原型 · 零内联 CSP）", () => {
+describe("V4.1 三分钟纯实战剧场（深圳南山 SZ-02 29 步 · 渐进分屏 · 宽屏管理总控 · 零内联 CSP）", () => {
   it("v4.1-show.html 与 stage 严格遵守无内联 CSP 且已纳入 hardenedStaticPages 安全头", () => {
     const html = read("web/chat/v4.1-show.html");
     expect(html).toContain('http-equiv="Content-Security-Policy"');
@@ -59,11 +64,16 @@ describe("V4.1 路演剧场（四轨规范 L001–L013 · 1:1 桌面原型 · �
     const spec = JSON.parse(read("docs/v4.1-presentation.json"));
     expect(spec.schema_version).toBe("1.0.0");
     expect(spec.tts_provider).toBe("cola");
-    expect(spec.slides).toHaveLength(12);
-    expect(SCENES).toHaveLength(12);
-    expect(TEAM_MEMBERS).toHaveLength(8);
-    expect(Object.keys(STEP_SHORT)).toHaveLength(26);
+    expect(spec.slides).toHaveLength(6);
+    expect(SCENES).toHaveLength(6);
+    expect(Object.keys(STEP_SHORT)).toHaveLength(29);
+    expect(CASE_META.caseId).toBe("SZ-02");
     expect(CORE_SLOGAN).toBe("让理赔服务有速度、更有温度");
+    expect(NBA_CASES).toHaveLength(5);
+    expect(NEEDS_9).toHaveLength(9);
+    expect(MGR_KPI_6).toHaveLength(6);
+    expect(SYNTH_BILL.payFlow).toBe("PAY-2026-8841");
+    expect(SYNTH_BILL.receiptId).toBe("RCP-2026-0092");
 
     const specBeats = spec.slides.flatMap((sl) =>
       sl.beats.map((bt) => ({ slideId: sl.id, ...bt })),
@@ -72,6 +82,7 @@ describe("V4.1 路演剧场（四轨规范 L001–L013 · 1:1 桌面原型 · �
       sc.lines.map((ln) => ({ slideId: sc.slideId, ...ln })),
     );
 
+    expect(sceneLines).toHaveLength(38);
     expect(sceneLines).toHaveLength(specBeats.length);
     for (let i = 0; i < specBeats.length; i++) {
       const b = specBeats[i];
@@ -84,22 +95,19 @@ describe("V4.1 路演剧场（四轨规范 L001–L013 · 1:1 桌面原型 · �
       expect(l.text).toBe(b.subtitle);
       expect(l.beat).toBe(b.visual_cue);
 
-      // L004: 宽度 <= 26，禁尾句号/逗号
       expect(visualWidth(l.subtitle), l.id).toBeLessThanOrEqual(26);
       expect(l.subtitle, l.id).not.toMatch(/[。，]$/);
-      // L002: 字幕禁中文数字（白名单与阿拉伯量级除外）
       expect(maskWhitelist(l.subtitle), l.id).not.toMatch(CN_NUM_RE);
-      // 零裸英文缩写
       expect(l.subtitle, l.id).not.toMatch(/[A-Za-z]{2,}/);
       expect(l.spoken, l.id).not.toMatch(/[A-Za-z]{2,}/);
     }
 
     const allSub = sceneLines.map((l) => l.subtitle).join("\n");
-    expect(allSub).toContain(CORE_SLOGAN);
-    expect(allSub).toContain("推修、返修");
+    expect(allSub).toContain("有速度、更有温度");
+    expect(allSub).toContain("推修和返修");
   });
 
-  it("L0–L6 开方阻尼停顿与 1.0× 总时长符合 presentation-production 契约", () => {
+  it("L0–L6 开方阻尼停顿与 1.0× 三分钟纯实战总时长精确对齐", () => {
     expect(effectivePause("L1", 1.0)).toBe(0.4);
     expect(effectivePause("L1", 2.0)).toBe(0.283);
     expect(effectivePause("L4", 1.25)).toBe(0.894);
@@ -107,51 +115,62 @@ describe("V4.1 路演剧场（四轨规范 L001–L013 · 1:1 桌面原型 · �
     expect(effectivePause("L6_head", 2.0)).toBe(0.3);
 
     const tl1 = buildDefaultTimeline(SCENES, BASE_CPS, 1.0);
-    expect(tl1.cues).toHaveLength(84);
+    expect(tl1.cues).toHaveLength(38);
     expect(tl1.headSec).toBe(0.4);
     expect(tl1.tailSec).toBe(1.8);
-    expect(tl1.totalDuration).toBeGreaterThanOrEqual(340);
-    expect(tl1.totalDuration).toBeLessThanOrEqual(375);
+    expect(tl1.totalDuration).toBeGreaterThanOrEqual(170);
+    expect(tl1.totalDuration).toBeLessThanOrEqual(190);
+    expect(Math.abs(tl1.totalDuration - 178.847)).toBeLessThanOrEqual(0.05);
 
     const tl2 = buildDefaultTimeline(SCENES, BASE_CPS, 2.0);
     expect(tl2.totalDuration).toBeLessThan(tl1.totalDuration);
     expect(tl2.tailSec).toBe(1.273);
   });
 
-  it("幕 08–11 与导航外壳完整对齐最新版桌面交互原型（2026-12-22 21:35）", () => {
+  it("渐进分屏编排与最新版 29 步原型关键元素完备无遗漏", () => {
+    expect(resolveAutoLayout("sz_report")).toBe("single-customer");
+    expect(resolveAutoLayout("sz_report_card")).toBe("single-customer");
+    expect(resolveAutoLayout("sz_pass")).toBe("single-customer");
+    expect(resolveAutoLayout("sz_expand3")).toBe("stage");
+    expect(resolveAutoLayout("sz_proposal_sheet")).toBe("stage");
+    expect(resolveAutoLayout("sz_t2_settle")).toBe("stage");
+    expect(resolveAutoLayout("sz_mgr_hub")).toBe("manager-hub");
+    expect(resolveAutoLayout("sz_mgr_hub_needs")).toBe("manager-hub");
+    expect(resolveAutoLayout("sz_credits")).toBe("stage");
+
     const html = read("web/chat/v4.1-show.html");
     for (const token of [
       "left-nav-dock",
       "left-nav-trigger",
       "left-rail",
       "v41-view-switch",
+      'data-view="auto"',
+      'data-view="manager-hub"',
       "v41-btn-prompter",
       "v41-sim-watermark",
     ]) {
       expect(html).toContain(token);
     }
-    expect(html).not.toContain("v41-topbar");
 
     const stageSrc = read("web/chat/v4.1-show-stage.js");
-    for (const cls of [
-      "chat-avatar",
-      "stage-dots",
-      "milestone-rail",
-      "tabbar",
-      "pill-grid-4",
-      "mat-pills",
-      "proposal-pill",
-      "sheet-panel",
-      "msg-card-internal",
-      "pre-report",
+    for (const token of [
+      "report-card",
+      "dispatch-card",
+      "tracker-card",
+      "sla-promise-card",
+      "day-pill",
+      "wide-stage",
+      "kpi-6",
+      "needs-9",
       "prompter-bar",
       "is-stopwatch",
+      "milestone-rail",
       "管家端",
-      "四层事实状态",
-      "采纳率（批内合成）",
-      "一键填入示例并提交（#01）",
+      "CLM-2026-SZ02",
+      "PAY-2026-8841",
+      "RCP-2026-0092",
     ]) {
-      expect(stageSrc).toContain(cls);
+      expect(stageSrc).toContain(token);
     }
     expect(stageSrc).not.toContain("员工端");
   });
@@ -163,10 +182,9 @@ describe("V4.1 路演剧场（四轨规范 L001–L013 · 1:1 桌面原型 · �
       expect(st.lockedClause).toContain("自主选择维修机构");
       expect(st.prefix).not.toContain(FORBIDDEN_BRAND);
     }
-    const dataSrc = read("web/chat/v4.1-show-data.js");
-    expect(dataSrc).not.toContain(FORBIDDEN_BRAND);
-    const specSrc = read("docs/v4.1-presentation.json");
-    expect(specSrc).not.toContain(FORBIDDEN_BRAND);
+    expect(read("web/chat/v4.1-show-data.js")).not.toContain(FORBIDDEN_BRAND);
+    expect(read("web/chat/v4.1-show-stage.js")).not.toContain(FORBIDDEN_BRAND);
+    expect(read("docs/v4.1-presentation.json")).not.toContain(FORBIDDEN_BRAND);
   });
 
   it("现役 v4-show.html 与 v4-show-media.js 未被覆盖改动", () => {

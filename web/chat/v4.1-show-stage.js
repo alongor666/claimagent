@@ -1,5 +1,17 @@
-// 车险理赔管家 V4.1 路演舞台 · 确定性渲染引擎（幕 08–11 像素级对齐桌面交互原型；零 inline style / 零 inline script）
-import { AVATARS, CORE_SLOGAN, PROPOSAL_STYLES, ROLE_META, STEP_SHORT, SYNTH_BILL, TEAM_MEMBERS } from "./v4.1-show-data.js";
+// 车险理赔管家 V4.1 三分钟纯实战演播舞台（1:1 对齐 29 步深圳南山 SZ-02 原型与管理总控 · 零 inline style / 零 inline script）
+import {
+  AVATARS,
+  CASE_META,
+  CORE_SLOGAN,
+  DAY_MARKERS,
+  MGR_KPI_6,
+  NBA_CASES,
+  NEEDS_9,
+  PROPOSAL_STYLES,
+  ROLE_META,
+  STEP_SHORT,
+  SYNTH_BILL,
+} from "./v4.1-show-data.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -39,37 +51,54 @@ function svgDataUri(svgMarkup) {
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup);
 }
 
-// 合成地库示例照片（纯矢量无外部依赖，对齐原型 .photo-card 比例 210×92）
-const SYNTH_PHOTOS = {
-  panorama: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 210 92">
-    <rect width="210" height="92" fill="#DCE4EC"/>
-    <rect x="0" y="58" width="210" height="34" fill="#9AA7B5"/>
-    <rect x="162" y="14" width="24" height="50" rx="2" fill="#5D6773"/>
-    <rect x="162" y="42" width="24" height="10" fill="#E5C158"/>
-    <rect x="30" y="34" width="124" height="34" rx="10" fill="#EEF2F6"/>
-    <rect x="34" y="42" width="18" height="8" rx="3" fill="#C9342B"/>
-    <rect x="74" y="52" width="36" height="10" rx="2" fill="#0B5CAD"/>
-    <text x="92" y="60" fill="#fff" font-size="6.5" font-family="sans-serif" text-anchor="middle">合成02</text>
-    <text x="8" y="14" font-size="9" fill="#1D1D1F" font-family="sans-serif">合成图 · 车库斜角全景</text>
-  </svg>`),
+// 合成水印实拍示意图 + 陈师傅实时路线地图矢量图（零外链依赖）
+const SYNTH_IMAGES = {
   glare: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 210 92">
     <rect width="210" height="92" fill="#DCE4EC"/>
+    <rect x="0" y="58" width="210" height="34" fill="#9AA7B5"/>
     <rect x="18" y="24" width="174" height="52" rx="14" fill="#9AA7B5"/>
     <rect x="34" y="34" width="46" height="22" rx="6" fill="#C9342B" opacity=".82"/>
     <circle cx="132" cy="40" r="24" fill="#FFFFFF" opacity=".86"/>
     <circle cx="132" cy="40" r="18" fill="none" stroke="#C9342B" stroke-width="2" stroke-dasharray="4 3"/>
-    <text x="10" y="15" font-size="9" fill="#48484A" font-family="sans-serif">合成图 · 尾灯近照（强反光）</text>
+    <text x="10" y="15" font-size="9" fill="#48484A" font-family="sans-serif">水印实拍 · 右后尾灯近照（灯带反光）</text>
   </svg>`),
   clear: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 210 92">
     <rect width="210" height="92" fill="#E3EFE8"/>
     <rect x="18" y="24" width="174" height="52" rx="14" fill="#7D8C9B"/>
     <rect x="34" y="34" width="46" height="22" rx="6" fill="#C9342B"/>
     <path d="M84 48 L128 48" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="4 3"/>
-    <text x="10" y="15" font-size="9" fill="#0A8754" font-family="sans-serif">合成图 · 尾灯清晰补拍 ✓</text>
+    <text x="10" y="15" font-size="9" fill="#0A8754" font-family="sans-serif">水印实拍 · 尾灯与后杠清晰补拍 ✓</text>
+  </svg>`),
+  mapEnroute: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 300 92">
+    <rect width="300" height="92" fill="#EEF4FA"/>
+    <path d="M0 24 H300 M0 68 H300 M68 0 V92 M156 0 V92 M242 0 V92" stroke="#D7E2EE" stroke-width="5"/>
+    <path d="M0 24 H300 M0 68 H300 M68 0 V92 M156 0 V92 M242 0 V92" stroke="#FFFFFF" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="8" y="15" font-size="8.5" fill="#52657A" font-weight="600" font-family="sans-serif">科苑南路</text>
+    <text x="172" y="83" font-size="8.5" fill="#52657A" font-weight="600" font-family="sans-serif">高新南道</text>
+    <path d="M68 68 L156 68" fill="none" stroke="#0071E3" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M156 68 L156 24 L224 24" fill="none" stroke="#0071E3" stroke-width="2.5" stroke-dasharray="5 4" stroke-linecap="round"/>
+    <circle cx="96" cy="68" r="12" fill="#0071E3" opacity=".2"/>
+    <circle cx="96" cy="68" r="6" fill="#0071E3" stroke="#FFFFFF" stroke-width="2"/>
+    <rect x="30" y="38" width="118" height="17" rx="8.5" fill="#0071E3"/>
+    <text x="89" y="49.5" font-size="8.5" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-family="sans-serif">陈师傅 · 距 2.3 公里</text>
+    <circle cx="224" cy="24" r="6.5" fill="#C9342B" stroke="#FFFFFF" stroke-width="2"/>
+    <rect x="186" y="37" width="104" height="17" rx="8.5" fill="#FFFFFF" stroke="#C9342B" stroke-width="1"/>
+    <text x="238" y="48.5" font-size="8.5" text-anchor="middle" fill="#C9342B" font-weight="700" font-family="sans-serif">云湾广场 B2 层</text>
+  </svg>`),
+  mapArrived: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 300 92">
+    <rect width="300" height="92" fill="#EBF6F0"/>
+    <path d="M0 24 H300 M0 68 H300 M68 0 V92 M156 0 V92 M242 0 V92" stroke="#CDE2D6" stroke-width="5"/>
+    <path d="M0 24 H300 M0 68 H300 M68 0 V92 M156 0 V92 M242 0 V92" stroke="#FFFFFF" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="8" y="15" font-size="8.5" fill="#4B6B5A" font-weight="600" font-family="sans-serif">科苑南路</text>
+    <text x="172" y="83" font-size="8.5" fill="#4B6B5A" font-weight="600" font-family="sans-serif">高新南道</text>
+    <path d="M68 68 L156 68 L156 24 L218 24" fill="none" stroke="#0A8754" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="218" cy="24" r="14" fill="#0A8754" opacity=".18"/>
+    <circle cx="218" cy="24" r="7" fill="#0A8754" stroke="#FFFFFF" stroke-width="2"/>
+    <rect x="154" y="38" width="134" height="20" rx="10" fill="#FFFFFF" stroke="#0A8754" stroke-width="1"/>
+    <text x="221" y="51.5" font-size="8.8" text-anchor="middle" fill="#0A8754" font-weight="700" font-family="sans-serif">云湾广场 B2 层 · 已到场 ✓</text>
   </svg>`),
 };
 
-// iOS 状态栏图标 SVG（对齐桌面原型）
 function makeStatusIcons() {
   return h("span", { class: "ios-icons" },
     s("svg", { viewBox: "0 0 16 12", fill: "currentColor" },
@@ -91,26 +120,13 @@ function makeStatusIcons() {
   );
 }
 
-// 底栏 4 图标 SVG（严格对齐桌面原型）
 function tabIcon(kind) {
-  if (kind === "chat") {
-    return s("svg", { viewBox: "0 0 24 24" }, s("path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" }));
-  }
-  if (kind === "progress") {
-    return s("svg", { viewBox: "0 0 24 24" }, s("circle", { cx: 12, cy: 12, r: 9 }), s("path", { d: "M12 7v5l3 2" }));
-  }
-  if (kind === "bill") {
-    return s("svg", { viewBox: "0 0 24 24" }, s("path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" }), s("path", { d: "M14 2v6h6M8 13h8M8 17h5" }));
-  }
-  if (kind === "handover") {
-    return s("svg", { viewBox: "0 0 24 24" }, s("circle", { cx: 12, cy: 8, r: 4 }), s("path", { d: "M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6" }));
-  }
-  if (kind === "proposal") {
-    return s("svg", { viewBox: "0 0 24 24" }, s("path", { d: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" }));
-  }
-  if (kind === "workorder") {
-    return s("svg", { viewBox: "0 0 24 24" }, s("rect", { x: 4, y: 4, width: 16, height: 16, rx: 3 }), s("path", { d: "M8 10h8M8 14h5" }));
-  }
+  if (kind === "chat") return s("svg", { viewBox: "0 0 24 24" }, s("path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" }));
+  if (kind === "progress") return s("svg", { viewBox: "0 0 24 24" }, s("circle", { cx: 12, cy: 12, r: 9 }), s("path", { d: "M12 7v5l3 2" }));
+  if (kind === "bill") return s("svg", { viewBox: "0 0 24 24" }, s("path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" }), s("path", { d: "M14 2v6h6M8 13h8M8 17h5" }));
+  if (kind === "handover") return s("svg", { viewBox: "0 0 24 24" }, s("circle", { cx: 12, cy: 8, r: 4 }), s("path", { d: "M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6" }));
+  if (kind === "proposal") return s("svg", { viewBox: "0 0 24 24" }, s("path", { d: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" }));
+  if (kind === "workorder") return s("svg", { viewBox: "0 0 24 24" }, s("rect", { x: 4, y: 4, width: 16, height: 16, rx: 3 }), s("path", { d: "M8 10h8M8 14h5" }));
   return s("svg", { viewBox: "0 0 24 24" },
     s("circle", { cx: 6, cy: 12, r: 1.5, fill: "currentColor", stroke: "none" }),
     s("circle", { cx: 12, cy: 12, r: 1.5, fill: "currentColor", stroke: "none" }),
@@ -118,440 +134,126 @@ function tabIcon(kind) {
   );
 }
 
-const STAGE_LABELS = ["接报案", "入群接待", "查勘取证", "定损推修", "理算核赔", "到账回执", "结案回访"];
+const STAGE_LABELS = ["接报案", "入群派工", "查勘取证", "定损推修", "理算核赔", "到账回执", "结案回访"];
 const STEP_GROUPS = [
-  { label: "1-9", from: 1, to: 9 },
-  { label: "10-18", from: 10, to: 18 },
-  { label: "19-26", from: 19, to: 26 },
+  { label: "1-10", from: 1, to: 10 },
+  { label: "11-20", from: 11, to: 20 },
+  { label: "21-29", from: 21, to: 29 },
 ];
 
-// 26 步里程碑与聚焦映射（幕 08–11）
+const SINGLE_CUST_BEATS = new Set([
+  "sz_report",
+  "sz_report_card",
+  "sz_dispatch",
+  "sz_map_enroute",
+  "sz_first_reply",
+  "sz_ask_photo",
+  "sz_photo_guide",
+  "sz_glare",
+  "sz_pass",
+]);
+const MGR_HUB_BEATS = new Set(["sz_mgr_hub", "sz_mgr_hub_needs"]);
+
+export function resolveAutoLayout(beat) {
+  if (SINGLE_CUST_BEATS.has(beat)) return "single-customer";
+  if (MGR_HUB_BEATS.has(beat)) return "manager-hub";
+  return "stage";
+}
+
+// 29 步深圳南山 SZ-02 演播节拍与聚焦映射
+const BEAT_ORDER = [
+  "sz_report",
+  "sz_report_card",
+  "sz_dispatch",
+  "sz_map_enroute",
+  "sz_first_reply",
+  "sz_ask_photo",
+  "sz_photo_guide",
+  "sz_glare",
+  "sz_pass",
+  "sz_expand3",
+  "sz_arrived",
+  "sz_docs",
+  "sz_inbox",
+  "sz_internal_at",
+  "sz_proposal_pill",
+  "sz_proposal_sheet",
+  "sz_dispute_r4",
+  "sz_approved",
+  "sz_t1_progress",
+  "sz_bill_sheet",
+  "sz_handover_ask",
+  "sz_handover_mute",
+  "sz_pickup_auth",
+  "sz_t2_settle",
+  "sz_mgr_hub",
+  "sz_mgr_hub_needs",
+  "sz_credits",
+];
+
 const BEAT_META = {
-  intro3: { stepNo: 0, stage: 0, focus: "all" },
-  report: { stepNo: 1, stage: 0, focus: "customer" },
-  greet: { stepNo: 2, stage: 0, focus: "manager" },
-  askPhoto: { stepNo: 4, stage: 1, focus: "customer" },
-  photoGuide: { stepNo: 6, stage: 2, focus: "manager" },
-  upload: { stepNo: 7, stage: 2, focus: "customer" },
-  glare: { stepNo: 8, stage: 2, focus: "customer" },
-  rephoto: { stepNo: 9, stage: 2, focus: "customer" },
-  passPhoto: { stepNo: 10, stage: 2, focus: "manager" },
-  latency: { stepNo: 12, stage: 3, focus: "manager" },
-  focusStaff: { stepNo: 12, stage: 3, focus: "staff" },
-  inbox: { stepNo: 13, stage: 3, focus: "staff" },
-  atMenu: { stepNo: 13, stage: 3, focus: "staff" },
-  internalCard: { stepNo: 14, stage: 3, focus: "staff" },
-  proposalSheet: { stepNo: 15, stage: 3, focus: "staff" },
-  complianceLock: { stepNo: 15, stage: 3, focus: "staff" },
-  proposalSent: { stepNo: 16, stage: 3, focus: "all" },
-  dispute: { stepNo: 18, stage: 4, focus: "customer" },
-  r4Lock: { stepNo: 19, stage: 4, focus: "manager" },
-  takeover: { stepNo: 20, stage: 4, focus: "staff" },
-  clock: { stepNo: 21, stage: 4, focus: "manager" },
-  bill: { stepNo: 22, stage: 5, focus: "customer" },
-  triState: { stepNo: 23, stage: 5, focus: "manager" },
-  paid: { stepNo: 24, stage: 5, focus: "customer" },
-  rating: { stepNo: 26, stage: 6, focus: "all" },
-  credits: { stepNo: 26, stage: 6, focus: "all" },
+  sz_report: { stepNo: 1, stage: 0, focus: "customer" },
+  sz_report_card: { stepNo: 3, stage: 0, focus: "customer" },
+  sz_dispatch: { stepNo: 4, stage: 1, focus: "customer" },
+  sz_map_enroute: { stepNo: 5, stage: 1, focus: "customer" },
+  sz_first_reply: { stepNo: 6, stage: 1, focus: "customer" },
+  sz_ask_photo: { stepNo: 7, stage: 2, focus: "customer" },
+  sz_photo_guide: { stepNo: 7, stage: 2, focus: "customer" },
+  sz_glare: { stepNo: 9, stage: 2, focus: "customer" },
+  sz_pass: { stepNo: 10, stage: 2, focus: "customer" },
+  sz_expand3: { stepNo: 10, stage: 2, focus: "all" },
+  sz_arrived: { stepNo: 11, stage: 2, focus: "staff" },
+  sz_docs: { stepNo: 14, stage: 2, focus: "manager" },
+  sz_inbox: { stepNo: 14, stage: 3, focus: "staff" },
+  sz_internal_at: { stepNo: 15, stage: 3, focus: "staff" },
+  sz_proposal_pill: { stepNo: 15, stage: 3, focus: "staff" },
+  sz_proposal_sheet: { stepNo: 16, stage: 3, focus: "staff" },
+  sz_dispute_r4: { stepNo: 19, stage: 4, focus: "manager" },
+  sz_approved: { stepNo: 20, stage: 4, focus: "manager" },
+  sz_t1_progress: { stepNo: 22, stage: 4, focus: "customer" },
+  sz_bill_sheet: { stepNo: 23, stage: 5, focus: "customer" },
+  sz_handover_ask: { stepNo: 24, stage: 5, focus: "customer" },
+  sz_handover_mute: { stepNo: 24, stage: 5, focus: "manager" },
+  sz_pickup_auth: { stepNo: 25, stage: 5, focus: "staff" },
+  sz_t2_settle: { stepNo: 27, stage: 5, focus: "manager" },
+  sz_mgr_hub: { stepNo: 27, stage: 6, focus: "all" },
+  sz_mgr_hub_needs: { stepNo: 28, stage: 6, focus: "all" },
+  sz_credits: { stepNo: 29, stage: 6, focus: "all" },
 };
 
-const NBA_CASES = [
-  { id: "SIM-08", title: "08 · 投诉升级与人工接手", meta: "等待首次人工回应 · 74s", level: "critical", badge: "L3 优先" },
-  { id: "SIM-02", title: "02 · 地库倒车碰柱（当前）", meta: "安安协同中 · 含待批提案", level: "high", badge: "当前案" },
-  { id: "SIM-07", title: "07 · 等待反馈约定临期", meta: "距下次反馈剩余 03:20", level: "high", badge: "约定预警" },
-  { id: "SIM-06", title: "06 · 账单扣减异议", meta: "客户申请白话复核", level: "normal", badge: "待核对" },
-  { id: "SIM-04", title: "04 · 申请到场查勘", meta: "常规推进中", level: "normal", badge: "处理中" },
-];
+const beatRank = (beat) => BEAT_ORDER.indexOf(beat);
 
-const ALL_PHONE_BEATS = Object.keys(BEAT_META);
-const beatRank = (beat) => ALL_PHONE_BEATS.indexOf(beat);
-
-function fmtHeader(scene) {
-  return h("div", { class: "k-head" },
-    h("span", { class: "k-eyebrow" }, `${scene.no} · ${scene.partLabel}`),
-    h("h1", { class: "k-title" }, scene.title),
-    h("span", { class: "k-badge" }, scene.badge),
-  );
-}
-
-// === 幕 00：开场封面 ===
-function renderS00({ cue, elapsedRatio }) {
-  const isMembers = cue.beat === "members";
-  const litIdx = isMembers ? Math.min(7, Math.floor(elapsedRatio * 8.4)) : 8;
-  return h("section", { class: "k-canvas k-cover" },
-    h("div", { class: "k-cover-pill" },
-      h("span", { class: "k-dot-live" }),
-      "黑客松 · 第二组作品汇报",
-    ),
-    h("h1", { class: "k-cover-title" }, "车险理赔管家"),
-    h("p", { class: "k-cover-sub" }, `基于人工智能的理赔服务管家 · ${CORE_SLOGAN}`),
-    h("div", { class: "k-team-grid", dataset: { beat: cue.beat } },
-      ...TEAM_MEMBERS.map((name, i) =>
-        h("div", {
-          class: `k-member ${i === litIdx ? "is-lit" : i < litIdx ? "is-done" : ""}`,
-        },
-          h("span", { class: "k-member-idx num" }, String(i + 1).padStart(2, "0")),
-          h("span", { class: "k-member-name" }, name),
-        )
-      ),
-    ),
-    h("div", { class: `k-cover-preview ${cue.beat === "tagline" ? "is-visible" : ""}` },
-      h("div", { class: "k-mini-phones", "aria-hidden": "true" },
-        h("span", { class: "k-mini-phone is-cust" }, "客户侧创新"),
-        h("span", { class: "k-mini-phone is-staff" }, "管理侧辅助"),
-        h("span", { class: "k-mini-phone is-mgr" }, "场景延展沉淀"),
-      ),
-      h("p", { class: "k-cover-note" }, "全程示例/合成数据演练 · 12 幕 6 分钟 · 1:1 复刻最新版三端交互原型"),
-    ),
-  );
-}
-
-// === 幕 01：客户在等什么 ===
-function renderS01({ scene, cue }) {
-  const resolved = cue.beat === "vision";
-  const bubbles = resolved
-    ? [["全景已保留", "无需整套重拍"], ["专属管家接棒", "全程有人跟进"], ["预计明日交车", "进度随时可查"]]
-    : [["照片清不清？", "反光要不要重拍"], ["现在谁在办？", "换人还得重讲"], ["明天能用车吗？", "悬着心干等消息"]];
-
-  return h("section", { class: "k-canvas" },
-    fmtHeader(scene),
-    h("div", { class: "k-split" },
-      h("div", { class: "k-split-copy" },
-        h("p", { class: "k-lead" }, "修车只要半天，"),
-        h("p", { class: "k-lead is-accent" }, resolved ? "每一步都有人回应。" : "干等却最煎熬。"),
-        h("p", { class: "k-desc" }, "客户最担心的不是小刮擦本身，而是拍完照没人回、换了人还得从头讲一遍。"),
-        h("div", { class: `k-callout-box ${resolved ? "is-green" : ""}` },
-          h("span", { class: "k-callout-label" }, resolved ? "核心 Slogan · 服务愿景" : "核心痛点"),
-          h("strong", {}, resolved ? `${CORE_SLOGAN}——从第一次联系到最后一笔回执，每一步都有人回应。` : "把「不知道谁管、不知道到哪步」的黑盒等待，变成即时确定性。"),
-        ),
-      ),
-      h("div", { class: `k-split-visual ${resolved ? "is-resolved" : ""}` },
-        h("div", { class: "k-tilt-phone" },
-          h("div", { class: "k-tilt-island" }),
-          h("div", { class: "k-tilt-head" },
-            h("span", { class: "k-tilt-dot" }),
-            resolved ? "车险理赔专属群 · 在线" : "地库刮擦报案 · 等待回应",
-          ),
-          h("img", { class: "k-tilt-img", src: resolved ? SYNTH_PHOTOS.clear : SYNTH_PHOTOS.glare, alt: "地库尾灯合成示例图" }),
-          h("div", { class: "k-tilt-status" },
-            resolved ? "安安已接住 · 专属管家跟进中" : "已上传 2 张示例照片 · 等待确认…",
-          ),
-        ),
-        h("div", { class: "k-float-stack" },
-          ...bubbles.map(([title, sub], idx) =>
-            h("div", { class: `k-float-chip chip-${idx} ${resolved ? "is-green" : "is-anxious"}` },
-              h("strong", {}, title),
-              h("span", {}, sub),
-            )
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-// === 幕 02：一张照片背后的共创 ===
-function renderS02({ scene, cue }) {
-  const showMission = cue.beat === "mission" || cue.beat === "boundary";
-  const showBoundary = cue.beat === "boundary";
-  const roles = ["客服", "查勘", "定损", "流程", "品质"];
-
-  return h("section", { class: "k-canvas" },
-    fmtHeader(scene),
-    h("div", { class: "k-flow-top" },
-      h("div", { class: "k-card k-photo-card" },
-        h("span", { class: "k-tag is-warn" }, "起点 · 一张反光近照"),
-        h("img", { class: "k-card-img", src: SYNTH_PHOTOS.glare, alt: "尾灯反光近照合成示例" }),
-        h("p", { class: "k-muted" }, "全景其实够用，客户却最怕被要求整套重拍。"),
-      ),
-      h("div", { class: "k-arrow", "aria-hidden": "true" }, "→"),
-      h("div", { class: "k-card k-roles-card" },
-        h("span", { class: "k-tag is-staff" }, "五岗位 · 两端同案走查"),
-        h("div", { class: "k-role-chips" }, ...roles.map((r) => h("span", { class: "k-role-chip" }, r))),
-        h("p", { class: "k-muted" }, "对照同一案例，从客户与员工两端逐条拆清责任与凭证。"),
-      ),
-      h("div", { class: "k-arrow", "aria-hidden": "true" }, "→"),
-      h("div", { class: "k-dual-lists" },
-        h("div", { class: "k-mini-card is-cust" },
-          h("strong", {}, "客户清单（绿）"),
-          h("span", {}, "只补 1 张避开反光的尾灯近照，其余免重复提交。"),
-        ),
-        h("div", { class: "k-mini-card is-staff" },
-          h("strong", {}, "内部清单（蓝）"),
-          h("span", {}, "历史影像核验、工单与复核依据由公司内部协同调取。"),
-        ),
-      ),
-    ),
-    h("div", { class: `k-mission-bar ${showMission ? "is-lit" : "is-dim"}` },
-      h("span", { class: "k-mission-tag" }, "项目使命"),
-      h("div", { class: "k-mission-shift" },
-        h("span", { class: "k-shift-from" }, "客户催着办"),
-        h("span", { class: "k-shift-arrow" }, "━━▶"),
-        h("strong", { class: "k-shift-to" }, "公司主动办"),
-      ),
-    ),
-    h("div", { class: `k-boundary-grid ${showBoundary ? "is-lit" : "is-dim"}` },
-      h("div", { class: "k-card k-boundary-card is-ai" },
-        h("span", { class: "k-tag is-ai" }, "智能体 · AI Agent"),
-        h("h2", {}, "传递信息 · 任务 · 责任"),
-        h("p", {}, "把案情、补件清单与待办随案件准确送达每个岗位，不越权承诺。"),
-      ),
-      h("div", { class: "k-card k-boundary-card is-staff" },
-        h("span", { class: "k-tag is-staff" }, "相应业务岗位 · 真人"),
-        h("h2", {}, "专业判断 · 对客承诺"),
-        h("p", {}, "涉及责任判定、金额核定、推修沟通与例外决策，由授权人员负责并全程审计。"),
-      ),
-    ),
-  );
-}
-
-// === 幕 03：怎么衡量变好了 ===
-function renderS03({ scene, cue }) {
-  const showMetrics = cue.beat === "metrics";
-  return h("section", { class: "k-canvas" },
-    fmtHeader(scene),
-    h("div", { class: "k-ruler-stack" },
-      h("div", { class: "k-dual-cards" },
-        h("div", { class: "k-card k-border-cust is-lit" },
-          h("span", { class: "k-tag is-cust" }, "客户视角"),
-          h("h2", {}, "少重复说 · 进度随时可查"),
-          h("p", {}, "不再换一个窗口讲一遍，知道是谁在办、自己要不要动手。"),
-        ),
-        h("div", { class: "k-card k-border-staff is-lit" },
-          h("span", { class: "k-tag is-staff" }, "专属管家视角"),
-          h("h2", {}, "一单看全 · 急单自动浮出"),
-          h("p", {}, "打开同一张工单即看上游节点、等待时长与协作凭证。"),
-        ),
-      ),
-      h("div", { class: `k-card k-timeline-card ${showMetrics ? "is-lit" : "is-dim"}` },
-        h("span", { class: "k-tag is-ink" }, "把等待拆开来量 · 三个硬时间戳"),
-        h("div", { class: "k-t-track" },
-          h("div", { class: "k-t-node" }, h("span", { class: "k-t-dot" }, "T1"), h("strong", {}, "客户提出请求"), h("small", {}, "原话与案号入账")),
-          h("div", { class: "k-t-line" }),
-          h("div", { class: "k-t-node" }, h("span", { class: "k-t-dot" }, "T2"), h("strong", {}, "专属管家认领"), h("small", {}, "超时自动升级提醒")),
-          h("div", { class: "k-t-line" }),
-          h("div", { class: "k-t-node is-accent" }, h("span", { class: "k-t-dot" }, "T3"), h("strong", {}, "首次说清处理安排"), h("small", {}, "伏笔：60s 实时秒表")),
-        ),
-      ),
-      h("div", { class: `k-score-row ${showMetrics ? "is-lit" : "is-dim"}` },
-        ...[["关怀", "有没有主动同步进展"], ["掌控", "清不清楚下一步做什么"], ["速度", "首次有效回应有多快"], ["便捷", "少交几遍、少点几次"]].map(([k, v]) =>
-          h("div", { class: "k-score-pill" },
-            h("span", { class: "k-stars" }, "★★★★★"),
-            h("strong", {}, k),
-            h("small", {}, v),
-          )
-        ),
-      ),
-    ),
-  );
-}
-
-// === 幕 04：从一线痛点到双引擎方案 ===
-function renderS04({ scene, cue }) {
-  const step = cue.beat === "pains" ? 1 : cue.beat === "interviews" ? 2 : 3;
-  return h("section", { class: "k-canvas" },
-    fmtHeader(scene),
-    h("div", { class: "k-funnel" },
-      h("div", { class: `k-funnel-col ${step >= 1 ? "is-lit" : ""}` },
-        h("span", { class: "k-tag is-danger" }, "① 三大真痛点"),
-        ...[["自助错位", "强推自助却不贴合真实事故场景与客群"], ["两头紧、中间空", "报案结案紧盯，中间补件复核成黑洞"], ["风控渗漏", "一线夹在客户催办与合规底线之间"]].map(([t, d]) =>
-          h("div", { class: "k-card k-compact" }, h("strong", {}, t), h("p", {}, d))
-        ),
-      ),
-      h("div", { class: "k-arrow", "aria-hidden": "true" }, "→"),
-      h("div", { class: `k-funnel-col ${step >= 2 ? "is-lit" : "is-dim"}` },
-        h("span", { class: "k-tag is-staff" }, "② 访谈技能化收敛"),
-        h("div", { class: "k-card k-kpi-card" },
-          h("div", { class: "k-kpi-pair" },
-            h("div", {}, h("strong", { class: "num" }, "30"), h("span", {}, "份一线需求")),
-            h("div", {}, h("strong", { class: "num" }, "10"), h("span", {}, "份原型草稿")),
-          ),
-          h("p", { class: "k-muted" }, "WorkBuddy 访谈技能一线回收 · 聚类对齐去伪存真"),
-        ),
-      ),
-      h("div", { class: "k-arrow", "aria-hidden": "true" }, "→"),
-      h("div", { class: `k-funnel-col ${step >= 3 ? "is-lit" : "is-dim"}` },
-        h("span", { class: "k-tag is-cust" }, "③ 克制双引擎方案"),
-        h("div", { class: "k-stack-arch" },
-          h("div", { class: "k-layer is-cust" }, h("strong", {}, "客户体验层"), h("span", {}, "只对 1 个界面 · 1 位真人")),
-          h("div", { class: "k-layer is-ai" }, h("strong", {}, "国产大模型 · DeepSeek"), h("span", {}, "理解口语 · 组织表达 · 传递温度")),
-          h("div", { class: "k-layer is-ink" }, h("strong", {}, "确定性规则引擎（硬闸）"), h("span", {}, "守住资格、金额、话术与权限红线")),
-        ),
-      ),
-    ),
-  );
-}
-
-// === 幕 05：人定方向，模型分工 ===
-function renderS05({ scene, cue }) {
-  const pipeLit = cue.beat === "pipeline" || cue.beat === "lock";
-  const locked = cue.beat === "lock";
-  const tools = [
-    ["WorkBuddy", "一线需求采集与访谈", ""],
-    ["Codex", "代码实现与自动化测试", ""],
-    ["DSH", "协同排查与对抗评审", ""],
-    ["Antigravity", "规划探索与文稿编排", ""],
-    ["DeepSeek", "线上业务推理锁定", "is-ai-lock"],
-    ["Cola / 语音模型", "分角色路演语音合成", ""],
-  ];
-  return h("section", { class: "k-canvas" },
-    fmtHeader(scene),
-    h("div", { class: "k-bento-top" },
-      h("span", { class: "k-human-badge" }, "人类指挥层"),
-      h("strong", {}, "定义业务问题  ·  架构与口径拍板  ·  最终验收签收"),
-    ),
-    h("div", { class: "k-bento-grid" },
-      h("div", { class: "k-card k-matrix-wrap" },
-        h("span", { class: "k-tag is-ink" }, "多工具与多模型按长板并行"),
-        h("div", { class: "k-matrix" },
-          ...tools.map(([name, role, cls]) =>
-            h("div", { class: `k-tool-chip ${cls}` }, h("strong", {}, name), h("span", {}, role))
-          ),
-        ),
-      ),
-      h("div", { class: `k-card k-pipe-wrap ${pipeLit ? "is-lit" : "is-dim"}` },
-        h("span", { class: "k-tag is-staff" }, "工程协作硬轨"),
-        h("ol", { class: "k-pipe" },
-          h("li", { class: pipeLit ? "is-on" : "" }, h("strong", {}, "任务卡立项"), h("span", {}, "无任务卡不开工，边界先写清")),
-          h("li", { class: pipeLit ? "is-on" : "" }, h("strong", {}, "独立分支与 Worktree"), h("span", {}, "并行改动物理隔离，互不踩脚")),
-          h("li", { class: locked ? "is-lock" : pipeLit ? "is-on" : "" }, h("strong", {}, "PR 评审与主干保护"), h("span", {}, "自动化检查全绿合并，严禁覆盖主干")),
-        ),
-      ),
-    ),
-  );
-}
-
-// === 幕 06：手机调度多台电脑 ===
-function renderS06({ scene, cue }) {
-  const protoLit = cue.beat === "protocol";
-  const nodes = [
-    ["iMac / Air", "开发 · 评审 · 浏览器走查", "主力开发"],
-    ["HA-Windows", "企业微信与桌面兼容验证", "实机验证"],
-    ["Mac Mini", "获准发布任务常驻执行", "无人值守"],
-    ["VPS", "线上合成演练服务托管", "受控部署"],
-  ];
-  return h("section", { class: "k-canvas" },
-    fmtHeader(scene),
-    h("div", { class: "k-topo" },
-      h("div", { class: "k-card k-topo-phone" },
-        h("span", { class: "k-tag is-staff" }, "随身派工台"),
-        h("h2", {}, "iPhone / iPad"),
-        h("div", { class: "k-mini-pills" },
-          h("span", {}, "Orca 会话调度"),
-          h("span", {}, "WorkBuddy 采需求"),
-          h("span", {}, "UUYC 远程接管"),
-        ),
-      ),
-      h("div", { class: "k-topo-bridge" },
-        h("span", { class: "k-bridge-line" }),
-        h("div", { class: "k-tailscale-ring" }, h("strong", {}, "Tailscale"), h("small", {}, "加密内网")),
-        h("span", { class: "k-bridge-line" }),
-      ),
-      h("div", { class: "k-topo-nodes" },
-        ...nodes.map(([name, desc, badge]) =>
-          h("div", { class: "k-node-card" },
-            h("div", { class: "k-node-head" }, h("strong", {}, name), h("span", { class: "k-node-badge" }, badge)),
-            h("small", {}, desc),
-          )
-        ),
-      ),
-    ),
-    h("div", { class: `k-proto-bar ${protoLit ? "is-lit" : "is-dim"}` },
-      h("div", { class: "k-proto-side" }, h("span", { class: "k-tag is-staff" }, "派单契约"), h("strong", {}, "目标机器 · 操作边界 · 验收条件")),
-      h("span", { class: "k-proto-arrows" }, "⇄"),
-      h("div", { class: "k-proto-side" }, h("span", { class: "k-tag is-cust" }, "结果回传"), h("strong", {}, "代码版本 · 测试输出 · 发布回执")),
-    ),
-  );
-}
-
-// === 幕 07：四道质量闸与合成边界 ===
-function renderS07({ scene, cue, liveSnapshot }) {
-  const g12 = true;
-  const g34 = ["gates34", "stats", "boundary"].includes(cue.beat);
-  const showStats = ["stats", "boundary"].includes(cue.beat);
-  const showBoundary = cue.beat === "boundary";
-
-  const latestSha = liveSnapshot?.lastCiSha ? liveSnapshot.lastCiSha.slice(0, 7) : "d487bd7";
-  const latestDeploy = liveSnapshot?.lastDeploy || "2026-12-21";
-  const latestTests = Number.isFinite(liveSnapshot?.testCount) ? `${liveSnapshot.testCount} 项测试通过` : "80 个测试集持续护航";
-
-  const shields = [
-    ["① 稽核治理闸", "单测 + 架构决策记录把关", g12],
-    ["② 规则引擎闸", "回答前硬过闸，模型只读备菜", g12],
-    ["③ 安全隔离闸", "密钥留受控端，脱敏扫描 0 命中", g34],
-    ["④ 同核异壳", "经审批可平滑对接企业微信侧边栏", g34],
-  ];
-
-  return h("section", { class: "k-canvas" },
-    fmtHeader(scene),
-    h("div", { class: "k-shields" },
-      ...shields.map(([title, desc, on]) =>
-        h("div", { class: `k-shield ${on ? "is-pass" : "is-dim"}` },
-          h("span", { class: "k-pass-pill" }, on ? "PASS" : "待点亮"),
-          h("strong", {}, title),
-          h("p", {}, desc),
-        )
-      ),
-    ),
-    h("div", { class: `k-stats-dual ${showStats ? "is-lit" : "is-dim"}` },
-      h("div", { class: "k-card k-stat-box" },
-        h("span", { class: "k-tag is-ink" }, "首轮黑客松冲刺快照"),
-        h("div", { class: "k-stat-row num" },
-          h("div", {}, h("strong", {}, "79h"), h("span", {}, "建仓至快照")),
-          h("div", {}, h("strong", {}, "42"), h("span", {}, "笔提交")),
-          h("div", {}, h("strong", {}, "~3 万"), h("span", {}, "行代码与文档")),
-          h("div", {}, h("strong", {}, "243 / 18"), h("span", {}, "起步单测 / ADR")),
-        ),
-      ),
-      h("div", { class: "k-card k-stat-box is-live-accent" },
-        h("span", { class: "k-tag is-cust" }, "最新主干实测（只读 status.json）"),
-        h("div", { class: "k-stat-row num" },
-          h("div", {}, h("strong", {}, latestSha), h("span", {}, "最新主干快照")),
-          h("div", {}, h("strong", {}, latestDeploy), h("span", {}, "最近部署")),
-          h("div", {}, h("strong", {}, "10 群"), h("span", {}, "同服并行已验")),
-        ),
-        h("p", { class: "k-muted" }, `${latestTests} · 单方 26 步与涉人伤 18 步隔离部署`),
-      ),
-    ),
-    h("div", { class: `k-boundary-banner ${showBoundary ? "is-pulse" : ""}` },
-      h("strong", {}, "线上合成演练边界："),
-      "不接入正式核心理赔与真实资金系统 · 工时节省与成本降幅须经试点数据验证 · 即将进入三层创新实战 →",
-    ),
-  );
-}
-
-// === 幕 08–11：1:1 复刻桌面交互原型（三段式红底步骤条 + 三部钛金 iPhone + 36px 可隐身提词器） ===
 const NEXT_PROMPTER = {
-  1: { role: "staff", label: "发送企微名片与入群欢迎" },
-  2: { role: "staff", label: "发送企微名片与入群欢迎" },
-  4: { role: "staff", label: "告知两段式拍照要求" },
-  6: { role: "customer", label: "上传第 1 组照片（近照略反光）" },
-  7: { role: "staff", label: "发出定向补拍提示（原照保留）" },
-  8: { role: "customer", label: "补拍清晰近照" },
-  9: { role: "staff", label: "影像预检通过并登记双证收单" },
-  10: { role: "customer", label: "分步提交驾驶证与行驶证" },
-  12: { role: "staff", label: "完成修换复核（核损前锁金额）" },
-  13: { role: "staff", label: "触发 L2 推修合作网点提案" },
-  14: { role: "staff", label: "在毛玻璃抽屉改写并采纳提案" },
-  15: { role: "customer", label: "自主选择合作直赔网点" },
-  16: { role: "staff", label: "登记接车、施工与完工进展" },
-  18: { role: "staff", label: "按编号核验维修凭证通过" },
-  19: { role: "staff", label: "核损通过 · 解锁金额核算" },
-  20: { role: "staff", label: "发送透明理算账单与收款核对" },
-  21: { role: "customer", label: "打开人机双读透明账单并确认" },
-  22: { role: "staff", label: "登记模拟付款流水" },
-  23: { role: "staff", label: "核验匹配到账回执" },
-  24: { role: "staff", label: "发起结案与四维自愿评价邀请" },
+  1: { role: "staff", label: "安安发送《报案信息核验卡》" },
+  3: { role: "customer", label: "确认报案信息无误并派工" },
+  4: { role: "staff", label: "1 分钟派工完成 · 发送地图" },
+  5: { role: "staff", label: "28.4 秒暖心首响提醒挪车" },
+  6: { role: "customer", label: "询问地库挪车前拍照要求" },
+  7: { role: "customer", label: "水印实拍上传（近照反光）" },
+  9: { role: "customer", label: "补拍清晰尾灯与后杠近照" },
+  10: { role: "staff", label: "陈师傅到场查勘并提示隐损" },
+  11: { role: "customer", label: "分步提交驾驶证与行驶证" },
+  14: { role: "staff", label: "拟定 2 家南山合作直赔网点" },
+  15: { role: "staff", label: "4 档语气润色并锁死自主选店" },
+  16: { role: "customer", label: "选定网点预约接车拆检" },
+  19: { role: "staff", label: "核损通过解锁 3,000 元定损" },
+  20: { role: "staff", label: "T+1 主动播报备件与烤漆进度" },
+  22: { role: "staff", label: "发送 0 免赔直赔透明账单" },
+  23: { role: "customer", label: "追问喷漆质保与垫付细则" },
+  24: { role: "customer", label: "签《直赔转账授权书》提车" },
+  25: { role: "staff", label: "T+2 核验回执结清 3,000 元" },
+  27: { role: "staff", label: "管理总控巡检与九类诉求复盘" },
+  28: { role: "customer", label: "四维五星自愿评价闭环" },
 };
 
 function renderPrompterBar(stepNo, which, prompterOn) {
-  if (!prompterOn || stepNo <= 0 || stepNo >= 26) return null;
+  if (!prompterOn || stepNo <= 0 || stepNo >= 29) return null;
   const info = NEXT_PROMPTER[stepNo];
   if (!info) return null;
   const nextNo = String(stepNo + 1).padStart(2, "0");
   const isMine = (which === "cust" && info.role === "customer") || (which === "staff" && info.role !== "customer");
   const btnCls = isMine ? (which === "staff" ? "staff" : "") : "wait";
-  const btnText = isMine ? "点此推进" : (which === "cust" ? "待管家" : "待客户");
+  const btnText = isMine ? "下一步" : (which === "cust" ? "待管家" : "待客户");
   return h("div", { class: "prompter-bar" },
     h("div", { class: "prompter-meta" },
       h("span", { class: "prompter-no num" }, `#${nextNo}`),
@@ -562,7 +264,7 @@ function renderPrompterBar(stepNo, which, prompterOn) {
 }
 
 function renderMilestoneRail(stepNo) {
-  const grpIdx = stepNo <= 9 ? 0 : stepNo <= 18 ? 1 : 2;
+  const grpIdx = stepNo <= 10 ? 0 : stepNo <= 20 ? 1 : 2;
   const grp = STEP_GROUPS[grpIdx];
   const pills = [];
   for (let n = grp.from; n <= grp.to; n++) {
@@ -570,8 +272,7 @@ function renderMilestoneRail(stepNo) {
     pills.push(h("span", { class: `step-btn ${cls}` }, `#${String(n).padStart(2, "0")} ${STEP_SHORT[n]}`));
   }
   return h("div", { class: "t-strip-wrap" },
-    h("nav", { class: "milestone-rail", "aria-label": "26 步全流程步骤条" },
-      h("span", { class: `step-btn ${stepNo === 0 ? "is-curr" : "is-past"}` }, "#00"),
+    h("nav", { class: "milestone-rail", "aria-label": "29 步深圳南山全流程步骤条" },
       h("span", { class: "step-groups" },
         ...STEP_GROUPS.map((g, i) =>
           h("span", { class: i === grpIdx ? "is-grp-active" : "" }, g.label)
@@ -579,7 +280,7 @@ function renderMilestoneRail(stepNo) {
       ),
       h("span", { class: "step-sep", "aria-hidden": "true" }),
       h("span", { class: "step-pills" }, ...pills),
-      h("span", { class: "step-live-readout num" }, `#${String(stepNo).padStart(2, "0")}/26`),
+      h("span", { class: "step-live-readout num" }, `#${String(stepNo).padStart(2, "0")}/29`),
     ),
   );
 }
@@ -623,34 +324,135 @@ function makePhoneChrome({ colKey, role, islandText, islandDot, headerAvatar, he
   );
 }
 
-function renderMsgRow({ side, role, who, text, time, tag = "", photo = "", billInline = false, highlighted = false, showReact = false }) {
+// === 新版 23:06 原型四大业务卡片构建器（严格零 inline style） ===
+function makeReportCard(confirmed) {
+  return h("div", { class: "report-card", dataset: { card: "report" } },
+    h("div", { class: "report-card-head" },
+      h("div", {},
+        h("div", { class: "report-card-title" }, "报案信息核验卡"),
+        h("div", { class: "report-card-chan" }, `报案入口：${CASE_META.channelLabel}`),
+      ),
+      h("span", { class: "report-no-chip" }, CASE_META.reportNo),
+    ),
+    h("div", { class: "report-kv-grid" },
+      h("div", { class: "report-kv" }, h("span", {}, "客户尊称"), h("b", {}, CASE_META.customerHonorific)),
+      h("div", { class: "report-kv" }, h("span", {}, "出险时间"), h("b", {}, CASE_META.incidentTime)),
+      h("div", { class: "report-kv" }, h("span", {}, "车牌号码"), h("b", { class: "num" }, CASE_META.plateMasked)),
+      h("div", { class: "report-kv" }, h("span", {}, "事故概况"), h("b", {}, CASE_META.accidentShort)),
+      h("div", { class: "report-kv" }, h("span", {}, "交强险状态"), h("b", { class: "ok" }, "有效（承保正常）")),
+      h("div", { class: "report-kv" }, h("span", {}, "商业险状态"), h("b", { class: "ok" }, "车损险有效 · 0 免赔")),
+      h("div", { class: "report-kv" }, h("span", {}, "现场与车况"), h("b", {}, "人员平安 · 可短距挪车")),
+      h("div", { class: "report-kv" }, h("span", {}, "拖车救援"), h("b", {}, "暂无需拖车")),
+    ),
+    h("div", { class: "geo-link-row" },
+      h("span", { class: "geo-link-main" }, h("span", {}, "📍"), h("span", {}, CASE_META.geoShort)),
+      h("span", {}, "已定位"),
+    ),
+    confirmed
+      ? h("div", { class: "report-confirm-status is-done" }, "✓ 已确认报案信息无误")
+      : h("div", { class: "report-confirm-btn" }, "确认报案信息无误"),
+    h("div", { class: "report-card-foot" },
+      h("span", {}, "快赔承诺：", h("b", {}, "单方万元以下 · 资料齐全后 1 个工作日内直赔付款"), "。"),
+    ),
+  );
+}
+
+function makeDispatchCard(isDone, cueRatio) {
+  const pct = isDone ? 100 : Math.min(96, Math.max(12, Math.round(12 + cueRatio * 84)));
+  const remainSec = isDone ? 0 : Math.max(3, Math.round(58 - cueRatio * 54));
+  const timerTxt = isDone ? "派工完成" : `00:${String(remainSec).padStart(2, "0")}`;
+  return h("div", { class: `dispatch-card ${isDone ? "is-done" : ""}`, dataset: { card: "dispatch" } },
+    h("div", { class: "dispatch-head" },
+      h("span", { class: "dispatch-title-wrap" },
+        h("span", { class: "dispatch-dot" }),
+        h("span", {}, isDone ? "已就近为您完成派工" : "正在就近为您派工"),
+      ),
+      h("span", { class: `dispatch-countdown-num ${isDone ? "is-done" : ""}` }, timerTxt),
+    ),
+    h("div", { class: "dispatch-desc" },
+      isDone
+        ? `已指派深圳南山片区${CASE_META.surveyorName}（工号 ${CASE_META.surveyorCode}），位置与预计到达时间已同步。`
+        : "已收到您的确认，正匹配深圳南山片区最近查勘员，预计 1 分钟内自动回复姓名与定位…",
+    ),
+    h("progress", { class: "dispatch-progress", max: 100, value: pct, "aria-label": "派工倒计时进度" }),
+  );
+}
+
+function makeTrackerCard(arrived) {
+  return h("div", { class: "tracker-card", dataset: { card: "tracker" } },
+    h("div", { class: "tracker-head" },
+      h("div", { class: "tracker-who" },
+        h("strong", {}, `现场查勘员 · ${CASE_META.surveyorName}（工号 ${CASE_META.surveyorCode}）`),
+        h("small", {}, arrived ? `已抵达：${CASE_META.geoShort}` : `${CASE_META.surveyorLocation} → 云湾广场 B2 层`),
+      ),
+      h("span", { class: `tracker-eta ${arrived ? "is-arrived" : ""}` }, arrived ? "已到场 · 查勘完成" : "预计 10–12 分钟到达"),
+    ),
+    h("div", { class: "tracker-map" },
+      h("img", {
+        src: arrived ? SYNTH_IMAGES.mapArrived : SYNTH_IMAGES.mapEnroute,
+        alt: arrived ? "查勘员陈师傅已到场地图" : "查勘员陈师傅实时路线地图",
+      }),
+    ),
+    h("div", { class: "tracker-foot" },
+      h("span", {}, arrived ? "0.0 公里 · 已到场 · 查勘完成" : "距您 2.3 公里 · 管家在线统筹"),
+      h("span", { class: "tracker-foot-pill" }, arrived ? "隐损待拆检" : "实时路线"),
+    ),
+  );
+}
+
+function makeSlaPromiseCard(stepNo) {
+  const rows = [
+    { no: 1, title: "极速查勘（T+0）", desc: "1 分钟派工；陈师傅约 10–12 分钟到达", done: stepNo >= 11, curr: stepNo >= 4 && stepNo < 11 },
+    { no: 2, title: "接车核损（T+0）", desc: "14:00 前接车，18:00 前主动同步核损", done: stepNo >= 20, curr: stepNo >= 15 && stepNo < 20 },
+    { no: 3, title: "免垫提车（T+1）", desc: "11:00 前播报施工，签授权 0 垫付提车", done: stepNo >= 25, curr: stepNo >= 21 && stepNo < 25 },
+    { no: 4, title: "直赔结清（T+2）", desc: "1 个工作日内付款，见银行回执核销", done: stepNo >= 27, curr: stepNo >= 25 && stepNo < 27 },
+  ];
+  return h("div", { class: "sla-promise-card", dataset: { card: "sla-promise" } },
+    h("div", { class: "sla-promise-head" },
+      h("strong", {}, "本案服务时效承诺卡"),
+      h("span", { class: "direct-pay-badge" }, "0 免赔直赔"),
+    ),
+    h("div", { class: "sla-list" },
+      ...rows.map((it) =>
+        h("div", { class: `sla-row ${it.done ? "is-done" : it.curr ? "is-curr" : ""}` },
+          h("span", { class: "sla-dot" }, it.done ? "✓" : String(it.no)),
+          h("span", {}, h("b", {}, `${it.title}：`), it.desc),
+        )
+      ),
+    ),
+  );
+}
+
+function renderMsgRow({ side, role, who, text, time, tag = "", photo = "", billInline = false, cardNode = null, showReact = false }) {
   const avatarKey = role === "customer" ? "customer" : role === "staff" ? "staff" : "ai";
   const bubbleCls = role === "customer" ? "cust" : role === "staff" ? "staff" : "ai";
-  return h("div", { class: `msg-row ${side === "right" ? "is-right" : "is-left"} ${role === "ai" ? "is-ai" : ""}` },
+  const isCard = Boolean(cardNode);
+  return h("div", { class: `msg-row ${side === "right" ? "is-right" : "is-left"} ${role === "ai" ? "is-ai" : ""} ${isCard ? "is-card" : ""}` },
     h("img", { class: `chat-avatar ${bubbleCls}`, src: AVATARS[avatarKey], alt: `${who}头像` }),
     h("div", { class: "msg-content" },
       h("div", { class: "msg-meta" },
         h("span", { class: "msg-sender" }, who),
         h("span", { class: "num" }, time),
       ),
-      h("div", { class: `msg-bubble ${bubbleCls} ${highlighted ? "is-highlighted" : ""}` },
-        h("span", {}, text),
+      h("div", { class: `msg-bubble ${bubbleCls}` },
+        text ? h("span", {}, text) : null,
+        cardNode || null,
         tag ? h("div", { class: "msg-tag-wrap" }, h("span", { class: `msg-tag ${role === "staff" ? "staff" : role === "customer" ? "cust" : ""}` }, tag)) : null,
         photo ? h("div", { class: "photo-card" },
-          h("img", { src: SYNTH_PHOTOS[photo], alt: photo === "glare" ? "尾灯反光近照" : "清晰补拍近照" }),
+          h("img", { src: SYNTH_IMAGES[photo], alt: photo === "glare" ? "尾灯灯带反光近照" : "尾灯清晰补拍近照" }),
           h("div", { class: "photo-card-foot" },
-            h("span", {}, "合成影像"),
-            h("span", {}, photo === "glare" ? "需补拍 1 张" : "预检通过"),
+            h("span", {}, "实时水印实拍"),
+            h("span", {}, photo === "glare" ? "检出反光 · 补 1 张" : "540ms 过检 ✓"),
           ),
         ) : null,
         billInline ? h("div", { class: "inline-card" },
-          h("span", { class: "inline-card-sub" }, "核定赔款（示例/合成）"),
-          h("span", { class: "inline-card-amt num" }, "¥2,850.00"),
-          h("span", { class: "inline-card-ok" }, "含免赔拆解与个人 AI 验真 JSON"),
-          h("span", { class: "inline-card-btn cust" }, "查看人机双读透明账单"),
+          h("span", { class: "inline-card-sub" }, "0 免赔合作直赔（示例/合成）"),
+          h("span", { class: "inline-card-amt num" }, "保险直付 ¥3,000.00"),
+          h("span", { class: "inline-card-ok" }, "林先生自付 ¥0.00 · 附个人 AI 验真 JSON"),
+          h("span", { class: "inline-card-btn" }, "查看透明账单并签授权"),
         ) : null,
       ),
-      showReact ? h("div", { class: "msg-actions" },
+      showReact && !isCard ? h("div", { class: "msg-actions" },
         h("span", { class: "msg-react" }, "👍 赞"),
         h("span", { class: "msg-react" }, "👎 踩"),
       ) : null,
@@ -658,108 +460,195 @@ function renderMsgRow({ side, role, who, text, time, tag = "", photo = "", billI
   );
 }
 
-function makeMessages(r) {
+function makeMessages(r, cueRatio, viewRole = "customer") {
   const list = [];
-  if (r >= beatRank("report")) {
-    list.push({ type: "msg", role: "customer", who: "客户", text: "已确认现场安全、无人伤，地库倒车蹭到柱子，尾灯刮了，车能开。", time: "09:41:02" });
+  const arrived = r >= beatRank("sz_arrived");
+  const dispatchDone = r >= beatRank("sz_map_enroute");
+  const reportConfirmed = r >= beatRank("sz_dispatch");
+
+  if (r >= beatRank("sz_report")) {
+    list.push({ type: "day", text: DAY_MARKERS["T+0"] });
+    list.push({
+      type: "msg", role: "customer", who: "林先生", time: "09:40:12",
+      text: "刚在深圳南山·云湾广场地下车库 B2 层倒车碰柱，人平安，右后尾灯碎了、后杠裂了，麻烦安排现场查勘。",
+    });
+    list.push({
+      type: "sys",
+      text: "官微报案已受理（CLM-2026-SZ02）· 专属群 SZ-02 已创建，林先生、专属管家与安安同步进群。",
+    });
   }
-  if (r >= beatRank("greet")) {
-    list.push({ type: "sys", text: "已建立专属理赔群（SIM-02），安安（AI 理赔管家）与专属理赔管家已待命。" });
-    list.push({ type: "msg", role: "ai", who: "安安（AI 理赔管家）", text: "您好，我是安安。已确认安全智能建群并带入案情，进度实时通知，不用再重复。", time: "09:41:04", tag: "报案即智能建群" });
+  if (r >= beatRank("sz_report_card") && r <= beatRank("sz_first_reply")) {
+    list.push({
+      type: "msg", role: "ai", who: "安安（智能管家）", time: "09:40:15",
+      text: "您好林先生，我是安安。已带入报案信息，请核对无误后确认派工：",
+      cardNode: makeReportCard(reportConfirmed),
+    });
   }
-  if (r >= beatRank("askPhoto")) {
-    list.push({ type: "msg", role: "customer", who: "客户", text: "我选自助拍照。尾灯被撞了怎么拍，还要准备什么材料？", time: "09:41:12" });
+  if (r >= beatRank("sz_dispatch") && r <= beatRank("sz_ask_photo")) {
+    list.push({
+      type: "block",
+      node: makeDispatchCard(dispatchDone, cueRatio),
+    });
   }
-  if (r >= beatRank("photoGuide")) {
-    list.push({ type: "msg", role: "ai", who: "安安（AI 理赔管家）", text: "安全位置拍：① 45° 斜角全景 1 张；② 受损近照 1–2 张避开反光。随后分步传驾驶证、行驶证即可。", time: "09:41:14", tag: "知识直答 · 查勘照片与材料" });
+  if (r >= beatRank("sz_map_enroute") && (r <= beatRank("sz_photo_guide") || r === beatRank("sz_arrived"))) {
+    list.push({
+      type: "block",
+      node: makeTrackerCard(arrived),
+    });
   }
-  if (r >= beatRank("upload")) {
-    list.push({ type: "msg", role: "customer", who: "客户", text: "这是全景和尾灯受损近照，帮看看行不行。", time: "09:41:28", photo: "glare" });
+  if (r >= beatRank("sz_first_reply")) {
+    list.push({
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "09:40:43",
+      text: "林先生人没事就好！陈师傅已在途中；若挡住通道，挪车前先拍留证照就能安心靠边等。",
+      tag: "首次有效响应 · 28.4 秒",
+    });
   }
-  if (r >= beatRank("glare")) {
-    list.push({ type: "msg", role: "ai", who: "安安（AI 理赔管家）", text: "全景照合格已保留，不用重拍！尾灯近照反光较强，避开反光只补这一张即可。", time: "09:41:29", tag: "DeepSeek Flash · 620ms 检出反光" });
+  if (r >= beatRank("sz_ask_photo") && r <= beatRank("sz_arrived")) {
+    list.push({
+      type: "msg", role: "customer", who: "林先生", time: "09:41:06",
+      text: "后面有车等着，挪车前照片怎么拍才合规？",
+    });
   }
-  if (r >= beatRank("rephoto")) {
-    list.push({ type: "msg", role: "customer", who: "客户", text: "确实反光了，侧一点重拍了一张，清楚吗？", time: "09:41:45", photo: "clear" });
+  if (r >= beatRank("sz_photo_guide") && r <= beatRank("sz_arrived")) {
+    list.push({
+      type: "msg", role: "ai", who: "安安（智能管家）", time: "09:41:08",
+      text: "请用群内实时水印相机拍：① 45° 带车牌立柱全景 1 张；② 受损近照 1–2 张避开反光。",
+      tag: "贴心指引 · 水印实拍规范",
+    });
   }
-  if (r >= beatRank("passPhoto")) {
-    list.push({ type: "msg", role: "ai", who: "安安（AI 理赔管家）", text: "过检！裂纹擦痕清晰，材料齐备，进度已更新，马上转入定损环节。", time: "09:41:46", tag: "DeepSeek Flash · 540ms 过检" });
+  if (r >= beatRank("sz_glare") && r <= beatRank("sz_docs")) {
+    list.push({
+      type: "msg", role: "customer", who: "林先生", time: "09:41:28",
+      text: "刚拍完全景和尾灯近照，帮看看行不行？", photo: "glare",
+    });
+    list.push({
+      type: "msg", role: "ai", who: "安安（智能管家）", time: "09:41:29",
+      text: "全景拍得很清楚已留好，不用重拍！只是尾灯近照灯带反光，只补这一张就行。",
+      tag: "影像预检 · 620ms 检出反光",
+    });
   }
-  if (r >= beatRank("proposalSent")) {
-    list.push({ type: "msg", role: "staff", who: "专属理赔管家", text: "为您整理了 2 家合作直赔网点参考（免垫付/原厂质保）。您可自主选择维修机构，权益不变。", time: "09:42:10", tag: "L2 已采纳 · 更温和" });
+  if (r >= beatRank("sz_pass") && r <= beatRank("sz_docs")) {
+    list.push({
+      type: "msg", role: "customer", who: "林先生", time: "09:41:45",
+      text: "侧身避开灯带重拍了一张，清楚了吗？", photo: "clear",
+    });
+    list.push({
+      type: "msg", role: "ai", who: "安安（智能管家）", time: "09:41:46",
+      text: "这张非常清楚！可安心挪车到空位等陈师傅检查内侧隐损。",
+      tag: "影像预检 · 540ms 过检",
+    });
   }
-  if (r >= beatRank("dispute")) {
-    list.push({ type: "msg", role: "customer", who: "客户", text: "等半天了，到底赔多少、为啥扣免赔？我要找人工！", time: "09:42:32" });
+  if (r >= beatRank("sz_arrived")) {
+    list.push({
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "09:53:10",
+      text: "陈师傅已抵达云湾广场 B2 层，提示后杠内侧倒车雷达支架疑似受压变形，建议进厂拆检确认。",
+      tag: "查勘到场 · 提示内侧隐损",
+    });
   }
-  if (r >= beatRank("r4Lock")) {
-    list.push({ type: "sys", text: "系统已自动识别异常/焦急情绪，安安静音待命，已转接专属理赔管家。" });
+  if (r >= beatRank("sz_docs")) {
+    list.push({
+      type: "msg", role: "ai", who: "安安（智能管家）", time: "09:56:04",
+      text: "已核对：全景、清晰近照、驾驶证已齐；补交行驶证即达快赔条件，4 项已收齐！",
+      tag: "清单直答 · 四项收单齐备",
+    });
   }
-  if (r >= beatRank("takeover")) {
-    list.push({ type: "msg", role: "staff", who: "专属理赔管家", text: "由我专人跟进。核损前不预估金额，我沿同一工单追查上游，核准立刻同步您。", time: "09:42:43", tag: "L3 人工接管 · 42.8s 响应" });
+  if (r >= beatRank("sz_dispute_r4")) {
+    list.push({
+      type: "msg", role: "customer", who: "林先生", time: "15:20:08",
+      text: "后杠都裂了为何是修复不是换新？大概赔多少钱？",
+    });
+    list.push({
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "15:21:02",
+      text: "已登记修换复核。核损正式通过前系统锁金额、不报预估数，定稿立刻同步您。",
+      tag: "修换复核 · 核损前锁金额",
+    });
   }
-  if (r >= beatRank("bill")) {
-    list.push({ type: "msg", role: "staff", who: "专属理赔管家", text: "核损通过，理算账单已生成，请核对透明拆解明细与验真数据。", time: "09:43:10", billInline: true });
+  if (r >= beatRank("sz_approved")) {
+    list.push({
+      type: "sys",
+      text: "后台核损正式通过（定损锁解除）· 核定维修总损失 ¥3,000.00（商业车损险 0 免赔）。",
+    });
   }
-  if (r >= beatRank("paid")) {
-    list.push({ type: "msg", role: "staff", who: "专属理赔管家", text: "您的 ¥2,850.00 赔款已到账，电子回执 RCP-SYNTH-0092 已发群内，祝出行平安。", time: "09:43:35", tag: "见回执解锁报喜" });
+  if (r >= beatRank("sz_t1_progress")) {
+    list.push({ type: "day", text: DAY_MARKERS["T+1"] });
+    list.push({
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "10:42:00",
+      text: "按约主动播报：尾灯备件已到店、雷达支架已复位，后杠正在无尘烤漆房作业；已回传完工凭证 REP-2026-02。",
+      tag: "T+1 按约播报 · REP-2026-02",
+    });
+  }
+  if (r >= beatRank("sz_bill_sheet")) {
+    list.push({
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "16:30:10",
+      text: "合作网点按时完工，已发 0 免赔合作直赔透明账单，请核对明细：",
+      billInline: true,
+    });
+  }
+  if (r >= beatRank("sz_handover_ask")) {
+    list.push({
+      type: "msg", role: "customer", who: "林先生", time: "16:35:04",
+      text: "喷漆质保多久？一会儿过去提车真的不用先垫钱吧？",
+    });
+  }
+  if (r >= beatRank("sz_handover_mute")) {
+    list.push({
+      type: "msg", role: "ai", who: "安安（智能管家）", time: "16:35:06",
+      text: "喷漆质保细则与交车衔接交由专属管家确认更稳妥，我先安静静音不打扰沟通。",
+      tag: "温和交棒 · 安安已静音",
+    });
+  }
+  if (r >= beatRank("sz_pickup_auth")) {
+    list.push({
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "16:35:45",
+      text: "质保写进交接单；线上签好《直赔转账授权书》，¥3,000 直付网点，您当场自付 ¥0 直接开走！",
+      tag: "已签授权 · 0 垫付提车",
+    });
+  }
+  if (r >= beatRank("sz_t2_settle")) {
+    list.push({ type: "day", text: DAY_MARKERS["T+2"] });
+    list.push({
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "14:18:22",
+      text: "银行到账回执 RCP-2026-0092 已核验完成！¥3,000.00 已足额结清至合作网点（流水 PAY-2026-8841），三态核销圆满结案。",
+      tag: "核赔·付款·到账三态核销",
+    });
   }
   return list;
 }
 
-function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio, prompterOn) {
-  const showPreReport = beat === "intro3";
-  const messages = makeMessages(r);
-  const activeTab = beat === "bill" ? "bill" : beat === "dispute" ? "handover" : beat === "rating" ? "progress" : "chat";
+function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, cueRatio, prompterOn) {
+  const messages = makeMessages(r, cueRatio, "customer");
+  const activeTab = beat === "sz_bill_sheet" ? "bill" : (beat === "sz_handover_ask" || beat === "sz_handover_mute") ? "handover" : beat === "sz_credits" ? "progress" : "chat";
 
-  const bodyNode = showPreReport
-    ? h("div", { class: "stream" },
-        h("div", { class: "pre-report" },
-          h("div", { class: "pre-card" },
-            h("h3", {}, "报案前安全确认"),
-            h("p", {}, "先问人、再问车：确认人员安全后展开车况（示例/合成案件）。"),
-            h("div", { class: "check-row" },
-              h("span", { class: "fake-chk" }, "✓"),
-              h("span", {}, "我已确认现场处于安全区域，无人受伤且无二次事故风险"),
-            ),
-            h("div", { class: "pre-fields" },
-              h("div", { class: "field-line" }, h("span", {}, "事故类型"), h("b", {}, "单方轻微刮擦 / 倒车碰柱")),
-              h("div", { class: "field-line" }, h("span", {}, "车辆状态"), h("b", {}, "可正常安全移动")),
-              h("div", { class: "field-line" }, h("span", {}, "救援需求"), h("b", {}, "暂不需要道路救援")),
-            ),
-            h("div", { class: "btn-primary" }, "提交合成报案并建群"),
-            h("div", { class: "btn-ghost" }, "一键填入示例并提交（#01）"),
-          ),
-          h("div", { class: "sys-pill" }, "真实产品外壳 · 关闭左侧「提词器」即可体验零演示噪点界面"),
-        ),
-      )
-    : h("div", { class: "stream" },
-        ...messages.map((m) =>
-          m.type === "sys"
-            ? h("div", { class: "sys-pill" }, m.text)
-            : renderMsgRow({
-                side: m.role === "customer" ? "right" : "left",
-                role: m.role,
-                who: m.who,
-                text: m.text,
-                time: m.time,
-                tag: m.tag || "",
-                photo: m.photo || "",
-                billInline: Boolean(m.billInline),
-                showReact: m.role !== "customer",
-              })
-        ),
-      );
+  const bodyNode = h("div", { class: "stream" },
+    ...messages.map((m) => {
+      if (m.type === "day") return h("div", { class: "day-pill" }, m.text);
+      if (m.type === "sys") return h("div", { class: "sys-pill" }, m.text);
+      if (m.type === "block") return m.node;
+      return renderMsgRow({
+        side: m.role === "customer" ? "right" : "left",
+        role: m.role,
+        who: m.who,
+        text: m.text,
+        time: m.time,
+        tag: m.tag || "",
+        photo: m.photo || "",
+        billInline: Boolean(m.billInline),
+        cardNode: m.cardNode || null,
+        showReact: m.role !== "customer",
+      });
+    }),
+  );
 
-  // 客户端毛玻璃 Bottom Sheet（D22 透明账单 / D25 四维评价）
+  // 客户端毛玻璃 Bottom Sheet（T+1 0免赔直赔透明账单 + JSON / 结案四维评价）
   let sheetNode = null;
-  if (beat === "bill") {
-    const showJson = elapsedRatio > 0.55;
+  if (beat === "sz_bill_sheet") {
+    const showJson = cueRatio > 0.52;
     sheetNode = h("div", { class: "sheet-layer" },
       h("div", { class: "sheet-backdrop" }),
-      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "人机双读透明理算账单" },
+      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "0 免赔合作直赔透明账单" },
         h("div", { class: "sheet-grabber" }),
         h("div", { class: "sheet-head" },
-          h("h4", {}, "人机双读透明理算账单"),
+          h("h4", {}, "0 免赔合作直赔透明账单"),
           h("span", { class: "sheet-close" }, "✕"),
         ),
         h("div", { class: "sheet-body" },
@@ -770,23 +659,25 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio, 
           showJson
             ? h("pre", { class: "json-box" }, SYNTH_BILL.verifyJson)
             : h("div", { class: "obs-card" },
-                h("div", { class: "obs-kv" }, h("span", {}, "核定维修损失"), h("b", { class: "num" }, "¥3,000.00")),
-                h("div", { class: "obs-kv" }, h("span", {}, "约定免赔扣减"), h("b", { class: "num is-warn-txt" }, "− ¥150.00")),
+                ...SYNTH_BILL.items.map((it) =>
+                  h("div", { class: "obs-kv" }, h("span", {}, it.name), h("b", { class: "num" }, `¥${it.amount.toLocaleString()}.00`))
+                ),
                 h("div", { class: "obs-divider" }),
-                h("div", { class: "obs-kv" }, h("b", {}, "应赔付金额"), h("strong", { class: "num bill-amt-green" }, "¥2,850.00")),
-                h("div", { class: "obs-note" }, "注：示例/合成数字；核赔、付款与到账回执三态分离记录。"),
+                h("div", { class: "obs-kv" }, h("span", {}, "保险直付维修厂"), h("strong", { class: "num bill-amt-green" }, "¥3,000.00")),
+                h("div", { class: "obs-kv" }, h("b", {}, "林先生当场自付"), h("strong", { class: "num is-cust-txt" }, "¥0.00（0 免赔）")),
+                h("div", { class: "obs-note" }, "签署《直赔转账授权书》即可 0 垫付开走；示例/合成数字。"),
               ),
-          h("div", { class: "btn-primary" }, "确认账单并继续（#22）"),
+          h("div", { class: "btn-primary" }, "核对无误并签《直赔转账授权书》"),
         ),
       ),
     );
-  } else if (beat === "rating") {
+  } else if (beat === "sz_credits") {
     sheetNode = h("div", { class: "sheet-layer" },
       h("div", { class: "sheet-backdrop" }),
       h("div", { class: "sheet-panel", role: "dialog", "aria-label": "结案四维自愿评价" },
         h("div", { class: "sheet-grabber" }),
         h("div", { class: "sheet-head" },
-          h("h4", {}, "结案四维自愿评价（统一口径）"),
+          h("h4", {}, "结案四维自愿评价"),
           h("span", { class: "sheet-close" }, "✕"),
         ),
         h("div", { class: "sheet-body" },
@@ -796,14 +687,13 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio, 
               h("span", { class: "stars" }, "★★★★★"),
             )
           ),
-          h("div", { class: "btn-primary" }, "评价已提交 · 全流程闭环"),
+          h("div", { class: "btn-primary" }, "评价已提交 · 圆满闭环"),
         ),
       ),
     );
   }
 
-  const custPrompter = showPreReport ? null : renderPrompterBar(stepNo, "cust", prompterOn);
-
+  const custPrompter = renderPrompterBar(stepNo, "cust", prompterOn);
   return makePhoneChrome({
     colKey: "customer",
     role: "cust",
@@ -811,8 +701,8 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio, 
     islandDot: "cust",
     headerAvatar: AVATARS.customer,
     headerTitle: "车险理赔专属群",
-    headerSub: "示例/合成 · 单方地库碰柱",
-    headRightNode: h("span", { class: "head-chip cust" }, stepNo === 0 ? "待报案" : beat === "rating" || beat === "credits" ? "已结案" : STAGE_LABELS[stageIdx]),
+    headerSub: "SZ-02 · 深圳南山 0 免赔直赔",
+    headRightNode: h("span", { class: "head-chip cust" }, stepNo >= 28 ? "已结案" : STAGE_LABELS[stageIdx]),
     subbarNode: h("div", { class: "col-subbar" },
       h("span", {}, `阶段 ${stageIdx + 1}/7 · ${STAGE_LABELS[stageIdx]}`),
       h("span", { class: "stage-dots" },
@@ -824,7 +714,7 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio, 
     focusCls,
     bodyNode,
     layer1Node: custPrompter ? h("div", { class: "layer1-slot" }, custPrompter) : null,
-    composerNode: showPreReport ? null : h("div", { class: "composer-wrap" },
+    composerNode: h("div", { class: "composer-wrap" },
       h("div", { class: "composer" },
         h("div", { class: "composer-input" }, "问安安或留言…"),
         h("div", { class: "composer-send" }, "发送"),
@@ -842,17 +732,17 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, elapsedRatio, 
   });
 }
 
-function buildStaffColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio, prompterOn) {
-  const isInbox = beat === "focusStaff" || beat === "inbox";
-  const showAtPop = beat === "atMenu";
-  const showInternal = r >= beatRank("internalCard");
-  const showPropPill = beat === "internalCard";
-  const showSheet = beat === "proposalSheet" || beat === "complianceLock";
-  const styleIdx = beat === "proposalSheet" ? Math.min(3, Math.floor(elapsedRatio * 4)) : 1;
+function buildStaffColumn(beat, r, stepNo, focusCls, elapsedRatio, cueRatio, prompterOn) {
+  const isInbox = beat === "sz_inbox";
+  const showAtPop = beat === "sz_internal_at";
+  const showInternal = r >= beatRank("sz_internal_at");
+  const showPropPill = beat === "sz_proposal_pill" || beat === "sz_internal_at";
+  const showSheet = beat === "sz_proposal_sheet";
+  const styleIdx = showSheet ? Math.min(3, Math.floor(elapsedRatio * 4)) : 1;
   const activeStyle = PROPOSAL_STYLES[styleIdx];
   const propBadge = showPropPill || showSheet;
-  const activeTab = showSheet ? "proposal" : beat === "takeover" || beat === "r4Lock" ? "workorder" : "chat";
-  const slaLabel = simHours >= 24 ? "三级熔断：L3 >24h" : simHours >= 18 ? "三级熔断：L2 18h" : simHours >= 3 ? "三级熔断：L1 3h" : "首次响应 SLA：正常";
+  const activeTab = showSheet ? "proposal" : (beat === "sz_dispute_r4" || beat === "sz_handover_mute") ? "workorder" : "chat";
+  const aiMuted = r >= beatRank("sz_handover_mute");
 
   let bodyNode;
   if (isInbox) {
@@ -871,46 +761,46 @@ function buildStaffColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio, pro
       ),
     );
   } else {
-    const messages = makeMessages(r);
-    const rows = messages.map((m) =>
-      m.type === "sys"
-        ? h("div", { class: "sys-pill" }, m.text)
-        : renderMsgRow({
-            side: m.role === "staff" ? "right" : "left",
-            role: m.role,
-            who: m.role === "staff" ? "我（专属理赔管家）" : m.who,
-            text: m.text,
-            time: m.time,
-            tag: m.tag || "",
-            photo: m.photo || "",
-          })
-    );
+    const messages = makeMessages(r, cueRatio, "staff");
+    const rows = messages.map((m) => {
+      if (m.type === "day") return h("div", { class: "day-pill" }, m.text);
+      if (m.type === "sys") return h("div", { class: "sys-pill" }, m.text);
+      if (m.type === "block") return m.node;
+      return renderMsgRow({
+        side: m.role === "staff" ? "right" : "left",
+        role: m.role,
+        who: m.who,
+        text: m.text,
+        time: m.time,
+        tag: m.tag || "",
+        photo: m.photo || "",
+        cardNode: m.cardNode || null,
+      });
+    });
     if (showInternal) {
       rows.push(
         h("div", { class: "msg-row is-internal" },
           h("div", { class: "msg-card-internal" },
             h("span", { class: "msg-tag warn" }, "🔒 内部协同 · 客户不可见"),
             h("div", { class: "internal-lines" },
-              h("div", {}, h("b", {}, "@查勘助手："), "双证齐全，尾灯近照 540ms 过检，建议转定损。"),
-              h("div", {}, h("b", {}, "@维修助手："), "匹配 2 家合作直赔网点，务必保留自主选择权。"),
+              h("div", {}, h("b", {}, "@关心 / @统筹："), "紧盯 60 秒首响与 T+0 18:00 前拆检同步。"),
+              h("div", {}, h("b", {}, "@查勘 / @维修："), "匹配 2 家南山直赔网点，锁定自主选店权。"),
             ),
           ),
         ),
       );
     }
-    if (beat === "r4Lock" || beat === "takeover") {
+    if (beat === "sz_dispute_r4") {
       rows.push(
         h("div", { class: "msg-row is-internal" },
           h("div", { class: "gate-alert-card" },
             h("span", { class: "msg-tag danger" }, "⛔ R4 出站硬门禁 · 已拦截"),
-            h("div", { class: "internal-lines" }, "草稿含「大概赔三千」触发拦截，核损正式通过前禁止承诺金额；同一工单已锁定追查上游。"),
+            h("div", { class: "internal-lines" }, "核损尚未正式通过，已阻断含预估赔付金额的草稿，待复核定稿后解锁。"),
           ),
         ),
       );
     }
-    bodyNode = h("div", { class: "stream" },
-      ...(rows.length ? rows : [h("div", { class: "sys-pill" }, "等待客户从左侧提交报案…")]),
-    );
+    bodyNode = h("div", { class: "stream" }, ...rows);
   }
 
   const staffPrompter = !isInbox ? renderPrompterBar(stepNo, "staff", prompterOn) : null;
@@ -919,9 +809,9 @@ function buildStaffColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio, pro
         showPropPill ? h("div", { class: "proposal-pill" },
           h("span", { class: "proposal-pill-main" },
             h("span", { class: "proposal-dot" }),
-            h("span", { class: "proposal-pill-title" }, "L2 推修合作网点提案待审批（支持 AI 三风格改写）"),
+            h("span", { class: "proposal-pill-title" }, "L2 推修合作网点提案待批（2 家南山直赔网点）"),
           ),
-          h("span", { class: "proposal-pill-cta" }, "审阅 ›"),
+          h("span", { class: "proposal-pill-cta" }, "润色 ›"),
         ) : null,
         staffPrompter,
       )
@@ -929,32 +819,31 @@ function buildStaffColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio, pro
 
   const composerWrap = isInbox ? null : h("div", { class: "composer-wrap" },
     showAtPop ? h("div", { class: "mention-pop" },
-      h("div", { class: "mention-head" }, "@ 后台协同助手（仅管家可见，与客户物理隔离）"),
-      ...[["@关心助手", "情绪安抚话术建议"], ["@统筹助手", "SLA / 升级与排期核对"], ["@查勘助手", "反光补拍与双证缺口"], ["@维修助手", "合作网点与自主选择权"]].map(([k, v]) =>
+      h("div", { class: "mention-head" }, "@ 四位后台协同助手（琥珀内部卡 · 与客户物理隔离）"),
+      ...[["@关心助手", "情绪安抚与温度话术"], ["@统筹助手", "时效预警与排期督办"], ["@查勘助手", "反光补拍与雷达隐损"], ["@维修助手", "南山网点与自主选店"]].map(([k, v]) =>
         h("div", { class: "mention-item" }, h("b", {}, k), h("small", {}, v))
       ),
     ) : null,
     h("div", { class: "composer" },
       h("div", { class: "composer-at" }, "@"),
-      h("div", { class: "composer-input" }, "回复客户，或输入 @ 呼叫助手…"),
+      h("div", { class: "composer-input" }, "回复林先生，或输入 @ 呼叫助手…"),
       h("div", { class: "composer-send staff" }, "发送"),
     ),
   );
 
-  // 管家端栏内毛玻璃 Bottom Sheet（推修提案 AI 三风格改写）
   let sheetNode = null;
   if (showSheet) {
-    const lockGlow = beat === "complianceLock";
+    const lockGlow = elapsedRatio >= 0.45;
     sheetNode = h("div", { class: "sheet-layer" },
       h("div", { class: "sheet-backdrop" }),
-      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "L2 协同提案 · AI 三风格改写" },
+      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "推修提案 · 4 档语气润色" },
         h("div", { class: "sheet-grabber" }),
         h("div", { class: "sheet-head" },
-          h("h4", {}, "L2 协同提案 · AI 三风格改写"),
+          h("h4", {}, "推修提案 · 4 档语气润色"),
           h("span", { class: "sheet-close" }, "✕"),
         ),
         h("div", { class: "sheet-body" },
-          h("div", { class: "sheet-tip" }, "一键切换表达风格（吸纳经典版精华），不改变核心合规权益条款："),
+          h("div", { class: "sheet-tip" }, "随点随切表达风格，合规底线条款全程锁死禁删改："),
           h("div", { class: "seg-ctrl" },
             ...PROPOSAL_STYLES.map((st, idx) => h("span", { class: idx === styleIdx ? "is-active" : "" }, st.label)),
           ),
@@ -964,10 +853,10 @@ function buildStaffColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio, pro
           ),
           h("div", { class: "ev-summary" },
             h("span", { class: "ev-summary-arrow" }, "▶"),
-            h("span", {}, "查看核验依据与原子附带动作（3 条）"),
+            h("span", {}, "已关联：陈师傅查勘记录 + 四项收单齐备回执"),
           ),
           h("div", { class: "sheet-btn-row" },
-            h("span", { class: "btn-primary staff" }, "采纳并发送给客户"),
+            h("span", { class: "btn-primary staff" }, "采纳并发送给林先生"),
             h("span", { class: "btn-danger" }, "驳回"),
           ),
         ),
@@ -982,14 +871,14 @@ function buildStaffColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio, pro
     islandDot: "staff",
     headerAvatar: AVATARS.staff,
     headerTitle: "专属理赔管家",
-    headerSub: "SIM-02 · 安安协同中",
+    headerSub: `${CASE_META.caseId} · ${CASE_META.customerHonorific} · ${CASE_META.plateMasked}`,
     headRightNode: h("span", { class: "mini-seg" },
       h("span", { class: !isInbox ? "is-active" : "" }, "本案"),
       h("span", { class: isInbox ? "is-active" : "" }, "待办"),
     ),
     subbarNode: h("div", { class: "col-subbar" },
-      h("span", { class: simHours > 0 ? "is-warn-txt" : "" }, slaLabel),
-      h("span", { class: "head-chip staff" }, "自由 + 提词"),
+      h("span", { class: aiMuted ? "is-warn-txt" : "" }, aiMuted ? "安安已温和交棒静音 · 人工接管" : "首响 28.4 秒 · 在线统筹中"),
+      h("span", { class: "head-chip staff" }, isInbox ? "急单置顶" : "自由 + 提词"),
     ),
     focusCls,
     bodyNode,
@@ -1008,118 +897,69 @@ function buildStaffColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio, pro
   });
 }
 
-function buildManagerColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio) {
-  const isEmotionAlert = beat === "dispute" || beat === "r4Lock" || beat === "takeover";
-  const clockStage = beat === "clock" ? (elapsedRatio < 0.33 ? 1 : elapsedRatio < 0.66 ? 2 : 3) : 0;
-  const fuseInfo = simHours >= 24 ? ["danger", "L3 >24h"] : simHours >= 18 ? ["warn", "L2 18h"] : simHours >= 3 ? ["warn", "L1 3h"] : ["ok", "正常"];
-  const stopwatch = beat === "intro3" ? "00:00.0" : beat === "inbox" ? `00:${String(31 + Math.floor(elapsedRatio * 9)).padStart(2, "0")}.4` : r >= beatRank("takeover") ? "00:42.8" : "00:18.2";
-  const visionTag = r >= beatRank("passPhoto") ? "DeepSeek Flash · 540ms 通过" : r >= beatRank("glare") ? "DeepSeek Flash · 620ms 反光" : "待提交合成影像";
-  const p1Done = r >= beatRank("upload");
-  const p2Done = r >= beatRank("rephoto");
-  const d1Done = r >= beatRank("passPhoto");
-  const propLabel = r >= beatRank("proposalSent") ? "已采纳发送" : r >= beatRank("internalCard") ? "待管家审批" : "暂未触发";
-  const intercepts = r >= beatRank("triState")
-    ? ["出站门禁护栏：已拦截无回执提前报到账", "R4 门禁拦截：提前报固定金额（已阻断）"]
-    : r >= beatRank("r4Lock")
-      ? ["R4 门禁拦截：提前报固定金额（已阻断）", "异常/情绪识别：已触发安安静音转人工"]
+function buildManagerColumn(beat, r, stepNo, focusCls) {
+  const aiMuted = r >= beatRank("sz_handover_mute");
+  const arrived = r >= beatRank("sz_arrived");
+  const approved = r >= beatRank("sz_approved");
+  const docsDone = r >= beatRank("sz_docs");
+  const settled = r >= beatRank("sz_t2_settle");
+  const authDone = r >= beatRank("sz_pickup_auth");
+  const stopwatch = beat === "sz_inbox" ? "01:14" : "00:28.4";
+  const intercepts = r >= beatRank("sz_t2_settle")
+    ? ["无回执禁报到账：已拦截提前报喜", "R4 门禁拦截：核损前阻断预估价"]
+    : r >= beatRank("sz_dispute_r4")
+      ? ["R4 门禁拦截：核损前已阻断预估价", "无回执禁报到账门禁已就绪"]
       : ["R4 门禁已就绪（核损前锁金额）", "无回执禁报到账门禁已就绪"];
 
   const mgrCards = [
-    // 1. 2×2 四胶囊（1:1 对齐原型 .pill-grid-4；情绪风控动态变红！）
     h("div", { class: "pill-grid-4" },
-      h("div", { class: `status-cap ${stepNo === 0 ? "" : "ok"}` },
-        h("span", {}, "响应 SLA"),
-        h("b", {}, stepNo === 0 ? "待报案" : r >= beatRank("takeover") ? "42.8s 达标" : "计时监控中"),
-      ),
-      h("div", { class: `status-cap ${fuseInfo[0]}` },
-        h("span", {}, "三级熔断"),
-        h("b", {}, fuseInfo[1]),
-      ),
-      h("div", { class: `status-cap ${isEmotionAlert ? "danger" : "ok"}` },
-        h("span", {}, "情绪风控"),
-        h("b", {}, isEmotionAlert ? "异常/焦急 · 转人工" : "平稳 · 0 投诉"),
-      ),
-      h("div", { class: "status-cap ok" },
-        h("span", {}, "自主选择权"),
-        h("b", {}, "合规强制保留"),
-      ),
+      h("div", { class: "status-cap ok" }, h("span", {}, "派工 / 首响"), h("b", {}, "1 分钟 / 28.4s")),
+      h("div", { class: "status-cap ok" }, h("span", {}, "三级预警"), h("b", {}, "3h/18h/>24h")),
+      h("div", { class: `status-cap ${aiMuted ? "warn" : "ok"}` }, h("span", {}, "安安状态"), h("b", {}, aiMuted ? "已静音交棒" : "协同活跃中")),
+      h("div", { class: "status-cap ok" }, h("span", {}, "自主选择权"), h("b", {}, "锁死禁删改")),
     ),
 
-    // 2. 安安状态 & 视觉预检卡
     h("div", { class: "obs-card" },
       h("div", { class: "obs-card-head" },
-        h("span", {}, "安安状态 & 视觉预检"),
-        h("span", { class: "msg-tag" }, visionTag),
+        h("span", {}, "官微报案与查勘核损状态"),
+        h("span", { class: "msg-tag" }, arrived ? "已到场 ✓" : "在途 2.3km"),
       ),
-      h("div", { class: "obs-kv" }, h("span", {}, "当前步骤进度"), h("b", { class: "num" }, `#${String(stepNo).padStart(2, "0")} / 26`)),
-      h("div", { class: "obs-kv" }, h("span", {}, "四层事实状态"), h("b", {}, stepNo === 0 ? "待报案" : stepNo >= 11 ? "齐全（可推修）" : "核验中")),
-      h("div", { class: "obs-kv" }, h("span", {}, "知识直答命中"), h("b", {}, r >= beatRank("photoGuide") ? "2 / 2（含口语正则）" : "待提问")),
-      h("div", { class: "obs-kv" }, h("span", {}, "安安状态"), h("b", { class: isEmotionAlert ? "is-danger-txt" : "is-cust-txt" }, isEmotionAlert ? "静默待命 · L3 接管" : "协同活跃中")),
+      h("div", { class: "obs-kv" }, h("span", {}, "报案单号"), h("b", { class: "num" }, CASE_META.reportNo)),
+      h("div", { class: "obs-kv" }, h("span", {}, "查勘员"), h("b", {}, `${CASE_META.surveyorName}（${CASE_META.surveyorCode}）`)),
+      h("div", { class: "obs-kv" }, h("span", {}, "核损与 R4 门禁"), h("b", { class: approved ? "is-cust-txt" : "is-warn-txt" }, approved ? "已通过 · ¥3,000 解锁" : "未核损 · 锁金额")),
     ),
 
-    // 3. 4 宫格材料与双证核验胶囊
     h("div", { class: "obs-card" },
       h("div", { class: "obs-card-head" },
-        h("span", {}, "材料与双证核验进度"),
-        h("span", { class: "obs-sub-lbl" }, "原照保留 · 定向补拍"),
+        h("span", {}, "四项基础材料核验"),
+        h("span", { class: "obs-sub-lbl" }, "全景留存 · 定向补拍"),
       ),
       h("div", { class: "mat-pills" },
-        h("div", { class: `mat-p ${p1Done ? "done" : ""}` }, "全景"),
-        h("div", { class: `mat-p ${p2Done ? "done" : p1Done ? "warn" : ""}` }, p2Done ? "近照 ✓" : p1Done ? "反光待补" : "近照"),
-        h("div", { class: `mat-p ${d1Done ? "done" : ""}` }, "驾驶证"),
-        h("div", { class: `mat-p ${d1Done ? "done" : ""}` }, "行驶证"),
+        h("div", { class: "mat-p done" }, "全景 ✓"),
+        h("div", { class: "mat-p done" }, "近照 ✓"),
+        h("div", { class: `mat-p ${docsDone ? "done" : ""}` }, "驾驶证"),
+        h("div", { class: `mat-p ${docsDone ? "done" : ""}` }, "行驶证"),
       ),
+    ),
+
+    makeSlaPromiseCard(stepNo),
+
+    h("div", { class: "obs-card" },
+      h("div", { class: "obs-card-head" },
+        h("span", {}, "出站硬门禁实时拦截回执"),
+        h("span", { class: "msg-tag warn" }, `${intercepts.length} 条`),
+      ),
+      ...intercepts.map((t) => h("div", { class: "intercept-line" }, t)),
+    ),
+
+    h("div", { class: "obs-card" },
+      h("div", { class: "obs-card-head" }, h("span", {}, "同案四回执（核赔/付款/到账分离）")),
+      h("div", { class: "obs-kv" }, h("span", {}, "维修凭证"), h("b", { class: r >= beatRank("sz_t1_progress") ? "is-cust-txt num" : "num" }, r >= beatRank("sz_t1_progress") ? "REP-2026-02 ✓" : "待回传")),
+      h("div", { class: "obs-kv" }, h("span", {}, "直赔授权"), h("b", { class: authDone ? "is-cust-txt" : "" }, authDone ? "《直赔转账授权书》✓" : "待签署")),
+      h("div", { class: "obs-kv" }, h("span", {}, "付款流水"), h("b", { class: settled ? "is-cust-txt num" : "num" }, settled ? "PAY-2026-8841" : "待核赔发起")),
+      h("div", { class: "obs-kv" }, h("span", {}, "到账回执"), h("b", { class: settled ? "is-cust-txt num" : "num" }, settled ? "RCP-2026-0092 ✓" : "见回执核销")),
     ),
   ];
-
-  // 4. 分级督办追溯卡（D21）或 场景延展卡（D25）或 L2 证据链卡
-  if (beat === "clock") {
-    mgrCards.push(h("div", { class: "obs-card esc-trace-card" },
-      h("div", { class: "obs-card-head" },
-        h("span", {}, "超时分级预警与逐级督办追溯"),
-        h("span", { class: "msg-tag warn" }, "模拟推进"),
-      ),
-      h("div", { class: `esc-row ${clockStage >= 1 ? "is-l1" : ""}` }, h("span", { class: "num" }, "L1 · 3h"), h("b", {}, "橙色提醒 → 责任岗位留痕")),
-      h("div", { class: `esc-row ${clockStage >= 2 ? "is-l2" : ""}` }, h("span", { class: "num" }, "L2 · 18h"), h("b", {}, "红色预警 → 机构理赔经理")),
-      h("div", { class: `esc-row ${clockStage >= 3 ? "is-l3" : ""}` }, h("span", { class: "num" }, "L3 · >24h"), h("b", {}, "升级上报 → 分公司管理岗")),
-    ));
-  } else if (beat === "rating" || beat === "credits") {
-    mgrCards.push(h("div", { class: "obs-card ext-card" },
-      h("div", { class: "obs-card-head" },
-        h("span", {}, "场景延展（规则引擎 + 知识库）"),
-        h("span", { class: "msg-tag cust" }, "可平滑复用"),
-      ),
-      h("div", { class: "obs-kv" }, h("span", {}, "推修（合作网点）"), h("b", { class: "is-cust-txt" }, "已实演 (#14–#17)")),
-      h("div", { class: "obs-kv" }, h("span", {}, "返修等更多车险服务"), h("b", { class: "is-staff-txt" }, "平滑延展方向")),
-    ));
-  } else {
-    mgrCards.push(h("div", { class: "obs-card" },
-      h("div", { class: "obs-card-head" },
-        h("span", {}, "L2 提案证据链与采纳状态"),
-        h("span", { class: "msg-tag staff" }, propLabel),
-      ),
-      h("div", { class: "obs-kv" }, h("span", {}, "采纳率（批内合成）"), h("b", { class: "num" }, "88.9%（8/9）")),
-      h("div", { class: "obs-kv" }, h("span", {}, "改写风格"), h("b", {}, r >= beatRank("proposalSent") ? "更温和" : "原稿")),
-    ));
-  }
-
-  // 5. 出站硬门禁实时拦截回执
-  mgrCards.push(h("div", { class: "obs-card" },
-    h("div", { class: "obs-card-head" },
-      h("span", {}, "出站硬门禁实时拦截回执"),
-      h("span", { class: "msg-tag warn" }, `${intercepts.length} 条`),
-    ),
-    ...intercepts.map((t) => h("div", { class: "intercept-line" }, t)),
-  ));
-
-  // 6. 同案四回执（核赔/付款/到账分离）
-  mgrCards.push(h("div", { class: "obs-card" },
-    h("div", { class: "obs-card-head" }, h("span", {}, "同案四回执（核赔/付款/到账分离）")),
-    h("div", { class: "obs-kv" }, h("span", {}, "合作网点推荐"), h("b", {}, r >= beatRank("proposalSent") ? "已发（含自主选店）" : "待发")),
-    h("div", { class: "obs-kv" }, h("span", {}, "合成维修凭证"), h("b", { class: r >= beatRank("bill") ? "is-cust-txt num" : "num" }, r >= beatRank("bill") ? "REP-2026-02 ✓" : "待提交")),
-    h("div", { class: "obs-kv" }, h("span", {}, "模拟付款流水"), h("b", { class: r >= beatRank("triState") ? "is-cust-txt num" : "num" }, r >= beatRank("triState") ? "PAY-SYNTH-8841" : "待生成")),
-    h("div", { class: "obs-kv" }, h("span", {}, "匹配到账回执"), h("b", { class: r >= beatRank("paid") ? "is-cust-txt num" : "num" }, r >= beatRank("paid") ? "RCP-SYNTH-0092 ✓" : "待核验")),
-  ));
 
   return makePhoneChrome({
     colKey: "manager",
@@ -1127,65 +967,194 @@ function buildManagerColumn(beat, r, stepNo, focusCls, simHours, elapsedRatio) {
     islandText: "案件看板",
     islandDot: "mgr",
     headerAvatar: AVATARS.ai,
-    headerTitle: "管理 + AI 决策透视",
-    headerSub: "只读投屏 · 切后台自动清屏",
+    headerTitle: "管理与智能决策透视",
+    headerSub: "只读实时镜像 · 切后台自动清屏",
     headRightNode: h("span", { class: "head-chip num is-stopwatch" }, stopwatch),
     focusCls,
     bodyNode: h("div", { class: "mgr-scroll" }, ...mgrCards),
     footNode: h("div", { class: "obs-foot" },
-      h("span", {}, "只读投影 · 头像由人工智能生成仅供演示"),
+      h("span", {}, "只读巡检 · 头像由人工智能生成仅供演示"),
       h("span", { class: "obs-shield-pill" }, "测试清屏保护"),
     ),
   });
 }
 
-function renderTheater({ cue, elapsedRatio, stageLayout = "stage", prompterOn = true }) {
+// === 第 6 幕宽屏：理赔服务管理总控中心（1:1 对齐 23:06 原型 #view-manager） ===
+function renderManagerHubStage({ cue, cueRatio }) {
+  const isNeedsTab = cue.beat === "sz_mgr_hub_needs";
+  const focusKpi = cue.id === "B033";
+  const focusDrawer = cue.id === "B034";
+  const focusEsc = cue.id === "B035";
+  const escStage = focusEsc ? (cueRatio < 0.34 ? 1 : cueRatio < 0.67 ? 2 : 3) : 0;
+  const curCase = NBA_CASES[0]; // SZ-08 重点红灯示范
+
+  return h("section", { class: "wide-stage", "aria-label": "理赔服务管理总控中心" },
+    h("div", { class: "wide-inner" },
+      h("div", { class: "wide-hero" },
+        h("div", {},
+          h("h1", {}, "理赔服务管理总控中心"),
+          h("p", {}, "整合实时服务巡检、九类客户诉求洞察与统计口径基准（示例/合成数据）"),
+        ),
+        h("div", { class: "seg-ctrl wide-subtabs" },
+          h("span", { class: !isNeedsTab ? "is-active" : "" }, "实时服务巡检"),
+          h("span", { class: isNeedsTab ? "is-active" : "" }, "九类诉求与复盘"),
+          h("span", {}, "统计口径基准"),
+        ),
+      ),
+
+      h("div", { class: "kpi-6" },
+        ...MGR_KPI_6.map((k) => {
+          const lit = focusKpi && (k.key === "reply60" || k.key === "proactive");
+          return h("div", { class: `kpi-card ${lit ? "is-kpi-focus" : ""}` },
+            h("small", {}, k.label),
+            h("strong", { class: "num" }, k.value),
+            h("em", { class: k.warn ? "warn" : "" }, k.sub),
+          );
+        }),
+      ),
+
+      isNeedsTab
+        ? h("div", { class: "needs-stage" },
+            h("div", { class: "panel-box is-ext-focus" },
+              h("h3", {},
+                h("span", {}, "统一九类客户诉求分布（沉淀规则引擎与知识库）"),
+                h("span", { class: "panel-head-sub" }, "含二次追问与工单重开计数"),
+              ),
+              h("div", { class: "needs-9" },
+                ...NEEDS_9.map((n) =>
+                  h("div", { class: "need-card" },
+                    h("div", { class: "need-card-head" },
+                      h("b", {}, n.name),
+                      h("strong", { class: "num" }, String(n.count)),
+                    ),
+                    h("small", {}, `${n.note} · 追问 ${n.follow} 次`),
+                  )
+                ),
+              ),
+            ),
+            h("div", { class: "sandbox-grid" },
+              h("div", { class: "panel-box" },
+                h("h3", {}, h("span", {}, "近期客户单条反馈原声"), h("span", { class: "head-chip cust" }, "评价分栏")),
+                h("div", { class: "obs-kv" }, h("span", {}, "SZ-02 · 好评"), h("b", {}, "“拍完照温和提醒反光，全景还帮我留着”")),
+                h("div", { class: "obs-kv" }, h("span", {}, "SZ-06 · 待改进"), h("b", {}, "“账单免赔条款希望再用大白话讲透”")),
+              ),
+              h("div", { class: "panel-box is-ext-focus" },
+                h("h3", {}, h("span", {}, "场景延展：反哺推修与返修"), h("span", { class: "head-chip staff" }, "平滑复用")),
+                h("div", { class: "obs-kv" }, h("span", {}, "推修（合作网点）"), h("b", { class: "is-cust-txt" }, "已在 SZ-02 实演（锁死自主选店）")),
+                h("div", { class: "obs-kv" }, h("span", {}, "返修等更多车险服务"), h("b", { class: "is-staff-txt" }, "复用规则引擎与知识库平滑延伸")),
+              ),
+            ),
+          )
+        : h("div", { class: "mgr-grid" },
+            h("div", { class: "panel-box" },
+              h("h3", {},
+                h("span", {}, "全批重点关注队列（按紧迫度排序）"),
+                h("span", { class: "panel-head-sub" }, "点击任意案件原地穿透取证"),
+              ),
+              h("div", { class: "mgr-queue-list" },
+                ...NBA_CASES.map((c, idx) =>
+                  h("div", { class: `queue-row ${idx === 0 ? "is-sel" : ""}` },
+                    h("span", { class: `q-light ${c.level === "critical" ? "danger" : c.level === "high" ? "warn" : ""}` }),
+                    h("div", { class: "queue-row-text" },
+                      h("b", {}, c.title),
+                      h("small", {}, c.meta),
+                    ),
+                    h("span", { class: `head-chip ${idx === 0 ? "danger" : idx === 1 ? "cust" : ""}` }, c.badge),
+                  )
+                ),
+              ),
+              h("div", { class: "esc-strip" },
+                h("div", { class: `esc-pill ${escStage >= 1 ? "is-l1" : ""}` },
+                  h("b", { class: "num" }, "L1 · 3 小时"),
+                  h("span", {}, "提醒责任岗位并留痕"),
+                ),
+                h("div", { class: `esc-pill ${escStage >= 2 ? "is-l2" : ""}` },
+                  h("b", { class: "num" }, "L2 · 18 小时"),
+                  h("span", {}, "红色预警至机构经理"),
+                ),
+                h("div", { class: `esc-pill ${escStage >= 3 ? "is-l3" : ""}` },
+                  h("b", { class: "num" }, "L3 · 超 24 小时"),
+                  h("span", {}, "上报分公司管理岗"),
+                ),
+              ),
+            ),
+
+            h("div", { class: `panel-box ${focusDrawer ? "is-panel-focus" : ""}` },
+              h("h3", {},
+                h("span", {}, `原地穿透取证与服务督办 · ${curCase.id}`),
+                h("span", { class: "head-chip staff" }, "主管督办"),
+              ),
+              h("div", { class: "obs-kv" }, h("span", {}, "案件摘要"), h("b", {}, curCase.title)),
+              h("div", { class: "obs-kv" }, h("span", {}, "当前时效进展"), h("b", { class: "is-danger-txt" }, curCase.meta)),
+              h("div", { class: "obs-card obs-card-muted" },
+                h("div", { class: "obs-card-head" }, "会话原话穿透核查（无需跳页）"),
+                h("p", { class: "obs-quote" }, "「第 1 张斜后 45° 全景拍得很清楚，已妥善留存不用重拍；麻烦稍微侧半步避开灯光，只补拍 1 张清晰的近照就好。」"),
+              ),
+              h("div", { class: "obs-card" },
+                h("div", { class: "obs-card-head" }, "服务改进督办指派（关联本案证据）"),
+                h("div", { class: "rem-input-mock" }, "要求：升级案件须在 60 秒内给出温暖明确首次回应"),
+                h("div", { class: `rem-status-pill ${focusDrawer || focusEsc ? "is-sent" : ""}` },
+                  focusDrawer || focusEsc ? "✓ 已下发督办工单至专属管家端并留痕" : "下发督办工单至专属管家端",
+                ),
+              ),
+              h("div", { class: "obs-card" },
+                h("div", { class: "obs-card-head" },
+                  h("span", {}, "标准话术双审与发布"),
+                  h("span", { class: "msg-tag" }, "五岗分立"),
+                ),
+                h("p", { class: "obs-note" }, "话术提报 → 业务初审 → 合规终审 → 发布/撤回；正式环境强制校验各岗位账号互不重合。"),
+              ),
+            ),
+          ),
+    ),
+  );
+}
+
+function renderTheater({ cue, elapsedRatio, cueRatio, stageLayout = "auto", prompterOn = true }) {
   const beat = cue.beat;
+  const effectiveLayout = stageLayout === "auto" ? resolveAutoLayout(beat) : stageLayout;
+  if (effectiveLayout === "manager-hub") {
+    return renderManagerHubStage({ cue, cueRatio });
+  }
+
   const r = beatRank(beat);
-  const meta = BEAT_META[beat] || { stepNo: 0, stage: 0, focus: "all" };
-  const simHours = beat === "clock" ? (elapsedRatio < 0.33 ? 3 : elapsedRatio < 0.66 ? 18 : 25) : 0;
+  const meta = BEAT_META[beat] || { stepNo: 1, stage: 0, focus: "all" };
   const focusCust = meta.focus === "customer" ? "pulse-cust" : "";
   const focusStaff = meta.focus === "staff" ? "pulse-staff" : "";
   const focusMgr = meta.focus === "manager" ? "pulse-ai" : "";
-  const isCredits = beat === "credits";
+  const isCredits = beat === "sz_credits";
 
   return h("section", { class: `t-stage ${isCredits ? "is-credits" : ""}` },
     renderMilestoneRail(meta.stepNo),
-    h("div", { class: "t-phones", dataset: { layout: stageLayout } },
-      buildCustomerColumn(beat, r, meta.stage, meta.stepNo, focusCust, elapsedRatio, prompterOn),
-      buildStaffColumn(beat, r, meta.stepNo, focusStaff, simHours, elapsedRatio, prompterOn),
-      buildManagerColumn(beat, r, meta.stepNo, focusMgr, simHours, elapsedRatio),
+    h("div", { class: "t-phones", dataset: { layout: effectiveLayout } },
+      buildCustomerColumn(beat, r, meta.stage, meta.stepNo, focusCust, cueRatio, prompterOn),
+      buildStaffColumn(beat, r, meta.stepNo, focusStaff, elapsedRatio, cueRatio, prompterOn),
+      buildManagerColumn(beat, r, meta.stepNo, focusMgr),
     ),
     isCredits ? h("div", { class: "t-credits-overlay" },
       h("div", { class: "t-credits-card" },
-        h("span", { class: "k-cover-pill" }, "核心 Slogan · 三层创新闭环"),
-        h("h2", { class: "t-credits-title" }, CORE_SLOGAN),
-        h("p", { class: "t-credits-sub" }, "客户侧智能接待 · 管理侧辅助督办 · 规则知识平滑延展"),
-        h("div", { class: "t-credits-meta" },
-          h("div", {}, h("strong", {}, "剧场编排"), h("span", {}, "Codex 网页分镜与双模舞台")),
-          h("div", {}, h("strong", {}, "配音合轨"), h("span", {}, "语音模型配音 · FFmpeg 合轨")),
-          h("div", {}, h("strong", {}, "合规声明"), h("span", {}, "示例/合成数据 · 头像由人工智能生成")),
+        h("span", { class: "t-credits-pill" }, "深圳南山 SZ-02 · 三天全流程闭环收官"),
+        h("div", { class: "t-credits-stars-row" },
+          ...["关怀", "掌控感", "速度", "便捷"].map((lbl) =>
+            h("span", { class: "t-star-chip" }, lbl, h("b", {}, "★★★★★"))
+          ),
         ),
-        h("p", { class: "t-credits-team" }, `黑客松第二组：${TEAM_MEMBERS.join(" · ")}`),
+        h("h2", { class: "t-credits-title" }, CORE_SLOGAN),
+        h("p", { class: "t-credits-sub" }, "车险理赔管家，有速度、更有温度！"),
+        h("div", { class: "t-credits-meta" },
+          h("div", {}, h("strong", {}, "客户屏实演"), h("span", {}, "T+0 建群派工 · 620ms 检反光单张补拍")),
+          h("div", {}, h("strong", {}, "三端同屏协同"), h("span", {}, "推修润色锁底线 · R4 锁额与静音交棒")),
+          h("div", {}, h("strong", {}, "管理总控闭环"), h("span", {}, "见回执核销 · 分级督办与九类诉求延展")),
+        ),
+        h("p", { class: "t-credits-note" }, "全程深圳南山 SZ-02 示例/合成演练 · 头像由人工智能生成仅供演示"),
       ),
     ) : null,
   );
 }
 
 export function renderV41Stage(stageEl, ctx) {
-  const { scene } = ctx;
-  let node;
-  if (scene.id === "s00") node = renderS00(ctx);
-  else if (scene.id === "s01") node = renderS01(ctx);
-  else if (scene.id === "s02") node = renderS02(ctx);
-  else if (scene.id === "s03") node = renderS03(ctx);
-  else if (scene.id === "s04") node = renderS04(ctx);
-  else if (scene.id === "s05") node = renderS05(ctx);
-  else if (scene.id === "s06") node = renderS06(ctx);
-  else if (scene.id === "s07") node = renderS07(ctx);
-  else node = renderTheater(ctx);
+  const node = renderTheater(ctx);
   stageEl.replaceChildren(node);
-  // 三端同屏剧场：始终把最新消息/卡片滚动至可视底部，保证关键动作居中清晰可见
   for (const scroller of stageEl.querySelectorAll(".stream, .mgr-scroll")) {
     scroller.scrollTop = scroller.scrollHeight;
   }

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
-  "slug": "claimagent-v4-1-roadshow",
-  "title": "车险理赔管家 V4.1 路演剧场（示例/合成）",
+  "slug": "claimagent-v4-1-live-3min",
+  "title": "车险理赔管家 V4.1 三分钟纯实战演练（示例/合成）",
   "authoring_model": "gemini-4-neon",
   "tts_provider": "cola",
   "speed_profile": {
@@ -14,12 +14,12 @@
     "n": {
       "voice_id": "cola-narrator-std",
       "label": "解说",
-      "default_style": "沉稳清晰、节奏克制",
+      "default_style": "沉稳利落、衔接自然",
       "rate_offset": 0.0
     },
     "c": {
       "voice_id": "cola-customer-nat",
-      "label": "客户",
+      "label": "林先生（客户）",
       "default_style": "自然真实、情绪清晰",
       "rate_offset": 0.0
     },
@@ -32,362 +32,203 @@
     "a": {
       "voice_id": "cola-anan-bright",
       "label": "安安（智能管家）",
-      "default_style": "清亮利落、指引明确",
+      "default_style": "清亮温和、指引明确",
       "rate_offset": 0.03
     }
   },
   "pronunciation_dict": {
-    "重复": { "tts_text": "重复", "pinyin": "chong2 fu4", "note": "高频多音字，须读重(chong2)" },
-    "重新": { "tts_text": "重新", "pinyin": "chong2 xin1", "note": "高频多音字，须读重(chong2)" },
-    "调度": { "tts_text": "调度", "pinyin": "diao4 du4", "note": "高频多音字，须读调(diao4)" },
-    "调整": { "tts_text": "调整", "pinyin": "tiao2 zheng3", "note": "高频多音字，须读调(tiao2)" },
-    "核对": { "tts_text": "核对", "pinyin": "he2 dui4", "note": "高频多音字，须读核(he2)" },
-    "核查": { "tts_text": "核查", "pinyin": "he2 cha2", "note": "高频多音字，须读核(he2)" },
-    "账单": { "tts_text": "账单", "pinyin": "zhang4 dan1", "note": "高频多音字，单读 dan1" },
-    "处理": { "tts_text": "处理", "pinyin": "chu3 li3", "note": "高频多音字，须读处(chu3)" },
-    "角色": { "tts_text": "角色", "pinyin": "jue2 se4", "note": "高频多音字，须读角(jue2)" },
-    "模式": { "tts_text": "模式", "pinyin": "mo2 shi4", "note": "高频多音字，须读模(mo2)" },
-    "还是": { "tts_text": "还是", "pinyin": "hai2 shi4", "note": "高频多音字，须读还(hai2)" },
-    "承载": { "tts_text": "承载", "pinyin": "cheng2 zai4", "note": "高频多音字，须读载(zai4)" },
-    "查勘": { "tts_text": "查勘", "pinyin": "cha2 kan1", "note": "车险业务高频词" },
+    "重复": { "tts_text": "重复", "pinyin": "chong2 fu4", "note": "重读 chong2" },
+    "重新": { "tts_text": "重新", "pinyin": "chong2 xin1", "note": "重读 chong2" },
+    "调度": { "tts_text": "调度", "pinyin": "diao4 du4", "note": "调读 diao4" },
+    "调整": { "tts_text": "调整", "pinyin": "tiao2 zheng3", "note": "调读 tiao2" },
+    "核对": { "tts_text": "核对", "pinyin": "he2 dui4", "note": "核读 he2" },
+    "核查": { "tts_text": "核查", "pinyin": "he2 cha2", "note": "核读 he2" },
+    "账单": { "tts_text": "账单", "pinyin": "zhang4 dan1", "note": "单读 dan1" },
+    "处理": { "tts_text": "处理", "pinyin": "chu3 li3", "note": "处读 chu3" },
+    "角色": { "tts_text": "角色", "pinyin": "jue2 se4", "note": "角读 jue2" },
+    "模式": { "tts_text": "模式", "pinyin": "mo2 shi4", "note": "模读 mo2" },
+    "还是": { "tts_text": "还是", "pinyin": "hai2 shi4", "note": "还读 hai2" },
+    "承载": { "tts_text": "承载", "pinyin": "cheng2 zai4", "note": "载读 zai4" },
+    "查勘": { "tts_text": "查勘", "pinyin": "cha2 kan1", "note": "车险高频词" },
     "行驶证": { "tts_text": "行驶证", "pinyin": "xing2 shi3 zheng4", "note": "行读 xing2" },
     "重拍": { "tts_text": "重拍", "pinyin": "chong2 pai1", "note": "重读 chong2" },
-    "重讲": { "tts_text": "重讲", "pinyin": "chong2 jiang3", "note": "重读 chong2" },
-    "折腾": { "tts_text": "折腾", "pinyin": "zhe1 teng5", "note": "折读 zhe1" },
     "倒车": { "tts_text": "倒车", "pinyin": "dao4 che1", "note": "倒读 dao4" },
     "核准": { "tts_text": "核准", "pinyin": "he2 zhun3", "note": "核读 he2" },
-    "1–2": { "tts_text": "一到两", "pinyin": "yi1 dao4 liang3", "note": "范围符播音展开" }
+    "拆检": { "tts_text": "拆检", "pinyin": "chai1 jian3", "note": "拆读 chai1" },
+    "喷漆": { "tts_text": "喷漆", "pinyin": "pen1 qi1", "note": "喷读 pen1" },
+    "1–2": { "tts_text": "一到两", "pinyin": "yi1 dao4 liang3", "note": "范围符展开" }
   },
   "fact_spine": [
-    { "id": "F01", "claim": "黑客松第2组团队共 8 人", "value": 8, "unit": "人", "caliber": "汇报团队成员名单计数", "source": "hackathon-group2-roster", "as_of": "2026-12-22", "authenticity": "real-prod" },
-    { "id": "F02", "claim": "跨 5 个岗位对照同一案例双端走查", "value": 5, "unit": "个", "caliber": "客服、查勘、定损、流程、品质 5 岗", "source": "claimagent-workshop-recap", "as_of": "2026-12-22", "authenticity": "real-prod" },
-    { "id": "F03", "claim": "记录请求、认领、首次说明安排 3 个时间点", "value": 3, "unit": "个", "caliber": "服务等待拆解时间戳", "source": "claimagent-metrics-design", "as_of": "2026-12-22", "authenticity": "real-prod" },
-    { "id": "F04", "claim": "客户按关怀、掌控、速度、便捷 4 项维度打分", "value": 4, "unit": "项", "caliber": "结案四维自愿评价口径", "source": "claimagent-metrics-design", "as_of": "2026-12-22", "authenticity": "real-prod" },
-    { "id": "F05", "claim": "前期收敛 3 大业务痛点与 30 份需求", "value": 30, "unit": "份", "caliber": "访谈技能回收统计", "source": "claimagent-v4-roadshow-doc", "as_of": "2026-12-22", "authenticity": "real-prod" },
-    { "id": "F06", "claim": "前期产出 10 份原型草稿", "value": 10, "unit": "份", "caliber": "黑客松原型归档计数", "source": "claimagent-v4-roadshow-doc", "as_of": "2026-12-22", "authenticity": "real-prod" },
-    { "id": "F07", "claim": "客户仅面对 1 个界面与 1 位真人管家", "value": 1, "unit": "个", "caliber": "产品界面架构设计", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F08", "claim": "首轮建仓至快照历时 79 小时，含 42 笔提交、约 3万 行代码文档、243 项单测与 18 条架构决策", "value": 79, "unit": "小时", "caliber": "黑客松首轮快照口径", "source": "claimagent-v4-roadshow-snapshot", "as_of": "2026-12-22", "authenticity": "real-prod" },
-    { "id": "F09", "claim": "首轮快照包含 42 笔提交与约 3万 行代码文档", "value": 42, "unit": "笔", "caliber": "Git 提交计数", "source": "claimagent-v4-roadshow-snapshot", "as_of": "2026-12-22", "authenticity": "real-prod" },
-    { "id": "F10", "claim": "首轮快照规模约 30000 行代码与文档", "value": 30000, "unit": "", "caliber": "首轮快照约略行数", "source": "claimagent-v4-roadshow-snapshot", "as_of": "2026-12-22", "authenticity": "real-prod" },
-    { "id": "F11", "claim": "同服并行验证 10 个群与 4 道质量闸", "value": 10, "unit": "个", "caliber": "合成演练并行群数", "source": "claimagent-v4-roadshow-doc", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F12", "claim": "合成案例拍照要求 1 张斜角全景与 2 张近照，示例上传 2 张照片", "value": 1, "unit": "张", "caliber": "SIM-02 合成拍照指引", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F13", "claim": "合成案例共上传 2 张示例照片，补拍 1–2 张近照避开反光", "value": 2, "unit": "张", "caliber": "SIM-02 合成拍照指引", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F14", "claim": "视觉模型检出反光耗时 620 毫秒", "value": 620, "unit": "毫秒", "caliber": "桌面交互原型演示值（合成）", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F15", "claim": "视觉模型复检过检耗时 540 毫秒", "value": 540, "unit": "毫秒", "caliber": "桌面交互原型演示值（合成）", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F16", "claim": "首次人工回应计时目标 60 秒，接管实演 42.8 秒", "value": 60, "unit": "秒", "caliber": "管理看板秒表演示目标", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F17", "claim": "超时分级督办阈值：3 小时提醒岗位、18 小时预警经理、超过 24 小时上报分公司", "value": 3, "unit": "小时", "caliber": "SIM-02 模拟时钟三级预警", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F18", "claim": "中度超时预警 18 小时推送机构理赔经理", "value": 18, "unit": "小时", "caliber": "SIM-02 模拟时钟三级预警", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F19", "claim": "重度超时超过 24 小时升级上报分公司管理岗", "value": 24, "unit": "小时", "caliber": "SIM-02 模拟时钟三级预警", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F20", "claim": "推修提案推荐 2 家合作直赔网点，支持 4 档表达风格改写与 4 位内部助手", "value": 2, "unit": "家", "caliber": "SIM-02 推修提案示例", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F21", "claim": "合成理算账单核定维修损失 3,000 元", "value": 3000, "unit": "元", "caliber": "SIM-02 合成账单示例", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F22", "claim": "合成理算账单约定免赔扣减 150 元", "value": 150, "unit": "元", "caliber": "SIM-02 合成账单示例", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
-    { "id": "F23", "claim": "合成理算账单应赔付金额 2,850 元", "value": 2850, "unit": "元", "caliber": "SIM-02 合成账单示例", "source": "claimagent-sim-02-prototype", "as_of": "2026-12-22", "authenticity": "synthetic-live" }
+    { "id": "F01", "claim": "深圳南山 SZ-02 合成演练跨越 3 天服务节奏（T+0/T+1/T+2）", "value": 3, "unit": "天", "caliber": "SZ-02 29 步跨日演示剧本", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F02", "claim": "单方万元以下快赔承诺：资料齐全后 1 个工作日内直赔付款", "value": 1, "unit": "工作日", "caliber": "SZ-02 报案核验卡快赔承诺", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F03", "claim": "客户确认报案后 1 分钟内智能派工倒计时回复查勘员信息", "value": 1, "unit": "分钟", "caliber": "SZ-02 派工倒计时演示", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F04", "claim": "查勘员陈师傅距云湾广场 B2 层 2.3 公里（预计 10–12 分钟到达）", "value": 2.3, "unit": "", "caliber": "SZ-02 路线地图卡演示值", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F05", "claim": "专属管家 28.4 秒首次有效响应（目标 60 秒内）", "value": 28.4, "unit": "秒", "caliber": "SZ-02 #06 演示值", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F06", "claim": "实时水印相机拍摄 1 张全景照", "value": 1, "unit": "张", "caliber": "SZ-02 拍照指引", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F07", "claim": "实时水印相机拍摄 1–2 张近照避开反光", "value": 2, "unit": "张", "caliber": "SZ-02 拍照指引", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F08", "claim": "影像预检检出地库灯带反光耗时 620 毫秒", "value": 620, "unit": "毫秒", "caliber": "SZ-02 #09 合成预检值", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F09", "claim": "补拍清晰近照复检通过耗时 540 毫秒", "value": 540, "unit": "毫秒", "caliber": "SZ-02 #10 合成预检值", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F10", "claim": "筛选 2 家深圳南山合作直赔网点，提供 4 档语气润色与 4 位内部协同助手", "value": 2, "unit": "家", "caliber": "SZ-02 推修提案示例", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F11", "claim": "后台核损通过解锁 3,000 元正式定损与直赔账单", "value": 3000, "unit": "元", "caliber": "SZ-02 合成定损直赔金额", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F12", "claim": "商业车损险 0 免赔，客户当场垫付 0 元", "value": 0, "unit": "元", "caliber": "SZ-02 合成免赔与自付金额", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F13", "claim": "管理总控合成指标：60 秒有效回应率 92.4%", "value": 60, "unit": "秒", "caliber": "管理总控中心演示 KPI", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F14", "claim": "管理总控合成指标：60 秒有效回应率 92.4%", "value": "92.4%", "unit": "%", "caliber": "管理总控中心演示 KPI", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F15", "claim": "管理总控合成指标：按约主动播报达成率 96.0%", "value": "96.0%", "unit": "%", "caliber": "管理总控中心演示 KPI", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F16", "claim": "三级超时预警阈值：3 小时提醒责任岗", "value": 3, "unit": "小时", "caliber": "SZ-02 模拟时钟阈值", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F17", "claim": "三级超时预警阈值：18 小时预警机构经理", "value": 18, "unit": "小时", "caliber": "SZ-02 模拟时钟阈值", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F18", "claim": "三级超时预警阈值：超过 24 小时上报分公司", "value": 24, "unit": "小时", "caliber": "SZ-02 模拟时钟阈值", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" },
+    { "id": "F19", "claim": "预计 10–12 分钟到达，客户自愿评价 4 项维度", "value": 4, "unit": "项", "caliber": "SZ-02 结案四维自愿评价", "source": "claimagent-sz02-prototype-2306", "as_of": "2026-12-22", "authenticity": "synthetic-live" }
   ],
   "sections": [
-    { "id": "S01", "title": "开场", "goal": "介绍第2组团队与核心服务口号" },
-    { "id": "S02", "title": "痛点与共创", "goal": "讲清干等痛点、跨岗共创边界与评价尺子" },
-    { "id": "S03", "title": "智能原生复盘", "goal": "交代需求收敛、协作硬轨、多机协同与质量护盾" },
-    { "id": "S04", "title": "三层创新实战", "goal": "用3端同屏实演客户侧、管理侧与场景延展" }
+    { "id": "S01", "title": "客户屏体验实演", "goal": "单部客户手机展现建群核验、派工地图与反光单张补拍" },
+    { "id": "S02", "title": "三端同屏协同", "goal": "展开管家屏与管理屏，演透后台隔离、推修润色、核损锁额与交棒提车" },
+    { "id": "S03", "title": "管理总控与闭环", "goal": "完成直赔三态核销后切 1 镜宽屏管理总控中心收官" }
   ],
   "slides": [
     {
       "id": "P01",
       "section_id": "S01",
-      "question": "是谁打造了这套理赔管家，核心追求是什么？",
-      "takeaway": "第2组8人团队打造，让理赔服务有速度、更有温度",
+      "question": "刚出险的林先生如何在客户屏立刻获得确定感？",
+      "takeaway": "官微报案即建群核验，1 分钟派工定位并暖心首响",
       "authenticity": "synthetic-live",
-      "fact_refs": ["F01"],
+      "fact_refs": ["F01", "F02", "F03", "F04", "F05", "F12"],
       "visual": {
-        "layout": "hero-title",
-        "headline": "车险理赔管家",
-        "bullets": ["黑客松第2组 · 8人共创", "3端原型 · 合成演练"],
-        "callout": "服务核心：速度与温度并重",
-        "anchor": "深灰白封面 + 8 人名片墙点亮",
+        "layout": "dialogue-handover",
+        "headline": "T+0 极速建群与派工",
+        "bullets": ["单屏客户视角：深圳南山 SZ-02", "核验卡承诺 0 免赔快赔", "1 分钟派工 · 距 2.3 公里"],
+        "callout": "28.4 秒暖心首响先护安全",
+        "anchor": "客户单手机：报案核验卡 → 倒计时卡 → 陈师傅地图卡",
         "visual_lead_ms": 350
       },
       "beats": [
-        { "id": "B001", "role": "n", "spoken": "接下来是黑客松第2组作品汇报。", "subtitle": "接下来是黑客松第2组作品汇报", "pause_after": "L1", "visual_cue": "members" },
-        { "id": "B002", "role": "n", "spoken": "成员有乐曼、贺常红、张旭、刘晓茹。", "subtitle": "成员有乐曼、贺常红、张旭、刘晓茹", "pause_after": "L1", "visual_cue": "members" },
-        { "id": "B003", "role": "n", "spoken": "还有薛成龙、戴鼎、韩沛、李麟君。", "subtitle": "还有薛成龙、戴鼎、韩沛、李麟君", "pause_after": "L2", "visual_cue": "members" },
-        { "id": "B004", "role": "n", "spoken": "我们的作品是基于人工智能的理赔管家。", "subtitle": "我们的作品是基于人工智能的理赔管家", "pause_after": "L1", "visual_cue": "tagline" },
-        { "id": "B005", "role": "n", "spoken": "让理赔服务有速度、更有温度。", "subtitle": "让理赔服务有速度、更有温度", "pause_after": "L5", "visual_cue": "tagline" }
+        { "id": "B001", "role": "n", "spoken": "承接刚才的汇报，直接看深圳南山3天实演。", "subtitle": "承接刚才的汇报，直接看深圳南山3天实演", "pause_after": "L3", "visual_cue": "sz_report" },
+        { "id": "B002", "role": "c", "spoken": "地库倒车碰柱，右后尾灯碎了，人平安。", "subtitle": "地库倒车碰柱，右后尾灯碎了，人平安", "pause_after": "L3", "visual_cue": "sz_report" },
+        { "id": "B003", "role": "a", "spoken": "您好，我是安安，报案已拉群并附核验卡。", "subtitle": "您好，我是安安，报案已拉群并附核验卡", "pause_after": "L1", "visual_cue": "sz_report_card" },
+        { "id": "B004", "role": "a", "spoken": "车损0免赔，齐料1个工作日内直赔付款。", "subtitle": "车损0免赔，齐料1个工作日内直赔付款", "pause_after": "L2", "visual_cue": "sz_report_card" },
+        { "id": "B005", "role": "n", "spoken": "林先生点确认，立刻启动1分钟派工倒计时。", "subtitle": "林先生点确认，立刻启动1分钟派工倒计时", "pause_after": "L1", "visual_cue": "sz_dispatch" },
+        { "id": "B006", "role": "n", "spoken": "实时地图亮出陈师傅，距现场2.3公里。", "subtitle": "实时地图亮出陈师傅，距现场2.3公里", "pause_after": "L3", "visual_cue": "sz_map_enroute" },
+        { "id": "B007", "role": "w", "spoken": "林先生人没事就好，挪车前先拍留证照。", "subtitle": "林先生人没事就好，挪车前先拍留证照", "pause_after": "L1", "visual_cue": "sz_first_reply" },
+        { "id": "B008", "role": "n", "spoken": "仅用28.4秒，专属管家就暖心接住了。", "subtitle": "仅用28.4秒，专属管家就暖心接住了", "pause_after": "L4", "visual_cue": "sz_first_reply" }
       ]
     },
     {
       "id": "P02",
-      "section_id": "S02",
-      "question": "小刮擦理赔中客户最煎熬的是什么？",
-      "takeaway": "把干等黑盒变成即时确定性回应",
+      "section_id": "S01",
+      "question": "挪车前遇到反光拍照，安安怎么做到少折腾？",
+      "takeaway": "水印指引清晰，620 毫秒检反光留全景，540 毫秒复检过",
       "authenticity": "synthetic-live",
-      "fact_refs": ["F07"],
+      "fact_refs": ["F06", "F07", "F08", "F09"],
       "visual": {
-        "layout": "two-column-compare",
-        "headline": "告别黑盒干等",
-        "bullets": ["痛点：进展不明、反复重讲", "愿景：实时回应、安心可查"],
-        "callout": "修车半天，等待最磨人",
-        "anchor": "左文案右倾斜手机与浮泡卡",
+        "layout": "dialogue-handover",
+        "headline": "T+0 实拍与单张补拍",
+        "bullets": ["通道挪车口语问拍法直答", "全景已留存，不折腾整套重拍", "检反光 620 毫秒 / 复检 540 毫秒"],
+        "callout": "水印防伪 · 定向补缺",
+        "anchor": "客户单手机：口语问法 → 反光告警 → 清晰过检",
         "visual_lead_ms": 350
       },
       "beats": [
-        { "id": "B006", "role": "n", "spoken": "小刮擦修车只要半天，干等却最煎熬。", "subtitle": "小刮擦修车只要半天，干等却最煎熬", "pause_after": "L1", "visual_cue": "anxious" },
-        { "id": "B007", "role": "n", "spoken": "照片清不清、谁来办、明天能否用车？", "subtitle": "照片清不清、谁来办、明天能否用车？", "pause_after": "L1", "visual_cue": "anxious" },
-        { "id": "B008", "role": "n", "spoken": "最烦换了接待人，情况还得重讲。", "subtitle": "最烦换了接待人，情况还得重讲", "pause_after": "L2", "visual_cue": "vision" },
-        { "id": "B009", "role": "n", "spoken": "我们要让理赔服务有速度、更有温度。", "subtitle": "我们要让理赔服务有速度、更有温度", "pause_after": "L1", "visual_cue": "vision" },
-        { "id": "B010", "role": "n", "spoken": "从报案到回执，每步都有人回应。", "subtitle": "从报案到回执，每步都有人回应", "pause_after": "L4", "visual_cue": "vision" }
+        { "id": "B009", "role": "c", "spoken": "后面有车等着，挪车前照片怎么拍？", "subtitle": "后面有车等着，挪车前照片怎么拍？", "pause_after": "L3", "visual_cue": "sz_ask_photo" },
+        { "id": "B010", "role": "a", "spoken": "请用水印相机拍1张全景和1–2张近照。", "subtitle": "请用水印相机拍1张全景和1–2张近照", "pause_after": "L3", "visual_cue": "sz_photo_guide" },
+        { "id": "B011", "role": "a", "spoken": "全景拍得很清楚已留好，不用重拍。", "subtitle": "全景拍得很清楚已留好，不用重拍", "pause_after": "L1", "visual_cue": "sz_glare" },
+        { "id": "B012", "role": "a", "spoken": "尾灯近照灯带反光，只补这张就行。", "subtitle": "尾灯近照灯带反光，只补这张就行", "pause_after": "L3", "visual_cue": "sz_glare" },
+        { "id": "B013", "role": "n", "spoken": "620毫秒检出反光，侧拍540毫秒过检。", "subtitle": "620毫秒检出反光，侧拍540毫秒过检", "pause_after": "L5", "visual_cue": "sz_pass" }
       ]
     },
     {
       "id": "P03",
       "section_id": "S02",
-      "question": "如何把催着办变成主动办，权责怎么划？",
-      "takeaway": "5岗走查拆清双端清单，智能体传责、真人拍板承诺",
+      "question": "展开管家屏与管理屏后，后台如何高效协同且防泄漏？",
+      "takeaway": "查勘到场提示隐损收齐双证，内部协同卡与客户物理隔离",
       "authenticity": "synthetic-live",
-      "fact_refs": ["F02", "F12"],
+      "fact_refs": ["F04", "F10"],
       "visual": {
         "layout": "flow-path",
-        "headline": "5岗共创定边界",
-        "bullets": ["反光近照起头，双端同案走查", "客户少补件，内部协同调取", "机器传责，岗位做对客承诺"],
-        "callout": "催着办转向公司主动办",
-        "anchor": "反光图 → 5岗 → 绿蓝双清单与边界卡",
+        "headline": "3端展开与后台协同",
+        "bullets": ["右侧亮相：管家屏 + 案件看板", "地图更新到场，关注内侧隐损", "待办按紧迫度置顶急单"],
+        "callout": "琥珀内部卡 · 客户不可见",
+        "anchor": "单屏平滑展开为3部手机：到场地图 → @内部卡",
         "visual_lead_ms": 350
       },
       "beats": [
-        { "id": "B011", "role": "n", "spoken": "围绕反光近照，5个岗位做双端走查。", "subtitle": "围绕反光近照，5个岗位做双端走查", "pause_after": "L1", "visual_cue": "walkthrough" },
-        { "id": "B012", "role": "n", "spoken": "对照原案例，把客户与内部清单拆清。", "subtitle": "对照原案例，把客户与内部清单拆清", "pause_after": "L2", "visual_cue": "walkthrough" },
-        { "id": "B013", "role": "n", "spoken": "项目使命是把客户催着办变成主动办。", "subtitle": "项目使命是把客户催着办变成主动办", "pause_after": "L1", "visual_cue": "mission" },
-        { "id": "B014", "role": "n", "spoken": "智能体只负责传递信息、任务和责任。", "subtitle": "智能体只负责传递信息、任务和责任", "pause_after": "L1", "visual_cue": "boundary" },
-        { "id": "B015", "role": "n", "spoken": "专业判断与对客承诺，由相应岗位负责。", "subtitle": "专业判断与对客承诺，由相应岗位负责", "pause_after": "L4", "visual_cue": "boundary" }
+        { "id": "B014", "role": "n", "spoken": "现在右侧展开管家屏和案件管理屏。", "subtitle": "现在右侧展开管家屏和案件管理屏", "pause_after": "L1", "visual_cue": "sz_expand3" },
+        { "id": "B015", "role": "n", "spoken": "陈师傅已到场，提示雷达支架疑似隐损。", "subtitle": "陈师傅已到场，提示雷达支架疑似隐损", "pause_after": "L1", "visual_cue": "sz_arrived" },
+        { "id": "B016", "role": "n", "spoken": "客户分步传双证，问材料也有据直答。", "subtitle": "客户分步传双证，问材料也有据直答", "pause_after": "L2", "visual_cue": "sz_docs" },
+        { "id": "B017", "role": "n", "spoken": "管家屏急单置顶，红字秒表紧盯时效。", "subtitle": "管家屏急单置顶，红字秒表紧盯时效", "pause_after": "L1", "visual_cue": "sz_inbox" },
+        { "id": "B018", "role": "n", "spoken": "4位助手装进琥珀内部卡，与客户隔离。", "subtitle": "4位助手装进琥珀内部卡，与客户隔离", "pause_after": "L4", "visual_cue": "sz_internal_at" }
       ]
     },
     {
       "id": "P04",
       "section_id": "S02",
-      "question": "怎么客观衡量理赔体验真的变好了？",
-      "takeaway": "盯住3个时间戳，交由客户按4维感受打分",
+      "question": "推修网点推荐和修换复核时，如何兼顾温度与合规硬闸？",
+      "takeaway": "4 档语气润色锁死自主择厂权，核损前禁报金额解锁后出 3,000 元",
       "authenticity": "synthetic-live",
-      "fact_refs": ["F03", "F04", "F16"],
+      "fact_refs": ["F10", "F11"],
       "visual": {
-        "layout": "metric-card",
-        "headline": "体验衡量双尺子",
-        "bullets": ["客户少重复，管家单页看全", "记录3个关键响应时间戳", "按4项感受维自愿评分"],
-        "callout": "伏笔：60秒回应秒表",
-        "anchor": "双视角卡 + T1–T3 时间轴 + 4 维星级 pill",
+        "layout": "dialogue-handover",
+        "headline": "推修润色与核损锁额",
+        "bullets": ["南山直赔网点 2 家草案待批", "4 档语气切换，锁死自主选店", "修换追问触发核损前硬拦截"],
+        "callout": "核损通过解锁 3,000 元定损",
+        "anchor": "管家端毛玻璃抽屉 + 拦截告警 → 核损解锁",
         "visual_lead_ms": 350
       },
       "beats": [
-        { "id": "B016", "role": "n", "spoken": "怎么衡量变好了？先看双端直观感受。", "subtitle": "怎么衡量变好了？先看双端直观感受", "pause_after": "L1", "visual_cue": "dualview" },
-        { "id": "B017", "role": "n", "spoken": "客户少重复且进度可查，管家看全案。", "subtitle": "客户少重复且进度可查，管家看全案", "pause_after": "L2", "visual_cue": "dualview" },
-        { "id": "B018", "role": "n", "spoken": "记下请求、认领、首说安排3个时间点。", "subtitle": "记下请求、认领、首说安排3个时间点", "pause_after": "L1", "visual_cue": "metrics" },
-        { "id": "B019", "role": "n", "spoken": "再请客户为关怀、掌控、速度、便捷打分。", "subtitle": "再请客户为关怀、掌控、速度、便捷打分", "pause_after": "L5", "visual_cue": "metrics" }
+        { "id": "B019", "role": "n", "spoken": "收单齐备，安安拟好2家合作直赔网点。", "subtitle": "收单齐备，安安拟好2家合作直赔网点", "pause_after": "L1", "visual_cue": "sz_proposal_pill" },
+        { "id": "B020", "role": "n", "spoken": "毛玻璃抽屉支持4档语气润色，随点随切。", "subtitle": "毛玻璃抽屉支持4档语气润色，随点随切", "pause_after": "L1", "visual_cue": "sz_proposal_sheet" },
+        { "id": "B021", "role": "n", "spoken": "自主选择维修机构权益全程锁死，禁删改。", "subtitle": "自主选择维修机构权益全程锁死，禁删改", "pause_after": "L3", "visual_cue": "sz_proposal_sheet" },
+        { "id": "B022", "role": "c", "spoken": "后杠都裂了为何修复？大概赔多少？", "subtitle": "后杠都裂了为何修复？大概赔多少？", "pause_after": "L3", "visual_cue": "sz_dispute_r4" },
+        { "id": "B023", "role": "n", "spoken": "拆检后未核损，硬门禁直接拦截预估价。", "subtitle": "拆检后未核损，硬门禁直接拦截预估价", "pause_after": "L1", "visual_cue": "sz_dispute_r4" },
+        { "id": "B024", "role": "n", "spoken": "待复核核损通过，才解锁3,000元定损。", "subtitle": "待复核核损通过，才解锁3,000元定损", "pause_after": "L4", "visual_cue": "sz_approved" }
       ]
     },
     {
       "id": "P05",
-      "section_id": "S03",
-      "question": "如何从前线诉求收敛出克制的技术方案？",
-      "takeaway": "30份需求10份原型收敛出规则与大模型双引擎",
+      "section_id": "S02",
+      "question": "遇到质保与垫付追问，人机怎么交棒让客户当场提车？",
+      "takeaway": "次日主动播报进度，安安识出边界静音交棒，0 垫付签授权提车",
       "authenticity": "synthetic-live",
-      "fact_refs": ["F05", "F06", "F07"],
+      "fact_refs": ["F11", "F12"],
       "visual": {
-        "layout": "flow-path",
-        "headline": "痛点收敛双引擎",
-        "bullets": ["痛点：错位、断档与风控压力", "访谈回收30份需求与10份原型", "规则守底线，大模型补温度"],
-        "callout": "对外仅露1个界面1位真人",
-        "anchor": "三列漏斗：痛点 → 30/10 统计 → 三层双引擎",
+        "layout": "dialogue-handover",
+        "headline": "T+1 静音交棒与提车",
+        "bullets": ["上午 11:00 前主动同步喷漆节点", "0 免赔账单：客户自付 0 元", "咨询质保细节：安安温和交棒静音"],
+        "callout": "签授权书，当场 0 垫付开走",
+        "anchor": "透明账单 JSON 抽屉 → 交棒静音徽标 → 授权提车",
         "visual_lead_ms": 350
       },
       "beats": [
-        { "id": "B020", "role": "n", "spoken": "开工前我们盯住前线痛点。", "subtitle": "开工前我们盯住前线痛点", "pause_after": "L1", "visual_cue": "pains" },
-        { "id": "B021", "role": "n", "spoken": "自助错位、首尾紧中间空、风控易渗漏。", "subtitle": "自助错位、首尾紧中间空、风控易渗漏", "pause_after": "L2", "visual_cue": "pains" },
-        { "id": "B022", "role": "n", "spoken": "团队把访谈做成技能，收回30份需求。", "subtitle": "团队把访谈做成技能，收回30份需求", "pause_after": "L1", "visual_cue": "interviews" },
-        { "id": "B023", "role": "n", "spoken": "加上10份原型，聚类收敛出克制方案。", "subtitle": "加上10份原型，聚类收敛出克制方案", "pause_after": "L2", "visual_cue": "interviews" },
-        { "id": "B024", "role": "n", "spoken": "确定性规则守底线，国产大模型补温度。", "subtitle": "确定性规则守底线，国产大模型补温度", "pause_after": "L1", "visual_cue": "dualengine" },
-        { "id": "B025", "role": "n", "spoken": "客户只对1个界面，对接1位真人。", "subtitle": "客户只对1个界面，对接1位真人", "pause_after": "L4", "visual_cue": "dualengine" }
+        { "id": "B025", "role": "n", "spoken": "来到次日，系统主动播报备件与烤漆进度。", "subtitle": "来到次日，系统主动播报备件与烤漆进度", "pause_after": "L1", "visual_cue": "sz_t1_progress" },
+        { "id": "B026", "role": "n", "spoken": "按时完工发出0免赔账单，附验真数据。", "subtitle": "按时完工发出0免赔账单，附验真数据", "pause_after": "L3", "visual_cue": "sz_bill_sheet" },
+        { "id": "B027", "role": "c", "spoken": "喷漆质保多久？等下提车真不垫钱？", "subtitle": "喷漆质保多久？等下提车真不垫钱？", "pause_after": "L3", "visual_cue": "sz_handover_ask" },
+        { "id": "B028", "role": "a", "spoken": "质保细则交由管家确认，我先安静静音。", "subtitle": "质保细则交由管家确认，我先安静静音", "pause_after": "L3", "visual_cue": "sz_handover_mute" },
+        { "id": "B029", "role": "w", "spoken": "质保写进交接单，线上签授权直接开走。", "subtitle": "质保写进交接单，线上签授权直接开走", "pause_after": "L1", "visual_cue": "sz_pickup_auth" },
+        { "id": "B030", "role": "n", "spoken": "3,000元直付网点，林先生自付0元。", "subtitle": "3,000元直付网点，林先生自付0元", "pause_after": "L5", "visual_cue": "sz_pickup_auth" }
       ]
     },
     {
       "id": "P06",
       "section_id": "S03",
-      "question": "人和多个大模型如何高效协同不失控？",
-      "takeaway": "人定方向验收，分支隔离严禁覆盖主干",
+      "question": "第 3 日如何完成回执核销，并通过宽屏总控实现全程可追溯？",
+      "takeaway": "见银行回执结清直赔，切宽屏总控统筹督办与 9 类诉求延展",
       "authenticity": "synthetic-live",
-      "fact_refs": ["F08"],
-      "visual": {
-        "layout": "step-list",
-        "headline": "人定方向模型分工",
-        "bullets": ["人类负责定义、拍板与签收", "线上推理绑定国内自研模型", "任务卡立项、独立分支评审"],
-        "callout": "高速迭代同时守住工程秩序",
-        "anchor": "便当盒：人类指挥条 + 工具矩阵 + 硬轨管道",
-        "visual_lead_ms": 350
-      },
-      "beats": [
-        { "id": "B026", "role": "n", "spoken": "想法变系统，靠人管定义、拍板和验收。", "subtitle": "想法变系统，靠人管定义、拍板和验收", "pause_after": "L1", "visual_cue": "matrix" },
-        { "id": "B027", "role": "n", "spoken": "多工具与多模型按长板并行协作。", "subtitle": "多工具与多模型按长板并行协作", "pause_after": "L2", "visual_cue": "matrix" },
-        { "id": "B028", "role": "n", "spoken": "线上推理锁定国产大模型。", "subtitle": "线上推理锁定国产大模型", "pause_after": "L1", "visual_cue": "pipeline" },
-        { "id": "B029", "role": "n", "spoken": "无任务卡不开工，改动走独立分支评审。", "subtitle": "无任务卡不开工，改动走独立分支评审", "pause_after": "L2", "visual_cue": "pipeline" },
-        { "id": "B030", "role": "n", "spoken": "严禁直接覆盖主干，守住工程秩序。", "subtitle": "严禁直接覆盖主干，守住工程秩序", "pause_after": "L4", "visual_cue": "lock" }
-      ]
-    },
-    {
-      "id": "P07",
-      "section_id": "S03",
-      "question": "小团队怎样跨设备持续推进开发和验证？",
-      "takeaway": "移动终端加密调度多机，契约回执无缝接棒",
-      "authenticity": "synthetic-live",
-      "fact_refs": ["F08"],
-      "visual": {
-        "layout": "flow-path",
-        "headline": "跨端加密协同调度",
-        "bullets": ["移动派工台联动开发测试机", "明确目标机器与验收条件", "结果原路回传不漏接棒"],
-        "callout": "加密内网 · 全程可回溯",
-        "anchor": "手机 → 加密内网环 → 四节点拓扑",
-        "visual_lead_ms": 350
-      },
-      "beats": [
-        { "id": "B031", "role": "n", "spoken": "手机和平板就是随身派工台。", "subtitle": "手机和平板就是随身派工台", "pause_after": "L1", "visual_cue": "topology" },
-        { "id": "B032", "role": "n", "spoken": "经加密组网，调度开发、测试与云主机。", "subtitle": "经加密组网，调度开发、测试与云主机", "pause_after": "L2", "visual_cue": "topology" },
-        { "id": "B033", "role": "n", "spoken": "每条派单写清机器、边界和验收条件。", "subtitle": "每条派单写清机器、边界和验收条件", "pause_after": "L1", "visual_cue": "protocol" },
-        { "id": "B034", "role": "n", "spoken": "结果原路回传，跨端无缝接棒。", "subtitle": "结果原路回传，跨端无缝接棒", "pause_after": "L4", "visual_cue": "protocol" }
-      ]
-    },
-    {
-      "id": "P08",
-      "section_id": "S03",
-      "question": "怎么证明系统安全合规且不夸大效能？",
-      "takeaway": "4重护栏脱敏过关，合成演练效能待试点验证",
-      "authenticity": "synthetic-live",
-      "fact_refs": ["F08", "F09", "F10", "F11"],
+      "fact_refs": ["F11", "F13", "F14", "F15", "F16", "F17", "F18", "F19"],
       "visual": {
         "layout": "metric-card",
-        "headline": "质量护盾与演练边界",
-        "bullets": ["单测、规则硬闸与脱敏扫描", "同核异壳对接企业微信", "快照79小时/42笔/约3万行"],
-        "callout": "合成演练，效能待试点验证",
-        "anchor": "四盾卡 + 首轮/实时双数据箱 + 边界横幅",
+        "headline": "核销闭环与管理总控",
+        "bullets": ["见回执核销，严禁提前宣称到账", "60 秒回应 92.4% / 播报 96.0%", "3、18、24 小时分级督办留痕"],
+        "callout": "示例合成演练 · 温暖收官",
+        "anchor": "T+2 3端回执 → 切宽屏管理总控中心 → 致谢落版",
         "visual_lead_ms": 350
       },
       "beats": [
-        { "id": "B035", "role": "n", "spoken": "靠质量护盾保底：单测与决策记录把关。", "subtitle": "靠质量护盾保底：单测与决策记录把关", "pause_after": "L1", "visual_cue": "gates12" },
-        { "id": "B036", "role": "n", "spoken": "每次回答前，必须先过规则引擎硬闸。", "subtitle": "每次回答前，必须先过规则引擎硬闸", "pause_after": "L2", "visual_cue": "gates12" },
-        { "id": "B037", "role": "n", "spoken": "密钥隔离存放，脱敏扫描无敏感命中。", "subtitle": "密钥隔离存放，脱敏扫描无敏感命中", "pause_after": "L1", "visual_cue": "gates34" },
-        { "id": "B038", "role": "n", "spoken": "同核异壳经审批可平滑接企微侧边栏。", "subtitle": "同核异壳经审批可平滑接企微侧边栏", "pause_after": "L2", "visual_cue": "gates34" },
-        { "id": "B039", "role": "n", "spoken": "首轮79小时、42笔提交，约3万行代码。", "subtitle": "首轮79小时、42笔提交，约3万行代码", "pause_after": "L1", "visual_cue": "stats" },
-        { "id": "B040", "role": "n", "spoken": "现已验证同服10个群全流程闭环。", "subtitle": "现已验证同服10个群全流程闭环", "pause_after": "L2", "visual_cue": "stats" },
-        { "id": "B041", "role": "n", "spoken": "以下为线上合成演练，效能靠试点验证。", "subtitle": "以下为线上合成演练，效能靠试点验证", "pause_after": "L1", "visual_cue": "boundary" },
-        { "id": "B042", "role": "n", "spoken": "下面进入客户、管理与延展层实战。", "subtitle": "下面进入客户、管理与延展层实战", "pause_after": "L5", "visual_cue": "boundary" }
-      ]
-    },
-    {
-      "id": "P09",
-      "section_id": "S04",
-      "question": "报案后客户端如何实现智能建群与拍照指引？",
-      "takeaway": "先保安全即刻建群带案情，自助指引精准清晰",
-      "authenticity": "synthetic-live",
-      "fact_refs": ["F12", "F13"],
-      "visual": {
-        "layout": "dialogue-handover",
-        "headline": "智能建群与拍照指引",
-        "bullets": ["左客户端 · 中管家 · 右看板", "确认安全即刻带案建群", "口语问怎么拍也有据直答"],
-        "callout": "1张全景配1–2张近照",
-        "anchor": "3部钛金手机同屏：报案安全页 → 建群对话",
-        "visual_lead_ms": 350
-      },
-      "beats": [
-        { "id": "B043", "role": "n", "spoken": "3部手机同屏：客户、管家、看板联动。", "subtitle": "3部手机同屏：客户、管家、看板联动", "pause_after": "L3", "visual_cue": "intro3" },
-        { "id": "B044", "role": "c", "spoken": "地库倒车蹭到柱子，尾灯刮了。", "subtitle": "地库倒车蹭到柱子，尾灯刮了", "pause_after": "L1", "visual_cue": "report" },
-        { "id": "B045", "role": "c", "spoken": "人没事，车子还能正常开。", "subtitle": "人没事，车子还能正常开", "pause_after": "L3", "visual_cue": "report" },
-        { "id": "B046", "role": "a", "spoken": "您好，我是安安，已确认安全智能建群。", "subtitle": "您好，我是安安，已确认安全智能建群", "pause_after": "L1", "visual_cue": "greet" },
-        { "id": "B047", "role": "a", "spoken": "案情自动带入，进度全程实时通知。", "subtitle": "案情自动带入，进度全程实时通知", "pause_after": "L3", "visual_cue": "greet" },
-        { "id": "B048", "role": "c", "spoken": "我选自助拍照，尾灯怎么拍？", "subtitle": "我选自助拍照，尾灯怎么拍？", "pause_after": "L1", "visual_cue": "askPhoto" },
-        { "id": "B049", "role": "c", "spoken": "后面还要准备什么材料？", "subtitle": "后面还要准备什么材料？", "pause_after": "L3", "visual_cue": "askPhoto" },
-        { "id": "B050", "role": "a", "spoken": "安全位置拍1张全景，再拍1–2张近照。", "subtitle": "安全位置拍1张全景，再拍1–2张近照", "pause_after": "L1", "visual_cue": "photoGuide" },
-        { "id": "B051", "role": "a", "spoken": "注意避开反光，再传驾驶证和行驶证。", "subtitle": "注意避开反光，再传驾驶证和行驶证", "pause_after": "L4", "visual_cue": "photoGuide" }
-      ]
-    },
-    {
-      "id": "P10",
-      "section_id": "S04",
-      "question": "拍到反光近照时，智能预检如何免去整套重拍？",
-      "takeaway": "620毫秒检出反光、540毫秒复检通过，只补缺陷张",
-      "authenticity": "synthetic-live",
-      "fact_refs": ["F12", "F13", "F14", "F15"],
-      "visual": {
-        "layout": "dialogue-handover",
-        "headline": "视觉预检单张补拍",
-        "bullets": ["保留合格全景不折腾重拍", "620毫秒秒检强反光缺陷", "540毫秒复检过审转定损"],
-        "callout": "定向补缺，少跑冤枉路",
-        "anchor": "客户传照气泡 → 补拍卡 → 4格材料灯变绿",
-        "visual_lead_ms": 350
-      },
-      "beats": [
-        { "id": "B052", "role": "n", "spoken": "客户传完2张示例照，视觉模型秒检。", "subtitle": "客户传完2张示例照，视觉模型秒检", "pause_after": "L3", "visual_cue": "upload" },
-        { "id": "B053", "role": "a", "spoken": "全景合格已保留，不用重拍。", "subtitle": "全景合格已保留，不用重拍", "pause_after": "L1", "visual_cue": "glare" },
-        { "id": "B054", "role": "a", "spoken": "尾灯近照反光强，只补这张就行。", "subtitle": "尾灯近照反光强，只补这张就行", "pause_after": "L3", "visual_cue": "glare" },
-        { "id": "B055", "role": "c", "spoken": "确实反光了，我换个角度重拍了。", "subtitle": "确实反光了，我换个角度重拍了", "pause_after": "L3", "visual_cue": "rephoto" },
-        { "id": "B056", "role": "a", "spoken": "过检，裂纹清晰，材料齐备马上转定损。", "subtitle": "过检，裂纹清晰，材料齐备马上转定损", "pause_after": "L3", "visual_cue": "passPhoto" },
-        { "id": "B057", "role": "n", "spoken": "检反光620毫秒，复检540毫秒。", "subtitle": "检反光620毫秒，复检540毫秒", "pause_after": "L1", "visual_cue": "latency" },
-        { "id": "B058", "role": "n", "spoken": "留住合格照片，不折腾客户整套重拍。", "subtitle": "留住合格照片，不折腾客户整套重拍", "pause_after": "L4", "visual_cue": "latency" }
-      ]
-    },
-    {
-      "id": "P11",
-      "section_id": "S04",
-      "question": "管理侧怎样用智能辅助员工提效并守住推修合规？",
-      "takeaway": "待办置顶盯60秒秒表，内部卡物理隔离，合规条款锁死",
-      "authenticity": "synthetic-live",
-      "fact_refs": ["F16", "F20"],
-      "visual": {
-        "layout": "dialogue-handover",
-        "headline": "管理侧智能辅助",
-        "bullets": ["急单置顶盯60秒首回秒表", "后台4助手装进琥珀内部卡", "推修2家网点可4档改语气"],
-        "callout": "自主选店权益逐字锁死",
-        "anchor": "中栏员工端：收件箱 → @菜单 → 毛玻璃推修抽屉",
-        "visual_lead_ms": 350
-      },
-      "beats": [
-        { "id": "B059", "role": "n", "spoken": "切到管理侧，看智能怎么辅助人工作业。", "subtitle": "切到管理侧，看智能怎么辅助人工作业", "pause_after": "L1", "visual_cue": "focusStaff" },
-        { "id": "B060", "role": "n", "spoken": "待办箱投诉急单置顶，盯60秒首回。", "subtitle": "待办箱投诉急单置顶，盯60秒首回", "pause_after": "L3", "visual_cue": "inbox" },
-        { "id": "B061", "role": "w", "spoken": "查勘助手核对双证，维修助手配网点。", "subtitle": "查勘助手核对双证，维修助手配网点", "pause_after": "L3", "visual_cue": "atMenu" },
-        { "id": "B062", "role": "n", "spoken": "关心、统筹、查勘、维修进琥珀内部卡。", "subtitle": "关心、统筹、查勘、维修进琥珀内部卡", "pause_after": "L1", "visual_cue": "internalCard" },
-        { "id": "B063", "role": "n", "spoken": "它和客户群物理隔离，确保无泄漏。", "subtitle": "它和客户群物理隔离，确保无泄漏", "pause_after": "L2", "visual_cue": "internalCard" },
-        { "id": "B064", "role": "n", "spoken": "能力先落推修，吸底胶囊开改写抽屉。", "subtitle": "能力先落推修，吸底胶囊开改写抽屉", "pause_after": "L1", "visual_cue": "proposalSheet" },
-        { "id": "B065", "role": "n", "spoken": "支持4档语气切换，表达更贴心。", "subtitle": "支持4档语气切换，表达更贴心", "pause_after": "L1", "visual_cue": "proposalSheet" },
-        { "id": "B066", "role": "n", "spoken": "但自主选择权条款自动锁死，禁删改。", "subtitle": "但自主选择权条款自动锁死，禁删改", "pause_after": "L3", "visual_cue": "complianceLock" },
-        { "id": "B067", "role": "w", "spoken": "推荐2家合作网点，含质保和接车。", "subtitle": "推荐2家合作网点，含质保和接车", "pause_after": "L1", "visual_cue": "proposalSent" },
-        { "id": "B068", "role": "w", "spoken": "您可自主选择维修机构，权益不变。", "subtitle": "您可自主选择维修机构，权益不变", "pause_after": "L4", "visual_cue": "proposalSent" }
-      ]
-    },
-    {
-      "id": "P12",
-      "section_id": "S04",
-      "question": "遇到焦急异议、超时和赔付怎么兜底，还能延展去哪？",
-      "takeaway": "情绪识别转人工、分级督办、2,850元透明账单，平滑延展返修",
-      "authenticity": "synthetic-live",
-      "fact_refs": ["F17", "F18", "F19", "F21", "F22", "F23"],
-      "visual": {
-        "layout": "metric-card",
-        "headline": "兜底闭环与场景延展",
-        "bullets": ["焦急即切人工，核前禁承诺金额", "3小时、18小时、24小时分级督办", "合成账单：3,000 − 150 = 2,850元"],
-        "callout": "延伸至推修与返修场景",
-        "anchor": "情绪红警 → 时钟督办 → 账单 JSON → 致谢落版",
-        "visual_lead_ms": 350
-      },
-      "beats": [
-        { "id": "B069", "role": "c", "spoken": "等半天了，到底赔多少、为啥扣免赔？", "subtitle": "等半天了，到底赔多少、为啥扣免赔？", "pause_after": "L1", "visual_cue": "dispute" },
-        { "id": "B070", "role": "c", "spoken": "我现在就要找人工处理。", "subtitle": "我现在就要找人工处理", "pause_after": "L3", "visual_cue": "dispute" },
-        { "id": "B071", "role": "n", "spoken": "系统识出焦急情绪，红警转人工。", "subtitle": "系统识出焦急情绪，红警转人工", "pause_after": "L1", "visual_cue": "r4Lock" },
-        { "id": "B072", "role": "n", "spoken": "安安即刻静音，核损前锁死金额承诺。", "subtitle": "安安即刻静音，核损前锁死金额承诺", "pause_after": "L3", "visual_cue": "r4Lock" },
-        { "id": "B073", "role": "w", "spoken": "由我专人跟进，核损前不预估金额。", "subtitle": "由我专人跟进，核损前不预估金额", "pause_after": "L1", "visual_cue": "takeover" },
-        { "id": "B074", "role": "w", "spoken": "我沿原工单追查，核准立刻同步您。", "subtitle": "我沿原工单追查，核准立刻同步您", "pause_after": "L3", "visual_cue": "takeover" },
-        { "id": "B075", "role": "n", "spoken": "超时分级预警：3小时提醒到岗位。", "subtitle": "超时分级预警：3小时提醒到岗位", "pause_after": "L1", "visual_cue": "clock" },
-        { "id": "B076", "role": "n", "spoken": "18小时推经理，超24小时报分公司。", "subtitle": "18小时推经理，超24小时报分公司", "pause_after": "L2", "visual_cue": "clock" },
-        { "id": "B077", "role": "n", "spoken": "核损后解锁示例账单，并附验真数据。", "subtitle": "核损后解锁示例账单，并附验真数据", "pause_after": "L1", "visual_cue": "bill" },
-        { "id": "B078", "role": "n", "spoken": "3,000元减150元，应赔2,850元。", "subtitle": "3,000元减150元，应赔2,850元", "pause_after": "L2", "visual_cue": "bill" },
-        { "id": "B079", "role": "n", "spoken": "核赔、付款、回执分离，见回执报喜。", "subtitle": "核赔、付款、回执分离，见回执报喜", "pause_after": "L3", "visual_cue": "triState" },
-        { "id": "B080", "role": "w", "spoken": "您的2,850元赔款已到账，回执已发。", "subtitle": "您的2,850元赔款已到账，回执已发", "pause_after": "L2", "visual_cue": "paid" },
-        { "id": "B081", "role": "n", "spoken": "依托规则引擎与知识库持续沉淀。", "subtitle": "依托规则引擎与知识库持续沉淀", "pause_after": "L1", "visual_cue": "rating" },
-        { "id": "B082", "role": "n", "spoken": "能力可平滑延展至推修、返修等场景。", "subtitle": "能力可平滑延展至推修、返修等场景", "pause_after": "L2", "visual_cue": "rating" },
-        { "id": "B083", "role": "n", "spoken": "让理赔服务有速度、更有温度！", "subtitle": "让理赔服务有速度、更有温度！", "pause_after": "L1", "visual_cue": "credits" },
-        { "id": "B084", "role": "n", "spoken": "本演示由人工智能协作制成，感谢聆听。", "subtitle": "本演示由人工智能协作制成，感谢聆听", "visual_cue": "credits" }
+        { "id": "B031", "role": "n", "spoken": "第3日发起直赔付款，见回执才算结清。", "subtitle": "第3日发起直赔付款，见回执才算结清", "pause_after": "L2", "visual_cue": "sz_t2_settle" },
+        { "id": "B032", "role": "n", "spoken": "最后切到宽屏理赔服务管理总控中心。", "subtitle": "最后切到宽屏理赔服务管理总控中心", "pause_after": "L1", "visual_cue": "sz_mgr_hub" },
+        { "id": "B033", "role": "n", "spoken": "60秒回应达92.4%，主动播报96.0%。", "subtitle": "60秒回应达92.4%，主动播报96.0%", "pause_after": "L1", "visual_cue": "sz_mgr_hub" },
+        { "id": "B034", "role": "n", "spoken": "重点队列原地穿透取证，直接下发整改。", "subtitle": "重点队列原地穿透取证，直接下发整改", "pause_after": "L1", "visual_cue": "sz_mgr_hub" },
+        { "id": "B035", "role": "n", "spoken": "3小时、18小时、超24小时分级督办。", "subtitle": "3小时、18小时、超24小时分级督办", "pause_after": "L2", "visual_cue": "sz_mgr_hub" },
+        { "id": "B036", "role": "n", "spoken": "沉淀9类客户诉求，反哺推修和返修场景。", "subtitle": "沉淀9类客户诉求，反哺推修和返修场景", "pause_after": "L2", "visual_cue": "sz_mgr_hub_needs" },
+        { "id": "B037", "role": "n", "spoken": "林先生完成4维评价，全程为合成演练。", "subtitle": "林先生完成4维评价，全程为合成演练", "pause_after": "L1", "visual_cue": "sz_credits" },
+        { "id": "B038", "role": "n", "spoken": "车险理赔管家，有速度、更有温度！", "subtitle": "车险理赔管家，有速度、更有温度！", "visual_cue": "sz_credits" }
       ]
     }
   ]
