@@ -36,12 +36,26 @@ describe("Stage 3 · 三端镜像决策透视、管理总控合四为一与 ⌘K
     expect(mirror).toContain("removeEventListener");
   });
 
-  test("v5-show 使用轻量 view=scope、北京时间与评论/缺口分栏", () => {
+  test("v5-show 使用轻量 view=scope、北京时间、评论/缺口分栏与空态引导卡", () => {
+    const html = read("web/chat/v5-show.html");
+    expect(html).toContain('id="v5-empty-guide"');
+    expect(html).toContain("同屏演练");
+    expect(html).toContain("实时复盘");
+    expect(html).toContain("只读");
+    expect(html).not.toMatch(/\sstyle="/);
+
+    const css = read("web/chat/v5-show.css");
+    expect(css).toContain(".v5-empty-guide");
+    expect(css).toContain(".v5-empty-steps");
+
     const v5 = read("web/chat/v5-show.js");
     expect(v5).toContain("api/v3/quality?view=scope");
     expect(v5).toContain('timeZone: "Asia/Shanghai"');
     expect(v5).toContain("近期客户评论");
     expect(v5).toContain("知识缺口样本");
+    expect(v5).toContain("#v5-empty-guide");
+    expect(v5).toContain("syncEmptyGuide");
+    expect(v5).not.toMatch(/\.style\./);
   });
 
   test("manager-board 使用 batchToken；manager-live 统一四维评分、安安建议、asOf 单调与 401/403 停轮询", () => {

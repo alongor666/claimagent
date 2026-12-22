@@ -191,7 +191,7 @@
     }
     .s1-cards {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: minmax(0, .86fr) minmax(0, .86fr) minmax(0, 1.28fr);
       gap: 14px;
     }
     .s1-card {
@@ -201,9 +201,9 @@
       padding: 16px 18px;
       box-shadow: var(--shadow-xs);
     }
-    .s1-card small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; }
-    .s1-card strong { display: block; margin-top: 6px; font-size: 18px; color: var(--ink); line-height: 1.3; }
-    .s1-card span { display: block; margin-top: 5px; font-size: 12.5px; color: var(--muted); }
+    .s1-card > small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    .s1-card > strong { display: block; margin-top: 6px; font-size: 18px; color: var(--ink); line-height: 1.3; }
+    .s1-card > span { display: block; margin-top: 5px; font-size: 12.5px; color: var(--muted); }
     .s1-actions {
       display: flex;
       justify-content: center;
@@ -797,6 +797,10 @@
       if (scrollTop) window.scrollTo({ top: 0, behavior: "instant" });
     }
 
+    function formatCardHeadline(text) {
+      return esc(text).replace(/(（[^（）]{2,24}）)/g, '<span class="s1-paren-note">$1</span>');
+    }
+
     function phaseDisplayId(phase, idx) {
       return Number.isInteger(phase?.id) ? phase.id : idx;
     }
@@ -851,7 +855,7 @@
           </article>
           <article class="s1-card">
             <small>最新一条动态</small>
-            <strong style="font-size:16px;">${esc(latest?.title || "暂无公告")}</strong>
+            <strong class="s1-card-latest">${formatCardHeadline(latest?.title || "暂无公告")}</strong>
             <span>${esc(latest?.date || "")}${latest?.tag ? ` · ${esc(latest.tag)}` : ""}</span>
           </article>
         </div>

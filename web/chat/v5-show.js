@@ -2,7 +2,11 @@ import { apiUrl, el } from "./client.js";
 import { createMirror } from "./v5-mirror.js";
 
 const content = document.querySelector("#observation");
+const emptyGuide = document.querySelector("#v5-empty-guide");
 const notice = document.querySelector("#view-status");
+const syncEmptyGuide = () => {
+  if (emptyGuide) emptyGuide.hidden = !content.hidden;
+};
 const packs = document.querySelector("#pack");
 const mirror = document.querySelector("#mirror");
 const recap = document.querySelector("#recap");
@@ -186,10 +190,15 @@ const observer = createMirror({
     }
     const tick = view === "mirror" ? renderMirror(data, media) : renderRecap(data);
     content.hidden = false;
+    syncEmptyGuide();
     tick?.(data.asOf);
     return tick;
   },
-  clear() { content.replaceChildren(); content.hidden = true; },
+  clear() {
+    content.replaceChildren();
+    content.hidden = true;
+    syncEmptyGuide();
+  },
   status(message) { notice.textContent = message; },
   onFailure() {
     resetView();
