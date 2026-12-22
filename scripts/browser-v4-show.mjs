@@ -818,6 +818,30 @@ try {
         assert.ok(pad.padL > 0 && Math.abs(pad.padL - pad.padR) <= 1,
           `v4-show.html ${vp.width}×${vp.height} 左右边距应非零且对称: ${JSON.stringify(pad)}`);
         assert.ok(pad.sw <= pad.iw + 1, `v4-show.html ${vp.width}×${vp.height} 不得横向溢出: ${JSON.stringify(pad)}`);
+        if (vp.width <= 500) {
+          // P3-3 回归锁：390×844 顶部栏左侧保留紧凑 ClaimAgent V4 品牌，与右侧 [选段] 平衡呈现
+          const headerBalance = await manager.evaluate(() => {
+            const brand = document.querySelector("header.show-header .brand");
+            const catalog = document.getElementById("catalog");
+            if (!brand || !catalog) return null;
+            const br = brand.getBoundingClientRect();
+            const cr = catalog.getBoundingClientRect();
+            return {
+              text: brand.textContent?.trim(),
+              fontSize: parseFloat(getComputedStyle(brand).fontSize),
+              brandLeft: Math.round(br.left),
+              brandRight: Math.round(br.right),
+              brandWidth: Math.round(br.width),
+              catalogLeft: Math.round(cr.left),
+              catalogRight: Math.round(cr.right),
+              vw: window.innerWidth,
+            };
+          });
+          assert.ok(headerBalance && headerBalance.fontSize >= 14 && headerBalance.brandWidth >= 60,
+            `v4-show.html ${vp.width}px 顶部品牌不可见或被隐藏: ${JSON.stringify(headerBalance)}`);
+          assert.ok(headerBalance.brandLeft >= 0 && headerBalance.brandRight < headerBalance.catalogLeft && headerBalance.catalogRight <= headerBalance.vw + 1,
+            `v4-show.html ${vp.width}px 顶部品牌与 [选段] 按钮布局失衡或重叠: ${JSON.stringify(headerBalance)}`);
+        }
       }
       await manager.setViewportSize({ width: 1440, height: 900 });
       await move(manager, 120);

@@ -355,6 +355,10 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(html).toContain('id="nav-user-name"');
     expect(html).toContain('id="nav-settings-btn"');
     expect(html).toContain('id="nav-settings-menu"');
+    expect(html).toContain('class="nav-glyph nav-glyph--desktop" aria-hidden="true">◧</span>');
+    expect(html).toContain('class="nav-glyph nav-glyph--mobile" aria-hidden="true">☰</span>');
+    expect(html).toContain('id="nav-sidebar-collapse" type="button" class="nav-icon-btn nav-sidebar-collapse-desktop" aria-label="收起左侧导航栏" title="收起左侧导航栏">×<');
+    expect(html).toContain('id="nav-drawer-close" type="button" class="nav-icon-btn nav-drawer-close" aria-label="关闭导航抽屉" title="关闭导航抽屉">×<');
     expect(read("web/core/nav-shell.css")).toContain("grid-template-columns: 244px minmax(0, 1fr);");
 
     const v3Html = read("web/chat/v3.html");
@@ -513,8 +517,15 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "plan-submit")).toBe(false);
     expect(footItems.some(a => a.dataset.sidebarRouteId === "plan-submit")).toBe(false);
     expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "manager-workspace")).toBe(false);
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "single-live-stage")).toBe(false);
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "injury-live-stage")).toBe(false);
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "v4-live-stage")).toBe(false);
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "v5-show")).toBe(false);
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "single-v3")).toBe(true);
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "injury-v3")).toBe(true);
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "chat-v3")).toBe(true);
     expect(dom1.els.sidebarNav.children.filter(c => c.dataset?.workspaceId).map(c => c.dataset.workspaceId)).toEqual(["8791", "8792", "8790"]);
-    expect(dom1.els.userRole.textContent).toBe("客户 / 管家办理席");
+    expect(dom1.els.userRole.textContent).toBe("一线办理席");
     const singleSide = sidebarItems.find(a => a.dataset.sidebarRouteId === "single-v3");
     const singleSideTag = singleSide?.children.find(c => c.className?.includes("nav-side-tag"));
     expect(singleSideTag?.textContent).toBe("离线");
@@ -759,6 +770,12 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
       nav: { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } },
       storage: dom.storage,
       fetchImpl: url => {
+        if (url === "/api/auth/me") {
+          return Promise.resolve(jsonResponse({
+            success: true,
+            data: { displayName: "合成测试员", tokenType: "session", mustChangePassword: false },
+          }));
+        }
         if (url.includes("claimagent-v4-single") || url.includes("claimagent-v4-injury")) {
           return Promise.resolve(jsonResponse({ ok: true, service: "claimagent" }));
         }
@@ -821,5 +838,107 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(dom.doc.activeElement).toBeNull();
 
     shell.destroy();
+  });
+
+  it("P3-1 / #420：/nav/ 底部身份面板展示 /api/auth/me 真实姓名与分级角色，且侧栏按 capabilities 与全站一致门控", async () => {
+    const cases = [
+      {
+        label: "超管（无办理席）",
+        caps: { manager: true, observer: true, liveStage: true, seat: false },
+        authResp: { success: true, data: { displayName: "合成超管", tokenType: "session", mustChangePassword: false } },
+        expectName: "合成超管",
+        expectRole: "超管只读观察席",
+        expectShown: ["manager-workspace", "single-live-stage", "injury-live-stage", "v4-live-stage", "v5-show"],
+        expectHidden: ["chat-v3", "single-v3", "injury-v3"],
+      },
+      {
+        label: "经理观察席（有 observer 无 liveStage，不得误标超管）",
+        caps: { manager: true, observer: true, liveStage: false, seat: false },
+        authResp: { success: true, data: { displayName: "合成经理", tokenType: "session", mustChangePassword: false } },
+        expectName: "合成经理",
+        expectRole: "管理观察席",
+        expectShown: ["manager-workspace", "v5-show"],
+        expectHidden: ["chat-v3", "single-v3", "single-live-stage", "injury-v3", "injury-live-stage", "v4-live-stage"],
+      },
+      {
+        label: "受控观察席（无 liveStage 无 manager）",
+        caps: { manager: false, observer: true, liveStage: false, seat: false },
+        authResp: null,
+        expectName: "既有平台会话",
+        expectRole: "受控观察席",
+        expectShown: ["v5-show"],
+        expectHidden: ["manager-workspace", "chat-v3", "v4-live-stage"],
+      },
+      {
+        label: "一线办理席",
+        caps: { manager: false, observer: false, liveStage: false, seat: true },
+        authResp: { success: true, data: { displayName: "合成顾问", tokenType: "session", mustChangePassword: false } },
+        expectName: "合成顾问",
+        expectRole: "一线办理席",
+        expectShown: ["single-v3", "injury-v3", "chat-v3"],
+        expectHidden: ["manager-workspace", "single-live-stage", "injury-live-stage", "v4-live-stage", "v5-show"],
+      },
+    ];
+
+    for (const tc of cases) {
+      const dom = createFakeDom({ desktop: true });
+      const shell = initNavShell({
+        win: dom.win,
+        doc: dom.doc,
+        storage: dom.storage,
+        fetchImpl: async url => {
+          if (url === "/api/auth/me") {
+            return tc.authResp ? jsonResponse(tc.authResp) : jsonResponse({ error: "not found" }, 404);
+          }
+          if (url.includes("claimagent-v4-single") || url.includes("claimagent-v4-injury")) {
+            return jsonResponse({ ok: true, service: "claimagent" });
+          }
+          if (url.includes("view=capabilities")) {
+            return jsonResponse({ ok: true, authenticated: true, capabilities: tc.caps });
+          }
+          return jsonResponse({ ok: true, service: "claimagent", planEnabled: true, portalEnabled: false, mirrorEnabled: true });
+        },
+        locationLike: { protocol: "https:", pathname: "/demos/claimagent/nav/" },
+      });
+      await shell.ready;
+      expect(dom.els.userName.textContent, tc.label).toBe(tc.expectName);
+      expect(dom.els.userRole.textContent, tc.label).toBe(tc.expectRole);
+      const ids = dom.els.sidebarNav.children
+        .flatMap(sec => sec.children.filter(c => c.tagName === "A"))
+        .map(a => a.dataset.sidebarRouteId);
+      for (const shownId of tc.expectShown) {
+        expect(ids, `${tc.label} 应显示 ${shownId}`).toContain(shownId);
+      }
+      for (const hiddenId of tc.expectHidden) {
+        expect(ids, `${tc.label} 应隐藏 ${hiddenId}`).not.toContain(hiddenId);
+      }
+      shell.destroy();
+    }
+
+    // 离线模式必须保留全量工作区入口（含 7 项工作区 + 4 项全局）且 0 次网络请求
+    const offDom = createFakeDom({ desktop: true, offlineBundle: true });
+    const fetchSpy = vi.fn();
+    const offShell = initNavShell({
+      win: offDom.win,
+      doc: offDom.doc,
+      storage: offDom.storage,
+      fetchImpl: fetchSpy,
+      locationLike: { protocol: "file:", pathname: "/offline/ClaimAgent-总导航.html", offlineBundle: true },
+    });
+    await offShell.ready;
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(offDom.els.userName.textContent).toBe("本地离线预览");
+    const offIds = offDom.els.sidebarNav.children
+      .flatMap(sec => sec.children.filter(c => c.tagName === "A"))
+      .map(a => a.dataset.sidebarRouteId);
+    expect(offIds).toContain("manager-workspace");
+    expect(offIds).toContain("single-v3");
+    expect(offIds).toContain("single-live-stage");
+    expect(offIds).toContain("injury-v3");
+    expect(offIds).toContain("injury-live-stage");
+    expect(offIds).toContain("chat-v3");
+    expect(offIds).toContain("v4-live-stage");
+    expect(offIds).toContain("v5-show");
+    offShell.destroy();
   });
 });

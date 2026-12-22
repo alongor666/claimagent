@@ -257,6 +257,39 @@ try {
   assert.ok(topnavGap >= 12, `管理总控顶栏导航 gap 应 >= 12px，实测 ${topnavGap}`);
   const tabBorderColor = await manager.evaluate(() => getComputedStyle(document.querySelector('.manager-tabs button[aria-selected="true"]')).borderTopColor);
   assert.equal(tabBorderColor, "rgb(0, 113, 227)", `激活 Tab 应带主色描边，实测 ${tabBorderColor}`);
+  // P1-3 回归锁：manager.css 的 h2 规则严禁击穿 Codex 侧栏标题（「演练工作区」字号须 <= 13px）
+  for (const vp of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
+    await manager.setViewportSize(vp);
+    const sidebarH2 = await manager.evaluate(() => {
+      const h2 = document.querySelector("#codex-app-sidebar h2");
+      if (!h2) return null;
+      const cs = getComputedStyle(h2);
+      return { text: h2.textContent?.trim(), fontSize: parseFloat(cs.fontSize) };
+    });
+    assert.ok(sidebarH2 && sidebarH2.fontSize <= 13, `${vp.width}×${vp.height} manager-workspace 侧栏 h2 被击穿: ${JSON.stringify(sidebarH2)}`);
+  }
+  await manager.setViewportSize({ width: 1440, height: 900 });
+  // P1-1 回归锁：manager-workspace 暗场激活 Tab 对比度 >= 7:1
+  await manager.evaluate(() => document.documentElement.classList.add("theme-dark"));
+  const mgrDarkTab = await manager.evaluate(() => {
+    const tab = document.querySelector('.manager-tabs button[aria-selected="true"]');
+    const cs = getComputedStyle(tab);
+    return { color: cs.color, bg: cs.backgroundColor };
+  });
+  const parseRgb = s => {
+    const m = String(s).match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  };
+  const lum = ([r, g, b]) => {
+    const lin = v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  };
+  const fgRgb = parseRgb(mgrDarkTab.color);
+  const bgRgb = parseRgb(mgrDarkTab.bg);
+  assert.ok(fgRgb && bgRgb, `无法解析暗场 Tab 颜色: ${JSON.stringify(mgrDarkTab)}`);
+  const mgrRatio = (Math.max(lum(fgRgb), lum(bgRgb)) + 0.05) / (Math.min(lum(fgRgb), lum(bgRgb)) + 0.05);
+  assert.ok(mgrRatio >= 7.0, `manager-workspace 暗场激活 Tab 对比度不足: ${mgrRatio.toFixed(2)} (${JSON.stringify(mgrDarkTab)})`);
+  await manager.evaluate(() => document.documentElement.classList.remove("theme-dark"));
   const kpiCount = await manager.locator("#measures article").count();
   assert.equal(kpiCount, 6, `管理总控 KPI 应为整齐 6 格等宽，实测 ${kpiCount}`);
   assert.equal(await countVisibleDirectorButtons(manager), 1, "管理总控 1440×900 可见导演台按钮数应严格为 1");

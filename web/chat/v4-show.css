@@ -15,7 +15,23 @@
 .simulation { grid-template-rows: auto minmax(0,1fr) auto }
 .v4-rehearsal-boundary { color: var(--mint); margin-top: .45em }
 @media (max-width: 680px) {
-  header.show-header { flex-wrap: wrap }
+  header.show-header { flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  header.show-header .brand {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    font-size: 16px;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+  header.show-header .brand small {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--mint);
+    line-height: 1.3;
+  }
   header.show-header nav { order: 1; width: 100%; justify-content: space-between }
   header.show-header nav button { padding: .45rem; font-size: .85em }
 }
@@ -199,7 +215,12 @@ body.has-ultimate-rail:not(.has-codex-shell).v4-live-mode::before {
   border-color: rgba(255, 255, 255, 0.12);
   color: #A1A1A6;
 }
-:is(html.theme-dark, body.theme-dark) .v4-denied-secondary {
+:is(html.theme-dark, body.theme-dark, .theme-projection-dark, [data-theme="dark"]) .v4-denied-primary {
+  background: #60B0FF;
+  border-color: #60B0FF;
+  color: #0B0E14;
+}
+:is(html.theme-dark, body.theme-dark, .theme-projection-dark, [data-theme="dark"]) .v4-denied-secondary {
   background: #222630;
   border-color: rgba(255, 255, 255, 0.16);
   color: #E5E5EA;

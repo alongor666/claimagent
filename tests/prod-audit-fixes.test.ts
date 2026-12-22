@@ -188,4 +188,34 @@ describe("2026-12-20 生产巡检修复回归保护", () => {
     expect(read("web/index.html")).toContain('<nav class="top-links" aria-label="站内导航">');
     expect(read("web/styles.css")).toContain(".top-links");
   });
+
+  it("Evo Round 1 静态回归锁：暗场反白高对比、manager.css 作用域隔离、去双吸顶与 v4-show 移动端品牌", () => {
+    const shellCss = read("web/status/status-shell.css");
+    expect(shellCss).toContain("--ink-on: #0B0E14;");
+    expect(shellCss).toContain("body.has-codex-shell > .topbar {\n  position: static;");
+    expect(shellCss).toContain("body.has-codex-shell > .topbar .topbar-right .nav-link:not([data-portal])");
+
+    const statusHtml = read("web/status/index.html");
+    expect(statusHtml).toContain(".screen-tab.active { background: var(--ink); color: var(--ink-on, #FFFFFF); }");
+    expect(statusHtml).toContain(".btn-primary { background: var(--ink); border-color: var(--ink); color: var(--ink-on, #FFFFFF); }");
+
+    const wbHtml = read("web/workbuddy/index.html");
+    expect(wbHtml).toContain("body.has-codex-shell .wb-header {\n      position: static;");
+    expect(wbHtml).toContain("body.has-codex-shell .wb-header:not(:has([data-portal]:not([hidden])))");
+    expect(wbHtml).toContain("background: #60B0FF;\n      color: #0B0E14;");
+
+    const managerCss = read("web/chat/manager.css");
+    expect(managerCss).toContain(".manager-workspace main h2 { font-size: var(--ca-title); }");
+    expect(managerCss).not.toMatch(/^\.manager-workspace h2\b/m);
+    expect(managerCss).not.toMatch(/^h2\s*\{/m);
+
+    const homeCss = read("web/chat/home.css");
+    expect(homeCss).toContain(".role-banner-cta");
+    expect(homeCss).toContain("background: #60B0FF;\n  color: #0B0E14;");
+    expect(homeCss).toContain("background: #4AD395;\n  color: #0B0E14;");
+
+    const v4ShowCss = read("web/chat/v4-show.css");
+    expect(v4ShowCss).toContain("header.show-header .brand {\n    display: inline-flex;");
+    expect(v4ShowCss).toContain("font-size: 16px;");
+  });
 });

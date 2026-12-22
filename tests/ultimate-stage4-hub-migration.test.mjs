@@ -122,7 +122,10 @@ describe("Stage 4 终极整合版：角色首页、外围壳、协作换装与 c
     for (const file of Object.values(OFFLINE_FILES)) {
       expect(suite[file]).toContain('data-offline-suite="true"');
       expect(suite[file]).toContain("<style data-inlined-href=");
+      expect(suite[file]).toContain("--ink-on: #0B0E14;");
     }
+    expect(suite[OFFLINE_FILES.status]).toContain("position: static;");
+    expect(suite[OFFLINE_FILES.lifecycle]).toContain("position: static;");
 
     const sha = "b".repeat(40);
     const synced = syncStatusFromLifecycle(

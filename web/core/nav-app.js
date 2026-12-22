@@ -13,7 +13,7 @@ const CODEX_GLOBAL_ENTRIES = [
   { routeId: "v4-show", icon: "▶", label: "V4 正式路演" },
   { routeId: "lifecycle-overview", icon: "◎", label: "30 秒全貌与沙盘" },
   { routeId: "status-overview", icon: "⊞", label: "项目动态与进展" },
-  { routeId: "manager-workspace", icon: "⚖", label: "质检与管理总控", managerOnly: true },
+  { routeId: "manager-workspace", icon: "⚖", label: "质检与管理总控", gate: "manager" },
 ];
 
 const CODEX_WORKSPACES = [
@@ -21,25 +21,25 @@ const CODEX_WORKSPACES = [
     id: "8791",
     label: "车损单案 · 26 步（8791）",
     items: [
-      { routeId: "single-v3", label: "02 组 · 单案 26 步" },
-      { routeId: "single-live-stage", label: "02 组 · 单案三端投屏" },
+      { routeId: "single-v3", label: "02 组 · 单案 26 步", gate: "seat" },
+      { routeId: "single-live-stage", label: "02 组 · 单案三端投屏", gate: "liveStage" },
     ],
   },
   {
     id: "8792",
     label: "人伤单案 · 18 步（8792）",
     items: [
-      { routeId: "injury-v3", label: "11 组 · 人伤 18 步" },
-      { routeId: "injury-live-stage", label: "11 组 · 人伤三端投屏" },
+      { routeId: "injury-v3", label: "11 组 · 人伤 18 步", gate: "seat" },
+      { routeId: "injury-live-stage", label: "11 组 · 人伤三端投屏", gate: "liveStage" },
     ],
   },
   {
     id: "8790",
     label: "十组常驻多案（8790）",
     items: [
-      { routeId: "chat-v3", label: "我的服务群" },
-      { routeId: "v4-live-stage", label: "十组同案镜像大屏" },
-      { routeId: "v5-show", label: "V5 同案观察复盘" },
+      { routeId: "chat-v3", label: "我的服务群", gate: "seat" },
+      { routeId: "v4-live-stage", label: "十组同案镜像大屏", gate: "liveStage" },
+      { routeId: "v5-show", label: "V5 同案观察复盘", gate: "observer" },
     ],
   },
 ];
@@ -64,6 +64,26 @@ const safeSet = (s, k, v) => { try { if (s) s.setItem(k, v); } catch { /* 受限
 const isValidHealth = r => r?.kind === "ok" && r.ok === true && r.service === "claimagent";
 const isIme = ev => Boolean(ev?.isComposing || ev?.keyCode === 229);
 const chip = (text, tone = "") => ({ text, tone });
+const cleanDisplayName = (raw, maxLen = 40) => (
+  typeof raw === "string"
+    ? Array.from(raw.replace(/[\u0000-\u001F\u007F-\u009F]/g, "").trim()).slice(0, maxLen).join("")
+    : ""
+);
+
+function deriveNavRoleLabel(caps, { offline, expired, healthKind }) {
+  if (offline) return "三件套零外联模式";
+  if (expired) return "请重新登录既有平台";
+  if (caps && typeof caps === "object") {
+    if (caps.liveStage === true) return "超管只读观察席";
+    if (caps.manager === true) return "管理观察席";
+    if (caps.observer === true) return "受控观察席";
+    if (caps.seat === true) return "一线办理席";
+    return "平台访问视角";
+  }
+  if (healthKind === "ok") return "平台会话";
+  if (healthKind === "idle") return "正在核对席位…";
+  return "服务未就绪";
+}
 
 function isEditableTarget(target) {
   if (!target || typeof target !== "object") return false;
@@ -195,7 +215,7 @@ export function initNavShell({
     offline: isOffline, filter: "all", query: "",
     sidebarCollapsed: savedCollapsed === "true",
     drawerOpen: false, settingsOpen: false, darkTheme: savedTheme === "dark",
-    capabilities: null,
+    capabilities: null, userDisplayName: "",
     healthKind: isOffline ? "offline" : "idle", healthStatus: null,
     singleKind: isOffline ? "offline" : "idle", singleReady: isOffline ? false : null,
     injuryKind: isOffline ? "offline" : "idle", injuryReady: isOffline ? false : null,
@@ -206,7 +226,10 @@ export function initNavShell({
   };
 
   const mediaQuery = typeof win?.matchMedia === "function" ? win.matchMedia(DESKTOP_MQ) : null;
-  const isDesktop = () => (mediaQuery ? mediaQuery.matches : (win?.innerWidth ?? 1280) >= 1024);
+  const isDesktop = () => {
+    if (mediaQuery && typeof mediaQuery.matches === "boolean") return mediaQuery.matches;
+    return (win?.innerWidth ?? 1280) >= 1024;
+  };
   const tabs = [...doc.querySelectorAll(".filter-tab")];
   const routeAnchors = [...doc.querySelectorAll("[data-route-id]")];
   const portalAnchors = [...doc.querySelectorAll("[data-portal]")];
@@ -259,7 +282,10 @@ export function initNavShell({
   const syncShellLayout = () => {
     const desktop = isDesktop();
     if (desktop && state.drawerOpen) { state.drawerOpen = false; lastTrigger = null; }
-    if (el.root) el.root.dataset.sidebarCollapsed = String(desktop && state.sidebarCollapsed);
+    if (el.root) {
+      el.root.dataset.sidebarCollapsed = String(desktop && state.sidebarCollapsed);
+      el.root.dataset.layoutMode = desktop ? "desktop" : "mobile";
+    }
     if (el.sidebar) {
       const openDrawerNow = !desktop && state.drawerOpen;
       el.sidebar.hidden = desktop ? state.sidebarCollapsed : !state.drawerOpen;
@@ -273,10 +299,12 @@ export function initNavShell({
     setInert(el.topbar, trap); setInert(el.main, trap); setInert(el.footer, trap);
     if (el.sidebarToggle) {
       const expanded = desktop ? !state.sidebarCollapsed : state.drawerOpen;
-      el.sidebarToggle.setAttribute("aria-expanded", String(expanded));
-      el.sidebarToggle.setAttribute("aria-label", desktop
+      const toggleLabel = desktop
         ? (expanded ? "收起左侧导航栏" : "展开左侧导航栏")
-        : (expanded ? "关闭导航抽屉" : "打开导航抽屉"));
+        : (expanded ? "关闭导航抽屉" : "打开导航抽屉");
+      el.sidebarToggle.setAttribute("aria-expanded", String(expanded));
+      el.sidebarToggle.setAttribute("aria-label", toggleLabel);
+      el.sidebarToggle.setAttribute("title", toggleLabel);
     }
   };
 
@@ -479,23 +507,19 @@ export function initNavShell({
     const expired = !state.offline && (state.healthKind === "session_expired" || state.singleKind === "session_expired"
       || state.injuryKind === "session_expired" || state.scopeProbe.kind === "session_expired");
     if (el.userName && el.userRole) {
-      if (state.offline) {
-        el.userName.textContent = "本地离线预览";
-        el.userRole.textContent = "三件套零外联模式";
-      } else if (expired) {
-        el.userName.textContent = "平台登录已失效";
-        el.userRole.textContent = "请重新登录既有平台";
-      } else {
-        const caps = state.capabilities;
-        const roleLabel = caps
-          ? (caps.manager && (caps.observer || caps.liveStage) ? "管理 / 只读观察席"
-            : caps.manager ? "管理席"
-            : (caps.observer || caps.liveStage) ? "只读观察席"
-            : caps.seat ? "客户 / 管家办理席" : "平台已登录")
-          : (state.healthKind === "ok" ? "平台已登录" : "探测中…");
-        el.userName.textContent = "既有平台会话";
-        el.userRole.textContent = roleLabel;
-      }
+      const displayName = state.offline
+        ? "本地离线预览"
+        : expired
+          ? "平台登录已失效"
+          : (state.userDisplayName || "既有平台会话");
+      const roleLabel = deriveNavRoleLabel(state.capabilities, {
+        offline: state.offline,
+        expired,
+        healthKind: state.healthKind,
+      });
+      el.userName.textContent = displayName;
+      el.userRole.textContent = roleLabel;
+      el.userName.setAttribute("title", `${displayName} · ${roleLabel}`);
     }
     if (el.settingsMenu) {
       const rows = [];
@@ -539,30 +563,33 @@ export function initNavShell({
     }
   };
 
+  const isEntryAllowed = entry => {
+    if (!entry.gate || state.offline || !state.capabilities) return true;
+    return state.capabilities[entry.gate] !== false;
+  };
+
   const renderSidebar = (routeStates, sig) => {
     if (!el.sidebarNav || sig === lastSidebarSig) return;
     lastSidebarSig = sig;
     const sections = [];
 
-    // 1. Codex 顶部 4 项全局平铺
+    // 1. Codex 顶部 4 项全局平铺（按 capabilities 控显管理入口，离线保留全量）
     const globalSec = doc.createElement("section");
     globalSec.className = "nav-side-group nav-side-global";
     globalSec.dataset.codexSection = "global";
     for (const entry of CODEX_GLOBAL_ENTRIES) {
-      if (entry.managerOnly && !state.offline && state.capabilities?.manager === false) continue;
+      if (!isEntryAllowed(entry)) continue;
       const route = routeMap.get(entry.routeId);
       if (!route) continue;
       globalSec.appendChild(buildSideLink(route, routeStates, { labelText: entry.label, iconText: entry.icon }));
     }
     sections.push(globalSec);
 
-    // 2. Codex 中部 3 个演练工作区对象（8791 / 8792 / 8790）
-    const wsHeading = doc.createElement("div");
-    wsHeading.className = "nav-side-section-title";
-    wsHeading.textContent = "演练工作区";
-    sections.push(wsHeading);
-
+    // 2. Codex 中部 3 个演练工作区对象（8791 / 8792 / 8790，按 capabilities 与全站一致门控）
+    const wsSections = [];
     for (const ws of CODEX_WORKSPACES) {
+      const visibleItems = ws.items.filter(item => isEntryAllowed(item) && routeMap.has(item.routeId));
+      if (visibleItems.length === 0) continue;
       const sec = doc.createElement("section");
       sec.className = "nav-side-group nav-side-workspace";
       sec.dataset.workspaceId = ws.id;
@@ -574,12 +601,17 @@ export function initNavShell({
       dot.setAttribute("aria-hidden", "true");
       h.append(dot, doc.createTextNode(ws.label));
       sec.appendChild(h);
-      for (const item of ws.items) {
+      for (const item of visibleItems) {
         const route = routeMap.get(item.routeId);
-        if (!route) continue;
         sec.appendChild(buildSideLink(route, routeStates, { labelText: item.label }));
       }
-      sections.push(sec);
+      wsSections.push(sec);
+    }
+    if (wsSections.length > 0) {
+      const wsHeading = doc.createElement("div");
+      wsHeading.className = "nav-side-section-title";
+      wsHeading.textContent = "演练工作区";
+      sections.push(wsHeading, ...wsSections);
     }
 
     el.sidebarNav.replaceChildren(...sections);
@@ -684,7 +716,7 @@ export function initNavShell({
       : "none";
     renderSidebar(
       routeStates,
-      `${sig}|${state.portalEnabled}|${state.portalSessionExpired}|${state.planEnabled}|${state.planSessionExpired}|${state.healthKind}|${state.singleKind}|${state.singleReady}|${state.injuryKind}|${state.injuryReady}|${state.darkTheme ? 1 : 0}|${capSig}`,
+      `${sig}|${state.portalEnabled}|${state.portalSessionExpired}|${state.planEnabled}|${state.planSessionExpired}|${state.healthKind}|${state.singleKind}|${state.singleReady}|${state.injuryKind}|${state.injuryReady}|${state.darkTheme ? 1 : 0}|${capSig}|${state.userDisplayName}`,
     );
     renderDirectory(routeStates, sig);
     applyFilterAndSearch();
@@ -753,13 +785,71 @@ export function initNavShell({
     renderAll();
   }
 
-  async function runProbes() {
+  const runFetch = typeof fetchImpl === "function"
+    ? fetchImpl
+    : (typeof globalThis.fetch === "function" ? (...args) => globalThis.fetch(...args) : null);
+
+  async function probeAuthMe(epoch, { force = false } = {}) {
+    if (state.offline || destroyed || epoch !== activeEpoch || !runFetch) return;
+    if (force && win && "__CLAIMAGENT_AUTH_ME__" in win) {
+      try { delete win.__CLAIMAGENT_AUTH_ME__; } catch { win.__CLAIMAGENT_AUTH_ME__ = null; }
+    }
+    const cached = force ? "" : cleanDisplayName(win?.__CLAIMAGENT_AUTH_ME__?.name, 48);
+    if (cached) {
+      if (state.userDisplayName !== cached) {
+        state.userDisplayName = cached;
+        renderAll();
+      }
+      return;
+    }
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const authTimeout = Math.min(timeoutMs, 3500);
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        controller?.abort?.();
+        reject(new Error("auth probe timeout"));
+      }, authTimeout);
+    });
+    timeoutPromise.catch(() => {});
+    try {
+      const res = await Promise.race([
+        runFetch("/api/auth/me", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "manual",
+          ...(controller ? { signal: controller.signal } : {}),
+        }),
+        timeoutPromise,
+      ]);
+      if (destroyed || epoch !== activeEpoch) return;
+      if (!res || res.type === "opaqueredirect" || !res.ok) return;
+      const ct = (res.headers?.get?.("content-type") || "").toLowerCase();
+      if (!ct.includes("application/json")) return;
+      const body = await Promise.race([res.json(), timeoutPromise]);
+      if (destroyed || epoch !== activeEpoch) return;
+      const data = body?.success === true ? body.data : null;
+      if (data?.tokenType !== "session" || data?.mustChangePassword !== false) return;
+      const name = cleanDisplayName(data.displayName || data.username, 48);
+      if (!name) return;
+      state.userDisplayName = name;
+      if (win) win.__CLAIMAGENT_AUTH_ME__ = { name };
+      renderAll();
+    } catch {
+      // 身份探测失败时静默回退「既有平台会话」
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function runProbes({ forceAuth = false } = {}) {
     if (destroyed) return;
     if (state.offline) { renderAll(); return; }
     const epoch = probeClient.nextEpoch();
     activeEpoch = epoch;
     Object.assign(state, {
-      capabilities: null,
+      capabilities: null, userDisplayName: "",
       healthKind: "idle", healthStatus: null,
       singleKind: "idle", singleReady: null,
       injuryKind: "idle", injuryReady: null,
@@ -794,6 +884,7 @@ export function initNavShell({
               ? null
               : runOptionalHeadProbes(epoch, { checkPortal: !hasPortal, checkPlan: !hasPlan }),
             runV5CapabilityProbe(epoch, { mirrorDisabled: hasMirror && res.mirrorEnabled === false }),
+            state.healthKind === "ok" ? probeAuthMe(epoch, { force: forceAuth }) : null,
           ].filter(Boolean));
         }) : runV5CapabilityProbe(epoch, { mirrorDisabled: false }),
         context.singleHealthUrl ? probeClient.probeHealth(context.singleHealthUrl, { epoch }).then(res => {
@@ -843,7 +934,7 @@ export function initNavShell({
     const action = btn.dataset.settingsAction;
     closeSettingsMenu(false);
     if (action === "theme") el.themeToggle?.click?.();
-    else if (action === "refresh") void runProbes();
+    else if (action === "refresh") void runProbes({ forceAuth: true });
   });
   const onDocClick = ev => {
     if (!state.settingsOpen) return;
@@ -926,8 +1017,8 @@ export function initNavShell({
     if (typeof win?.requestAnimationFrame === "function") win.requestAnimationFrame(() => html.classList.remove("nav-theme-switching"));
     else html.classList.remove("nav-theme-switching");
   });
-  el.refreshBtn?.addEventListener("click", () => { void runProbes(); });
-  el.recheckBtn?.addEventListener("click", () => { void runProbes(); });
+  el.refreshBtn?.addEventListener("click", () => { void runProbes({ forceAuth: true }); });
+  el.recheckBtn?.addEventListener("click", () => { void runProbes({ forceAuth: true }); });
 
   const onKeyDown = ev => {
     if (ev.key === "Escape" && state.settingsOpen) { ev.preventDefault(); closeSettingsMenu(true); return; }
@@ -942,6 +1033,7 @@ export function initNavShell({
   doc.addEventListener("keydown", onKeyDown);
   mediaQuery?.addEventListener?.("change", onBp);
   win?.addEventListener?.("resize", onBp);
+  win?.visualViewport?.addEventListener?.("resize", onBp);
 
   if (el.envPill) el.envPill.textContent = isOffline ? "本地离线三件套" : (context.mode === "cross-port-local" ? "本机合成演练 (8790)" : "示例与合成演练");
   if (el.offlineBanner) el.offlineBanner.hidden = !isOffline;
@@ -954,7 +1046,7 @@ export function initNavShell({
   const ready = runProbes();
 
   return {
-    context, state, ready, refresh: () => runProbes(), getActiveEpoch: () => activeEpoch,
+    context, state, ready, refresh: () => runProbes({ forceAuth: true }), getActiveEpoch: () => activeEpoch,
     destroy() {
       destroyed = true;
       activeEpoch += 1;
@@ -965,6 +1057,7 @@ export function initNavShell({
       doc.removeEventListener("click", onDocClick);
       mediaQuery?.removeEventListener?.("change", onBp);
       win?.removeEventListener?.("resize", onBp);
+      win?.visualViewport?.removeEventListener?.("resize", onBp);
     },
   };
 }
