@@ -49,6 +49,7 @@
 | [0040](0040-v3-pack-archive-reopen.md) | 常驻十组批次按组归档旧案并同组新开一轮 | accepted |
 | [0041](0041-viewer-identity-in-rehearsal.md) | 复用平台会话显示姓名与演练席位 | accepted |
 | [0042](0042-v4-dual-party-injury-single-case-scenario.md) | V4 双方事故涉人伤独立单案场景与多剧本单案引擎泛化 | accepted |
+| [0043](0043-legacy-surface-and-media-retirement.md) | 旧版演示入口、历史音视频与协作门户冗余页退场 | accepted |
 
 ## 规则
 

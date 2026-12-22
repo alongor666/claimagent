@@ -110,11 +110,13 @@ def iter_links(text: str):
             yield match.group(1)
 
 
-def check_links(files: list[str], findings: list[str]) -> None:
+def check_links(files: list[str], findings: list[str], root: Path = ROOT) -> None:
+    decisions_dir = (root / "docs" / "decisions").resolve()
     for rel in files:
         if not rel.endswith(".md"):
             continue
-        path = ROOT / rel
+        path = root / rel
+        is_historical_adr = rel.startswith("docs/decisions/") and ADR_NAME.match(path.name) is not None
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
@@ -129,6 +131,9 @@ def check_links(files: list[str], findings: list[str]) -> None:
             if not target:
                 continue
             resolved = (path.parent / target).resolve()
+            # 历史 ADR 只增不改；指向 docs/decisions/ 之外的已退场源码/页面链接不再阻断。
+            if is_historical_adr and not (resolved == decisions_dir or decisions_dir in resolved.parents):
+                continue
             if not resolved.exists():
                 findings.append(f"[LINK] {rel} -> {ref} (not found)")
 

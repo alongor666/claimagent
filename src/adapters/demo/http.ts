@@ -367,6 +367,15 @@ export function mountDemoHttp(
 }
 
 export function mountDemoStatic(app: express.Express, base: string) {
+  const navTarget = `${base}/nav/`;
+  const redirectRoot: express.RequestHandler = (_req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.redirect(302, navTarget);
+  };
+  app.get(base || "/", redirectRoot);
+  if (base) {
+    app.get(`${base}/`, redirectRoot);
+  }
   const webRoot = path.join(process.cwd(), "web");
   const managedStatic = express.static(webRoot, {
     etag: false,

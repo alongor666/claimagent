@@ -183,10 +183,7 @@ function openSheet(title, content, view = "") {
 async function join(code) {
   const result = await plainApi("api/join", { method: "POST", json: { joinCode: code } });
   if (!result.journey) {
-    const old = new URL("classic.html", base());
-    old.hash = new URLSearchParams({ join: code });
-    location.replace(old);
-    return;
+    throw new Error("该口令对应早期旧版房间，已随版本演进下线，请新建合成案件体验");
   }
   remember(result.roomId, result.role, result);
   await group(result.roomId, result.role);
@@ -262,7 +259,7 @@ async function lobby() {
       submit.disabled = false;
     }
   });
-  body.append(joinForm, actionLink("专项群角色对练", new URL("classic.html", base()), "text"));
+  body.append(joinForm);
   phone.replaceChildren(top(actionLink("‹ 首页", "./", "text"), "实时交互体验", el("span", "tag", "合成数据")), body);
   try {
     const { scenarios } = await plainApi("api/journeys");
@@ -2824,9 +2821,9 @@ async function start() {
   }
   const url = new URL(location.href);
   if (url.searchParams.has("view") || url.searchParams.has("role")) {
-    url.pathname = new URL("classic.html", base()).pathname;
-    location.replace(url);
-    return;
+    url.searchParams.delete("view");
+    url.searchParams.delete("role");
+    go(url);
   }
   const code = new URLSearchParams(url.hash.slice(1)).get("join") || url.searchParams.get("join");
   if (code) {

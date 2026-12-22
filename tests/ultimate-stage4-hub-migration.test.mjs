@@ -10,8 +10,8 @@ import {
 
 const read = path => readFileSync(path, "utf-8");
 
-describe("Stage 4 终极整合版：角色首页、外围壳、协作换装与 classic 修复", () => {
-  it("web/chat/index.html 符合 Role-First + Codex 展开壳与回归锁", () => {
+describe("Stage 4 终极整合版：角色首页、外围壳、协作换装与退场收敛", () => {
+  it("web/chat/index.html 符合 Role-First + Codex 展开壳与退场回归锁", () => {
     const html = read("web/chat/index.html");
     const typographyLinks = html.match(/href="typography\.css"/g) ?? [];
     expect(typographyLinks).toHaveLength(1);
@@ -27,18 +27,22 @@ describe("Stage 4 终极整合版：角色首页、外围壳、协作换装与 c
     expect(html).toContain("30 秒导览");
     expect(html).toContain("项目总导航");
     expect(html).toContain("打开实时管理看板");
-    expect(html).toContain('id="simulation"');
     expect(html).toContain('id="hub-status"');
     expect(html).toContain('id="role-banner"');
     expect(html).toContain("legacy-archive");
+    expect(html).toContain("manager-replay.html");
+    expect(html).toContain("live.html");
+    expect(html).not.toContain("v3-show.html");
+    expect(html).not.toContain("roadshow.html");
+    expect(html).not.toContain("classic.html");
+    expect(html).not.toContain('id="simulation"');
     expect(html).toContain("安安（AI 理赔管家）");
     expect(html).toContain("专属理赔管家");
   });
 
-  it("web/chat/home.js 保留旧链接重定向、短片检查并新增双服权限探活", () => {
+  it("web/chat/home.js 保留旧链接重定向并执行双服权限探活", () => {
     const js = read("web/chat/home.js");
     expect(js).toContain('location.replace("live.html" + search + hash)');
-    expect(js).toContain('fetch(file, { method: "HEAD", redirect: "error" })');
     expect(js).toContain("api/health");
     expect(js).toContain("../claimagent-v4-single/api/health");
     expect(js).toContain("api/v3/rooms");
@@ -67,22 +71,6 @@ describe("Stage 4 终极整合版：角色首页、外围壳、协作换装与 c
     expect(html).toContain('src="form.js"');
     expect(html).toContain('href="../nav/"');
     expect(html).toContain('href="../chat/"');
-  });
-
-  it("web/chat/app.js 清零 Classic P0 缺陷与冲突文案", () => {
-    const js = read("web/chat/app.js");
-    expect(js).not.toContain("外部体验者无需平台账号");
-    expect(js).toContain("登录既有平台会话后");
-    expect(js).not.toContain("msg.body.slice(0, 32)");
-    expect(js.match(/String\(msg\.body \?\? ""\)\.slice\(0, 32\)/g)).toHaveLength(2);
-    const finStart = js.indexOf("const finCard = el(\"section\", \"cockpit-card\");");
-    const finHeadAppend = js.indexOf("finCard.append(finHead);", finStart);
-    const finItemsLoop = js.indexOf("for (const f of snap.financeItems)", finStart);
-    const finUlAppend = js.indexOf("finCard.append(ul);", finStart);
-    expect(finStart).toBeGreaterThan(-1);
-    expect(finHeadAppend).toBeGreaterThan(finStart);
-    expect(finItemsLoop).toBeGreaterThan(finHeadAppend);
-    expect(finUlAppend).toBeGreaterThan(finItemsLoop);
   });
 
   it("外围三页复用 status-shell.css 且 update-lifecycle 支持样式内联、三件套标记与单源同步", () => {
