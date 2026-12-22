@@ -62,7 +62,7 @@ export function inferUltimateView(pathname = "", explicitView = "") {
   if (KNOWN_VIEWS.has(cleanExplicit)) return cleanExplicit;
   const p = decodePathnameSafe(pathname).toLowerCase();
   if (p.includes("v4-live-stage") || p.includes("v5-show")) return "stage";
-  if (p.includes("v4-show")) return "roadshow";
+  if (p.includes("v4-show") || p.includes("v4.1-show")) return "roadshow";
   if (/(?:^|\/)v3(?:\.html)?(?:$|[?#])/.test(p)) return "desk";
   if (p.includes("manager")) return "manager";
   if (p.includes("lifecycle") || /\/status(?:\/|$)/.test(p) || p.includes("项目动态") || p.includes("全生命周期")) return "guide";
@@ -386,6 +386,7 @@ export function resolveCodexShellModel({
   const p = decodePathnameSafe(pathname).toLowerCase();
   const view = inferUltimateView(p, explicitView);
   const isV5 = p.includes("v5-show");
+  const isV41 = p.includes("v4.1-show");
   const isManagerBoard = /(?:^|\/)manager\.html(?:$|[?#])/.test(p);
   const isLifecyclePage = p.includes("lifecycle") || (ctx.offline && !p.includes("项目动态") && !/\/status\/?(?:index\.html)?$/.test(p));
   const isStatusPage = !isLifecyclePage && (p.includes("项目动态") || /\/status\/?(?:index\.html)?$/.test(p));
@@ -525,7 +526,7 @@ export function resolveCodexShellModel({
   });
 
   const breadcrumbs = (() => {
-    if (view === "roadshow") return [{ label: "V4 正式路演" }];
+    if (view === "roadshow") return [{ label: isV41 ? "V4.1 六分钟剧场" : "V4 正式路演" }];
     if (view === "workbuddy") return [{ label: "需求采访指引" }];
     if (view === "nav") return [{ label: "项目总导航" }];
     if (view === "guide") {
@@ -577,7 +578,8 @@ export function resolveCodexShellModel({
     }
     if (view === "roadshow") {
       return [
-        { id: "seg-roadshow", railView: "roadshow", label: "V4 正式路演", href: joinTarget("current", "v4-show.html", ctx), active: true, visible: true },
+        { id: "seg-roadshow", railView: "roadshow", label: "V4 正式路演", href: joinTarget("current", "v4-show.html", ctx), active: !isV41, visible: true },
+        { id: "seg-roadshow-v41", railView: "roadshow", label: "V4.1 六分钟剧场", href: joinTarget("current", "v4.1-show.html", ctx), active: isV41, visible: true },
         { id: "seg-guide", railView: "guide", label: "30 秒全貌", href: joinTarget("mainClaimagent", "status/lifecycle.html", ctx), active: false, visible: true },
         { id: "seg-stage", railView: "stage", label: "三端大屏", href: joinTarget("current", "v4-live-stage.html", ctx), active: false, visible: caps?.liveStage === true },
       ];
@@ -1267,7 +1269,7 @@ export function mountUltimateRail(options = {}) {
   const hasLocalDirector = () => {
     if (doc.querySelector?.("[data-director-trigger], dialog.director-console")) return true;
     const decoded = decodePathnameSafe(pathname).toLowerCase();
-    return /(?:^|\/)(?:manager-workspace|v4-live-stage|v4-show)(?:\.html)?(?:$|[?#])/.test(decoded);
+    return /(?:^|\/)(?:manager-workspace|v4-live-stage|v4-show|v4\.1-show)(?:\.html)?(?:$|[?#])/.test(decoded);
   };
 
   const triggerDirector = () => {
