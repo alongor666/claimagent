@@ -352,7 +352,7 @@ export function startDesk({ open, close, openSheet, renderLedger }) {
       const singlePack = capabilities?.singleCasePackId || health?.singleCasePackId || "";
       let goManager;
       if (managerDisabled && capabilities?.liveStage === true) {
-        goManager = el("a", "v3-status-link", "打开单案三端镜像");
+        goManager = el("a", "v3-status-link", singlePack === "11" ? "打开人伤三端镜像" : "打开单案三端镜像");
         goManager.href = singlePack
           ? ("v4-live-stage.html?pack=" + encodeURIComponent(singlePack))
           : "v4-live-stage.html";

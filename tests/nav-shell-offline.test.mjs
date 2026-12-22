@@ -337,7 +337,9 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(html).toContain('<link rel="stylesheet" href="../core/design-tokens.css">');
     expect(html).toContain('<link rel="stylesheet" href="../core/nav-shell.css">');
     expect(html).toContain('href="../plan/" data-online-only="true" data-plan-link');
-    expect(html).toContain("支持经运维脚本（<code>reset.sh --clean</code>）随时复位重跑。");
+    expect(html).toContain('title="运维复位脚本：reset.sh --clean"');
+    expect(html).toContain("支持随时复位重跑。");
+    expect(html).not.toContain("<code>reset.sh --clean</code>");
     expect(html).not.toContain("一键复位重跑");
     expect(html).not.toContain("portal-link.js");
     expect(html).not.toContain("v3-show.html");

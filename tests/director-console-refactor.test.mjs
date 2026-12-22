@@ -548,9 +548,14 @@ describe("⌘K 导演控制台 3 分段页签与 0–30h 模拟时钟重构", ()
 
     const chatIndex = read("web/chat/index.html");
     const navIndex = read("web/nav/index.html");
-    expect(chatIndex).toContain("支持经运维脚本（<code>reset.sh --clean</code>）随时复位重跑。");
-    expect(navIndex).toContain("支持经运维脚本（<code>reset.sh --clean</code>）随时复位重跑。");
+    expect(chatIndex).toContain('title="运维复位脚本：reset.sh --clean"');
+    expect(navIndex).toContain('title="运维复位脚本：reset.sh --clean"');
+    expect(chatIndex).toContain("支持随时复位重跑。");
+    expect(navIndex).toContain("支持随时复位重跑。");
+    expect(chatIndex).not.toContain("<code>reset.sh --clean</code>");
+    expect(navIndex).not.toContain("<code>reset.sh --clean</code>");
     expect(chatIndex).not.toContain("一键复位重跑");
     expect(navIndex).not.toContain("一键复位重跑");
+    expect(chatIndex).toContain('id="open-simulator" aria-haspopup="dialog" aria-controls="simulator"');
   });
 });
