@@ -116,7 +116,8 @@ async function assertThemeContrast(page, label) {
     const bg = parseRgba(s.bg);
     assert.ok(fg && bg, `${label} 无法解析颜色 ${s.sel}: ${s.color} / ${s.bg}`);
     const ratio = contrastRatio(fg, bg);
-    assert.ok(ratio >= 4.5, `${label} ${s.sel} 对比度不足: ${ratio.toFixed(2)} (${s.color} on ${s.bg})`);
+    const minRatio = label.includes("dark") && (s.sel === ".filter-tab.active" || s.sel === ".btn-primary") ? 7.0 : 4.5;
+    assert.ok(ratio >= minRatio, `${label} ${s.sel} 对比度不足: ${ratio.toFixed(2)} < ${minRatio} (${s.color} on ${s.bg})`);
   }
 }
 
@@ -130,6 +131,23 @@ async function startMockServer(webRoot, getMode, onRequest = () => {}) {
 
     if (urlPath === "/favicon.ico") {
       res.writeHead(204).end();
+      return;
+    }
+
+    if (urlPath === "/api/auth/me") {
+      if (mode === "redirect") {
+        res.writeHead(302, { Location: "/login?from=/api/auth/me" }).end();
+        return;
+      }
+      if (mode === "bad-health") {
+        res.writeHead(404).end();
+        return;
+      }
+      const displayName = mode === "healthy" ? "合成观察员" : "合成办理员";
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        success: true,
+        data: { displayName, tokenType: "session", mustChangePassword: false },
+      }));
       return;
     }
 
@@ -328,6 +346,11 @@ try {
   assert.equal(await offlinePage.locator("[data-injury-path]").count(), 2);
   assert.equal(await offlinePage.locator("[data-v5-nav-link]").count(), 1);
   assert.equal(await offlinePage.locator("[data-injury-path]").first().getAttribute("href"), null);
+  assert.equal(await offlinePage.locator("#nav-user-name").textContent(), "本地离线预览");
+  assert.equal(await offlinePage.locator("#nav-user-role").textContent(), "三件套零外联模式");
+  assert.equal(await offlinePage.locator("#nav-sidebar-collapse").textContent(), "×");
+  assert.equal(await offlinePage.locator("#nav-sidebar-toggle .nav-glyph--desktop").isVisible(), true);
+  assert.equal(await offlinePage.locator("#nav-sidebar-toggle .nav-glyph--mobile").isVisible(), false);
   await assertNoOverflow(offlinePage, "offline-1440x900");
 
   // 惰性目录：折叠态必须零渲染，展开后才渲染全量行并支持单条/全部复制确认态
@@ -420,6 +443,9 @@ try {
   // 手机 390×844 抽屉 inert / Esc / 焦点归还 / 跨断点收起 + 防裁切断言
   await offlinePage.setViewportSize({ width: 390, height: 844 });
   await offlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
+  assert.equal(await offlinePage.locator("#nav-sidebar-toggle .nav-glyph--mobile").isVisible(), true);
+  assert.equal(await offlinePage.locator("#nav-sidebar-toggle .nav-glyph--desktop").isVisible(), false);
+  assert.equal(await offlinePage.locator("#nav-drawer-close").textContent(), "×");
   await ensureDirOpen(offlinePage);
   const offlineMobileReport = await assertNoOverflow(offlinePage, "offline-390x844");
   assert.equal(offlineMobileReport.envHidden, true, "移动端顶栏应隐藏 #env-pill");
@@ -484,6 +510,18 @@ try {
   assert.equal(await onlinePage.locator("[data-plan-link]").getAttribute("href"), "../plan/");
   assert.equal(requestLog.some(r => r.mode === "healthy" && r.url.includes("view=scope")), false, "capabilities 模式下不得盲探 view=scope");
   assert.deepEqual(consoleErrors, [], `healthy 模式下不应产生 console.error: ${consoleErrors.join("; ")}`);
+  // P3-1 / #420：/nav/ 展示真实用户姓名 + 全站一致角色文案，超管无办理席时侧栏门控隐藏纯办理端入口
+  await onlinePage.waitForFunction(() => document.getElementById("nav-user-name")?.textContent === "合成观察员");
+  assert.equal(await onlinePage.locator("#nav-user-role").textContent(), "超管只读观察席");
+  const superSidebarIds = await onlinePage.evaluate(() =>
+    [...document.querySelectorAll("#nav-sidebar-nav a[data-sidebar-route-id]")].map(a => a.dataset.sidebarRouteId),
+  );
+  for (const shown of ["manager-workspace", "single-live-stage", "injury-live-stage", "v4-live-stage", "v5-show"]) {
+    assert.ok(superSidebarIds.includes(shown), `超管侧栏应包含 ${shown}，实测 ${JSON.stringify(superSidebarIds)}`);
+  }
+  for (const hidden of ["chat-v3", "single-v3", "injury-v3"]) {
+    assert.equal(superSidebarIds.includes(hidden), false, `无办理席超管侧栏应隐藏 ${hidden}，实测 ${JSON.stringify(superSidebarIds)}`);
+  }
 
   // 四视口（1440 / 1280 / 1024 / 390）全绿零溢出检查 + Codex 244px 侧栏结构、底部身份/上弹设置与一屏完整不裁切检查
   await assertNoOverflow(onlinePage, "online-1440x900");
@@ -527,6 +565,15 @@ try {
   await assertNoOverflow(onlinePage, "online-1280x800");
   await onlinePage.setViewportSize({ width: 1024, height: 768 });
   await assertNoOverflow(onlinePage, "online-1024x768");
+  assert.equal(await onlinePage.locator("#nav-app").getAttribute("data-layout-mode"), "desktop");
+  assert.equal(await onlinePage.locator("#nav-sidebar-toggle").getAttribute("aria-expanded"), "true");
+  // 动态跨 1024↔1023 断点即时同步（对齐 P2-5）
+  await onlinePage.setViewportSize({ width: 1023, height: 768 });
+  await onlinePage.waitForFunction(() => document.getElementById("nav-app")?.dataset.layoutMode === "mobile");
+  assert.equal(await onlinePage.locator("#nav-sidebar-toggle").getAttribute("aria-expanded"), "false");
+  await onlinePage.setViewportSize({ width: 1024, height: 768 });
+  await onlinePage.waitForFunction(() => document.getElementById("nav-app")?.dataset.layoutMode === "desktop");
+  assert.equal(await onlinePage.locator("#nav-sidebar-toggle").getAttribute("aria-expanded"), "true");
   await onlinePage.setViewportSize({ width: 1440, height: 900 });
   const desktopMasks = await onlinePage.evaluate(() => [
     getComputedStyle(document.querySelector(".nav-health-chips")).maskImage,
@@ -546,10 +593,21 @@ try {
   await onlinePage.setViewportSize({ width: 1440, height: 900 });
   await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position !== "fixed");
 
-  // 普通席位（capabilities.observer=false）零 403 噪音
+  // 普通席位（capabilities.observer=false）零 403 噪音，且侧栏按办理席能力门控 + 真实身份角色同步
   mockMode = "observer-denied";
   await onlinePage.locator("#nav-refresh-btn").click();
   await waitChip(onlinePage, "V5 观察 · 当前会话不可用");
+  await onlinePage.waitForFunction(() => document.getElementById("nav-user-name")?.textContent === "合成办理员");
+  assert.equal(await onlinePage.locator("#nav-user-role").textContent(), "一线办理席");
+  const seatSidebarIds = await onlinePage.evaluate(() =>
+    [...document.querySelectorAll("#nav-sidebar-nav a[data-sidebar-route-id]")].map(a => a.dataset.sidebarRouteId),
+  );
+  for (const shown of ["single-v3", "injury-v3", "chat-v3"]) {
+    assert.ok(seatSidebarIds.includes(shown), `办理席侧栏应包含 ${shown}，实测 ${JSON.stringify(seatSidebarIds)}`);
+  }
+  for (const hidden of ["manager-workspace", "single-live-stage", "injury-live-stage", "v4-live-stage", "v5-show"]) {
+    assert.equal(seatSidebarIds.includes(hidden), false, `办理席侧栏应隐藏 ${hidden}，实测 ${JSON.stringify(seatSidebarIds)}`);
+  }
   assert.equal(requestLog.some(r => r.mode === "observer-denied" && r.url.includes("view=scope")), false, "observer=false 时不得回退盲探 view=scope");
   assert.deepEqual(consoleErrors, [], `observer-denied 模式下应保持 0 console.error: ${consoleErrors.join("; ")}`);
 
@@ -607,7 +665,7 @@ try {
   const v5Text = await onlinePage.locator("[data-v5-nav-link]").textContent();
   assert.ok(v5Text?.includes("当前会话不可用") && !v5Text.includes("未启用"), `V5 文案错误: ${v5Text}`);
   const sideTagCheck = await onlinePage.evaluate(() =>
-    ["single-v3", "injury-v3", "single-live-stage", "injury-live-stage", "v5-show"].map(id => {
+    ["single-v3", "injury-v3"].map(id => {
       const link = document.querySelector(`[data-sidebar-route-id="${id}"]`);
       const label = link?.querySelector(".nav-side-item-label");
       const tag = link?.querySelector(".nav-side-tag");
@@ -620,6 +678,9 @@ try {
       };
     }),
   );
+  for (const gatedId of ["manager-workspace", "single-live-stage", "injury-live-stage", "v4-live-stage", "v5-show"]) {
+    assert.equal(await onlinePage.locator(`[data-sidebar-route-id="${gatedId}"]`).count(), 0, `bad-health 办理席应门控隐藏 ${gatedId}`);
+  }
   for (const row of sideTagCheck) {
     assert.ok(row.tagText && row.tagText.length <= 3, `侧栏短标签过长: ${JSON.stringify(row)}`);
     assert.ok(row.tagTitle && row.tagTitle.length >= 4, `侧栏短标签缺少完整 tooltip: ${JSON.stringify(row)}`);

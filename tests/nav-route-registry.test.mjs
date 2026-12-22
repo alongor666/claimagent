@@ -7,6 +7,7 @@ import {
   CODEX_OFFLINE_EXTRA,
   CODEX_TOP_ENTRIES,
   CODEX_WORKSPACES,
+  deriveCodexRoleLabel,
   evaluateRouteAccess,
   NAV_GROUPS,
   NAV_ROUTES,
@@ -15,7 +16,7 @@ import {
   resolveShellContext,
   resolveShellModel,
 } from "../web/core/route-registry.js";
-import { resolveCodexShellModel } from "../web/core/ultimate-rail.js";
+import { deriveRoleLabel, resolveCodexShellModel } from "../web/core/ultimate-rail.js";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
 
@@ -441,11 +442,62 @@ describe("Codex 应用壳单一事实源与跨模块漂移守卫", () => {
     assert.deepEqual(guidePage.viewSegments.map(s => s.label), ["30 秒全貌", "6 环节边界", "6 步沙盘", "项目动态"]);
     assert.equal(guidePage.viewSegments[1].active, true);
     assert.equal(resolveShellContext({ pathname: "/demos/claimagent/status/lifecycle.html" }).capabilitiesUrl, "../chat/api/v3/quality?view=capabilities");
+
+    // 4. P1-2：5 档能力层级角色定性精确且 route-registry 与 ultimate-rail 100% 一致
+    const roleCases = [
+      [{ liveStage: true, manager: true, observer: true, seat: true }, false, "超管只读观察席"],
+      [{ liveStage: true, manager: false, observer: false, seat: false }, false, "超管只读观察席"],
+      [{ liveStage: false, manager: true, observer: true, seat: true }, false, "管理观察席"],
+      [{ liveStage: false, manager: true, observer: false, seat: false }, false, "管理观察席"],
+      [{ liveStage: false, manager: false, observer: true, seat: false }, false, "受控观察席"],
+      [{ liveStage: false, manager: false, observer: false, seat: true }, false, "一线办理席"],
+      [{ liveStage: false, manager: false, observer: false, seat: false }, false, "平台访问视角"],
+      [null, false, "平台会话"],
+      [{ liveStage: true }, true, "离线预览"],
+    ];
+    for (const [caps, offline, expected] of roleCases) {
+      assert.equal(deriveCodexRoleLabel(caps, offline), expected);
+      assert.equal(deriveRoleLabel(caps, offline), expected);
+    }
+
+    // 5. P2-4：三服 Hub 工作区标题链接与当前实例高亮（离线/待机工作区不产死链）
+    const mainHub = resolveShellModel({
+      pathname: "/demos/chat/index.html",
+      protocol: "https:",
+      services: { main: "online", single: "online", injury: "offline" },
+    });
+    assert.equal(mainHub.workspaces.find(w => w.id === "main-8790").hubHref, "./");
+    assert.equal(mainHub.workspaces.find(w => w.id === "main-8790").hubActive, true);
+    assert.equal(mainHub.workspaces.find(w => w.id === "single-8791").hubHref, "../chat-v4-single/");
+    assert.equal(mainHub.workspaces.find(w => w.id === "single-8791").hubActive, false);
+    assert.equal(mainHub.workspaces.find(w => w.id === "injury-8792").hubHref, null);
+    assert.equal(mainHub.workspaces.find(w => w.id === "injury-8792").hubActive, false);
+
+    const singleHub = resolveShellModel({
+      pathname: "/demos/chat-v4-single/index.html",
+      protocol: "https:",
+      services: { main: "online", single: "online", injury: "online" },
+    });
+    assert.equal(singleHub.workspaces.find(w => w.id === "single-8791").hubHref, "./");
+    assert.equal(singleHub.workspaces.find(w => w.id === "single-8791").hubActive, true);
+    assert.equal(singleHub.workspaces.find(w => w.id === "main-8790").hubHref, "../claimagent/chat/");
+    assert.equal(singleHub.workspaces.find(w => w.id === "main-8790").hubActive, false);
+
+    const injuryHub = resolveShellModel({
+      pathname: "/demos/chat-v4-injury/index.html",
+      protocol: "https:",
+      services: { main: "online", single: "online", injury: "online" },
+    });
+    assert.equal(injuryHub.workspaces.find(w => w.id === "injury-8792").hubHref, "./");
+    assert.equal(injuryHub.workspaces.find(w => w.id === "injury-8792").hubActive, true);
+    assert.equal(injuryHub.workspaces.find(w => w.id === "single-8791").hubHref, "../chat-v4-single/");
   });
 
   it("离线单文件零相对死链、离线三件套保留跨文件链接，且 route-registry 与 ultimate-rail 模型 100% 一致", () => {
     const scenarios = [
       { pathname: "/demos/chat/index.html", protocol: "https:", capabilities: { manager: true, observer: true, liveStage: true, seat: false }, services: { main: "online", single: "online", injury: "offline" } },
+      { pathname: "/demos/chat-v4-single/index.html", protocol: "https:", capabilities: { manager: true, observer: true, liveStage: true, seat: false }, services: { main: "online", single: "online", injury: "online" } },
+      { pathname: "/demos/chat-v4-injury/index.html", protocol: "https:", capabilities: { manager: false, observer: false, liveStage: false, seat: true }, services: { main: "online", single: "online", injury: "online" } },
       { pathname: "/demos/chat-v4-single/v4-live-stage.html", protocol: "https:", capabilities: { manager: false, observer: false, liveStage: true, seat: false }, services: { main: "online", single: "online", injury: "online" } },
       { pathname: "/demos/chat-v4-injury/v3.html", protocol: "https:", capabilities: { manager: false, observer: false, liveStage: false, seat: true }, services: { main: "standby", single: "standby", injury: "online" } },
       { pathname: "/demos/claimagent/status/lifecycle.html", hash: "#screen=experience", protocol: "https:", capabilities: { manager: true, observer: false, liveStage: false, seat: false } },
@@ -460,7 +512,7 @@ describe("Codex 应用壳单一事实源与跨模块漂移守卫", () => {
     }
 
     // 离线单文件所有可见链接必须为 # 锚点（0 相对死链）
-    const standalone = resolveShellModel(scenarios[4]);
+    const standalone = resolveShellModel(scenarios[6]);
     assert.equal(standalone.workspaces.length, 0);
     for (const entry of [...standalone.topEntries, ...standalone.viewSegments, ...standalone.footerLinks]) {
       if (entry.visible && entry.href) {
@@ -469,7 +521,7 @@ describe("Codex 应用壳单一事实源与跨模块漂移守卫", () => {
     }
 
     // 离线三件套包含项目动态与 17 项验收单以及总导航
-    const suite = resolveShellModel(scenarios[5]);
+    const suite = resolveShellModel(scenarios[7]);
     assert.deepEqual(
       suite.topEntries.filter(e => e.visible).map(e => e.label),
       ["30 秒全貌与沙盘", "项目动态与进展", "17 项现场验收单"],
@@ -477,7 +529,7 @@ describe("Codex 应用壳单一事实源与跨模块漂移守卫", () => {
     assert.equal(suite.footerLinks.some(f => f.href === "./ClaimAgent-总导航.html"), true);
 
     // P1-1 回归锁：file:// 百分号编码的 ClaimAgent-%E9%A1%B9%E7%9B%AE%E5%8A%A8%E6%80%81.html 精准识别为项目动态页
-    const encodedStatus = resolveShellModel(scenarios[6]);
+    const encodedStatus = resolveShellModel(scenarios[8]);
     assert.equal(encodedStatus.view, "guide");
     assert.deepEqual(encodedStatus.breadcrumbs.map(b => b.label), ["项目动态与进展"]);
     assert.equal(encodedStatus.topEntries.find(e => e.id === "project-status").active, true);

@@ -784,6 +784,20 @@ function normalizeServiceStatus(raw, isCurrent) {
 }
 
 /**
+ * 严格按能力层级推导全站统一角色标签：
+ * liveStage -> 超管只读观察席；manager -> 管理观察席；observer -> 受控观察席；seat -> 一线办理席；其余 -> 平台访问视角。
+ */
+export function deriveCodexRoleLabel(capabilities, offline = false) {
+  if (offline) return "离线预览";
+  if (!capabilities || typeof capabilities !== "object") return "平台会话";
+  if (capabilities.liveStage === true) return "超管只读观察席";
+  if (capabilities.manager === true) return "管理观察席";
+  if (capabilities.observer === true) return "受控观察席";
+  if (capabilities.seat === true) return "一线办理席";
+  return "平台访问视角";
+}
+
+/**
  * 纯函数：计算 Codex 应用壳完整视图模型（一级全局入口、二级演练工作区、三级顶栏视角切换、面包屑与底部入口）。
  */
 export function resolveShellModel({
@@ -886,8 +900,8 @@ export function resolveShellModel({
     for (const item of ws.items) {
       let visible = true;
       if (item.capabilityGate === "seat") visible = caps ? caps.seat === true || (ctx.instance === "main" && view === "desk") : true;
-      else if (item.capabilityGate === "liveStage") visible = caps ? caps.liveStage === true || (ctx.instance === "main" && view === "stage" && !isV5) : true;
-      else if (item.capabilityGate === "observer") visible = caps ? caps.observer === true || isV5 : false;
+      else if (item.capabilityGate === "liveStage") visible = caps ? caps.liveStage === true || (ctx.instance === "main" && view === "stage" && !isV5) : (ctx.instance === "main" && view === "stage" && !isV5);
+      else if (item.capabilityGate === "observer") visible = caps ? caps.observer === true || isV5 : isV5;
 
       const rawPath = item.smartDefault
         ? (caps?.liveStage === true ? item.stagePath : item.deskPath)
@@ -926,11 +940,14 @@ export function resolveShellModel({
         href,
         hint: st === "online" ? "" : "离线",
         railView: caps?.manager === true ? "manager" : "hub",
-        active: ctx.instance === "main" && (view === "hub" || isManagerBoard),
+        active: caps?.manager === true ? (ctx.instance === "main" && isManagerBoard) : false,
         visible: true,
         disabled: !href,
       });
     }
+    const hubTargetKind = ws.instance === "single" ? "singleChat" : ws.instance === "injury" ? "injuryChat" : "mainChat";
+    const hubHref = st === "online" ? (resolveTargetHref(hubTargetKind, "", ctx) || "./") : null;
+    const hubActive = ctx.instance === ws.instance && view === "hub";
     return {
       id: ws.id,
       instance: ws.instance,
@@ -939,6 +956,8 @@ export function resolveShellModel({
       shortLabel: ws.shortLabel,
       status: st,
       current: ctx.instance === ws.instance,
+      hubHref,
+      hubActive,
       items,
     };
   });
@@ -1037,7 +1056,7 @@ export function resolveShellModel({
         label: "三端大屏",
         href: resolveTargetHref("current", stageQuery, ctx),
         active: view === "stage" && !isV5,
-        visible: caps ? caps.liveStage === true || (view === "stage" && !isV5) : true,
+        visible: caps ? caps.liveStage === true || (view === "stage" && !isV5) : (view === "stage" && !isV5),
       },
       {
         id: "session-manager",
