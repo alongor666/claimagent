@@ -125,6 +125,14 @@ export function createRepair() {
     }
 
     actions.push(secondary("inspect-handoff", "按角色核对合成交接"));
+    const verified = receipts.some(({ id }) => id === "verify");
+    const noticeStatus = !current
+      ? "客户已核对合成收件"
+      : current.id === "delivered"
+        ? "顾问已发送，待客户核对"
+        : current.id === "notify" && verified
+          ? "已核验，待顾问发送"
+          : "待顾问核验及发送";
     return {
       title: !channel ? "客户自主选店" : current?.title ?? "合成交接完成",
       detail: issue ? "办理进度已保留，当前步骤尚未推进。" :
@@ -139,7 +147,7 @@ export function createRepair() {
         ["交接方式", channel === "shop" ? "合成网点回传" : channel === "phone" ? "顾问模拟电话" : "待选择"],
         ["合成维修凭证", proofId || "待交接"],
         ...(qualityReview ? [["质量复核", qualityReview]] : []),
-        ["客户通知", !current ? "客户已核对合成收件" : current.id === "delivered" ? "顾问已发送，待客户核对" : "待顾问核验及发送"],
+        ["客户通知", noticeStatus],
       ],
       actions,
       history: [...history],
