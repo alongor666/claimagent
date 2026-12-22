@@ -485,14 +485,19 @@ try {
   assert.equal(requestLog.some(r => r.mode === "healthy" && r.url.includes("view=scope")), false, "capabilities 模式下不得盲探 view=scope");
   assert.deepEqual(consoleErrors, [], `healthy 模式下不应产生 console.error: ${consoleErrors.join("; ")}`);
 
-  // 四视口（1440 / 1280 / 1024 / 390）全绿零溢出检查 + 1440×900 侧栏一屏完整不裁切检查
+  // 四视口（1440 / 1280 / 1024 / 390）全绿零溢出检查 + Codex 244px 侧栏结构、底部身份/上弹设置与一屏完整不裁切检查
   await assertNoOverflow(onlinePage, "online-1440x900");
   const sidebarFit = await onlinePage.evaluate(() => {
+    const sidebar = document.getElementById("nav-sidebar");
     const scroll = document.getElementById("nav-sidebar-nav");
     const foot = document.querySelector(".nav-sidebar-foot");
     const items = [...document.querySelectorAll("#nav-sidebar-nav .nav-side-item")];
     const last = items.at(-1);
     return {
+      width: Math.round(sidebar?.getBoundingClientRect().width ?? 0),
+      globalCount: document.querySelectorAll('[data-codex-section="global"] .nav-side-item').length,
+      workspaces: [...document.querySelectorAll("[data-workspace-id]")].map(el => el.dataset.workspaceId),
+      footLinks: document.querySelectorAll("#nav-sidebar-foot-links .nav-side-item").length,
       count: items.length,
       scrollHeight: scroll?.scrollHeight ?? 0,
       clientHeight: scroll?.clientHeight ?? 0,
@@ -500,9 +505,24 @@ try {
       footTop: foot ? Math.round(foot.getBoundingClientRect().top) : 0,
     };
   });
+  assert.equal(sidebarFit.width, 244, `桌面端 /nav/ 侧栏宽度应与全站 Codex 壳同源为 244px，实测 ${sidebarFit.width}`);
+  assert.equal(sidebarFit.globalCount, 4, `Codex 顶部平铺全局项应为 4 项，实测 ${sidebarFit.globalCount}`);
+  assert.deepEqual(sidebarFit.workspaces, ["8791", "8792", "8790"], `Codex 演练工作区应为 8791/8792/8790，实测 ${JSON.stringify(sidebarFit.workspaces)}`);
+  assert.ok(sidebarFit.footLinks >= 2, `Codex 底部轻入口过少: ${sidebarFit.footLinks}`);
   assert.ok(sidebarFit.scrollHeight <= sidebarFit.clientHeight + 1, `1440×900 侧栏不应溢出内滚裁切底项: ${JSON.stringify(sidebarFit)}`);
   assert.ok(sidebarFit.lastBottom <= sidebarFit.footTop + 1, `1440×900 侧栏底项被底注裁切: ${JSON.stringify(sidebarFit)}`);
-  console.log(`[sidebar-fit] 1440x900: items=${sidebarFit.count} scrollH=${sidebarFit.scrollHeight} <= clientH=${sidebarFit.clientHeight} lastBottom=${sidebarFit.lastBottom} <= footTop=${sidebarFit.footTop}`);
+  // 底部 ⚙ 上弹设置菜单：点开可见且位于按钮上方，按 Escape 关闭
+  await onlinePage.locator("#nav-settings-btn").click();
+  await onlinePage.locator("#nav-settings-menu").waitFor({ state: "visible" });
+  const popoverUp = await onlinePage.evaluate(() => {
+    const btn = document.getElementById("nav-settings-btn").getBoundingClientRect();
+    const menu = document.getElementById("nav-settings-menu").getBoundingClientRect();
+    return menu.bottom <= btn.top + 8;
+  });
+  assert.equal(popoverUp, true, "底部设置菜单应向上弹出");
+  await onlinePage.keyboard.press("Escape");
+  assert.equal(await onlinePage.locator("#nav-settings-menu").isHidden(), true, "按 Escape 应关闭设置菜单");
+  console.log(`[sidebar-fit] 1440x900: width=${sidebarFit.width} items=${sidebarFit.count} scrollH=${sidebarFit.scrollHeight} <= clientH=${sidebarFit.clientHeight} lastBottom=${sidebarFit.lastBottom} <= footTop=${sidebarFit.footTop}`);
   await onlinePage.setViewportSize({ width: 1280, height: 800 });
   await assertNoOverflow(onlinePage, "online-1280x800");
   await onlinePage.setViewportSize({ width: 1024, height: 768 });
@@ -562,7 +582,7 @@ try {
   await onlinePage.locator("[data-injury-path]").first().click();
   await onlinePage.waitForURL(url => new URL(url).pathname === "/demos/chat-v4-injury/v3.html");
   assert.equal(await onlinePage.title(), "专属理赔群 · ClaimAgent V4", "v3.html 标题应为 ClaimAgent V4");
-  assert.equal(await onlinePage.locator('a[href="v4-show.html"]').textContent(), "V4 路演 ↗");
+  assert.equal(await onlinePage.locator('#inbox a[href="v4-show.html"]').textContent(), "V4 路演 ↗");
   assert.equal(await onlinePage.locator('a[href*="v3-show.html"]').count(), 0);
 
   await onlinePage.goto(mock.baseUrl + "nav/", { waitUntil: "domcontentloaded" });

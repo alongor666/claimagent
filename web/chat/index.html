@@ -16,26 +16,7 @@
   <script type="module" src="core/ultimate-rail.js"></script>
   <script src="home.js" defer></script>
 </head>
-<body data-ultimate-view="hub">
-<header class="hub-topbar">
-  <div class="hub-topbar-inner">
-    <a class="hub-brand" href="./">
-      <svg viewBox="0 0 42 42" aria-hidden="true">
-        <path fill="#1D1D1F" d="M4 6h25a8 8 0 0 1 8 8v11a8 8 0 0 1-8 8H15L4 40Z"/>
-        <path fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="m12 19 6 6 12-13"/>
-      </svg>
-      <span><strong>ClaimAgent</strong><small>合成演练</small></span>
-    </a>
-    <nav class="hub-segmented" aria-label="快捷视图切换">
-      <a href="v4-live-stage.html" data-live-stage-link>三端同屏</a>
-      <a href="manager-workspace.html" data-manager-hub-link="manager-workspace.html">管理总控</a>
-      <a href="../status/lifecycle.html" data-claimagent-path="status/lifecycle.html">30 秒导览</a>
-      <a href="../nav/" data-claimagent-path="nav/">项目与协作</a>
-    </nav>
-    <div class="hub-status-pill" id="hub-status" aria-live="polite">正在探测场次与权限…</div>
-  </div>
-</header>
-
+<body data-shell-mode="expanded" data-ultimate-view="hub">
 <main class="hub-shell">
   <div id="seat-identity" class="seat-identity" role="status"></div>
   <section class="role-banner" id="role-banner" hidden aria-live="polite">
@@ -47,8 +28,13 @@
   </section>
 
   <section class="hub-intro" aria-label="理赔演练中心标题">
-    <small>V4 主路演 · 一核三端 · 全部基于合成数据与既有平台登录态</small>
-    <h1>理赔演练中心</h1>
+    <div class="hub-intro-head">
+      <div class="hub-intro-copy">
+        <small>V4 主路演 · 一核三端 · 全部基于合成数据与既有平台登录态</small>
+        <h1>理赔演练中心</h1>
+      </div>
+      <div class="hub-status-pill" id="hub-status" aria-live="polite">正在探测场次与权限…</div>
+    </div>
   </section>
 
   <section class="portal-hero" aria-label="正式交付主入口">

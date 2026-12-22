@@ -37,6 +37,7 @@ if (sandboxLink && /^\/demos\/chat(?:-v4-(?:single|injury))?(?:\/|$)/.test(locat
 const switchSingleBtn = byId("switch-single-stage");
 const switchInjuryLink = byId("switch-injury-stage");
 const directMirrorLink = byId("open-direct-mirror");
+const liveWorkbenchLink = byId("open-live-workbench");
 const liveRoleBadge = liveStage?.querySelector(".live-role-badge");
 const singleStageNotice = byId("single-stage-notice");
 const isOnSingleMount = /^\/demos\/(?:chat-v4-(?:single|injury)|claimagent-v4-(?:single|injury)\/chat)(?:\/|$)/.test(location.pathname);
@@ -307,7 +308,34 @@ function restoreLiveChrome() {
   if (liveStage && nodes.length) {
     liveStage.prepend(...nodes);
   }
+  if (liveContext) liveContext.hidden = false;
+  if (liveWorkbenchLink) liveWorkbenchLink.hidden = false;
+  if (sandboxLink) sandboxLink.hidden = false;
   liveMirrorHost?.replaceChildren();
+}
+
+function renderLiveDeniedCard(unauthenticated) {
+  const card = el("section", "v4-live-denied-card");
+  card.setAttribute("aria-label", "三端投屏权限引导");
+  const badge = el("span", "claim-live-empty-badge", "项目超管只读投屏镜像 · 权限提示");
+  const title = el("h2", "", unauthenticated
+    ? "请先登录已授权的项目超管会话"
+    : "当前账号未获三端只读投屏权限");
+  const notice = el("p", "claim-live-status", unauthenticated
+    ? "三端同案投屏仅面向已登录的项目超管只读观察席开放；您可先完成平台登录，或免切号体验单人 6 步沙盘。"
+    : "当前账号未获项目超管只读投屏权限（仅限已授权只读观察席查看）；如需动手办案请进入办理端，或免切号体验单人 6 步沙盘。");
+  notice.setAttribute("role", "status");
+  notice.dataset.livePermissionDenied = "true";
+  const boundary = el("p", "v4-live-denied-boundary",
+    "角色边界：客户与专属理赔管家使用各自演练账号办理同一合成案；三端只读投屏镜像仅用于观察消息、节点与回执，不提供发消息或办案控件。");
+  const actions = el("div", "v4-live-denied-actions");
+  const workbench = el("a", "v4-denied-primary", "打开办理端");
+  workbench.setAttribute("href", liveWorkbenchLink?.getAttribute("href") || "v3.html");
+  const sandbox = el("a", "v4-denied-secondary", "单人 6 步沙盘");
+  sandbox.setAttribute("href", sandboxLink?.getAttribute("href") || "../status/lifecycle.html#screen=experience");
+  actions.append(workbench, sandbox);
+  card.append(badge, title, notice, boundary, actions);
+  return card;
 }
 
 async function enterLive(returnPosition) {
@@ -336,17 +364,18 @@ async function enterLive(returnPosition) {
       switchInjuryLink.removeAttribute("href");
     }
     restoreLiveChrome();
+    if (liveContext) liveContext.hidden = true;
+    if (liveWorkbenchLink) liveWorkbenchLink.hidden = true;
+    if (sandboxLink) sandboxLink.hidden = true;
     liveStatus.hidden = true;
     if (liveMirrorHost) {
-      const notice = el("p", "claim-live-status", capability.unauthenticated
-        ? "请先登录已授权的项目超管平台会话后再查看三端投屏镜像；单人体验请前往「单人 6 步沙盘」。"
-        : "当前账号未获项目超管只读投屏权限（仅限已授权只读观察席查看）；动手办案请点击上方「打开办理端」，单人免切号体验请前往「单人 6 步沙盘」。");
-      notice.setAttribute("role", "status");
-      notice.dataset.livePermissionDenied = "true";
-      liveMirrorHost.replaceChildren(notice);
+      liveMirrorHost.replaceChildren(renderLiveDeniedCard(capability.unauthenticated));
     }
     return;
   }
+  if (liveContext) liveContext.hidden = false;
+  if (liveWorkbenchLink) liveWorkbenchLink.hidden = false;
+  if (sandboxLink) sandboxLink.hidden = false;
   if (liveRoleBadge) liveRoleBadge.hidden = false;
   if (directMirrorLink) directMirrorLink.hidden = false;
   if (switchSingleBtn) switchSingleBtn.hidden = isOnSingleMount;

@@ -15,9 +15,17 @@
 .simulation { grid-template-rows: auto minmax(0,1fr) auto }
 .v4-rehearsal-boundary { color: var(--mint); margin-top: .45em }
 @media (max-width: 680px) {
-  header { flex-wrap: wrap }
-  header nav { order: 1; width: 100%; justify-content: space-between }
-  header nav button { padding: .45rem; font-size: .85em }
+  header.show-header { flex-wrap: wrap }
+  header.show-header nav { order: 1; width: 100%; justify-content: space-between }
+  header.show-header nav button { padding: .45rem; font-size: .85em }
+}
+
+body.has-codex-shell {
+  padding-block-start: var(--ca-shell-topbar-h, 36px);
+  padding-inline-start: calc(clamp(16px, 4vw, 84px) + var(--ca-shell-sidebar-w, 0px));
+}
+body.has-codex-shell .presenter-tip {
+  top: calc(var(--ca-shell-topbar-h, 36px) + 72px);
 }
 
 .v4-live-mode {
@@ -35,7 +43,18 @@
   background: radial-gradient(ellipse at left 32%, #e4f0e9, transparent 60%),
     radial-gradient(ellipse at right 63%, #e8edf9, transparent 58%), var(--bg);
 }
-.v4-live-mode > header { display: none; }
+.v4-live-mode.has-codex-shell {
+  padding-block-start: var(--ca-shell-topbar-h, 36px);
+  padding-inline-start: calc(var(--claim-stage-gap) + var(--ca-shell-sidebar-w, 0px));
+  --claim-column-height: calc(100dvh - var(--ca-shell-topbar-h, 36px) - 2 * var(--claim-stage-gap));
+}
+body.has-ultimate-rail:not(.has-codex-shell).v4-live-mode {
+  padding-top: 0;
+}
+body.has-ultimate-rail:not(.has-codex-shell).v4-live-mode::before {
+  display: none;
+}
+.v4-live-mode > header.show-header { display: none; }
 .v4-live-mode #leave-live { background: #e0ebf2; color: var(--ink); }
 .v4-live-mode :is(a,button):not(:disabled):hover { background: #d7e7f0; color: var(--ink); }
 .live-stage { display: flex; flex-direction: column; height: 100%; padding-block-start: 8px; }
@@ -88,8 +107,96 @@
   overflow-wrap: anywhere;
 }
 #live-mirror { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+
+/* 非超管无权态居中引导卡片（R2-P3-2：收敛顶栏重复介绍，消除空白） */
+.v4-live-denied-card {
+  margin: auto;
+  width: min(620px, 100%);
+  padding: 24px 28px;
+  border: 1px solid #c6d5df;
+  border-radius: 18px;
+  background: rgb(255 255 255 / .9);
+  box-shadow: 0 10px 30px rgb(34 62 79 / .08);
+  color: #263947;
+  display: grid;
+  gap: 12px;
+}
+.v4-live-denied-card h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.35;
+  color: #1c3140;
+}
+.v4-live-denied-card .claim-live-status {
+  margin: 0;
+  font-size: var(--ca-label, .875rem);
+  color: #455c6a;
+  line-height: 1.65;
+}
+.v4-live-denied-boundary {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #d4e0e8;
+  background: #f5f9fb;
+  color: #3a5261;
+  font-size: var(--ca-compact, .8125rem);
+  line-height: 1.55;
+}
+.v4-live-denied-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+.v4-live-denied-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: var(--ca-compact, .8125rem);
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid var(--line);
+}
+.v4-denied-primary {
+  background: var(--ca-accent-adjuster, #0071E3);
+  border-color: var(--ca-accent-adjuster, #0071E3);
+  color: #FFFFFF;
+}
+.v4-live-mode .v4-denied-primary:hover {
+  background: #005BB5;
+  color: #FFFFFF;
+}
+.v4-denied-secondary {
+  background: #edf4f8;
+  color: var(--mint);
+}
+:is(html.theme-dark, body.theme-dark) .v4-live-denied-card {
+  background: rgba(23, 26, 33, 0.94);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #F5F5F7;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+:is(html.theme-dark, body.theme-dark) .v4-live-denied-card h2 { color: #F5F5F7; }
+:is(html.theme-dark, body.theme-dark) .v4-live-denied-card .claim-live-status { color: #C7C7CC; }
+:is(html.theme-dark, body.theme-dark) .v4-live-denied-boundary {
+  background: #1C2029;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #A1A1A6;
+}
+:is(html.theme-dark, body.theme-dark) .v4-denied-secondary {
+  background: #222630;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #E5E5EA;
+}
+
 @media (max-width: 900px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   .v4-live-mode { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .v4-live-mode.has-codex-shell { --claim-column-height: calc(100dvh - var(--ca-shell-topbar-h, 36px)); }
   .live-heading, .live-context { margin-inline: .6rem; }
   .live-context { grid-template-columns: minmax(0, 1fr); }
+  .v4-live-denied-card { padding: 18px 16px; }
 }

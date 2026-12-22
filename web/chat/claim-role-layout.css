@@ -38,6 +38,25 @@ body.claim-live > .claim-live-shell {
   --claim-overlay-max-width: none;
 }
 
+/* Codex 统一应用壳：单列办理页（专注 36px 顶栏）与管理看板页（展开 244px 侧栏 + 44px 顶栏）零溢出零挤压 */
+body.has-codex-shell.desk,
+body.has-codex-shell.claim-manager-page {
+  box-sizing: border-box;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body.has-codex-shell.desk > .claim-role-shell {
+  width: max(min(360px, calc(100% - 24px)), var(--claim-column-width));
+  max-width: calc(100% - 16px);
+  height: min(var(--claim-column-height), calc(100dvh - var(--ca-shell-topbar-h, 36px) - 24px));
+}
+
+body.has-codex-shell.claim-manager-page > .claim-frame {
+  width: min(440px, calc(100% - 32px));
+  height: calc(100dvh - var(--ca-shell-topbar-h, 44px) - 32px);
+}
+
 @media (max-width: 900px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   :root {
     --claim-stage-gap: 0px;
@@ -51,5 +70,12 @@ body.claim-live > .claim-live-shell {
   body.claim-live > .claim-live-shell > .phone {
     border: 0;
     border-radius: 0;
+  }
+
+  body.has-codex-shell.desk > .claim-role-shell,
+  body.has-codex-shell.claim-manager-page > .claim-frame {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
   }
 }

@@ -333,6 +333,39 @@ function loadEsbuild() {
   return cachedEsbuild;
 }
 
+function bundleLocalModuleToIife(target, src) {
+  const esbuild = loadEsbuild();
+  const result = esbuild.buildSync({
+    absWorkingDir: ROOT,
+    entryPoints: [target],
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: "es2020",
+    write: false,
+    metafile: true,
+    legalComments: "none",
+    logLevel: "silent",
+  });
+  if (!result.outputFiles || result.outputFiles.length !== 1) {
+    throw new Error(`离线打包 ${src} 必须生成单一脚本产物`);
+  }
+  const outputEntries = Object.values(result.metafile?.outputs ?? {});
+  const externalImports = outputEntries.flatMap(entry =>
+    (entry.imports ?? []).filter(item => item.external),
+  );
+  if (externalImports.length > 0) {
+    const list = [...new Set(externalImports.map(item => item.path))].join(", ");
+    throw new Error(`离线打包 ${src} 含未内联外部依赖：${list}`);
+  }
+  const code = result.outputFiles[0].text;
+  if (/\bimport\.meta\b/.test(code)) {
+    throw new Error(`离线打包 ${src} 产物不得包含 import.meta`);
+  }
+  const safeCode = code.replace(/<\/script/gi, "<\\/script");
+  return `<script data-inlined-src="${src}">\n${safeCode}\n</script>`;
+}
+
 export function inlineNavAppBundle(html, baseDir) {
   if (!baseDir) return html;
   const resolvedBase = path.resolve(baseDir);
@@ -347,36 +380,7 @@ export function inlineNavAppBundle(html, baseDir) {
       if (!target.startsWith(rootPrefix) || !fs.existsSync(target)) {
         throw new Error(`离线打包无法解析本地脚本入口：${src}`);
       }
-      const esbuild = loadEsbuild();
-      const result = esbuild.buildSync({
-        absWorkingDir: ROOT,
-        entryPoints: [target],
-        bundle: true,
-        format: "iife",
-        platform: "browser",
-        target: "es2020",
-        write: false,
-        metafile: true,
-        legalComments: "none",
-        logLevel: "silent",
-      });
-      if (!result.outputFiles || result.outputFiles.length !== 1) {
-        throw new Error(`离线打包 ${src} 必须生成单一脚本产物`);
-      }
-      const outputEntries = Object.values(result.metafile?.outputs ?? {});
-      const externalImports = outputEntries.flatMap(entry =>
-        (entry.imports ?? []).filter(item => item.external),
-      );
-      if (externalImports.length > 0) {
-        const list = [...new Set(externalImports.map(item => item.path))].join(", ");
-        throw new Error(`离线打包 ${src} 含未内联外部依赖：${list}`);
-      }
-      const code = result.outputFiles[0].text;
-      if (/\bimport\.meta\b/.test(code)) {
-        throw new Error(`离线打包 ${src} 产物不得包含 import.meta`);
-      }
-      const safeCode = code.replace(/<\/script/gi, "<\\/script");
-      return `<script data-inlined-src="${src}">\n${safeCode}\n</script>`;
+      return bundleLocalModuleToIife(target, src);
     },
   );
 }
@@ -384,16 +388,21 @@ export function inlineNavAppBundle(html, baseDir) {
 export function inlineLocalScripts(html, baseDir) {
   if (!baseDir) return html;
   const resolvedBase = path.resolve(baseDir);
+  const rootPrefix = path.resolve(ROOT) + path.sep;
   return html.replace(
-    /<script\s+type="module"\s+src="([^"]+)"\s*><\/script>/gi,
+    /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=["']([^"']+)["'])[^>]*>\s*<\/script>/gi,
     (match, src) => {
       if (/^(https?:)?\/\//i.test(src) || src.startsWith("data:")) return match;
-      const target = path.resolve(resolvedBase, src);
-      if (!target.startsWith(path.resolve(ROOT) + path.sep) || !fs.existsSync(target)) return match;
-      const js = fs.readFileSync(target, "utf-8").replace(/<\/script/gi, "<\\/script");
-      // 仅内联无外部相对 import 的自包含脚本，避免离线 file:// 触发 CORS
-      if (/\bimport\s+[\s\S]*?\bfrom\s+["'](?:\.|\/)/.test(js)) return match;
-      return `<script type="module" data-inlined-src="${src}">\n${js}\n</script>`;
+      const cleanSrc = src.split(/[?#]/, 1)[0];
+      const target = path.resolve(resolvedBase, cleanSrc);
+      if (!target.startsWith(rootPrefix) || !fs.existsSync(target)) return match;
+      const js = fs.readFileSync(target, "utf-8");
+      // 含相对 import/export 的模块脚本自动经 esbuild 打包为单文件 IIFE，避免离线 file:// CORS 断链
+      if (/\b(?:import|export)\b[\s\S]*?\bfrom\s+["'](?:\.|\/)|\bimport\s*\(/.test(js)) {
+        return bundleLocalModuleToIife(target, src);
+      }
+      const safeJs = js.replace(/<\/script/gi, "<\\/script");
+      return `<script type="module" data-inlined-src="${src}">\n${safeJs}\n</script>`;
     },
   );
 }
@@ -476,10 +485,13 @@ export function renderOfflineSuite({
     baseDir: lifecycleBaseDir,
   })));
   const statusPayload = `<script id="status-bootstrap" type="application/json">${escapeJsonForHtml(statusData)}</script>`;
-  const statusOut = inlineLocalStylesheets(
-    rewriteInterPageLinks(markOfflineSuite(markOfflineBundle(stripPortalLoader(
-      statusHtml.replace(STATUS_BOOTSTRAP_SLOT, () => statusPayload),
-    )))),
+  const statusOut = inlineLocalScripts(
+    inlineLocalStylesheets(
+      rewriteInterPageLinks(markOfflineSuite(markOfflineBundle(stripPortalLoader(
+        statusHtml.replace(STATUS_BOOTSTRAP_SLOT, () => statusPayload),
+      )))),
+      statusBaseDir,
+    ),
     statusBaseDir,
   );
   return {

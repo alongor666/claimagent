@@ -140,9 +140,33 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   background: var(--surface-subtle);
 }
 
-/* 导览页挂载顶部 30px 悬浮轨时，为主内容区同步补足顶部安全距 */
-body.has-ultimate-rail .stage-shell {
+/* 旧悬浮轨回退模式：为主内容区同步补足顶部安全距 */
+body.has-ultimate-rail:not(.has-codex-shell) .stage-shell {
   padding-top: calc(var(--topbar-h) + 46px);
+}
+
+/* Codex 统一应用壳模式：.topbar 转为不叠压二级条，.footbar 避让左侧栏 */
+body.has-codex-shell > .topbar {
+  position: sticky;
+  top: var(--ca-shell-topbar-h, 44px);
+  left: auto;
+  right: auto;
+  padding-top: 0;
+  z-index: 25;
+  --topbar-h: 46px;
+}
+body.has-codex-shell > .topbar .brand {
+  display: none;
+}
+body.has-codex-shell .stage-shell {
+  padding-top: 18px;
+  min-height: calc(100vh - var(--ca-shell-topbar-h, 44px) - var(--topbar-h));
+}
+body.has-codex-shell .s1-wrap {
+  min-height: calc(100vh - var(--ca-shell-topbar-h, 44px) - var(--topbar-h) - var(--footbar-h) - 44px);
+}
+body.has-codex-shell > .footbar {
+  left: var(--ca-shell-sidebar-w, 0px);
 }
 
 @media (max-width: 640px) {

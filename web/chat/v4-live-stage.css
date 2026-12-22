@@ -17,32 +17,58 @@
   padding: 8px var(--claim-stage-gap) 0;
 }
 
-body.has-ultimate-rail.claim-stage-page #v4-live-stage-standalone {
+body.has-ultimate-rail:not(.has-codex-shell).claim-stage-page #v4-live-stage-standalone {
   padding-top: max(var(--claim-stage-gap, 30px), 30px);
 }
 
 .claim-stage-page:has(.claim-live-mirror[data-live-active="true"]) #v4-live-stage-standalone,
-body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]) #v4-live-stage-standalone {
+body.has-ultimate-rail:not(.has-codex-shell).claim-stage-page:has(.claim-live-mirror[data-live-active="true"]) #v4-live-stage-standalone {
+  padding: 0 var(--claim-stage-gap);
+}
+
+/* Codex 统一应用壳专注态（36px 极简顶栏 + 默认 0px 折叠侧栏） */
+body.has-codex-shell.claim-stage-page {
+  box-sizing: border-box;
+  height: 100dvh;
+  min-height: 0;
+  --claim-column-height: calc(100dvh - var(--ca-shell-topbar-h, 36px) - 2 * var(--claim-stage-gap));
+}
+
+body.has-codex-shell.claim-stage-page #v4-live-stage-standalone {
+  height: calc(100dvh - var(--ca-shell-topbar-h, 36px));
+  padding: 8px var(--claim-stage-gap) 0;
+}
+
+body.has-codex-shell.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]) #v4-live-stage-standalone {
   padding: 0 var(--claim-stage-gap);
 }
 
 /* 模拟时钟推进 >0h 时给页面与悬浮控制条让出水印高度，0h 时零影响 */
-body.claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
-body.has-ultimate-rail.claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
-body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone {
+body.claim-stage-page:not(.has-codex-shell):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
+body.has-ultimate-rail:not(.has-codex-shell).claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
+body.has-ultimate-rail:not(.has-codex-shell).claim-stage-page:has(.claim-live-mirror[data-live-active="true"]):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone {
   padding-top: 62px;
 }
 
-body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+body.has-codex-shell.claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
+body.has-codex-shell.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone {
+  padding-top: 32px;
+}
+
+body.claim-stage-page:not(.has-codex-shell):has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
   inset-block-start: 64px;
 }
 
+body.has-codex-shell.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+  inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 64px);
+}
+
 @media (max-width: 960px), (max-height: 540px) {
-  body.has-ultimate-rail.claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
-  body.has-ultimate-rail.claim-stage-page:has(.claim-live-mirror[data-live-active="true"]):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone {
+  body.has-ultimate-rail:not(.has-codex-shell).claim-stage-page:has(.sim-watermark:not([hidden])) #v4-live-stage-standalone,
+  body.has-ultimate-rail:not(.has-codex-shell).claim-stage-page:has(.claim-live-mirror[data-live-active="true"]):has(.sim-watermark:not([hidden])) #v4-live-stage-standalone {
     padding-top: 32px;
   }
-  body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+  body.claim-stage-page:not(.has-codex-shell):has(.sim-watermark:not([hidden])) .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
     inset-block-start: 36px;
   }
 }
@@ -168,11 +194,28 @@ body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-
   font-size: var(--ca-meta, .75rem);
 }
 
-/* 有居中 24px 总控轨时收窄激活态身份徽标，保证 1024/1280/1440px 与 .ultimate-rail 零碰撞 */
+/* 有居中 24px 旧总控轨时收窄激活态身份徽标，保证 1024/1280/1440px 与 .ultimate-rail 零碰撞 */
 @media (min-width: 961px) and (min-height: 541px) {
-  body.has-ultimate-rail.claim-stage-page .claim-live-mirror[data-live-active="true"] > .seat-identity {
+  body.has-ultimate-rail:not(.has-codex-shell).claim-stage-page .claim-live-mirror[data-live-active="true"] > .seat-identity {
     max-width: max(0px, calc(50vw - var(--claim-stage-gap, 30px) - 224px));
   }
+}
+
+/* Codex 应用壳下激活态身份徽标、场次控制与浮窗均自然承接在 --ca-shell-topbar-h 下方，零重叠、零裁切 */
+body.has-codex-shell .claim-live-mirror[data-live-active="true"] > .seat-identity {
+  inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 3px);
+  inset-inline-start: calc(var(--ca-shell-sidebar-w, 0px) + var(--claim-stage-gap));
+  max-width: max(0px, calc(100vw - var(--ca-shell-sidebar-w, 0px) - 2 * var(--claim-stage-gap) - 130px));
+}
+
+body.has-codex-shell .claim-live-toggle {
+  inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 3px);
+}
+
+body.has-codex-shell .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+  inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 34px);
+  inset-inline-start: calc(var(--ca-shell-sidebar-w, 0px) + var(--claim-stage-gap));
+  max-height: calc(100dvh - var(--ca-shell-topbar-h, 36px) - 42px);
 }
 
 .claim-live-mirror[data-live-active="true"] > .seat-identity > * {
@@ -454,6 +497,25 @@ body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-
     color: white;
   }
 
+  body.has-codex-shell.claim-stage-page {
+    --claim-column-height: calc(100dvh - var(--ca-shell-topbar-h, 36px));
+  }
+
+  body.has-codex-shell .claim-live-mirror[data-live-active="true"][data-controls-open="true"] .claim-live-chrome {
+    inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 56px);
+    inset-inline: 6px;
+    max-height: calc(100dvh - var(--ca-shell-topbar-h, 36px) - 64px);
+  }
+
+  body.has-codex-shell .claim-live-toggle {
+    inset-block-start: calc(var(--ca-shell-topbar-h, 36px) + 4px);
+  }
+
+  body.has-codex-shell .claim-live-mirror[data-live-active="true"] > .seat-identity {
+    position: static;
+    max-width: calc(100% - 102px);
+  }
+
   .claim-live-grid { grid-template-columns: minmax(0, 1fr); }
   .claim-live-grid[data-selected="customer"] > :not([data-pane="customer"]),
   .claim-live-grid[data-selected="desk"] > :not([data-pane="desk"]),
@@ -703,6 +765,19 @@ body.claim-stage-page:has(.sim-watermark:not([hidden])) .claim-live-mirror[data-
 .claim-caseboard > h3 { font-size: var(--ca-label, .875rem); }
 
 .claim-manager-page .claim-frame-actions button { min-height: 2.75rem; }
+
+body.has-codex-shell.claim-manager-page .claim-frame-home-link {
+  display: none;
+}
+
+body.has-ultimate-rail:not(.has-codex-shell).claim-manager-page {
+  box-sizing: border-box;
+  padding-top: 0;
+}
+
+body.has-ultimate-rail:not(.has-codex-shell).claim-manager-page::before {
+  display: none;
+}
 
 .claim-manager-page .claim-frame-base > .seat-identity {
   margin-inline: .7rem;
