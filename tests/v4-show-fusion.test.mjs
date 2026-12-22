@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
 const read = path => readFileSync(path, "utf8");
@@ -69,5 +70,231 @@ describe("V4 路演融合最新主干能力（#402）", () => {
     ]);
     expect(formatV4LatestCard(null)[0]).toBe("最新三服架构");
     expect(formatV4LatestCard({})[1]).toContain("8792 双方涉人伤 18 步");
+  });
+
+  it("initCastAudio 共享模块级 castAudioReady：首帧等待 api/health 期间抢先点击「开始路演」不误报播放失败，无音轨时自动静音继续", async () => {
+    const rawSrc = read("web/chat/v4-show.js").replace(/^import\s+[\s\S]*?;$/gm, "");
+    const bootV4ShowHarness = ({ v4AudioAvailable = true } = {}) => {
+      const elements = new Map();
+      const makeNode = (tag = "div", id = "") => {
+        const listeners = new Map();
+        const attrs = new Map();
+        const node = {
+          tagName: tag.toUpperCase(),
+          id,
+          hidden: false,
+          disabled: false,
+          open: false,
+          value: "1",
+          valueAsNumber: 12,
+          max: 1096,
+          textContent: "",
+          href: "",
+          src: "",
+          muted: false,
+          paused: true,
+          seeking: false,
+          duration: 1096,
+          currentTime: 0,
+          playbackRate: 1,
+          readyState: 0,
+          dataset: {},
+          children: [],
+          classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+          append(...items) {
+            for (const item of items) if (item) this.children.push(item);
+          },
+          prepend(...items) {
+            for (const item of items) if (item) this.children.unshift(item);
+          },
+          replaceChildren(...items) {
+            this.children = items.filter(Boolean);
+          },
+          get lastElementChild() {
+            return this.children.at(-1) ?? makeNode("small");
+          },
+          querySelector() {
+            return makeNode("div");
+          },
+          setAttribute(k, v) {
+            attrs.set(k, String(v));
+            if (k === "href") this.href = String(v);
+            if (k === "src") this.src = String(v);
+          },
+          getAttribute(k) {
+            if (k === "src") return this.src || null;
+            if (k === "href") return this.href || null;
+            return attrs.has(k) ? attrs.get(k) : null;
+          },
+          removeAttribute(k) {
+            attrs.delete(k);
+            if (k === "href") this.href = "";
+            if (k === "src") this.src = "";
+          },
+          addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(fn);
+          },
+          click() {
+            for (const fn of listeners.get("click") ?? []) {
+              fn({ type: "click", currentTarget: this, target: this, preventDefault() {} });
+            }
+          },
+          reportValidity: () => true,
+          focus() {},
+          showModal() { this.open = true; },
+          close() { this.open = false; },
+          pause() { this.paused = true; },
+          async play() {
+            if (!this.src) throw new Error("NotSupportedError: no audio src assigned yet");
+            this.paused = false;
+          },
+        };
+        if (id) elements.set(id, node);
+        return node;
+      };
+
+      for (const id of [
+        "stage", "cast", "seek", "play", "status", "directory", "rateOptions",
+        "summaryDialog", "presenterTip", "live-stage", "live-mirror", "live-load-status",
+        "open-direct-mirror", "open-live-sandbox", "switch-single-stage", "switch-injury-stage",
+        "single-stage-notice", "summaryBoard", "chapters", "prev", "next", "project", "demo",
+        "recap", "bonus", "speaker", "line", "cueProgress", "elapsed", "open-live", "live-title",
+        "playback", "rate", "targetMinutes", "targetLabel", "actualRate", "total", "stepMode",
+        "stepNext", "leave-live", "catalog", "close", "openRate", "closeRate", "keys", "voice",
+        "reset", "fullscreen",
+      ]) {
+        makeNode("div", id);
+      }
+      elements.get("voice").textContent = "配音开";
+      elements.get("voice").setAttribute("aria-pressed", "true");
+
+      let resolveHealth;
+      let healthFetchCount = 0;
+      let rafCount = 0;
+      const healthGate = new Promise(r => { resolveHealth = r; });
+
+      const fakeScenes = [
+        { start: 0, duration: 180, title: "序章", lines: [[0, "n", "合成序章台词"]] },
+        { start: 180, duration: 420, title: "演练", lines: [[0, "c", "合成演练台词"]] },
+        { start: 600, duration: 261, title: "复盘", lines: [[0, "a", "合成复盘台词"]] },
+        { start: 951, duration: 30, title: "彩蛋", lines: [[0, "w", "合成彩蛋台词"]] },
+      ];
+      const fakeBonus = fakeScenes[3];
+      const fakeWalkthrough = { start: 900, duration: 51, title: "walkthrough", lines: [] };
+
+      const ctx = vm.createContext({
+        console,
+        URL,
+        URLSearchParams,
+        Promise,
+        Number,
+        String,
+        Math,
+        Boolean,
+        Object,
+        HTMLMediaElement: { HAVE_FUTURE_DATA: 3 },
+        performance: { now: () => 1000 },
+        requestAnimationFrame: () => ++rafCount,
+        cancelAnimationFrame: () => {},
+        location: {
+          href: "https://claimagent.local/demos/chat/v4-show.html",
+          pathname: "/demos/chat/v4-show.html",
+          search: "",
+          assign() {},
+        },
+        document: {
+          fullscreenElement: null,
+          body: { classList: { add() {}, remove() {} } },
+          getElementById: id => elements.get(id) ?? makeNode("div", id),
+          addEventListener() {},
+        },
+        window: { addEventListener() {} },
+        fetch: async url => {
+          if (url === "api/health") {
+            healthFetchCount += 1;
+            await healthGate;
+            return new Response(JSON.stringify({ ok: true, service: "claimagent", v4AudioAvailable }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          return new Response("{}", { status: 404 });
+        },
+        el: (tag, cls = "", txt = "") => {
+          const n = makeNode(tag);
+          n.className = cls;
+          n.textContent = String(txt ?? "");
+          return n;
+        },
+        scenes: fakeScenes,
+        productionBonus: fakeBonus,
+        walkthrough: fakeWalkthrough,
+        renderStage: () => {},
+        resolveV4StatusUrl: () => "../claimagent/status/status.json",
+        createKeySound: () => ({ enable() {}, tap() {} }),
+        mountSummaryBoard: () => () => {},
+        renderPresenterTip: () => {},
+        mountDirectorConsole: () => {},
+        resolveProbeTargets: () => [["8792", "../claimagent-v4-injury/api/health"]],
+        resolveSingleChatBase: () => "../chat-v4-injury/",
+        v4Anchors: [[0, 0], [861, 1096]],
+        v4AudioFile: "v4-show-original.local.mp3",
+        v4Duration: 1096,
+        v4Narration: new Map(),
+        v4SourceDuration: 861,
+      });
+
+      vm.runInContext(rawSrc, ctx);
+      return {
+        elements,
+        releaseHealth: () => resolveHealth(),
+        getHealthFetchCount: () => healthFetchCount,
+        getRafCount: () => rafCount,
+        flush: async () => {
+          for (let i = 0; i < 25; i++) await Promise.resolve();
+        },
+      };
+    };
+
+    // 1. 有配音环境：api/health 未返回前抢点「开始路演」，等待就绪后正常挂载 src 并 play()，零误报
+    const withAudio = bootV4ShowHarness({ v4AudioAvailable: true });
+    expect(withAudio.elements.get("cast").src).toBe("");
+    withAudio.elements.get("play").click();
+    await withAudio.flush();
+    expect(withAudio.elements.get("play").textContent).toBe("暂停");
+    expect(withAudio.elements.get("status").textContent).not.toContain("录制配音暂未播放，请重试");
+
+    withAudio.releaseHealth();
+    await withAudio.flush();
+    expect(withAudio.getHealthFetchCount()).toBe(1);
+    expect(withAudio.elements.get("cast").src).toBe("v4-show-original.local.mp3");
+    expect(withAudio.elements.get("cast").paused).toBe(false);
+    expect(withAudio.elements.get("status").textContent).not.toContain("录制配音暂未播放，请重试");
+    expect(withAudio.getRafCount()).toBeGreaterThan(0);
+
+    // 2. 无配音环境（v4AudioAvailable=false）：抢点「开始路演」自动转静音按字幕继续并给准确提示，不请求 mp3、不误报重试
+    const withoutAudioEarly = bootV4ShowHarness({ v4AudioAvailable: false });
+    withoutAudioEarly.elements.get("play").click();
+    await withoutAudioEarly.flush();
+    withoutAudioEarly.releaseHealth();
+    await withoutAudioEarly.flush();
+    expect(withoutAudioEarly.getHealthFetchCount()).toBe(1);
+    expect(withoutAudioEarly.elements.get("cast").src).toBe("");
+    expect(withoutAudioEarly.elements.get("voice").textContent).toBe("配音关");
+    expect(withoutAudioEarly.elements.get("voice").getAttribute("aria-pressed")).toBe("false");
+    expect(withoutAudioEarly.elements.get("play").disabled).toBe(false);
+    expect(withoutAudioEarly.elements.get("play").textContent).toBe("暂停");
+    expect(withoutAudioEarly.elements.get("status").textContent).toContain("录制配音未安装，已静音仅字幕继续");
+    expect(withoutAudioEarly.elements.get("status").textContent).not.toContain("录制配音暂未播放，请重试");
+    expect(withoutAudioEarly.getRafCount()).toBeGreaterThan(0);
+
+    // 3. 无配音环境未抢点：保持原门禁提示且禁用带配音直接开始
+    const withoutAudioIdle = bootV4ShowHarness({ v4AudioAvailable: false });
+    withoutAudioIdle.releaseHealth();
+    await withoutAudioIdle.flush();
+    expect(withoutAudioIdle.elements.get("cast").src).toBe("");
+    expect(withoutAudioIdle.elements.get("play").disabled).toBe(true);
+    expect(withoutAudioIdle.elements.get("status").textContent).toBe("录制配音未安装，可静音或看字幕继续");
   });
 });

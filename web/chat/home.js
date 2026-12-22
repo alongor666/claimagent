@@ -51,6 +51,9 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
   }
 
   async function probeJson(url) {
+    if (String(url).includes("api/v3/quality?view=capabilities")) {
+      return probeCapabilitiesShared(url);
+    }
     try {
       const res = await fetch(url, { cache: "no-store", credentials: "same-origin", redirect: "error" });
       if (!res.ok) return { ok: false, status: res.status, data: null };
@@ -60,6 +63,83 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
     } catch {
       return { ok: false, status: 0, data: null };
     }
+  }
+
+  function normalizeCapabilitiesCacheKey(url, locationLike = location) {
+    try {
+      if (locationLike?.href) return new URL(url, locationLike.href).href;
+      const proto = locationLike?.protocol || "https:";
+      const host = locationLike?.host || "claimagent.local";
+      const pathname = locationLike?.pathname || "/";
+      return new URL(url, `${proto}//${host}${pathname}`).href;
+    } catch {
+      return String(url || "");
+    }
+  }
+
+  function clearCapabilitiesCache() {
+    try {
+      delete globalThis.__CLAIMAGENT_CAPABILITIES_PROMISES__;
+      delete globalThis.__CLAIMAGENT_CAPABILITIES__;
+    } catch {
+      globalThis.__CLAIMAGENT_CAPABILITIES_PROMISES__ = undefined;
+      globalThis.__CLAIMAGENT_CAPABILITIES__ = undefined;
+    }
+  }
+
+  function probeCapabilitiesShared(url = "api/v3/quality?view=capabilities") {
+    if (typeof fetch !== "function") {
+      return Promise.resolve({ ok: false, status: 0, data: null });
+    }
+    const key = normalizeCapabilitiesCacheKey(url, location);
+    let store = globalThis.__CLAIMAGENT_CAPABILITIES_PROMISES__;
+    if (!store || typeof store !== "object") {
+      store = Object.create(null);
+      globalThis.__CLAIMAGENT_CAPABILITIES_PROMISES__ = store;
+    }
+    if (key && typeof store[key]?.then === "function") {
+      return store[key];
+    }
+    const evictIfSelf = pending => {
+      if (key && store[key] === pending) {
+        delete store[key];
+      }
+    };
+    const pending = (async () => {
+      try {
+        const res = await fetch(url, {
+          method: "GET",
+          cache: "no-store",
+          credentials: "same-origin",
+          redirect: "manual",
+        });
+        if (!res?.ok) {
+          evictIfSelf(pending);
+          return { ok: false, status: res?.status ?? 0, data: null };
+        }
+        const ct = (res.headers?.get?.("content-type") || "").toLowerCase();
+        if (!ct.includes("application/json")) {
+          evictIfSelf(pending);
+          return { ok: false, status: res.status, data: null };
+        }
+        const data = await res.json();
+        const caps = data?.ok === true && data?.authenticated === true &&
+          data?.capabilities && typeof data.capabilities === "object"
+          ? data.capabilities
+          : null;
+        if (!caps) {
+          evictIfSelf(pending);
+          return { ok: true, status: res.status, data };
+        }
+        globalThis.__CLAIMAGENT_CAPABILITIES__ = caps;
+        return { ok: true, status: res.status, data };
+      } catch {
+        evictIfSelf(pending);
+        return { ok: false, status: 0, data: null };
+      }
+    })();
+    if (key) store[key] = pending;
+    return pending;
   }
 
   function resolveClaimagentBase() {
@@ -435,13 +515,22 @@ if (["join", "case", "view", "role"].some(key => searchParams.has(key)) ||
 
   resolveClaimagentBase();
   if (viewer) {
-    const clearViewer = () => { ++probeRevision; void viewer.then(({ identity }) => identity.clear()); };
+    const clearViewer = () => {
+      ++probeRevision;
+      clearCapabilitiesCache();
+      void viewer.then(({ identity }) => identity.clear());
+    };
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) clearViewer();
       else void probeRoleAndServices();
     });
     window.addEventListener("pagehide", clearViewer);
-    window.addEventListener("pageshow", event => { if (event.persisted) void probeRoleAndServices(); });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) {
+        clearCapabilitiesCache();
+        void probeRoleAndServices();
+      }
+    });
   }
   void probeRoleAndServices();
 }

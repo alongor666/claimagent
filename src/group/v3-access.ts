@@ -14,6 +14,7 @@ import { getJourney, journeyQualitySnapshot, journeySnapshot, releaseV5Claim, se
 import { appendAuditLog, authenticateToken, containsV5PrivateText, getRoom, inGroupTransaction, issueRoleToken, revokeRoleTokens, settleQuestionResolution } from "./store";
 import type { AuthSession, GroupRole } from "./types";
 import { messageDraftKey, resolveIdentity, resolveProjectIdentity, validPlatformSession, type PlatformSession } from "./v3-access-identity";
+import { readPrivateV3Config } from "./v3-improvement-access";
 import { getScenarioPack, hasScenarioPack, v3Packs } from "./v3-packs";
 import { initV3Experience } from "./v3-experience-evidence";
 import { evaluateManagerCapabilities, managerQuality } from "./v3-manager";
@@ -511,6 +512,58 @@ function summarizeAdjusterQuality(db: ReturnType<typeof getDb>, roomIds: readonl
   return { qualityReview, proposalStats };
 }
 
+function readConfiguredPlatformSession(
+  envPath: string | undefined,
+  expectedBatch?: string,
+): PlatformSession | null {
+  const bytes = readPrivateV3Config(envPath);
+  if (!bytes) return null;
+  try {
+    const parsed = JSON.parse(bytes.toString("utf8")) as {
+      batch?: unknown;
+      session?: Partial<PlatformSession>;
+    } | null;
+    if (!parsed || !validPlatformSession(parsed.session)) return null;
+    if (expectedBatch !== undefined && parsed.batch !== expectedBatch) return null;
+    return parsed.session;
+  } catch {
+    return null;
+  }
+}
+
+function resolveExperienceFallbackSession(
+  batch: string | undefined,
+  seatSession: PlatformSession | undefined,
+): PlatformSession | null {
+  const differentFromSeat = (candidate: PlatformSession | null) =>
+    candidate &&
+    (!seatSession ||
+      candidate.socketPath !== seatSession.socketPath ||
+      candidate.path !== seatSession.path ||
+      candidate.cookie !== seatSession.cookie)
+      ? candidate
+      : null;
+
+  if (batch) {
+    const managerSession = differentFromSeat(
+      readConfiguredPlatformSession(process.env.CLAIM_V3_MANAGER_CONFIG, batch),
+    );
+    if (managerSession) return managerSession;
+  }
+  const liveStageSession = differentFromSeat(
+    readConfiguredPlatformSession(process.env.CLAIM_V4_LIVE_STAGE_CONFIG),
+  );
+  if (liveStageSession) return liveStageSession;
+  if (seatSession?.path === "/api/auth/claim-demo/identity") {
+    return {
+      socketPath: seatSession.socketPath,
+      path: "/api/auth/me",
+      cookie: seatSession.cookie,
+    };
+  }
+  return null;
+}
+
 export function mountV3Access(
   router: express.Router,
   bearer: (req: express.Request) => string,
@@ -579,25 +632,25 @@ export function mountV3Access(
     res.status(result.reused ? 200 : 201).json(result);
   });
   const evaluateSeatCapability = async (req: express.Request) => {
-    if (!config) return { authenticated: false, seat: false, upstreamError: false };
+    if (!config) return { authenticated: false, seat: false, upstreamError: false, seatEndpointNotFound: false };
     try {
       const name = singleSeat
         ? (await resolveProjectIdentity(config.session, req.headers.cookie))?.subject
         : await resolveIdentity(config.session, req.headers.cookie);
-      if (!name) return { authenticated: false, seat: false, upstreamError: false };
+      if (!name) return { authenticated: false, seat: false, upstreamError: false, seatEndpointNotFound: false };
       const singleRole = name === singleCustomer ? "customer" : name === singleAdjuster ? "adjuster" : undefined;
-      if (singleSeat && !singleRole) return { authenticated: true, seat: false, upstreamError: false };
+      if (singleSeat && !singleRole) return { authenticated: true, seat: false, upstreamError: false, seatEndpointNotFound: false };
       const actor = hash(name);
       const rooms = db.prepare(`SELECT v.room_id AS room_id, v.pack_id AS pack_id, m.role AS role
         FROM group_v3_room_members m JOIN group_v3_rooms v ON v.room_id = m.room_id
         WHERE v.batch=? AND v.active=1 AND m.actor=? ORDER BY v.pack_id, m.role`)
         .all(config.batch, actor) as Membership[];
-      return { authenticated: true, seat: Boolean(rooms.length || singleRole), upstreamError: false };
+      return { authenticated: true, seat: Boolean(rooms.length || singleRole), upstreamError: false, seatEndpointNotFound: false };
     } catch (error) {
       if (error instanceof Error && (error as { code?: string }).code === "SEAT_ENDPOINT_NOT_FOUND") {
-        return { authenticated: false, seat: false, upstreamError: false };
+        return { authenticated: false, seat: false, upstreamError: false, seatEndpointNotFound: true };
       }
-      return { authenticated: false, seat: false, upstreamError: true };
+      return { authenticated: false, seat: false, upstreamError: true, seatEndpointNotFound: false };
     }
   };
   const capabilitiesQuality = async (req: express.Request, res: express.Response) => {
@@ -609,9 +662,29 @@ export function mountV3Access(
       evaluateLiveStageRequest(req, isSingleDedicatedSeat),
       evaluateSeatCapability(req),
     ]);
-    const authenticated = managerCaps.authenticated || liveStageEval.authenticated || seatCaps.authenticated;
+    let authenticated = managerCaps.authenticated || liveStageEval.authenticated || seatCaps.authenticated;
+    let upstreamError = managerCaps.upstreamError || (!liveStageEval.ok && liveStageEval.upstreamError) || seatCaps.upstreamError;
+    if (
+      !authenticated &&
+      !upstreamError &&
+      seatCaps.seatEndpointNotFound &&
+      req.headers["x-claim-platform-mode"] === "experience" &&
+      ["127.0.0.1", "::1"].includes(process.env.HOST ?? "127.0.0.1")
+    ) {
+      const fallbackSession = resolveExperienceFallbackSession(activeV3Batch(), config?.session);
+      if (fallbackSession) {
+        try {
+          const name = singleSeat
+            ? (await resolveProjectIdentity(fallbackSession, req.headers.cookie))?.subject
+            : await resolveIdentity(fallbackSession, req.headers.cookie, true);
+          if (name) authenticated = true;
+        } catch {
+          upstreamError = true;
+        }
+      }
+    }
     if (!authenticated) {
-      if (managerCaps.upstreamError || (!liveStageEval.ok && liveStageEval.upstreamError) || seatCaps.upstreamError) {
+      if (upstreamError) {
         return void res.status(503).json({ error: "平台会话服务不可用" });
       }
       return void res.status(401).json({ error: "请登录平台后重试" });
