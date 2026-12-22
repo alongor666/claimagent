@@ -240,20 +240,34 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
     attrs: { "data-online-only": "true", "data-single-path": "", "aria-disabled": "true", tabindex: "-1" },
     dataset: { routeId: "single-v3", singlePath: "" },
   });
+  const singleSubRow = reg("div", { className: "entry-sub-row" });
+  const singleStage = reg("a", {
+    attrs: { "data-online-only": "true", "data-single-path": "v4-live-stage.html?pack=02", "aria-disabled": "true", tabindex: "-1" },
+    dataset: { routeId: "single-live-stage", singlePath: "v4-live-stage.html?pack=02" },
+  });
+  singleSubRow.append(singleStage);
   const injuryBadge = reg("span", { attrs: { "data-nav-injury-status": "" } });
   const injuryV3 = reg("a", {
     attrs: { "data-online-only": "true", "data-injury-path": "v3.html", "aria-disabled": "true", tabindex: "-1" },
     dataset: { routeId: "injury-v3", injuryPath: "v3.html" },
   });
+  const injurySubRow = reg("div", { className: "entry-sub-row" });
   const injuryStage = reg("a", {
     attrs: { "data-online-only": "true", "data-injury-path": "v4-live-stage.html?pack=11", "aria-disabled": "true", tabindex: "-1" },
     dataset: { routeId: "injury-live-stage", injuryPath: "v4-live-stage.html?pack=11" },
+  });
+  injurySubRow.append(injuryStage);
+  const tenSubRow = reg("div", { className: "entry-sub-row" });
+  const v4Stage = reg("a", {
+    attrs: { href: "../chat/v4-live-stage.html", "data-online-only": "true" },
+    dataset: { routeId: "v4-live-stage" },
   });
   const v5Link = reg("a", {
     attrs: { "data-online-only": "true", "data-v5-nav-link": "", "aria-disabled": "true", tabindex: "-1" },
     dataset: { routeId: "v5-show" },
   });
-  singleCard.append(singleBadge, singleV3, injuryBadge, injuryV3, injuryStage, v5Link);
+  tenSubRow.append(v4Stage, v5Link);
+  singleCard.append(singleBadge, singleV3, singleSubRow, injuryBadge, injuryV3, injurySubRow, tenSubRow);
   groupExp.append(singleCard);
 
   const groupCollab = reg("section", { dataset: { group: "collab" } });
@@ -316,8 +330,8 @@ function createFakeDom({ desktop = true, offlineBundle = false } = {}) {
     els: {
       sidebar, sidebarNav, sidebarFootLinks, userName, userRole, settingsBtn, settingsMenu,
       topbar, main, footer, sidebarToggle, drawerClose, refreshBtn,
-      searchInput, healthChips, authAlert, portalLink, planLink, singleV3, singleBadge,
-      injuryV3, injuryStage, injuryBadge, v5Link, offlineBanner,
+      searchInput, healthChips, authAlert, portalLink, planLink, singleV3, singleStage, singleSubRow, singleBadge,
+      injuryV3, injuryStage, injurySubRow, injuryBadge, v4Stage, v5Link, tenSubRow, offlineBanner,
       dirDetails, dirList, dirCopyAll, dirFeedback,
     },
   };
@@ -450,7 +464,15 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(shell.state.injuryReady).toBe(true);
     expect(dom.els.portalLink.hidden).toBe(false);
     expect(dom.els.injuryV3.getAttribute("href")).toBe("../../chat-v4-injury/v3.html");
-    expect(dom.els.injuryStage.getAttribute("href")).toBe("../../chat-v4-injury/v4-live-stage.html?pack=11");
+    expect(dom.els.singleStage.hidden).toBe(true);
+    expect(dom.els.singleStage.getAttribute("href")).toBeNull();
+    expect(dom.els.singleSubRow.hidden).toBe(true);
+    expect(dom.els.injuryStage.hidden).toBe(true);
+    expect(dom.els.injuryStage.getAttribute("href")).toBeNull();
+    expect(dom.els.injurySubRow.hidden).toBe(true);
+    expect(dom.els.v4Stage.hidden).toBe(true);
+    expect(dom.els.v4Stage.getAttribute("href")).toBeNull();
+    expect(dom.els.tenSubRow.hidden).toBe(false);
     expect(dom.els.v5Link.getAttribute("href")).toBe("../chat/v5-show.html");
 
     // 晚到的第 1 轮返回负面状态，必须被彻底丢弃
@@ -497,7 +519,10 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(seenUrls1.some(u => u.includes("view=capabilities"))).toBe(true);
     expect(seenUrls1.some(u => u.includes("view=scope"))).toBe(false);
     expect(dom1.els.injuryV3.getAttribute("href")).toBe("../../chat-v4-injury/v3.html");
-    expect(dom1.els.injuryStage.getAttribute("href")).toBe("../../chat-v4-injury/v4-live-stage.html?pack=11");
+    expect(dom1.els.singleStage.hidden).toBe(true);
+    expect(dom1.els.injuryStage.hidden).toBe(true);
+    expect(dom1.els.injuryStage.getAttribute("href")).toBeNull();
+    expect(dom1.els.v4Stage.hidden).toBe(true);
     expect(dom1.els.injuryBadge.textContent).toBe("8792 在线 · 推荐");
     expect(dom1.els.singleV3.getAttribute("href")).toBeNull();
     expect(dom1.els.v5Link.getAttribute("href")).toBeNull();
@@ -850,26 +875,32 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
         authResp: { success: true, data: { displayName: "合成超管", tokenType: "session", mustChangePassword: false } },
         expectName: "合成超管",
         expectRole: "超管只读观察席",
+        expectWorkspaces: ["8791", "8792", "8790"],
+        expectStageLinksHidden: false,
         expectShown: ["manager-workspace", "single-live-stage", "injury-live-stage", "v4-live-stage", "v5-show"],
         expectHidden: ["chat-v3", "single-v3", "injury-v3"],
       },
       {
-        label: "经理观察席（有 observer 无 liveStage，不得误标超管）",
+        label: "经理观察席（有 observer 无 liveStage，8791/8792 按 smartDefault 保留办理入口，主区隐藏 403 投屏链接）",
         caps: { manager: true, observer: true, liveStage: false, seat: false },
         authResp: { success: true, data: { displayName: "合成经理", tokenType: "session", mustChangePassword: false } },
         expectName: "合成经理",
         expectRole: "管理观察席",
-        expectShown: ["manager-workspace", "v5-show"],
-        expectHidden: ["chat-v3", "single-v3", "single-live-stage", "injury-v3", "injury-live-stage", "v4-live-stage"],
+        expectWorkspaces: ["8791", "8792", "8790"],
+        expectStageLinksHidden: true,
+        expectShown: ["manager-workspace", "single-v3", "injury-v3", "v5-show"],
+        expectHidden: ["chat-v3", "single-live-stage", "injury-live-stage", "v4-live-stage"],
       },
       {
-        label: "受控观察席（无 liveStage 无 manager）",
+        label: "受控观察席（无 liveStage 无 manager，8791/8792 按 smartDefault 保留办理入口）",
         caps: { manager: false, observer: true, liveStage: false, seat: false },
         authResp: null,
         expectName: "既有平台会话",
         expectRole: "受控观察席",
-        expectShown: ["v5-show"],
-        expectHidden: ["manager-workspace", "chat-v3", "v4-live-stage"],
+        expectWorkspaces: ["8791", "8792", "8790"],
+        expectStageLinksHidden: true,
+        expectShown: ["single-v3", "injury-v3", "v5-show"],
+        expectHidden: ["manager-workspace", "chat-v3", "single-live-stage", "injury-live-stage", "v4-live-stage"],
       },
       {
         label: "一线办理席",
@@ -877,6 +908,8 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
         authResp: { success: true, data: { displayName: "合成顾问", tokenType: "session", mustChangePassword: false } },
         expectName: "合成顾问",
         expectRole: "一线办理席",
+        expectWorkspaces: ["8791", "8792", "8790"],
+        expectStageLinksHidden: true,
         expectShown: ["single-v3", "injury-v3", "chat-v3"],
         expectHidden: ["manager-workspace", "single-live-stage", "injury-live-stage", "v4-live-stage", "v5-show"],
       },
@@ -905,6 +938,10 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
       await shell.ready;
       expect(dom.els.userName.textContent, tc.label).toBe(tc.expectName);
       expect(dom.els.userRole.textContent, tc.label).toBe(tc.expectRole);
+      const wsIds = dom.els.sidebarNav.children
+        .filter(sec => sec.dataset?.workspaceId)
+        .map(sec => sec.dataset.workspaceId);
+      expect(wsIds, `${tc.label} 工作区列表`).toEqual(tc.expectWorkspaces);
       const ids = dom.els.sidebarNav.children
         .flatMap(sec => sec.children.filter(c => c.tagName === "A"))
         .map(a => a.dataset.sidebarRouteId);
@@ -914,10 +951,23 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
       for (const hiddenId of tc.expectHidden) {
         expect(ids, `${tc.label} 应隐藏 ${hiddenId}`).not.toContain(hiddenId);
       }
+      expect(dom.els.singleStage.hidden, `${tc.label} single-live-stage 控显`).toBe(tc.expectStageLinksHidden);
+      expect(dom.els.singleSubRow.hidden, `${tc.label} singleSubRow 控显`).toBe(tc.expectStageLinksHidden);
+      expect(dom.els.injuryStage.hidden, `${tc.label} injury-live-stage 控显`).toBe(tc.expectStageLinksHidden);
+      expect(dom.els.injurySubRow.hidden, `${tc.label} injurySubRow 控显`).toBe(tc.expectStageLinksHidden);
+      expect(dom.els.v4Stage.hidden, `${tc.label} v4-live-stage 控显`).toBe(tc.expectStageLinksHidden);
+      // R2-P3-2：齿轮浮层底部三服状态拆为带 white-space: nowrap 的原子服务芯片，防孤字折行
+      const svcChips = dom.els.settingsMenu.children
+        .find(n => n.className === "nav-settings-summary")
+        ?.children.find(n => n.className === "nav-settings-svcs")
+        ?.children ?? [];
+      expect(svcChips.map(c => c.dataset?.servicePort)).toEqual(["8790", "8791", "8792"]);
+      expect(svcChips.map(c => c.textContent)).toEqual(["8790 在线", "8791 在线", "8792 在线"]);
       shell.destroy();
     }
+    expect(read("web/core/nav-shell.css")).toMatch(/\.nav-settings-svc\s*\{[^}]*white-space:\s*nowrap;/);
 
-    // 离线模式必须保留全量工作区入口（含 7 项工作区 + 4 项全局）且 0 次网络请求
+    // 离线模式必须保留全量工作区入口（含 7 项工作区 + 4 项全局）与 3 个投屏子链接（「需联网登录」提示），且 0 次网络请求
     const offDom = createFakeDom({ desktop: true, offlineBundle: true });
     const fetchSpy = vi.fn();
     const offShell = initNavShell({
@@ -930,6 +980,12 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     await offShell.ready;
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(offDom.els.userName.textContent).toBe("本地离线预览");
+    expect(offDom.els.singleStage.hidden).toBe(false);
+    expect(offDom.els.singleStage.textContent).toContain("需联网登录");
+    expect(offDom.els.injuryStage.hidden).toBe(false);
+    expect(offDom.els.injuryStage.textContent).toContain("需联网登录");
+    expect(offDom.els.v4Stage.hidden).toBe(false);
+    expect(offDom.els.v4Stage.textContent).toContain("需联网登录");
     const offIds = offDom.els.sidebarNav.children
       .flatMap(sec => sec.children.filter(c => c.tagName === "A"))
       .map(a => a.dataset.sidebarRouteId);
