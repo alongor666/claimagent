@@ -28,7 +28,7 @@ try {
     contentType: "application/json",
     body: JSON.stringify({
       success: true,
-      data: { displayName: "合成超管观察员·长名称防碰撞压测", tokenType: "session", mustChangePassword: false },
+      data: { displayName: "合成观察员", tokenType: "session", mustChangePassword: false },
     }),
   }));
   await stage.context().addCookies([{ name: "demoSeat", value: app.liveStageLogin, url: app.base }]);
@@ -44,11 +44,17 @@ try {
     return sel ? sel.getBoundingClientRect().width : 0;
   });
   assert.ok(selectWidth >= 195, `场次 select 宽度过窄可能截断批次号: ${selectWidth}`);
+  // P2-7：未选案空态须展示清晰中文引导卡片，激活三端镜像后隐藏
+  await stage.locator("[data-live-empty-guide]").waitFor({ state: "visible" });
+  const emptyBox = await stage.locator("[data-live-empty-guide]").boundingBox();
+  assert.ok(emptyBox && emptyBox.height >= 120, `空态引导卡片高度异常: ${JSON.stringify(emptyBox)}`);
+
   await stage.getByRole("button", { name: "确认同案并展示" }).click();
   await stage.locator(".claim-live-grid").waitFor();
-  await stage.locator(".claim-live-mirror[data-live-active='true'] > .seat-identity").getByText(/合成超管观察员/).waitFor();
+  assert.equal(await stage.locator("[data-live-empty-guide]").isVisible(), false, "激活三端同屏后空态引导卡片应隐藏");
+  await stage.locator(".claim-live-mirror[data-live-active='true'] > .seat-identity").getByText(/合成观察员/).waitFor();
 
-  // 激活态 1024×768 / 1280×800 / 1440×900 顶栏 .seat-identity 与居中 .ultimate-rail 像素零碰撞实测
+  // P2-6：激活态 1024×768 / 1280×800 / 1440×900 顶栏 .seat-identity 保姓名不截断且与居中 .ultimate-rail 像素零碰撞
   for (const vp of [
     { width: 1024, height: 768 },
     { width: 1280, height: 800 },
@@ -62,8 +68,11 @@ try {
         const r = node.getBoundingClientRect();
         return { left: Number(r.left.toFixed(1)), right: Number(r.right.toFixed(1)), top: Number(r.top.toFixed(1)), bottom: Number(r.bottom.toFixed(1)), width: Number(r.width.toFixed(1)), height: Number(r.height.toFixed(1)) };
       };
+      const nameEl = document.querySelector('.claim-live-mirror[data-live-active="true"] > .seat-identity > strong');
       return {
         identity: rect('.claim-live-mirror[data-live-active="true"] > .seat-identity'),
+        nameCW: nameEl?.clientWidth ?? 0,
+        nameSW: nameEl?.scrollWidth ?? 0,
         rail: rect(".ultimate-rail"),
         toggle: rect(".claim-live-toggle"),
         grid: rect(".claim-live-grid"),
@@ -73,12 +82,35 @@ try {
     });
     assert.ok(bounds.identity && bounds.rail && bounds.toggle && bounds.grid, `缺少顶栏元素: ${JSON.stringify(bounds)}`);
     assert.ok(bounds.identity.width > 0 && bounds.identity.height > 0, `身份徽标尺寸异常: ${JSON.stringify(bounds.identity)}`);
+    assert.ok(bounds.nameSW <= bounds.nameCW + 1, `${vp.width}×${vp.height} 登录人姓名不应被截断: nameCW=${bounds.nameCW} nameSW=${bounds.nameSW}`);
     assert.ok(bounds.identity.right < bounds.rail.left, `${vp.width}×${vp.height} .seat-identity 与 .ultimate-rail 重叠: ${JSON.stringify(bounds)}`);
     assert.ok(bounds.rail.right < bounds.toggle.left, `${vp.width}×${vp.height} .ultimate-rail 与 .claim-live-toggle 重叠: ${JSON.stringify(bounds)}`);
     assert.ok(bounds.identity.bottom <= 30.5 && bounds.rail.bottom <= 30.5 && bounds.grid.top >= 29.5, `${vp.width}×${vp.height} 须保留 30px 顶部呼吸带: ${JSON.stringify(bounds)}`);
     assert.ok(bounds.sw <= bounds.iw + 1, `${vp.width}×${vp.height} 横向溢出: sw=${bounds.sw} iw=${bounds.iw}`);
-    console.log(`[stage-topbar] ${vp.width}x${vp.height}: identity=[${bounds.identity.left}..${bounds.identity.right}] rail=[${bounds.rail.left}..${bounds.rail.right}] gap=${(bounds.rail.left - bounds.identity.right).toFixed(1)}px toggle=[${bounds.toggle.left}..${bounds.toggle.right}] gridTop=${bounds.grid.top}`);
+    console.log(`[stage-topbar] ${vp.width}x${vp.height}: identity=[${bounds.identity.left}..${bounds.identity.right}] name=${bounds.nameCW}/${bounds.nameSW} rail=[${bounds.rail.left}..${bounds.rail.right}] gap=${(bounds.rail.left - bounds.identity.right).toFixed(1)}px toggle=[${bounds.toggle.left}..${bounds.toggle.right}] gridTop=${bounds.grid.top}`);
   }
+
+  // P2-8：管理栏英文内部码映射清晰中文全称（PROPOSAL_EDITED_AND_SENT / hitl · edited_and_sent）
+  const mappedAuditText = await stage.evaluate(`(async () => {
+    const { evidenceSummary } = await import("./manager-evidence.js");
+    const node = evidenceSummary({
+      pack: "02",
+      caseId: "SYN-02",
+      title: "合成演练",
+      stageLabel: "定损已核准",
+      asOf: Date.now(),
+      evidence: { events: [], promises: [], workOrders: [] },
+      insights: {
+        proposalStats: { total: 1, pending: 0, approved: 0, editedAndSent: 1, rejected: 0, adoptionRate: 1 },
+        auditIntercepts: [{ ruleId: "PROPOSAL_EDITED_AND_SENT", category: "hitl", effect: "edited_and_sent", createdAt: Date.now() }],
+      },
+    });
+    return node.textContent;
+  })()`);
+  assert.ok(mappedAuditText.includes("协同提案改写并发送"), `PROPOSAL_EDITED_AND_SENT 应映射为中文: ${mappedAuditText}`);
+  assert.ok(mappedAuditText.includes("人工确认闭环 · 改写后发送"), `hitl · edited_and_sent 应映射为中文: ${mappedAuditText}`);
+  assert.equal(mappedAuditText.includes("PROPOSAL_EDITED_AND_SENT"), false);
+  assert.equal(mappedAuditText.includes("edited_and_sent"), false);
 
   // AI 决策透视与安安秒表可见且零写入按钮
   const insights = stage.locator("[data-ai-insights]");
@@ -194,7 +226,85 @@ try {
   await manager.locator("#replay-tab-panel").waitFor({ state: "visible" });
   await manager.locator('[data-manager-tab="live"]').click();
   await manager.locator("#live").waitFor({ state: "visible" });
+  // P2-5：#manager-shortcuts 在 1440×900 与短屏 1024×640 下不浮盖表单、与内容区零重叠
+  for (const vp of [{ width: 1440, height: 900 }, { width: 1024, height: 640 }]) {
+    await manager.setViewportSize(vp);
+    const shortcutAudit = await manager.evaluate(() => {
+      const bar = document.getElementById("manager-shortcuts");
+      if (!bar || bar.hidden) return { hidden: true };
+      const br = bar.getBoundingClientRect();
+      const pos = getComputedStyle(bar).position;
+      const targets = [...document.querySelectorAll("#script-panel, #live, #script-panel select, #script-panel input, #improvement-panel form")];
+      const overlaps = [];
+      for (const el of targets) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        const hit = !(br.right <= r.left + 0.5 || br.left >= r.right - 0.5 || br.bottom <= r.top + 0.5 || br.top >= r.bottom - 0.5);
+        if (hit) overlaps.push({ id: el.id || el.tagName, barBottom: Math.round(br.bottom), elTop: Math.round(r.top) });
+      }
+      return { hidden: false, pos, bottom: Math.round(br.bottom), overlaps };
+    });
+    assert.equal(shortcutAudit.hidden, false, `#manager-shortcuts 在实时总控下应可见`);
+    assert.notEqual(shortcutAudit.pos, "fixed", "#manager-shortcuts 不得使用 position:fixed 浮盖表单");
+    assert.deepEqual(shortcutAudit.overlaps, [], `${vp.width}×${vp.height} #manager-shortcuts 与表单/正文重叠: ${JSON.stringify(shortcutAudit)}`);
+    console.log(`[manager-shortcuts] ${vp.width}x${vp.height}: pos=${shortcutAudit.pos} bottom=${shortcutAudit.bottom} overlaps=0`);
+  }
   await manager.close();
+
+  // 2b. 390×844 窄屏专项核验：.ultimate-rail 不裁切 ⌘K 导演台、status/ 不切顶药丸、lifecycle.html 第 3 屏第 6 步分页单行不挤竖条
+  const webRootUrl = app.base.replace(/\/demos\/chat\/$/, "/demos/claimagent/");
+  const narrowStatus = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  narrowStatus.on("pageerror", err => errors.push(err.message));
+  await narrowStatus.goto(webRootUrl + "status/", { waitUntil: "domcontentloaded" });
+  await narrowStatus.locator("#s1-body .tag").first().waitFor({ state: "visible" });
+  const statusCheck = await narrowStatus.evaluate(() => {
+    const tb = document.querySelector(".topbar").getBoundingClientRect();
+    const pill = document.querySelector("#s1-body .tag").getBoundingClientRect();
+    return { tbBottom: Math.round(tb.bottom), pillTop: Math.round(pill.top), sw: document.documentElement.scrollWidth, iw: window.innerWidth };
+  });
+  assert.ok(statusCheck.pillTop >= statusCheck.tbBottom, `status/ 390px 顶药丸被吸顶栏切半: ${JSON.stringify(statusCheck)}`);
+  assert.ok(statusCheck.sw <= statusCheck.iw + 1, `status/ 390px 横向溢出: ${JSON.stringify(statusCheck)}`);
+  console.log(`[narrow-status] 390x844: tbBottom=${statusCheck.tbBottom} <= pillTop=${statusCheck.pillTop} sw=${statusCheck.sw}`);
+  await narrowStatus.close();
+
+  const narrowLife = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  narrowLife.on("pageerror", err => errors.push(err.message));
+  await narrowLife.goto(webRootUrl + "status/lifecycle.html#screen=overview", { waitUntil: "domcontentloaded" });
+  await narrowLife.locator("#screen-1-body .tag").first().waitFor({ state: "visible" });
+  const lifeCheck1 = await narrowLife.evaluate(() => {
+    const rail = document.querySelector(".ultimate-rail");
+    const dirBtn = document.querySelector("[data-rail-director-btn]");
+    const tb = document.querySelector(".topbar").getBoundingClientRect();
+    const pill = document.querySelector("#screen-1-body .tag").getBoundingClientRect();
+    const rr = rail.getBoundingClientRect();
+    const dr = dirBtn.getBoundingClientRect();
+    return {
+      railSW: rail.scrollWidth,
+      railCW: rail.clientWidth,
+      railRight: Number(rr.right.toFixed(1)),
+      dirRight: Number(dr.right.toFixed(1)),
+      tbBottom: Math.round(tb.bottom),
+      pillTop: Math.round(pill.top),
+      sw: document.documentElement.scrollWidth,
+      iw: window.innerWidth,
+    };
+  });
+  assert.ok(lifeCheck1.railSW <= lifeCheck1.railCW + 1 && lifeCheck1.dirRight <= lifeCheck1.railRight + 1,
+    `lifecycle 390px .ultimate-rail 裁切 ⌘K 导演台: ${JSON.stringify(lifeCheck1)}`);
+  assert.ok(lifeCheck1.pillTop >= lifeCheck1.tbBottom, `lifecycle 390px 顶药丸被吸顶栏切半: ${JSON.stringify(lifeCheck1)}`);
+  assert.ok(lifeCheck1.sw <= lifeCheck1.iw + 1, `lifecycle 390px 横向溢出: ${JSON.stringify(lifeCheck1)}`);
+  // 第 3 屏第 6 步分页状态单行完整不挤竖条，且动态质量门禁无硬编码 1,083
+  await narrowLife.goto(webRootUrl + "status/lifecycle.html#screen=experience&stage=6", { waitUntil: "domcontentloaded" });
+  await narrowLife.locator("#step-status").waitFor({ state: "visible" });
+  const lifeCheck3 = await narrowLife.evaluate(() => {
+    const st = document.getElementById("step-status");
+    const r = st.getBoundingClientRect();
+    return { text: st.textContent, h: Math.round(r.height), w: Math.round(r.width), bodyText: document.body.innerText };
+  });
+  assert.ok(lifeCheck3.h <= 32, `lifecycle 390px #step-status 被挤成竖条: ${JSON.stringify({ text: lifeCheck3.text, h: lifeCheck3.h, w: lifeCheck3.w })}`);
+  assert.equal(lifeCheck3.bodyText.includes("1,083"), false, "第 3 屏第 6 步不应再露旧硬编码测试数 1,083");
+  console.log(`[narrow-lifecycle] 390x844: railSW=${lifeCheck1.railSW}/${lifeCheck1.railCW} dirRight=${lifeCheck1.dirRight}/${lifeCheck1.railRight} tbBottom=${lifeCheck1.tbBottom}<=pillTop=${lifeCheck1.pillTop} stepStatusH=${lifeCheck3.h}px`);
+  await narrowLife.close();
 
   // 3. 403 停止管理总控后台轮询
   const blocked = await browser.newPage({

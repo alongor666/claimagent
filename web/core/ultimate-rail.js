@@ -1,4 +1,4 @@
-// 终极版统一 24px 悬浮总控轨（零 fetch、幂等挂载、双挂载与 file:// 离线路径自适应、暗场持久化）
+// 终极版统一 24px 悬浮总控轨（幂等挂载、双挂载与 file:// 离线零请求自适应、按能力控显三端同屏、暗场持久化）
 
 export const THEME_STORAGE_KEY = "claimagent-theme";
 
@@ -174,6 +174,59 @@ function makeEl(doc, tag, className, text) {
   return node;
 }
 
+export function resolveCapabilitiesUrl(pathname = "/") {
+  const p = String(pathname || "/");
+  if (/^\/demos\/(?:chat(?:-v4-(?:single|injury))?|claimagent(?:-v4-(?:single|injury))?\/chat)(?:\/|$)/.test(p)) {
+    return "api/v3/quality?view=capabilities";
+  }
+  if (/^\/(?:demos\/claimagent(?:-v4-(?:single|injury))?\/)?(?:status|nav|workbuddy|plan)(?:\/|$)/.test(p)) {
+    return "../chat/api/v3/quality?view=capabilities";
+  }
+  if (/^\/chat(?:\/|$)/.test(p)) {
+    return "api/v3/quality?view=capabilities";
+  }
+  return "chat/api/v3/quality?view=capabilities";
+}
+
+function applyRailCapabilities(rail, doc, capabilities, view) {
+  if (!rail || !capabilities || typeof capabilities !== "object") return;
+  if (capabilities.liveStage !== false) return;
+  const stageLink = rail.querySelector('[data-rail-view="stage"]');
+  if (stageLink) stageLink.hidden = true;
+  const directorBtn = rail.querySelector("[data-rail-director-btn]");
+  const hasLocalDirector = view === "manager" || view === "stage"
+    || Boolean(doc?.querySelector?.("[data-director-trigger], dialog.director-console"));
+  if (directorBtn && !hasLocalDirector) directorBtn.hidden = true;
+}
+
+async function syncRailCapabilities(rail, doc, win, fetchFn, view) {
+  const cached = win?.__CLAIMAGENT_CAPABILITIES__;
+  if (cached && typeof cached === "object" && typeof cached.liveStage === "boolean") {
+    applyRailCapabilities(rail, doc, cached, view);
+    return;
+  }
+  if (typeof fetchFn !== "function") return;
+  const url = resolveCapabilitiesUrl(win?.location?.pathname);
+  try {
+    const res = await fetchFn(url, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "manual",
+    });
+    if (!res?.ok) return;
+    const ct = (res.headers?.get?.("content-type") || "").toLowerCase();
+    if (!ct.includes("application/json")) return;
+    const body = await res.json();
+    const caps = body?.ok === true && body?.authenticated === true ? body.capabilities : null;
+    if (!caps || typeof caps !== "object") return;
+    if (win) win.__CLAIMAGENT_CAPABILITIES__ = caps;
+    applyRailCapabilities(rail, doc, caps, view);
+  } catch {
+    // 旧后端或网络异常时保持默认可见，不阻塞总控轨交互
+  }
+}
+
 export function mountUltimateRail(options = {}) {
   const doc = options.document ?? (typeof document !== "undefined" ? document : null);
   const win = options.window ?? (typeof window !== "undefined" ? window : null);
@@ -295,6 +348,10 @@ export function mountUltimateRail(options = {}) {
 
   doc.body.classList.add("has-ultimate-rail");
   doc.body.prepend(rail);
+  if (!targets.offline && view !== "stage") {
+    const fetchFn = options.fetch !== undefined ? options.fetch : win.fetch;
+    void syncRailCapabilities(rail, doc, win, fetchFn, view);
+  }
   return rail;
 }
 

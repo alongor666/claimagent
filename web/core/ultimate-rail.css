@@ -133,7 +133,7 @@ body.has-ultimate-rail .hub-topbar {
   top: 34px;
 }
 
-body.has-ultimate-rail:has(.ultimate-rail [data-rail-director-btn]) .director-trigger {
+body.has-ultimate-rail:has(.ultimate-rail [data-rail-director-btn]:not([hidden])) .director-trigger {
   display: none;
 }
 
@@ -144,6 +144,29 @@ body.has-ultimate-rail:has(.ultimate-rail [data-rail-director-btn]) .director-tr
 
   body.has-ultimate-rail.claim-stage-page:has(.ultimate-rail [data-rail-director-btn]) .director-trigger {
     display: inline-flex;
+  }
+}
+
+/* 390px 窄屏紧凑排布：保证全部胶囊（含 ⌘K 导演台）完整露出不裁切，更窄屏保留横滑 */
+@media (max-width: 480px) {
+  .ultimate-rail {
+    max-width: calc(100vw - 10px);
+    gap: 1px;
+    padding: 2px 3px;
+  }
+
+  .ultimate-rail__nav {
+    gap: 1px;
+  }
+
+  .ultimate-rail__link,
+  .ultimate-rail__btn {
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+
+  .ultimate-rail__sep {
+    margin: 0 1px;
   }
 }
 

@@ -470,10 +470,20 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     expect(dom1.els.singleV3.getAttribute("href")).toBeNull();
     expect(dom1.els.v5Link.getAttribute("href")).toBeNull();
     expect(dom1.els.v5Link.textContent).toContain("当前会话不可用");
+    expect(dom1.els.planLink.hidden).toBe(true);
+    expect(dom1.els.planLink.getAttribute("href")).toBeNull();
+    // 切换筛选与清空搜索时，planEnabled===false 隐藏的方案收集卡片不得被重新显示
+    dom1.els.searchInput.value = "方案";
+    dom1.els.searchInput.dispatchEvent({ type: "input" });
+    expect(dom1.els.planLink.hidden).toBe(true);
+    dom1.els.searchInput.value = "";
+    dom1.els.searchInput.dispatchEvent({ type: "input" });
+    expect(dom1.els.planLink.hidden).toBe(true);
     expect(dom1.els.healthChips.textContent).toContain("人伤 8792 · 在线");
     expect(dom1.els.healthChips.textContent).toContain("V5 观察 · 当前会话不可用");
-    // 侧栏离线标签收短为「离线」，完整说明写入 title
+    // 侧栏离线标签收短为「离线」，完整说明写入 title；且 planEnabled===false 时侧栏隐藏方案收集
     const sidebarItems = dom1.els.sidebarNav.children.flatMap(sec => sec.children.filter(c => c.tagName === "A"));
+    expect(sidebarItems.some(a => a.dataset.sidebarRouteId === "plan-submit")).toBe(false);
     const singleSide = sidebarItems.find(a => a.dataset.sidebarRouteId === "single-v3");
     const singleSideTag = singleSide?.children.find(c => c.className?.includes("nav-side-tag"));
     expect(singleSideTag?.textContent).toBe("离线");
@@ -657,6 +667,7 @@ describe("总导航双模应用壳与离线 IIFE 三件套契约", () => {
     await shell.ready;
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(dom.els.offlineBanner.hidden).toBe(false);
+    expect(dom.els.planLink.hidden).toBe(false);
 
     // 打开移动抽屉
     dom.els.sidebarToggle.focus();

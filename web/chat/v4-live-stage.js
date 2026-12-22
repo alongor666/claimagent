@@ -238,6 +238,59 @@ export function mountLiveMirror(container, options = {}) {
   rolePicker.setAttribute("aria-label", "切换展示端");
   const grid = el("div", "claim-live-grid");
   grid.dataset.selected = resolveInitialPane(options.pane);
+  const emptyGuide = el("section", "claim-live-empty");
+  emptyGuide.dataset.liveEmptyGuide = "";
+  emptyGuide.setAttribute("aria-label", "同案展示引导");
+  const emptyBadge = el("span", "claim-live-empty-badge", "只读同案投屏 · 全程合成演练");
+  const emptyTitle = el("h2", "", "三端同案只读投屏准备就绪");
+  const emptyDesc = el("p", "", "请在上方核对场次与演练案件，点击「确认同案并展示」后，将同屏实时联动客户端、专属理赔管家端与管理端回执。");
+  const emptySteps = el("ol", "claim-live-empty-steps");
+  emptyGuide.append(emptyBadge, emptyTitle, emptyDesc, emptySteps);
+
+  function updateEmptyGuide(mode = "ready", customDesc = "") {
+    const presets = {
+      ready: {
+        badge: "只读同案投屏 · 全程合成演练",
+        title: "三端同案只读投屏准备就绪",
+        desc: customDesc || "请在上方核对场次与演练案件，点击「确认同案并展示」后，将同屏实时联动客户端、专属理赔管家端与管理端回执。",
+        items: [
+          ["① 客户端画面", "同步呈现报案对话、反光补拍提醒与材料进度"],
+          ["② 专属理赔管家端", "只读透视安安建议提案、工单流转与人工把关"],
+          ["③ 管理端证据透视", "实时核验规则门禁、决策回执与时效预警"],
+        ],
+      },
+      awaiting: {
+        badge: "已验权 · 实时监听待报案",
+        title: "已验权 · 等待客户提交合成报案",
+        desc: customDesc || "当前单案尚未发起合成报案，大屏正保持只读监听；客户在手机端提交合成报案后，三端同案画面将自动亮起。",
+        items: [
+          ["① 客户席发起报案", "在同服办理端勾选演练知情确认并提交合成报案"],
+          ["② 管家席同步响应", "专属理赔管家端即时接收建群、派单与核验节点"],
+          ["③ 切后台自动清屏", "大屏全程纯只读零写入，切换标签页或失权立即清屏"],
+        ],
+      },
+      blocked: {
+        badge: "权限核验提示",
+        title: "当前暂未载入可展示的演练场次",
+        desc: customDesc || "请确认已使用具备项目超管权限的平台账号登录，并点击上方「重新读取场次」重试。",
+        items: [
+          ["① 核对平台登录态", "确保当前浏览器会话已登录且未过期"],
+          ["② 核对观察权限", "三端投屏仅限授权项目超管只读观察"],
+          ["③ 点击重试读取", "权限就绪后点击「重新读取场次」即可恢复选择"],
+        ],
+      },
+    };
+    const spec = presets[mode] ?? presets.ready;
+    emptyBadge.textContent = spec.badge;
+    emptyTitle.textContent = spec.title;
+    emptyDesc.textContent = spec.desc;
+    emptySteps.replaceChildren(...spec.items.map(([k, v]) => {
+      const li = el("li");
+      li.append(el("strong", "", k), el("span", "", v));
+      return li;
+    }));
+  }
+  updateEmptyGuide("ready");
 
   sessionLabel.append(session);
   packLabel.append(pack);
@@ -282,7 +335,7 @@ export function mountLiveMirror(container, options = {}) {
     pane.stream.before(pane.stage);
   }
   grid.append(...columns.map(pane => pane.box));
-  panels.append(rolePicker, grid);
+  panels.append(rolePicker, grid, emptyGuide);
 
   let liveActive = false;
   let controlsOpen = false;
@@ -408,6 +461,8 @@ export function mountLiveMirror(container, options = {}) {
       if (pane.stage) pane.stage.textContent = "";
     }
     rolePicker.hidden = grid.hidden = true;
+    emptyGuide.hidden = false;
+    updateEmptyGuide("ready");
     stop.hidden = true;
     applyChromeState(false, false);
   }
@@ -454,6 +509,8 @@ export function mountLiveMirror(container, options = {}) {
       payload?.awaitingReport === true && payload.session === connected?.session && payload.pack === packId,
     onAwaitingReport() {
       showObserver();
+      emptyGuide.hidden = false;
+      updateEmptyGuide("awaiting");
       stop.hidden = false;
     },
     project(payload, _view, packId) {
@@ -479,6 +536,7 @@ export function mountLiveMirror(container, options = {}) {
       heading.textContent = [sessionTitle, payload.pack + " 组", data.caseId, data.stageLabel, caliberTag].filter(Boolean).join(" · ");
       const wasActive = liveActive;
       rolePicker.hidden = grid.hidden = false;
+      emptyGuide.hidden = true;
       stop.hidden = false;
       if (!wasActive) applyChromeState(true, false);
       for (const [pane, projection, side] of [
@@ -563,6 +621,10 @@ export function mountLiveMirror(container, options = {}) {
       showPacks();
       showObserver();
       notice.textContent = catalog.length ? "请与两部手机核对场次和案件" : "暂无获准演练场次";
+      if (!liveActive) {
+        emptyGuide.hidden = false;
+        updateEmptyGuide(catalog.length ? "ready" : "blocked", catalog.length ? "" : "当前没有获准展示的活跃演练场次。");
+      }
       if (manualRetry && document.activeElement === retry) {
         (session.disabled ? notice : session).focus({ preventScroll: true });
       }
@@ -571,6 +633,8 @@ export function mountLiveMirror(container, options = {}) {
       if (catalogRequest === controller && entered && !document.hidden) {
         clearCatalog();
         notice.textContent = failure;
+        emptyGuide.hidden = false;
+        updateEmptyGuide("blocked", failure);
         viewer.update({ status: seatStatus });
         retry.hidden = false;
       }
