@@ -451,6 +451,8 @@ describe("Codex 应用壳单一事实源与跨模块漂移守卫", () => {
       { pathname: "/demos/claimagent/status/lifecycle.html", hash: "#screen=experience", protocol: "https:", capabilities: { manager: true, observer: false, liveStage: false, seat: false } },
       { pathname: "/offline/standalone-lifecycle.html", protocol: "file:", offlineBundle: true, offlineSuite: false },
       { pathname: "/offline/ClaimAgent-三端全生命周期与体验导览.html", protocol: "file:", offlineBundle: true, offlineSuite: true },
+      { pathname: "/offline/ClaimAgent-%E9%A1%B9%E7%9B%AE%E5%8A%A8%E6%80%81.html", protocol: "file:", offlineBundle: true, offlineSuite: true },
+      { pathname: "/offline/%E0%A4%A/status/", protocol: "file:", offlineBundle: true, offlineSuite: true },
     ];
 
     for (const input of scenarios) {
@@ -473,5 +475,25 @@ describe("Codex 应用壳单一事实源与跨模块漂移守卫", () => {
       ["30 秒全貌与沙盘", "项目动态与进展", "17 项现场验收单"],
     );
     assert.equal(suite.footerLinks.some(f => f.href === "./ClaimAgent-总导航.html"), true);
+
+    // P1-1 回归锁：file:// 百分号编码的 ClaimAgent-%E9%A1%B9%E7%9B%AE%E5%8A%A8%E6%80%81.html 精准识别为项目动态页
+    const encodedStatus = resolveShellModel(scenarios[6]);
+    assert.equal(encodedStatus.view, "guide");
+    assert.deepEqual(encodedStatus.breadcrumbs.map(b => b.label), ["项目动态与进展"]);
+    assert.equal(encodedStatus.topEntries.find(e => e.id === "project-status").active, true);
+    assert.equal(encodedStatus.topEntries.find(e => e.id === "lifecycle-guide").active, false);
+    assert.equal(
+      encodedStatus.topEntries.find(e => e.id === "readiness-checks").href,
+      "./ClaimAgent-三端全生命周期与体验导览.html#screen=readiness&tab=checks",
+    );
+    assert.deepEqual(
+      encodedStatus.viewSegments.map(s => [s.label, s.href, s.active]),
+      [
+        ["30 秒全貌", "./ClaimAgent-三端全生命周期与体验导览.html#screen=overview", false],
+        ["6 环节边界", "./ClaimAgent-三端全生命周期与体验导览.html#screen=parts", false],
+        ["6 步沙盘", "./ClaimAgent-三端全生命周期与体验导览.html#screen=experience", false],
+        ["项目动态", "#screen=overview", true],
+      ],
+    );
   });
 });

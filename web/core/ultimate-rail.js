@@ -44,17 +44,26 @@ const CODEX_FOOTER_DEFS = Object.freeze([
   { id: "project-nav", icon: "▤", label: "项目总导航", targetKind: "mainClaimagent", path: "nav/", offlineHref: OFFLINE_NAV, standaloneHref: null, onlineOnly: false },
 ]);
 
+function decodePathnameSafe(pathname = "/") {
+  const raw = String(pathname ?? "/");
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export function inferUltimateView(pathname = "", explicitView = "") {
   const cleanExplicit = String(explicitView ?? "").trim().toLowerCase();
   if (KNOWN_VIEWS.has(cleanExplicit)) return cleanExplicit;
-  const p = String(pathname ?? "").toLowerCase();
+  const p = decodePathnameSafe(pathname).toLowerCase();
   if (p.includes("v4-live-stage") || p.includes("v5-show")) return "stage";
   if (p.includes("v4-show")) return "roadshow";
   if (/(?:^|\/)v3(?:\.html)?(?:$|[?#])/.test(p)) return "desk";
   if (p.includes("manager")) return "manager";
-  if (p.includes("lifecycle") || /\/status(?:\/|$)/.test(p)) return "guide";
+  if (p.includes("lifecycle") || /\/status(?:\/|$)/.test(p) || p.includes("项目动态") || p.includes("全生命周期")) return "guide";
   if (/\/workbuddy(?:\/|$)/.test(p)) return "workbuddy";
-  if (/\/nav(?:\/|$)/.test(p)) return "nav";
+  if (/\/nav(?:\/|$)/.test(p) || p.includes("总导航")) return "nav";
   return "hub";
 }
 
@@ -370,7 +379,7 @@ export function resolveCodexShellModel({
   services = null,
 } = {}) {
   const ctx = resolveCodexShellContext({ pathname, protocol, offlineBundle, offlineSuite });
-  const p = String(pathname || "/").toLowerCase();
+  const p = decodePathnameSafe(pathname).toLowerCase();
   const view = inferUltimateView(p, explicitView);
   const isV5 = p.includes("v5-show");
   const isManagerBoard = /(?:^|\/)manager\.html(?:$|[?#])/.test(p);
@@ -991,14 +1000,16 @@ export function mountUltimateRail(options = {}) {
   backdrop.hidden = true;
 
   // ===== 交互逻辑 =====
-  const hasLocalDirector = () => view === "manager" || view === "stage" || view === "roadshow"
-    || Boolean(doc.querySelector?.("[data-director-trigger], dialog.director-console"));
+  const hasLocalDirector = () => {
+    if (doc.querySelector?.("[data-director-trigger], dialog.director-console")) return true;
+    const decoded = decodePathnameSafe(pathname).toLowerCase();
+    return /(?:^|\/)(?:manager-workspace|v4-live-stage|v4-show)(?:\.html)?(?:$|[?#])/.test(decoded);
+  };
 
   const triggerDirector = () => {
     closePopover(false);
     if (state.drawerOpen) closeDrawer(false);
-    const hasDir = Boolean(doc.querySelector?.("[data-director-trigger], dialog.director-console"));
-    if (hasDir) {
+    if (hasLocalDirector()) {
       const KeyEvent = win.KeyboardEvent ?? (typeof KeyboardEvent !== "undefined" ? KeyboardEvent : null);
       if (KeyEvent) {
         doc.dispatchEvent?.(new KeyEvent("keydown", {
@@ -1009,7 +1020,7 @@ export function mountUltimateRail(options = {}) {
           cancelable: true,
         }));
       }
-    } else if (targets.stage) {
+    } else if (state.capabilities?.liveStage === true && targets.stage) {
       win.location.assign(targets.stage);
     }
   };
@@ -1197,9 +1208,9 @@ export function mountUltimateRail(options = {}) {
     }
     replaceChildrenSafe(segmentNav, segNodes);
 
-    // 导演台按钮按能力控显（liveStage===false 且无本地导演台时隐藏）
+    // 导演台按钮按能力控显：仅实挂本地导演台页面（manager-workspace/v4-live-stage/v4-show 或 DOM 触发器）或 capabilities.liveStage===true 可见
     const hideDirector = !model.showDirector
-      || (state.capabilities?.liveStage === false && !hasLocalDirector());
+      || (!hasLocalDirector() && state.capabilities?.liveStage !== true);
     if (directorBtn) directorBtn.hidden = hideDirector;
     popDirectorBtn.hidden = hideDirector;
 

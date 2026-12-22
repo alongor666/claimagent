@@ -487,9 +487,11 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
     expect(mobEnv.mainContent.inert).toBe(false);
     expect(mobEnv.doc.body.dataset.codexSidebar).toBe("expanded");
 
-    // 4. Storage 抛错回退 + 无本地导演台点击 ⌘K 跳转三端同屏
+    // 4. Storage 抛错回退 + 无本地导演台页面仅 capabilities.liveStage===true 才显示并跳转三端同屏
     const blockedEnv = createFakeEnv({ pathname: "/demos/chat/index.html", dataset: { ultimateView: "hub" }, storageMap: null, hasDirector: false });
+    blockedEnv.win.__CLAIMAGENT_CAPABILITIES__ = { manager: false, observer: false, liveStage: true, seat: false };
     const blockedRail = mountUltimateRail({ document: blockedEnv.doc, window: blockedEnv.win, storage: blockedEnv.storage, probePeers: false, fetch: null });
+    expect(blockedRail.querySelector("[data-rail-director-btn]").hidden).toBe(false);
     blockedRail.querySelector("[data-rail-director-btn]").click();
     expect(blockedEnv.assigned).toEqual(["v4-live-stage.html"]);
     expect(readSavedTheme(blockedEnv.storage)).toBe(null);
@@ -518,6 +520,27 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
     expect(allLinks.every(a => a.href.startsWith("#"))).toBe(true);
     expect(offlineRail.querySelector("[data-rail-director-btn]")).toBe(null);
     expect(offlineFetchCalls).toBe(0);
+
+    // 6. P1-1 回归锁：离线三件套 file:// 百分号编码 ClaimAgent-%E9%A1%B9%E7%9B%AE%E5%8A%A8%E6%80%81.html 正确挂载面包屑、高亮与跨页链接
+    const encodedSuiteEnv = createFakeEnv({
+      pathname: "/tmp/suite/ClaimAgent-%E9%A1%B9%E7%9B%AE%E5%8A%A8%E6%80%81.html",
+      protocol: "file:",
+      dataset: { ultimateView: "guide" },
+      storageMap: new Map(),
+      offlineBundle: true,
+      offlineSuite: true,
+    });
+    const encodedSuiteRail = mountUltimateRail({
+      document: encodedSuiteEnv.doc,
+      window: encodedSuiteEnv.win,
+      storage: encodedSuiteEnv.storage,
+      fetch: () => { throw new Error("offline must not fetch"); },
+    });
+    expect(encodedSuiteRail.querySelector(".codex-breadcrumb").textContent).toBe("项目动态与进展");
+    expect(encodedSuiteEnv.doc.querySelector('[data-codex-entry="project-status"]').classList.contains("is-active")).toBe(true);
+    expect(encodedSuiteEnv.doc.querySelector('[data-codex-entry="readiness-checks"]').href).toBe("./ClaimAgent-三端全生命周期与体验导览.html#screen=readiness&tab=checks");
+    expect(encodedSuiteRail.querySelector('[data-segment-id="guide-overview"]').href).toBe("./ClaimAgent-三端全生命周期与体验导览.html#screen=overview");
+    expect(encodedSuiteRail.querySelector('[data-segment-id="guide-status"]').classList.contains("is-active")).toBe(true);
   });
 
   it("按 capabilities 控显管理总控/三端大屏/导演台，复用 .seat-identity 零重复 /api/auth/me 请求", async () => {
@@ -596,6 +619,58 @@ describe("ultimate-rail · Codex 应用壳路径解析、三态侧栏、暗场�
     expect(mgrRail.querySelector("[data-rail-director-btn]").hidden).toBe(false);
     expect(mgrEnv.doc.querySelector("[data-codex-user-name]").textContent).toBe("合成经理乙");
     expect(mgrEnv.doc.querySelector("[data-codex-user-role]").textContent).toBe("经理管理席");
+
+    // 3. P1-2 回归锁：manager.html 无本地导演台，纯经理席（manager:true, liveStage:false）必须隐藏顶栏与设置菜单导演台且点击绝不跳转无权大屏
+    const boardEnv = createFakeEnv({
+      pathname: "/demos/chat/manager.html",
+      dataset: { ultimateView: "manager" },
+      storageMap: new Map(),
+      hasDirector: false,
+    });
+    const boardRail = mountUltimateRail({
+      document: boardEnv.doc,
+      window: boardEnv.win,
+      storage: boardEnv.storage,
+      probePeers: false,
+      fetch: async url => {
+        if (url.includes("api/health")) {
+          return new Response(JSON.stringify({ ok: true, service: "claimagent" }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify({
+          ok: true,
+          authenticated: true,
+          capabilities: { manager: true, observer: false, liveStage: false, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    await new Promise(r => setTimeout(r, 15));
+    const boardDirBtn = boardRail.querySelector("[data-rail-director-btn]");
+    const boardPopDirBtn = boardEnv.doc.querySelector("[data-codex-pop-director]");
+    expect(boardDirBtn.hidden).toBe(true);
+    expect(boardPopDirBtn.hidden).toBe(true);
+    boardDirBtn.click();
+    expect(boardEnv.assigned).toEqual([]);
+    expect(boardEnv.dispatched).toEqual([]);
+
+    // 4. manager.html 在具备 liveStage===true 时允许显示并跳转至三端大屏
+    const boardAdminEnv = createFakeEnv({
+      pathname: "/demos/chat/manager.html",
+      dataset: { ultimateView: "manager" },
+      storageMap: new Map(),
+      hasDirector: false,
+    });
+    boardAdminEnv.win.__CLAIMAGENT_CAPABILITIES__ = { manager: true, observer: true, liveStage: true, seat: false };
+    const boardAdminRail = mountUltimateRail({
+      document: boardAdminEnv.doc,
+      window: boardAdminEnv.win,
+      storage: boardAdminEnv.storage,
+      probePeers: false,
+      fetch: null,
+    });
+    expect(boardAdminRail.querySelector("[data-rail-director-btn]").hidden).toBe(false);
+    expect(boardAdminEnv.doc.querySelector("[data-codex-pop-director]").hidden).toBe(false);
+    boardAdminRail.querySelector("[data-rail-director-btn]").click();
+    expect(boardAdminEnv.assigned).toEqual(["v4-live-stage.html"]);
   });
 
   it("应用壳模块零写操作、零相对静态 import、零内联 style/.style 违规且符合 Codex 三态 CSS 契约", () => {

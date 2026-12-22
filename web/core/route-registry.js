@@ -519,17 +519,26 @@ export const CODEX_FOOTER_LINKS = deepFreeze([
 
 const KNOWN_SHELL_VIEWS = new Set(["stage", "hub", "manager", "guide", "roadshow", "desk", "nav", "workbuddy"]);
 
+function decodePathnameSafe(pathname = "/") {
+  const raw = String(pathname ?? "/");
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 function detectShellView(pathname = "/", explicitView = "") {
   const cleanExplicit = String(explicitView ?? "").trim().toLowerCase();
   if (KNOWN_SHELL_VIEWS.has(cleanExplicit)) return cleanExplicit;
-  const p = String(pathname ?? "").toLowerCase();
+  const p = decodePathnameSafe(pathname).toLowerCase();
   if (p.includes("v4-live-stage") || p.includes("v5-show")) return "stage";
   if (p.includes("v4-show")) return "roadshow";
   if (/(?:^|\/)v3(?:\.html)?(?:$|[?#])/.test(p)) return "desk";
   if (p.includes("manager")) return "manager";
-  if (p.includes("lifecycle") || /\/status(?:\/|$)/.test(p)) return "guide";
+  if (p.includes("lifecycle") || /\/status(?:\/|$)/.test(p) || p.includes("项目动态") || p.includes("全生命周期")) return "guide";
   if (/\/workbuddy(?:\/|$)/.test(p)) return "workbuddy";
-  if (/\/nav(?:\/|$)/.test(p)) return "nav";
+  if (/\/nav(?:\/|$)/.test(p) || p.includes("总导航")) return "nav";
   return "hub";
 }
 
@@ -790,7 +799,7 @@ export function resolveShellModel({
   services = null,
 } = {}) {
   const ctx = resolveShellContext({ pathname, protocol, offlineBundle, offlineSuite });
-  const p = String(pathname || "/").toLowerCase();
+  const p = decodePathnameSafe(pathname).toLowerCase();
   const view = detectShellView(p, explicitView);
   const isV5 = p.includes("v5-show");
   const isManagerBoard = /(?:^|\/)manager\.html(?:$|[?#])/.test(p);
