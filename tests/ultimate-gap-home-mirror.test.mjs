@@ -789,6 +789,32 @@ describe("W1 · manager-evidence.js 字段对齐与主屏纯只读补全", () =>
       expect(fullText).toContain("首句共情安抚不足");
       expect(fullText).toContain("建议先安抚客户情绪再说明所需材料");
       expect(fullText).toContain("msg-syn-09");
+
+      // 7. 提案风控细分码（OB_PROHIBITED_PROMISE / OB_UNVERIFIED_RECEIPT / OB_REPAIR_* / OB_EMPTY）全部渲染中文全称，不外露英文码
+      const proposalGuardPayload = buildSyntheticMirrorPayload();
+      const guardAt = proposalGuardPayload.asOf;
+      proposalGuardPayload.insights.auditIntercepts = [
+        { ruleId: "OB_PROHIBITED_PROMISE", category: "outbound_filter", effect: "warn", createdAt: guardAt + 5_000 },
+        { ruleId: "OB_UNVERIFIED_RECEIPT", category: "outbound_filter", effect: "warn", createdAt: guardAt + 4_000 },
+        { ruleId: "OB_REPAIR_REFERRAL_REQUIRES_APPROVAL", category: "outbound_filter", effect: "warn", createdAt: guardAt + 3_000 },
+        { ruleId: "OB_REPAIR_CHOICE_NOTICE_REQUIRED", category: "outbound_filter", effect: "warn", createdAt: guardAt + 2_000 },
+        { ruleId: "OB_EMPTY", category: "outbound_filter", effect: "warn", createdAt: guardAt + 1_000 },
+      ];
+      const guardFullText = evidenceDetails(proposalGuardPayload, "full").textContent;
+      expect(guardFullText).toContain("禁止作出越权赔付承诺");
+      expect(guardFullText).toContain("未收到回执禁止宣称已到账");
+      expect(guardFullText).toContain("推修网点须核准后经正式提案发送");
+      expect(guardFullText).toContain("推修须告知客户自主选择修理厂权利");
+      expect(guardFullText).toContain("禁止发送空白提案话术");
+      for (const rawCode of [
+        "OB_PROHIBITED_PROMISE",
+        "OB_UNVERIFIED_RECEIPT",
+        "OB_REPAIR_REFERRAL_REQUIRES_APPROVAL",
+        "OB_REPAIR_CHOICE_NOTICE_REQUIRED",
+        "OB_EMPTY",
+      ]) {
+        expect(guardFullText).not.toContain(rawCode);
+      }
     } finally {
       restore();
     }

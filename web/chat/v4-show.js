@@ -182,6 +182,8 @@ let stepByStep = false;
 let clockStart;
 let clockPosition;
 let audioFailure = "";
+let castAudioReady;
+let castAudioSettled = false;
 let showingLive = false;
 let liveReturnPosition = 0;
 let liveSnapshot = null;
@@ -377,10 +379,36 @@ function finish() {
 
 async function start() {
   if ((voice && audioFailure) || showingLive || playAttempt) return;
-  const attempt = { usingCast: !audioFailure && (voice || cast.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) };
+  const waitingInit = !castAudioSettled;
+  const attempt = {
+    pendingInit: waitingInit,
+    usingCast: !waitingInit && !audioFailure && (voice || cast.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA),
+  };
   playAttempt = attempt;
   setPlaying(true);
   if (keys) keySound.enable();
+  if (waitingInit) {
+    soundStatus(true);
+    await initCastAudio();
+    if (playAttempt !== attempt || showingLive) return;
+    attempt.pendingInit = false;
+    if (audioFailure) {
+      if (voice) {
+        voice = false;
+        const voiceBtn = byId("voice");
+        if (voiceBtn) {
+          voiceBtn.textContent = "配音关";
+          voiceBtn.setAttribute("aria-pressed", "false");
+        }
+        cast.muted = true;
+      }
+      play.disabled = false;
+      status.textContent = "录制配音未安装，已静音仅字幕继续 · " + rateLabel();
+      attempt.usingCast = false;
+    } else {
+      attempt.usingCast = voice || cast.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+    }
+  }
   resetClock();
   if (attempt.usingCast) {
     cast.playbackRate = playbackRate;
@@ -484,7 +512,7 @@ byId("voice").addEventListener("click", event => {
   event.currentTarget.textContent = voice ? "配音开" : "配音关";
   event.currentTarget.setAttribute("aria-pressed", String(voice));
   cast.muted = !voice;
-  if (playAttempt && ((voice && !playAttempt.usingCast) ||
+  if (playAttempt && !playAttempt.pendingInit && ((voice && !playAttempt.usingCast) ||
     (!voice && playAttempt.usingCast && cast.readyState < HTMLMediaElement.HAVE_FUTURE_DATA))) {
     stop();
     void start();
@@ -529,20 +557,35 @@ window.addEventListener("pagehide", () => {
 });
 
 async function initCastAudio() {
-  try {
-    const res = await fetch("api/health", { cache: "no-store", credentials: "same-origin", redirect: "error" });
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (res.ok && ct.includes("application/json")) {
-      const data = await res.json();
-      if (data?.v4AudioAvailable === false) {
-        fail("录制配音未安装，可静音或看字幕继续");
-        return;
+  castAudioReady ??= (async () => {
+    try {
+      const res = await fetch("api/health", { cache: "no-store", credentials: "same-origin", redirect: "error" });
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (res.ok && ct.includes("application/json")) {
+        const data = await res.json();
+        if (data?.v4AudioAvailable === false) {
+          castAudioSettled = true;
+          if (playAttempt?.pendingInit) {
+            audioFailure = "录制配音未安装，可静音或看字幕继续";
+            return false;
+          }
+          fail("录制配音未安装，可静音或看字幕继续");
+          return false;
+        }
       }
+    } catch {
+      // 旧版后端或离线环境无 api/health 时回退直接挂载音轨。
     }
-  } catch {
-    // 旧版后端或离线环境无 api/health 时回退直接挂载音轨。
-  }
-  cast.src = v4AudioFile;
+    if (!cast.getAttribute("src")) {
+      cast.src = v4AudioFile;
+    }
+    castAudioSettled = true;
+    return true;
+  })().catch(() => {
+    castAudioSettled = true;
+    return false;
+  });
+  return castAudioReady;
 }
 
 updateRate();

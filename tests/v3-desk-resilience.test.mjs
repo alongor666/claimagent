@@ -54,6 +54,19 @@ function loadDeskHarness({ initialRooms, fetchImpl, globalFetch, href = "https:/
     .replace(/^export\s+\{\s*feedbackForm\s*\}\s+from\s+"\.\/v3-quality\.js";$/m, "")
     .replace(/^export\s+/gm, "");
 
+  const docListeners = new Map();
+  const docObj = {
+    body,
+    hidden: false,
+    getElementById: (id) => elements.get(id) ?? null,
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    dispatchEvent(event) {
+      for (const fn of docListeners.get(event.type) ?? []) fn(event);
+    },
+  };
   const context = vm.createContext({
     console,
     URL,
@@ -64,11 +77,7 @@ function loadDeskHarness({ initialRooms, fetchImpl, globalFetch, href = "https:/
     location: { href, pathname: new URL(href).pathname, reload: vi.fn() },
     ...(globalFetch ? { fetch: globalFetch } : {}),
     history: { replaceState },
-    document: {
-      body,
-      hidden: false,
-      getElementById: (id) => elements.get(id) ?? null,
-    },
+    document: docObj,
     window: { addEventListener: vi.fn() },
     setTimeout: timeouts.setTimeout,
     clearTimeout: timeouts.clearTimeout,
@@ -100,7 +109,7 @@ function loadDeskHarness({ initialRooms, fetchImpl, globalFetch, href = "https:/
   const flush = async () => {
     for (let i = 0; i < 30; i++) await Promise.resolve();
   };
-  return { elements, body, closeSpy, openSpy, replaceState, timers, api, flush };
+  return { elements, body, document: docObj, closeSpy, openSpy, replaceState, timers, api, flush };
 }
 
 describe("v3-desk.js 活跃群聊容错与单案轮询降频", () => {
@@ -269,6 +278,126 @@ describe("v3-desk.js 活跃群聊容错与单案轮询降频", () => {
     expect(outsiderActions.map((n) => [n.textContent, n.href])).toEqual([
       ["返回演练中心", "./"],
       ["打开管理工作台", "../chat/manager-workspace.html"],
+    ]);
+  });
+
+  test("单案待报案 1.5s 轮询仅首轮/缓存缺失/可见性恢复/鉴权失效重试时探测 refreshDeskContext，不破坏 authStopped 与撤权清屏", async () => {
+    const makeJsonRes = (status, body) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/json; charset=utf-8" : null) },
+      json: async () => body,
+    });
+
+    let healthCalls = 0;
+    let capCalls = 0;
+    let capFailOnce = true;
+    let roomsMode = "awaiting";
+    let seatGranted = true;
+
+    const h = loadDeskHarness({
+      href: "https://example.test/demos/chat-v4-single/v3.html",
+      initialRooms: [],
+      globalFetch: async (url) => {
+        if (url === "api/health") {
+          healthCalls += 1;
+          return makeJsonRes(200, { ok: true, managerEnabled: false, singleCaseRehearsal: true, singleCasePackId: "02" });
+        }
+        if (url === "api/v3/quality?view=capabilities") {
+          capCalls += 1;
+          if (capFailOnce) {
+            capFailOnce = false;
+            return makeJsonRes(503, { error: "transient" });
+          }
+          return makeJsonRes(200, {
+            ok: true,
+            authenticated: true,
+            capabilities: {
+              manager: false,
+              observer: false,
+              liveStage: !seatGranted,
+              seat: seatGranted,
+              singleCaseRehearsal: true,
+              singleCasePackId: "02",
+            },
+          });
+        }
+        return makeJsonRes(404, {});
+      },
+      fetchImpl: async (path) => {
+        if (path === "api/v3/rooms") {
+          if (roomsMode === "401") throw Object.assign(new Error("expired"), { status: 401 });
+          if (roomsMode === "403") throw Object.assign(new Error("revoked"), { status: 403 });
+          return { rooms: [], singleCase: { packId: "02", role: "customer", awaitingReport: true } };
+        }
+        throw new Error(`unexpected ${path}`);
+      },
+    });
+
+    // 1. 首轮：探测 1 次，因 capabilities 503 缓存缺失，第 2 轮轮询会自动补探 1 次并缓存成功
+    await h.flush();
+    expect(healthCalls).toBe(1);
+    expect(capCalls).toBe(1);
+    expect(h.api).toHaveBeenCalledTimes(1);
+    expect(h.timers.at(-1)?.delay).toBe(1500);
+
+    await h.timers.at(-1).fn();
+    await h.flush();
+    expect(healthCalls).toBe(2);
+    expect(capCalls).toBe(2);
+    expect(h.api).toHaveBeenCalledTimes(2);
+
+    // 2. 缓存命中后的连续 1.5s 待报案轮询：仅轮询 api/v3/rooms，零重复 refreshDeskContext
+    await h.timers.at(-1).fn();
+    await h.flush();
+    await h.timers.at(-1).fn();
+    await h.flush();
+    expect(healthCalls).toBe(2);
+    expect(capCalls).toBe(2);
+    expect(h.api).toHaveBeenCalledTimes(4);
+
+    // 3. 页面可见性恢复（hidden -> visible）：重探 1 次 refreshDeskContext，随后继续复用缓存
+    h.document.hidden = true;
+    h.document.dispatchEvent({ type: "visibilitychange" });
+    h.document.hidden = false;
+    h.document.dispatchEvent({ type: "visibilitychange" });
+    await h.flush();
+    expect(healthCalls).toBe(3);
+    expect(capCalls).toBe(3);
+    await h.timers.at(-1).fn();
+    await h.flush();
+    expect(healthCalls).toBe(3);
+    expect(capCalls).toBe(3);
+
+    // 4. 收到 401 鉴权失效：立即停止轮询（authStopped）并清场；点击 #sync 重试时重新探测 refreshDeskContext
+    const timerBefore401 = h.timers.at(-1);
+    roomsMode = "401";
+    await timerBefore401.fn();
+    await h.flush();
+    expect(timerBefore401.cleared).toBe(true);
+    expect(h.timers.at(-1)).toBe(timerBefore401);
+    expect(h.elements.get("connection").textContent).toBe("请重新登录平台。");
+
+    roomsMode = "awaiting";
+    h.elements.get("sync").onclick();
+    await h.flush();
+    expect(healthCalls).toBe(4);
+    expect(capCalls).toBe(4);
+
+    // 5. 轮询中途席位被撤权（api/v3/rooms 返回 403）：刷新最新能力（切至超管投屏链接）、清屏并停止轮询
+    seatGranted = false;
+    roomsMode = "403";
+    const timerBefore403 = h.timers.at(-1);
+    await timerBefore403.fn();
+    await h.flush();
+    expect(healthCalls).toBe(5);
+    expect(capCalls).toBe(5);
+    expect(h.closeSpy).toHaveBeenCalled();
+    expect(h.elements.get("connection").dataset.emptyState).toBe("403");
+    expect(h.timers.at(-1)).toBe(timerBefore403);
+    expect(h.elements.get("connection-actions").children.map((n) => [n.textContent, n.href])).toEqual([
+      ["返回演练中心", "./"],
+      ["打开单案三端镜像", "v4-live-stage.html?pack=02"],
     ]);
   });
 });

@@ -132,6 +132,11 @@ try {
       );
       assert.ok(singleStates.length === 2 && singleStates.every(s => s.href === null && s.disabled === "true"),
         `单实例下 nav/ 的 8791 入口应保持不可点: ${JSON.stringify(singleStates)}`);
+      const injuryStates = await page.locator("[data-injury-path]").evaluateAll(nodes =>
+        nodes.map(n => ({ href: n.getAttribute("href"), disabled: n.getAttribute("aria-disabled") })),
+      );
+      assert.ok(injuryStates.length === 2 && injuryStates.every(s => s.href === null && s.disabled === "true"),
+        `单实例下 nav/ 的 8792 入口应保持不可点: ${JSON.stringify(injuryStates)}`);
     }
     if (rel === "workbuddy/") {
       assert.equal(await page.locator('a[href="../nav/"]').count(), 1);

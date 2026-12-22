@@ -23,6 +23,8 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 
 type IdentityBehavior = {
   seatEndpoint404ForNonSeat?: boolean;
+  seatEndpointAlways404?: boolean;
+  meEndpointDown?: boolean;
   upstreamDown?: boolean;
 };
 const behavior: IdentityBehavior = {};
@@ -42,6 +44,14 @@ beforeAll(async () => {
   platformServer = http.createServer((req, res) => {
     if (behavior.upstreamDown) {
       res.writeHead(500).end();
+      return;
+    }
+    if (req.url === "/api/auth/me" && behavior.meEndpointDown) {
+      res.writeHead(500).end();
+      return;
+    }
+    if (req.url === "/api/auth/claim-demo/identity" && behavior.seatEndpointAlways404) {
+      res.writeHead(404).end();
       return;
     }
     const cookie = String(req.headers.cookie ?? "");
@@ -80,6 +90,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   behavior.upstreamDown = false;
+  behavior.meEndpointDown = false;
+  behavior.seatEndpointAlways404 = false;
   behavior.seatEndpoint404ForNonSeat = false;
   appStore.getDb().close();
   platformServer.close();
@@ -485,6 +497,133 @@ describe("全角色零噪化：/api/health 扩展、quality?view=capabilities �
         expect((await request(`${chatBase}/v5-show.html`)).status).toBe(403);
       },
     );
+  });
+
+  it("8790 体验态（X-Claim-Platform-Mode: experience）：非席位有效平台登录返 200 全 false，席位返 200 seat=true，匿名/无效仍 401，上游故障仍 503，受控资源仍 403", async () => {
+    behavior.seatEndpoint404ForNonSeat = true;
+    behavior.seatEndpointAlways404 = false;
+    behavior.meEndpointDown = false;
+    behavior.upstreamDown = false;
+    const batch = `syn-cap-exp-${crypto.randomUUID().slice(0, 8)}`;
+
+    try {
+      await withMountedInstance(
+        {
+          batch,
+          withManager: true,
+          withMirror: true,
+          withLiveStage: true,
+          seatIdentityPath: "/api/auth/claim-demo/identity",
+        },
+        async ({ chatBase, request }) => {
+          const capUrl = `${chatBase}/api/v3/quality?view=capabilities`;
+          const db = appStore.getDb();
+          const changesBefore = Number((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n);
+
+          // 1. 体验态下非席位但有有效平台会话的普通用户 / 管理账号 -> 200（体验态拒绝管理/大屏，全部能力为 false）
+          for (const nonSeatUser of ["outsider", "superadmin", "pure-mgr"]) {
+            const cap = await request(capUrl, { user: nonSeatUser, mode: "experience" });
+            expect(cap.status).toBe(200);
+            expect(cap.body).toEqual({
+              ok: true,
+              authenticated: true,
+              capabilities: {
+                manager: false,
+                observer: false,
+                liveStage: false,
+                seat: false,
+                singleCaseRehearsal: false,
+                singleCasePackId: null,
+              },
+            });
+            expect(cap.rawText).not.toContain(nonSeatUser);
+            expect(cap.rawText).not.toContain(batch);
+          }
+
+          // 2. 体验态下演练席位账号（c02 / a02）语义不变 -> 200 且 seat=true
+          for (const seatUser of ["c02", "a02"]) {
+            const seatCap = await request(capUrl, { user: seatUser, mode: "experience" });
+            expect(seatCap.status).toBe(200);
+            expect(seatCap.body).toEqual({
+              ok: true,
+              authenticated: true,
+              capabilities: {
+                manager: false,
+                observer: false,
+                liveStage: false,
+                seat: true,
+                singleCaseRehearsal: false,
+                singleCasePackId: null,
+              },
+            });
+          }
+
+          // 3. 常规态（regular）下管理/观察/投屏回归语义完全不变
+          const regularAdmin = await request(capUrl, { user: "superadmin", mode: "regular" });
+          expect(regularAdmin.status).toBe(200);
+          expect(regularAdmin.body.capabilities).toMatchObject({
+            manager: true,
+            observer: true,
+            liveStage: true,
+            seat: false,
+          });
+
+          // 4. 匿名会话、无效会话在体验态下仍严格返回 401（即使席位端点先返回 404 也不得误判为 200）
+          expect((await request(capUrl, { mode: "experience" })).status).toBe(401);
+          expect((await request(capUrl, { user: "invalid-account", mode: "experience" })).status).toBe(401);
+          behavior.seatEndpointAlways404 = true;
+          try {
+            expect((await request(capUrl, { mode: "experience" })).status).toBe(401);
+            expect((await request(capUrl, { user: "invalid-account", mode: "experience" })).status).toBe(401);
+            expect((await request(capUrl, { user: "outsider", mode: "experience" })).status).toBe(200);
+          } finally {
+            behavior.seatEndpointAlways404 = false;
+          }
+
+          // 5. 体验态下兜底平台身份上游异常仍严格返回 503
+          behavior.meEndpointDown = true;
+          try {
+            const downRes = await request(capUrl, { user: "outsider", mode: "experience" });
+            expect(downRes.status).toBe(503);
+          } finally {
+            behavior.meEndpointDown = false;
+          }
+
+          // 6. 零数据库写副作用且既有 403 硬鉴权在体验态下绝不放宽
+          const changesAfter = Number((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n);
+          expect(changesAfter).toBe(changesBefore);
+          expect((await request(`${chatBase}/api/v3/quality?view=manager`, { user: "superadmin", mode: "experience" })).status).toBe(403);
+          expect((await request(`${chatBase}/api/v3/quality?view=scope`, { user: "superadmin", mode: "experience" })).status).toBe(403);
+          expect((await request(`${chatBase}/api/v4/live-stage/sessions`, { user: "superadmin", mode: "experience" })).status).toBe(403);
+          expect((await request(`${chatBase}/api/v3/rooms`, { user: "outsider", mode: "experience" })).status).toBe(403);
+        },
+      );
+
+      // 7. 无 manager/liveStage 配置文件时，仅凭 seats.json (/api/auth/claim-demo/identity) 亦可向同 socket /api/auth/me 只读兜底核验
+      const bareBatch = `syn-cap-exp-bare-${crypto.randomUUID().slice(0, 8)}`;
+      await withMountedInstance(
+        {
+          batch: bareBatch,
+          withManager: false,
+          withMirror: false,
+          withLiveStage: false,
+          seatIdentityPath: "/api/auth/claim-demo/identity",
+        },
+        async ({ chatBase, request }) => {
+          const capUrl = `${chatBase}/api/v3/quality?view=capabilities`;
+          const outsiderCap = await request(capUrl, { user: "outsider", mode: "experience" });
+          expect(outsiderCap.status).toBe(200);
+          expect(outsiderCap.body.authenticated).toBe(true);
+          expect(outsiderCap.body.capabilities.seat).toBe(false);
+          expect((await request(capUrl, { user: "invalid-account", mode: "experience" })).status).toBe(401);
+        },
+      );
+    } finally {
+      behavior.seatEndpoint404ForNonSeat = false;
+      behavior.seatEndpointAlways404 = false;
+      behavior.meEndpointDown = false;
+      behavior.upstreamDown = false;
+    }
   });
 
   it("平台会话上游故障时 view=capabilities 返回 503 且不误判为 200", async () => {
