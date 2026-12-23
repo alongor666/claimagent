@@ -30,7 +30,7 @@ function visualWidth(str) {
 const CN_NUM_WHITELIST = [
   "第一性原理", "第一时间", "千万不要", "千万别", "千方百计", "万无一失", "一目了然", "一针见血", "一步到位",
   "一清二楚", "一气呵成", "十字路口", "一方面", "另一方面", "一刀切", "唯一", "统一",
-  "一致", "一定", "一般", "一起", "一旦", "一贯", "一概", "万一", "两难", "两手", "三思", "一眼",
+  "一致", "一定", "一般", "一起", "一旦", "一贯", "一概", "一键", "万一", "两难", "两手", "三思", "一眼",
 ];
 const CN_NUM_RE = /[零〇一二两三四五六七八九十百千万亿壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬億圓]/;
 
@@ -100,6 +100,9 @@ describe("V4.1 三分钟纯实战剧场（深圳南山 SZ-02 29 步 · 渐进分
       expect(maskWhitelist(l.subtitle), l.id).not.toMatch(CN_NUM_RE);
       expect(l.subtitle, l.id).not.toMatch(/[A-Za-z]{2,}/);
       expect(l.spoken, l.id).not.toMatch(/[A-Za-z]{2,}/);
+      expect(l.spoken, l.id).not.toMatch(/[0-9０-９%％‰–—~～×¥]/);
+      expect(l.spoken, l.id).not.toMatch(/水印|琥珀|毛玻璃|抽屉|镜头拉宽|红字秒表|切入宽屏|JSON/i);
+      expect(l.subtitle, l.id).not.toMatch(/水印|琥珀|毛玻璃|抽屉|镜头拉宽|红字秒表|切入宽屏|JSON/i);
     }
 
     const allSub = sceneLines.map((l) => l.subtitle).join("\n");
@@ -107,24 +110,24 @@ describe("V4.1 三分钟纯实战剧场（深圳南山 SZ-02 29 步 · 渐进分
     expect(allSub).toContain("推修和返修");
   });
 
-  it("L0–L6 开方阻尼停顿与 1.0× 三分钟纯实战总时长精确对齐", () => {
-    expect(effectivePause("L1", 1.0)).toBe(0.4);
-    expect(effectivePause("L1", 2.0)).toBe(0.283);
-    expect(effectivePause("L4", 1.25)).toBe(0.894);
-    expect(effectivePause("L5", 1.0)).toBe(1.8);
-    expect(effectivePause("L6_head", 2.0)).toBe(0.3);
+  it("L0–L6 开方阻尼停顿与 1.0× R1 舒展呼吸总时长精确对齐", () => {
+    expect(effectivePause("L1", 1.0)).toBe(0.65);
+    expect(effectivePause("L1", 2.0)).toBe(0.46);
+    expect(effectivePause("L4", 1.25)).toBe(1.163);
+    expect(effectivePause("L5", 1.0)).toBe(2.1);
+    expect(effectivePause("L6_head", 2.0)).toBe(0.424);
 
     const tl1 = buildDefaultTimeline(SCENES, BASE_CPS, 1.0);
     expect(tl1.cues).toHaveLength(38);
-    expect(tl1.headSec).toBe(0.4);
-    expect(tl1.tailSec).toBe(1.8);
-    expect(tl1.totalDuration).toBeGreaterThanOrEqual(175);
-    expect(tl1.totalDuration).toBeLessThanOrEqual(205);
-    expect(Math.abs(tl1.totalDuration - 196.76)).toBeLessThanOrEqual(0.05);
+    expect(tl1.headSec).toBe(0.6);
+    expect(tl1.tailSec).toBe(2.2);
+    expect(tl1.totalDuration).toBeGreaterThanOrEqual(195);
+    expect(tl1.totalDuration).toBeLessThanOrEqual(220);
+    expect(Math.abs(tl1.totalDuration - 209.51)).toBeLessThanOrEqual(0.05);
 
     const tl2 = buildDefaultTimeline(SCENES, BASE_CPS, 2.0);
     expect(tl2.totalDuration).toBeLessThan(tl1.totalDuration);
-    expect(tl2.tailSec).toBe(1.273);
+    expect(tl2.tailSec).toBe(1.556);
   });
 
   it("渐进分屏编排与最新版 29 步原型关键元素完备无遗漏", () => {
@@ -173,6 +176,7 @@ describe("V4.1 三分钟纯实战剧场（深圳南山 SZ-02 29 步 · 渐进分
       expect(stageSrc).toContain(token);
     }
     expect(stageSrc).not.toContain("员工端");
+    expect(stageSrc).not.toMatch(/水印|琥珀内部卡|验真 JSON/);
   });
 
   it("四档推修提案均保留自主选择维修机构合规锁且不含敏感品牌名", () => {

@@ -21,7 +21,8 @@
     "filename": "claimagent_v41c_v1_r1x_03_a.mp3",
     "voice": "minimax-official-chinese-mandarin-warm-bestie-922f064b15",
     "text": "车损险0免赔，资料齐全1个工作日内直赔付款",
-    "sha256": "24bbfa3f8985ef8e385e64b73269f3d8671fd6a8fc9f5f89598e8cb917adc17d"
+    "sha256": "24bbfa3f8985ef8e385e64b73269f3d8671fd6a8fc9f5f89598e8cb917adc17d",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_04_n.mp3",
@@ -33,7 +34,8 @@
     "filename": "claimagent_v41c_v1_r1x_05_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "地图锁定查勘员陈师傅，距现场仅2.3公里",
-    "sha256": "e0ffb930c7f5b93526486c0c9f4ef1e1ae249e3a405dc67c0db4be596e7a7045"
+    "sha256": "e0ffb930c7f5b93526486c0c9f4ef1e1ae249e3a405dc67c0db4be596e7a7045",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_06_w.mp3",
@@ -57,7 +59,8 @@
     "filename": "claimagent_v41c_v1_r1x_09_a.mp3",
     "voice": "minimax-official-chinese-mandarin-warm-bestie-922f064b15",
     "text": "请开水印相机，拍1张全景和1–2张受损近照",
-    "sha256": "4606be98f92a3896f0edb6a43f913a17226c3bc8f3de1a7a8c4855dae3ba73c6"
+    "sha256": "4606be98f92a3896f0edb6a43f913a17226c3bc8f3de1a7a8c4855dae3ba73c6",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_10_a.mp3",
@@ -75,13 +78,15 @@
     "filename": "claimagent_v41c_v1_r1x_12_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "620毫秒识出反光，补拍540毫秒即刻过检",
-    "sha256": "df6184140a3acc875b40896fb152a43c7ce325c1dd5f9c3a4b027b99d4588fee"
+    "sha256": "df6184140a3acc875b40896fb152a43c7ce325c1dd5f9c3a4b027b99d4588fee",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_13_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "镜头拉宽，右侧同步展开管家屏与案件管理屏",
-    "sha256": "62a2194df65f0e3cb1edf4b54f87bad465b350732b1580afbc1dd8abf47f1ef6"
+    "sha256": "62a2194df65f0e3cb1edf4b54f87bad465b350732b1580afbc1dd8abf47f1ef6",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_14_n.mp3",
@@ -99,25 +104,29 @@
     "filename": "claimagent_v41c_v1_r1x_16_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "中间管家屏急单置顶，红字秒表紧盯时效",
-    "sha256": "846845c2df66ce9a5cdd4a5860b6d05a4bc15f46c5a30fb6305f36b94208660d"
+    "sha256": "846845c2df66ce9a5cdd4a5860b6d05a4bc15f46c5a30fb6305f36b94208660d",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_17_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "4位助手收进琥珀内部卡，与客户屏物理隔离",
-    "sha256": "7fc635f09ad20e91d2bb9ab5ee5154f79137bf707175d71d7b3eb389eb48eb23"
+    "sha256": "7fc635f09ad20e91d2bb9ab5ee5154f79137bf707175d71d7b3eb389eb48eb23",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_18_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "单证收齐，安安自动拟好2家合作直赔网点",
-    "sha256": "737a47ecbe9f73a323d5ba9f17ff6ad6b29750af1f01242be3f4efaab2c31048"
+    "sha256": "737a47ecbe9f73a323d5ba9f17ff6ad6b29750af1f01242be3f4efaab2c31048",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_19_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "点开毛玻璃抽屉，4档语气润色随点随切",
-    "sha256": "513092927c1488872a43511aac9f303152868a517203f0e6cec5d045c9d6dfa3"
+    "sha256": "513092927c1488872a43511aac9f303152868a517203f0e6cec5d045c9d6dfa3",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_20_n.mp3",
@@ -141,7 +150,8 @@
     "filename": "claimagent_v41c_v1_r1x_23_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "待后台核损通过，才正式解锁3,000元定损",
-    "sha256": "0450b0e30a8195e509a8bcd1f721dffd2241a09166a65c8c68ed94f754418984"
+    "sha256": "0450b0e30a8195e509a8bcd1f721dffd2241a09166a65c8c68ed94f754418984",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_24_n.mp3",
@@ -153,7 +163,8 @@
     "filename": "claimagent_v41c_v1_r1x_25_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "车辆按时完工，0免赔账单同步附上验真明细",
-    "sha256": "f3db6229bb74e2eaac72c6193dbd4b0463301fb03df621df0075a599a67b2fc2"
+    "sha256": "f3db6229bb74e2eaac72c6193dbd4b0463301fb03df621df0075a599a67b2fc2",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_26_c.mp3",
@@ -177,7 +188,8 @@
     "filename": "claimagent_v41c_v1_r1x_29_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "3,000元直付网点，林先生0元自付当场提车",
-    "sha256": "29c369afe6c30b99b6d80adc90cc8ce512a3bc7c4d138241fde27863d7c6d53a"
+    "sha256": "29c369afe6c30b99b6d80adc90cc8ce512a3bc7c4d138241fde27863d7c6d53a",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_30_n.mp3",
@@ -189,19 +201,22 @@
     "filename": "claimagent_v41c_v1_r1x_31_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "闭环落定，切入宽屏理赔服务管理总控中心",
-    "sha256": "ae44cc1085858a8cec31d3ad0817ca2158775a523f58728db26361d026546ffa"
+    "sha256": "ae44cc1085858a8cec31d3ad0817ca2158775a523f58728db26361d026546ffa",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_32_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "60秒有效回应92.4%，主动播报达96.0%",
-    "sha256": "34bec7e5cca8736b88b1bb270df6d8ea9a79647312073e7a664fe1996f761027"
+    "sha256": "34bec7e5cca8736b88b1bb270df6d8ea9a79647312073e7a664fe1996f761027",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_33_n.mp3",
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "重点队列可原地穿透取证，当场下发整改",
-    "sha256": "0ce44b96ed51a23415b9f7e64966fdd6b6ab0672894725dc9980126a9749976e"
+    "sha256": "0ce44b96ed51a23415b9f7e64966fdd6b6ab0672894725dc9980126a9749976e",
+    "retired": true
   },
   {
     "filename": "claimagent_v41c_v1_r1x_34_n.mp3",
@@ -226,5 +241,102 @@
     "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
     "text": "车险理赔管家，有速度、更有温度！",
     "sha256": "eb1fc9d8b450ccb57baaa7441e1cbd1664bb891c99503baa3b021785a5d6d5b0"
+  },
+  {
+    "filename": "claimagent_v41c_v2_r1x_03_a.mp3",
+    "voice": "minimax-official-chinese-mandarin-warm-bestie-922f064b15",
+    "text": "车损险0免赔，资料齐全1个工作日内直赔付款",
+    "sha256": "c294275750950a22414dde9c07cf9d0a0d85763b0e1631bff6727e31c5f04c26"
+  },
+  {
+    "filename": "claimagent_v41c_v2_r1x_05_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "地图锁定查勘员陈师傅，距现场仅2.3公里",
+    "sha256": "878a525c495204b4a7087935365e195c841987cb6ab7ebb04e6cfd4f57ee704a"
+  },
+  {
+    "filename": "claimagent_v41c_v2_r1x_09_a.mp3",
+    "voice": "minimax-official-chinese-mandarin-warm-bestie-922f064b15",
+    "text": "请开水印相机，拍1张全景和1–2张受损近照",
+    "sha256": "9c7d64fae53de933ffbc7ef47656df4b4126e64b40c3a63f45d0602b095d5700",
+    "retired": true
+  },
+  {
+    "filename": "claimagent_v41c_v2_r1x_12_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "620毫秒识出反光，补拍540毫秒即刻过检",
+    "sha256": "d68860258d9da40918a4c9ec319ecc13fe8772717ff55e917f31f73ec6ef987b"
+  },
+  {
+    "filename": "claimagent_v41c_v2_r1x_18_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "单证收齐，安安自动拟好2家合作直赔网点",
+    "sha256": "3820c43651034499083ad8688f28da2428cd5a7a9d5a3a263259ef1287d0bbbd"
+  },
+  {
+    "filename": "claimagent_v41c_v2_r1x_23_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "待后台核损通过，才正式解锁3,000元定损",
+    "sha256": "72f79b9dd9de4be8c1a67419a08e1e49798aecd0842eaba4b40af805e3100f72"
+  },
+  {
+    "filename": "claimagent_v41c_v2_r1x_25_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "车辆按时完工，0免赔账单同步附上验真明细",
+    "sha256": "9547871fdb1a8ac3e1c699323c6e2811482a3e85cfab221e66ca67e064eb8f32"
+  },
+  {
+    "filename": "claimagent_v41c_v2_r1x_29_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "3,000元直付网点，林先生0元自付当场提车",
+    "sha256": "9aa2c89af0d36e9970277a9136b45502209b5b252e71fe1310d1548534a479d7"
+  },
+  {
+    "filename": "claimagent_v41c_v2_r1x_32_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "60秒有效回应92.4%，主动播报达96.0%",
+    "sha256": "53d5b70c9e062fa1faf56a888f801785417294c935f8ad540b563cf196f691a3"
+  },
+  {
+    "filename": "claimagent_v41c_v3_r1x_09_a.mp3",
+    "voice": "minimax-official-chinese-mandarin-warm-bestie-922f064b15",
+    "text": "用手机拍1张全景，再拍1–2张受损近照就行",
+    "sha256": "fa8e0136ba376346d132eff111160f1939fa18a8f7ab31708fd5f0796a478322"
+  },
+  {
+    "filename": "claimagent_v41c_v3_r1x_13_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "再看服务端协同，理赔管家与案件看板实时联动",
+    "sha256": "b7cb234bb18c64c67ab1ff6eeaebcc29ae897110104857f30308953e83f587d4"
+  },
+  {
+    "filename": "claimagent_v41c_v3_r1x_16_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "管家待办按急缓置顶，超时预警守住响应底线",
+    "sha256": "773497ee960e3f3ca1e4828aba03e91ab5cffd1e04ad27c19e2c2da0a365ffaa"
+  },
+  {
+    "filename": "claimagent_v41c_v3_r1x_17_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "4位后台助手仅对管家可见，内部协同不外泄",
+    "sha256": "655266a0e1b49ddc85cb97372b67b5878c34719a0f2aac5251d98a0fb7df5692"
+  },
+  {
+    "filename": "claimagent_v41c_v3_r1x_19_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "一键润色推修话术，4档沟通语气随需切换",
+    "sha256": "1327602d66e9be2ce224de347d5973ba8b7497c412ecf9c162dc06c5744dcb7b"
+  },
+  {
+    "filename": "claimagent_v41c_v3_r1x_31_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "单案圆满闭环，全局运营汇入理赔服务管理总控",
+    "sha256": "5c86aae3bf3f5019c1d0272248033ea49ec86a106cf66b62b6c665f3c9b34fe7"
+  },
+  {
+    "filename": "claimagent_v41c_v3_r1x_33_n.mp3",
+    "voice": "minimax-official-chinese-mandarin-male-announcer-c81caef80f",
+    "text": "异常队列可一键回溯原对话，当场督办整改",
+    "sha256": "0d6c8423c6176d1394edd2b53a9be12fc9b4063a940c2954f6429f588cba40bc"
   }
 ]

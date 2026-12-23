@@ -51,7 +51,7 @@ function svgDataUri(svgMarkup) {
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup);
 }
 
-// 合成水印实拍示意图 + 陈师傅实时路线地图矢量图（零外链依赖）
+// 合成手机实拍示意图 + 陈师傅实时路线地图矢量图（零外链依赖）
 const SYNTH_IMAGES = {
   glare: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 210 92">
     <rect width="210" height="92" fill="#DCE4EC"/>
@@ -60,14 +60,14 @@ const SYNTH_IMAGES = {
     <rect x="34" y="34" width="46" height="22" rx="6" fill="#C9342B" opacity=".82"/>
     <circle cx="132" cy="40" r="24" fill="#FFFFFF" opacity=".86"/>
     <circle cx="132" cy="40" r="18" fill="none" stroke="#C9342B" stroke-width="2" stroke-dasharray="4 3"/>
-    <text x="10" y="15" font-size="9" fill="#48484A" font-family="sans-serif">水印实拍 · 右后尾灯近照（灯带反光）</text>
+    <text x="10" y="15" font-size="9" fill="#48484A" font-family="sans-serif">手机实拍 · 右后尾灯近照（灯带反光）</text>
   </svg>`),
   clear: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 210 92">
     <rect width="210" height="92" fill="#E3EFE8"/>
     <rect x="18" y="24" width="174" height="52" rx="14" fill="#7D8C9B"/>
     <rect x="34" y="34" width="46" height="22" rx="6" fill="#C9342B"/>
     <path d="M84 48 L128 48" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="4 3"/>
-    <text x="10" y="15" font-size="9" fill="#0A8754" font-family="sans-serif">水印实拍 · 尾灯与后杠清晰补拍 ✓</text>
+    <text x="10" y="15" font-size="9" fill="#0A8754" font-family="sans-serif">手机实拍 · 尾灯与后杠清晰补拍 ✓</text>
   </svg>`),
   mapEnroute: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 300 92">
     <rect width="300" height="92" fill="#EEF4FA"/>
@@ -229,7 +229,7 @@ const NEXT_PROMPTER = {
   4: { role: "staff", label: "1 分钟派工完成 · 发送地图" },
   5: { role: "staff", label: "28.4 秒暖心首响提醒挪车" },
   6: { role: "customer", label: "询问地库挪车前拍照要求" },
-  7: { role: "customer", label: "水印实拍上传（近照反光）" },
+  7: { role: "customer", label: "现场照片上传（近照反光）" },
   9: { role: "customer", label: "补拍清晰尾灯与后杠近照" },
   10: { role: "staff", label: "陈师傅到场查勘并提示隐损" },
   11: { role: "customer", label: "分步提交驾驶证与行驶证" },
@@ -441,14 +441,14 @@ function renderMsgRow({ side, role, who, text, time, tag = "", photo = "", billI
         photo ? h("div", { class: "photo-card" },
           h("img", { src: SYNTH_IMAGES[photo], alt: photo === "glare" ? "尾灯灯带反光近照" : "尾灯清晰补拍近照" }),
           h("div", { class: "photo-card-foot" },
-            h("span", {}, "实时水印实拍"),
+            h("span", {}, "手机现场实拍"),
             h("span", {}, photo === "glare" ? "检出反光 · 补 1 张" : "540ms 过检 ✓"),
           ),
         ) : null,
         billInline ? h("div", { class: "inline-card" },
           h("span", { class: "inline-card-sub" }, "0 免赔合作直赔（示例/合成）"),
           h("span", { class: "inline-card-amt num" }, "保险直付 ¥3,000.00"),
-          h("span", { class: "inline-card-ok" }, "林先生自付 ¥0.00 · 附个人 AI 验真 JSON"),
+          h("span", { class: "inline-card-ok" }, "林先生自付 ¥0.00 · 附可核验明细清单"),
           h("span", { class: "inline-card-btn" }, "查看透明账单并签授权"),
         ) : null,
       ),
@@ -512,8 +512,8 @@ function makeMessages(r, cueRatio, viewRole = "customer") {
   if (r >= beatRank("sz_photo_guide") && r <= beatRank("sz_arrived")) {
     list.push({
       type: "msg", role: "ai", who: "安安（智能管家）", time: "09:41:08",
-      text: "请用群内实时水印相机拍：① 45° 带车牌立柱全景 1 张；② 受损近照 1–2 张避开反光。",
-      tag: "贴心指引 · 水印实拍规范",
+      text: "用手机直接拍即可：① 带车牌全景 1 张；② 受损近照 1–2 张避开反光。",
+      tag: "贴心指引 · 现场拍照指引",
     });
   }
   if (r >= beatRank("sz_glare") && r <= beatRank("sz_docs")) {
@@ -639,7 +639,7 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, cueRatio, prom
     }),
   );
 
-  // 客户端毛玻璃 Bottom Sheet（T+1 0免赔直赔透明账单 + JSON / 结案四维评价）
+  // 客户端账单详情面板（T+1 0免赔直赔透明账单 + 可核验明细 / 结案四维评价）
   let sheetNode = null;
   if (beat === "sz_bill_sheet") {
     const showJson = cueRatio > 0.52;
@@ -654,7 +654,7 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, cueRatio, prom
         h("div", { class: "sheet-body" },
           h("div", { class: "seg-ctrl" },
             h("span", { class: !showJson ? "is-active" : "" }, "白话账单（给客户）"),
-            h("span", { class: showJson ? "is-active" : "" }, "验真 JSON（给个人 AI）"),
+            h("span", { class: showJson ? "is-active" : "" }, "结构化明细（供核验）"),
           ),
           showJson
             ? h("pre", { class: "json-box" }, SYNTH_BILL.verifyJson)
@@ -819,7 +819,7 @@ function buildStaffColumn(beat, r, stepNo, focusCls, elapsedRatio, cueRatio, pro
 
   const composerWrap = isInbox ? null : h("div", { class: "composer-wrap" },
     showAtPop ? h("div", { class: "mention-pop" },
-      h("div", { class: "mention-head" }, "@ 四位后台协同助手（琥珀内部卡 · 与客户物理隔离）"),
+      h("div", { class: "mention-head" }, "@ 四位后台协同助手（仅内部可见 · 客户不可见）"),
       ...[["@关心助手", "情绪安抚与温度话术"], ["@统筹助手", "时效预警与排期督办"], ["@查勘助手", "反光补拍与雷达隐损"], ["@维修助手", "南山网点与自主选店"]].map(([k, v]) =>
         h("div", { class: "mention-item" }, h("b", {}, k), h("small", {}, v))
       ),
