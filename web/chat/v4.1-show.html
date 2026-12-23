@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#F5F5F7">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'">
+  <title>车险理赔管家 · V4.1 三分钟纯实战剧场（示例/合成）</title>
+  <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="v4.1-show.css">
+  <script type="module" src="v4.1-show.js"></script>
+</head>
+<body class="v41-body">
+  <!-- 左侧自动隐藏导航坞（1:1 复刻最新版桌面原型，释放顶部 46px 空间） -->
+  <div class="left-nav-dock" id="v41-left-dock">
+    <div class="left-nav-hotspot" id="v41-left-hotspot" aria-hidden="true"></div>
+    <button type="button" class="left-nav-trigger" id="v41-left-trigger" aria-label="展开左侧导航" aria-expanded="false">
+      <span class="rail-dot" aria-hidden="true"></span>
+      <span>导航 ›</span>
+    </button>
+    <aside class="left-rail" id="v41-left-rail" aria-label="V4.1 路演导航">
+      <div class="rail-pill">
+        <a class="rail-brand" href="./" aria-label="返回理赔演练中心">
+          <span class="rail-dot" aria-hidden="true"></span>
+          <span>车险理赔管家</span>
+          <span class="v41-brand-ver">V4.1</span>
+        </a>
+        <nav class="rail-seg v41-part-nav" aria-label="章节导航">
+          <button type="button" data-part="0">客户屏实演</button>
+          <button type="button" data-part="1">三端同屏协同</button>
+          <button type="button" data-part="2">理赔管理看板与闭环</button>
+        </nav>
+      </div>
+      <div class="left-rail-sep" aria-hidden="true"></div>
+      <div class="rail-pill">
+        <span class="rail-group-label">舞台视角</span>
+        <div class="rail-seg" id="v41-view-switch" aria-label="舞台布局切换">
+          <button type="button" data-view="auto" class="is-active">自动演播</button>
+          <button type="button" data-view="single-customer">客户端</button>
+          <button type="button" data-view="stage">三端同屏</button>
+          <button type="button" data-view="single-staff">管家端</button>
+          <button type="button" data-view="manager-hub">理赔管理看板</button>
+        </div>
+      </div>
+      <div class="left-rail-sep" aria-hidden="true"></div>
+      <div class="rail-pill rail-actions">
+        <button type="button" id="v41-btn-catalog" aria-haspopup="dialog" title="查看全部 6 幕目录">目录 · 6 幕</button>
+        <button type="button" id="v41-btn-prompter" class="is-on" aria-pressed="true" title="切换可隐身 32px 提词器">提词器：开</button>
+        <button type="button" id="v41-btn-theme" aria-pressed="false" title="切换浅色极简 / 投影暗场（T）">投影暗场</button>
+        <button type="button" id="v41-btn-step" aria-pressed="false" title="逐句步进模式">步进模式</button>
+        <button type="button" id="v41-btn-fullscreen" title="切换全屏（F）">全屏</button>
+        <a class="rail-link" href="v4-show.html">旧版 V4</a>
+        <a class="rail-link rail-link-primary" href="v3.html">进入办理端</a>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 右上角轻量浮标区（不挤偏居中红底 29 步导轨） -->
+  <div class="v41-corner-badges" aria-live="polite">
+    <span class="v41-synth-float" title="本页所有案件、资料、金额与回执均为示例/合成数据">深圳南山 · 示例/合成</span>
+    <span id="v41-sim-watermark" class="sim-watermark-float num" hidden>时效推演 +0 小时</span>
+  </div>
+
+  <main id="v41-stage" class="v41-stage" aria-label="V4.1 三分钟纯实战主舞台"></main>
+
+  <footer id="v41-dock" class="v41-dock" aria-label="字幕与播放控制">
+    <progress id="v41-cue-progress" class="v41-cue-progress" max="1" value="0" aria-hidden="true"></progress>
+    <div class="v41-dock-inner">
+      <section id="v41-captions" class="v41-captions" aria-label="角色字幕" aria-live="polite">
+        <span id="v41-speaker" class="v41-speaker" data-role="n">解说</span>
+        <p id="v41-line" class="v41-line">准备就绪，点击「开始路演」开启 3 分钟纯实战剧场演示</p>
+      </section>
+
+      <div class="v41-controls">
+        <div class="v41-ctl-group">
+          <button type="button" id="v41-btn-prev" class="v41-ctl-btn" title="上一幕（←）">上一幕</button>
+          <button type="button" id="v41-btn-play" class="v41-ctl-btn v41-ctl-primary">开始路演</button>
+          <button type="button" id="v41-btn-next" class="v41-ctl-btn" title="下一幕（→）">下一幕</button>
+          <button type="button" id="v41-btn-step-next" class="v41-ctl-btn v41-ctl-accent" hidden>下一句 ›</button>
+          <button type="button" id="v41-btn-replay" class="v41-ctl-btn" title="重播当前幕">重播本幕</button>
+        </div>
+
+        <div class="v41-timeline">
+          <output id="v41-elapsed" class="v41-time num" for="v41-seek">00:00</output>
+          <input id="v41-seek" class="v41-seek" type="range" min="0" max="213.7" step="0.1" value="0" aria-label="路演播放进度">
+          <span id="v41-total" class="v41-time num">03:34</span>
+        </div>
+
+        <div class="v41-ctl-group v41-ctl-right">
+          <label class="v41-rate-wrap" aria-label="播放倍速">
+            <select id="v41-rate" class="v41-rate">
+              <option value="0.8">0.8×</option>
+              <option value="1" selected>1.0×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2.0×</option>
+            </select>
+          </label>
+          <button type="button" id="v41-btn-audio" class="v41-ctl-btn" aria-pressed="false" title="启用或关闭本地试听配音">静音审阅</button>
+          <span id="v41-status" class="v41-status" role="status">静音审阅 · 1× · L0–L6 阻尼停顿</span>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <dialog id="v41-catalog" class="v41-dialog" aria-labelledby="v41-catalog-title">
+    <div class="v41-dialog-head">
+      <div>
+        <h2 id="v41-catalog-title">V4.1 三分钟纯实战目录（6 幕 · 38 条台词）</h2>
+        <p class="v41-dialog-sub">空格播停 · 左右方向键切幕 · F 全屏 · T 切换浅色极简 / 投影暗场 · Esc 收起导航</p>
+      </div>
+      <button type="button" id="v41-btn-close-catalog" class="v41-dialog-close" aria-label="关闭目录">×</button>
+    </div>
+    <div id="v41-catalog-list" class="v41-catalog-list"></div>
+  </dialog>
+
+  <audio id="v41-cast" preload="none"></audio>
+</body>
+</html>
