@@ -199,6 +199,14 @@ async function startMockServer(webRoot, getMode, onRequest = () => {}) {
           res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "无效的质量视图参数" }));
           return;
         }
+        if (mode === "manager-observer") {
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+            ok: true,
+            authenticated: true,
+            capabilities: { manager: true, observer: true, liveStage: false, seat: false, singleCaseRehearsal: false, singleCasePackId: null },
+          }));
+          return;
+        }
         if (mode === "bad-health" || mode === "observer-denied") {
           res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
             ok: true,
@@ -346,6 +354,10 @@ try {
   assert.equal(await offlinePage.locator("[data-injury-path]").count(), 2);
   assert.equal(await offlinePage.locator("[data-v5-nav-link]").count(), 1);
   assert.equal(await offlinePage.locator("[data-injury-path]").first().getAttribute("href"), null);
+  for (const rid of ["single-live-stage", "injury-live-stage", "v4-live-stage"]) {
+    assert.equal(await offlinePage.locator(`[data-route-id="${rid}"]`).isVisible(), true, `离线模式应保留投屏入口 ${rid}`);
+    assert.ok((await offlinePage.locator(`[data-route-id="${rid}"]`).textContent())?.includes("需联网登录"), `离线模式 ${rid} 应提示需联网登录`);
+  }
   assert.equal(await offlinePage.locator("#nav-user-name").textContent(), "本地离线预览");
   assert.equal(await offlinePage.locator("#nav-user-role").textContent(), "三件套零外联模式");
   assert.equal(await offlinePage.locator("#nav-sidebar-collapse").textContent(), "×");
@@ -522,6 +534,55 @@ try {
   for (const hidden of ["chat-v3", "single-v3", "injury-v3"]) {
     assert.equal(superSidebarIds.includes(hidden), false, `无办理席超管侧栏应隐藏 ${hidden}，实测 ${JSON.stringify(superSidebarIds)}`);
   }
+  for (const rid of ["single-live-stage", "injury-live-stage", "v4-live-stage"]) {
+    assert.equal(await onlinePage.locator(`[data-route-id="${rid}"]`).isVisible(), true, `超管在线态主区应显示投屏子链接 ${rid}`);
+  }
+
+  // R2-P3-2：1440/1280/1024/390 四视口核验齿轮浮层底部三服状态无孤字折行且不越界
+  const assertSettingsSummaryNoOrphan = async (page, label) => {
+    const isDrawerMode = await page.evaluate(() => getComputedStyle(document.getElementById("nav-sidebar")).position === "fixed");
+    if (isDrawerMode) {
+      await page.locator("#nav-sidebar-toggle").click();
+      await page.locator("#nav-sidebar").waitFor({ state: "visible" });
+    }
+    await page.locator("#nav-settings-btn").click();
+    await page.locator("#nav-settings-menu").waitFor({ state: "visible" });
+    const report = await page.evaluate(() => {
+      const btn = document.getElementById("nav-settings-btn").getBoundingClientRect();
+      const menu = document.getElementById("nav-settings-menu").getBoundingClientRect();
+      const chips = [...document.querySelectorAll("#nav-settings-menu .nav-settings-svc")].map(el => {
+        const range = document.createRange();
+        const textNode = [...el.childNodes].find(n => n.nodeType === 3) || el;
+        range.selectNodeContents(textNode);
+        const textLines = new Set([...range.getClientRects()].filter(r => r.width > 1 && r.height > 1).map(r => Math.round(r.top))).size;
+        const rect = el.getBoundingClientRect();
+        return {
+          port: el.dataset.servicePort,
+          text: el.textContent?.trim(),
+          textLines,
+          left: Math.round(rect.left),
+          top: Math.round(rect.top),
+          right: Math.round(rect.right),
+          height: Math.round(rect.height),
+          insideMenu: rect.right <= menu.right + 0.5 && rect.left >= menu.left - 0.5,
+        };
+      });
+      return { popoverUp: menu.bottom <= btn.top + 8, menuRight: Math.round(menu.right), chips };
+    });
+    assert.equal(report.popoverUp, true, `${label} 底部设置菜单应向上弹出`);
+    assert.deepEqual(report.chips.map(c => c.port), ["8790", "8791", "8792"], `${label} 应渲染 8790/8791/8792 三枚状态芯片`);
+    for (const c of report.chips) {
+      assert.equal(c.insideMenu, true, `${label} 服务芯片越出浮层: ${JSON.stringify(c)}`);
+      assert.ok(c.textLines === 1 && c.height <= 26, `${label} 服务芯片出现折行/孤字: ${JSON.stringify(c)}`);
+    }
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#nav-settings-menu").isHidden(), true, `${label} 按 Escape 应关闭设置菜单`);
+    if (isDrawerMode) {
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.getElementById("nav-sidebar").dataset.drawerOpen === "false");
+    }
+    console.log(`[settings-summary] ${label}: menuR=${report.menuRight} ${report.chips.map(c => `${c.text}@(${c.left},${c.top},r=${c.right},h=${c.height},lines=${c.textLines})`).join(" | ")}`);
+  };
 
   // 四视口（1440 / 1280 / 1024 / 390）全绿零溢出检查 + Codex 244px 侧栏结构、底部身份/上弹设置与一屏完整不裁切检查
   await assertNoOverflow(onlinePage, "online-1440x900");
@@ -549,22 +610,14 @@ try {
   assert.ok(sidebarFit.footLinks >= 2, `Codex 底部轻入口过少: ${sidebarFit.footLinks}`);
   assert.ok(sidebarFit.scrollHeight <= sidebarFit.clientHeight + 1, `1440×900 侧栏不应溢出内滚裁切底项: ${JSON.stringify(sidebarFit)}`);
   assert.ok(sidebarFit.lastBottom <= sidebarFit.footTop + 1, `1440×900 侧栏底项被底注裁切: ${JSON.stringify(sidebarFit)}`);
-  // 底部 ⚙ 上弹设置菜单：点开可见且位于按钮上方，按 Escape 关闭
-  await onlinePage.locator("#nav-settings-btn").click();
-  await onlinePage.locator("#nav-settings-menu").waitFor({ state: "visible" });
-  const popoverUp = await onlinePage.evaluate(() => {
-    const btn = document.getElementById("nav-settings-btn").getBoundingClientRect();
-    const menu = document.getElementById("nav-settings-menu").getBoundingClientRect();
-    return menu.bottom <= btn.top + 8;
-  });
-  assert.equal(popoverUp, true, "底部设置菜单应向上弹出");
-  await onlinePage.keyboard.press("Escape");
-  assert.equal(await onlinePage.locator("#nav-settings-menu").isHidden(), true, "按 Escape 应关闭设置菜单");
+  await assertSettingsSummaryNoOrphan(onlinePage, "1440x900");
   console.log(`[sidebar-fit] 1440x900: width=${sidebarFit.width} items=${sidebarFit.count} scrollH=${sidebarFit.scrollHeight} <= clientH=${sidebarFit.clientHeight} lastBottom=${sidebarFit.lastBottom} <= footTop=${sidebarFit.footTop}`);
   await onlinePage.setViewportSize({ width: 1280, height: 800 });
   await assertNoOverflow(onlinePage, "online-1280x800");
+  await assertSettingsSummaryNoOrphan(onlinePage, "1280x800");
   await onlinePage.setViewportSize({ width: 1024, height: 768 });
   await assertNoOverflow(onlinePage, "online-1024x768");
+  await assertSettingsSummaryNoOrphan(onlinePage, "1024x768");
   assert.equal(await onlinePage.locator("#nav-app").getAttribute("data-layout-mode"), "desktop");
   assert.equal(await onlinePage.locator("#nav-sidebar-toggle").getAttribute("aria-expanded"), "true");
   // 动态跨 1024↔1023 断点即时同步（对齐 P2-5）
@@ -585,6 +638,7 @@ try {
   await ensureDirOpen(onlinePage);
   const onlineMobileReport = await assertNoOverflow(onlinePage, "online-390x844");
   assert.equal(onlineMobileReport.envHidden, true, "在线移动端顶栏应隐藏 #env-pill");
+  await assertSettingsSummaryNoOrphan(onlinePage, "390x844");
   const mobileMasks = await onlinePage.evaluate(() => [
     getComputedStyle(document.querySelector(".nav-health-chips")).maskImage,
     getComputedStyle(document.querySelector(".filter-nav")).maskImage,
@@ -592,6 +646,26 @@ try {
   assert.ok(mobileMasks.every(m => m.includes("linear-gradient")), `窄屏滚动条应显示右缘渐变提示: ${JSON.stringify(mobileMasks)}`);
   await onlinePage.setViewportSize({ width: 1440, height: 900 });
   await onlinePage.waitForFunction(() => getComputedStyle(document.getElementById("nav-sidebar")).position !== "fixed");
+
+  // R2-P2-1：非超管管理观察席（seat=false, liveStage=false）左侧栏仍完整展示 8791/8792/8790 三个工作区且主区隐藏 3 个 403 投屏子链接
+  mockMode = "manager-observer";
+  await onlinePage.locator("#nav-refresh-btn").click();
+  await onlinePage.waitForFunction(() => document.getElementById("nav-user-role")?.textContent === "管理观察席");
+  const mgrWsIds = await onlinePage.evaluate(() => [...document.querySelectorAll("[data-workspace-id]")].map(el => el.dataset.workspaceId));
+  assert.deepEqual(mgrWsIds, ["8791", "8792", "8790"], `管理观察席侧栏应保留三工作区，实测 ${JSON.stringify(mgrWsIds)}`);
+  const mgrSidebarIds = await onlinePage.evaluate(() =>
+    [...document.querySelectorAll("#nav-sidebar-nav a[data-sidebar-route-id]")].map(a => a.dataset.sidebarRouteId),
+  );
+  for (const shown of ["manager-workspace", "single-v3", "injury-v3", "v5-show"]) {
+    assert.ok(mgrSidebarIds.includes(shown), `管理观察席侧栏应包含 ${shown}，实测 ${JSON.stringify(mgrSidebarIds)}`);
+  }
+  for (const hidden of ["chat-v3", "single-live-stage", "injury-live-stage", "v4-live-stage"]) {
+    assert.equal(mgrSidebarIds.includes(hidden), false, `管理观察席侧栏应隐藏 ${hidden}，实测 ${JSON.stringify(mgrSidebarIds)}`);
+  }
+  for (const rid of ["single-live-stage", "injury-live-stage", "v4-live-stage"]) {
+    assert.equal(await onlinePage.locator(`[data-route-id="${rid}"]`).isHidden(), true, `管理观察席主区应隐藏 403 投屏链接 ${rid}`);
+    assert.equal(await onlinePage.locator(`[data-route-id="${rid}"]`).getAttribute("href"), null, `管理观察席主区 ${rid} 不应保留 href`);
+  }
 
   // 普通席位（capabilities.observer=false）零 403 噪音，且侧栏按办理席能力门控 + 真实身份角色同步
   mockMode = "observer-denied";
@@ -607,6 +681,9 @@ try {
   }
   for (const hidden of ["manager-workspace", "single-live-stage", "injury-live-stage", "v4-live-stage", "v5-show"]) {
     assert.equal(seatSidebarIds.includes(hidden), false, `办理席侧栏应隐藏 ${hidden}，实测 ${JSON.stringify(seatSidebarIds)}`);
+  }
+  for (const rid of ["single-live-stage", "injury-live-stage", "v4-live-stage"]) {
+    assert.equal(await onlinePage.locator(`[data-route-id="${rid}"]`).isHidden(), true, `办理席主区应隐藏 403 投屏链接 ${rid}`);
   }
   assert.equal(requestLog.some(r => r.mode === "observer-denied" && r.url.includes("view=scope")), false, "observer=false 时不得回退盲探 view=scope");
   assert.deepEqual(consoleErrors, [], `observer-denied 模式下应保持 0 console.error: ${consoleErrors.join("; ")}`);
