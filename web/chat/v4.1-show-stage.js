@@ -1,4 +1,4 @@
-// 车险理赔管家 V4.1 三分钟纯实战演播舞台（1:1 对齐 29 步深圳南山 SZ-02 原型与管理总控 · 零 inline style / 零 inline script）
+// 车险理赔管家 V4.1 三分钟纯实战演播舞台（1:1 对齐 29 步深圳南山 SZ-02 原型与理赔管理看板 · 零 inline style / 零 inline script）
 import {
   AVATARS,
   CASE_META,
@@ -51,7 +51,7 @@ function svgDataUri(svgMarkup) {
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup);
 }
 
-// 合成手机实拍示意图 + 陈师傅实时路线地图矢量图（零外链依赖）
+// 合成手机实拍示意图 + 小华实时路线地图矢量图（零外链依赖）
 const SYNTH_IMAGES = {
   glare: svgDataUri(`<svg xmlns="${SVG_NS}" viewBox="0 0 210 92">
     <rect width="210" height="92" fill="#DCE4EC"/>
@@ -80,7 +80,7 @@ const SYNTH_IMAGES = {
     <circle cx="96" cy="68" r="12" fill="#0071E3" opacity=".2"/>
     <circle cx="96" cy="68" r="6" fill="#0071E3" stroke="#FFFFFF" stroke-width="2"/>
     <rect x="30" y="38" width="118" height="17" rx="8.5" fill="#0071E3"/>
-    <text x="89" y="49.5" font-size="8.5" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-family="sans-serif">陈师傅 · 距 2.3 公里</text>
+    <text x="89" y="49.5" font-size="8.5" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-family="sans-serif">小华 · 距 2.3 公里</text>
     <circle cx="224" cy="24" r="6.5" fill="#C9342B" stroke="#FFFFFF" stroke-width="2"/>
     <rect x="186" y="37" width="104" height="17" rx="8.5" fill="#FFFFFF" stroke="#C9342B" stroke-width="1"/>
     <text x="238" y="48.5" font-size="8.5" text-anchor="middle" fill="#C9342B" font-weight="700" font-family="sans-serif">云湾广场 B2 层</text>
@@ -231,18 +231,18 @@ const NEXT_PROMPTER = {
   6: { role: "customer", label: "询问地库挪车前拍照要求" },
   7: { role: "customer", label: "现场照片上传（近照反光）" },
   9: { role: "customer", label: "补拍清晰尾灯与后杠近照" },
-  10: { role: "staff", label: "陈师傅到场查勘并提示隐损" },
+  10: { role: "staff", label: "查勘员小华到场并提示隐损" },
   11: { role: "customer", label: "分步提交驾驶证与行驶证" },
   14: { role: "staff", label: "拟定 2 家南山合作直赔网点" },
-  15: { role: "staff", label: "4 档语气润色并锁死自主选店" },
+  15: { role: "staff", label: "4 档语气备选 · 自动分配防干预" },
   16: { role: "customer", label: "选定网点预约接车拆检" },
   19: { role: "staff", label: "核损通过解锁 3,000 元定损" },
   20: { role: "staff", label: "T+1 主动播报备件与烤漆进度" },
-  22: { role: "staff", label: "发送 0 免赔直赔透明账单" },
+  22: { role: "staff", label: "发送透明账单与可核验明细" },
   23: { role: "customer", label: "追问喷漆质保与垫付细则" },
   24: { role: "customer", label: "签《直赔转账授权书》提车" },
   25: { role: "staff", label: "T+2 核验回执结清 3,000 元" },
-  27: { role: "staff", label: "管理总控巡检与九类诉求复盘" },
+  27: { role: "staff", label: "理赔管理看板与九类诉求改进" },
   28: { role: "customer", label: "四维五星自愿评价闭环" },
 };
 
@@ -340,7 +340,7 @@ function makeReportCard(confirmed) {
       h("div", { class: "report-kv" }, h("span", {}, "车牌号码"), h("b", { class: "num" }, CASE_META.plateMasked)),
       h("div", { class: "report-kv" }, h("span", {}, "事故概况"), h("b", {}, CASE_META.accidentShort)),
       h("div", { class: "report-kv" }, h("span", {}, "交强险状态"), h("b", { class: "ok" }, "有效（承保正常）")),
-      h("div", { class: "report-kv" }, h("span", {}, "商业险状态"), h("b", { class: "ok" }, "车损险有效 · 0 免赔")),
+      h("div", { class: "report-kv" }, h("span", {}, "商业险状态"), h("b", { class: "ok" }, "车损险有效（承保正常）")),
       h("div", { class: "report-kv" }, h("span", {}, "现场与车况"), h("b", {}, "人员平安 · 可短距挪车")),
       h("div", { class: "report-kv" }, h("span", {}, "拖车救援"), h("b", {}, "暂无需拖车")),
     ),
@@ -352,7 +352,7 @@ function makeReportCard(confirmed) {
       ? h("div", { class: "report-confirm-status is-done" }, "✓ 已确认报案信息无误")
       : h("div", { class: "report-confirm-btn" }, "确认报案信息无误"),
     h("div", { class: "report-card-foot" },
-      h("span", {}, "快赔承诺：", h("b", {}, "单方万元以下 · 资料齐全后 1 个工作日内直赔付款"), "。"),
+      h("span", {}, "快赔承诺：", h("b", {}, "资料齐全后 1 个工作日内向您赔款"), "。"),
     ),
   );
 }
@@ -390,7 +390,7 @@ function makeTrackerCard(arrived) {
     h("div", { class: "tracker-map" },
       h("img", {
         src: arrived ? SYNTH_IMAGES.mapArrived : SYNTH_IMAGES.mapEnroute,
-        alt: arrived ? "查勘员陈师傅已到场地图" : "查勘员陈师傅实时路线地图",
+        alt: arrived ? "查勘员小华已到场地图" : "查勘员小华实时路线地图",
       }),
     ),
     h("div", { class: "tracker-foot" },
@@ -402,7 +402,7 @@ function makeTrackerCard(arrived) {
 
 function makeSlaPromiseCard(stepNo) {
   const rows = [
-    { no: 1, title: "极速查勘（T+0）", desc: "1 分钟派工；陈师傅约 10–12 分钟到达", done: stepNo >= 11, curr: stepNo >= 4 && stepNo < 11 },
+    { no: 1, title: "极速查勘（T+0）", desc: "1 分钟派工；小华约 10–12 分钟到达", done: stepNo >= 11, curr: stepNo >= 4 && stepNo < 11 },
     { no: 2, title: "接车核损（T+0）", desc: "14:00 前接车，18:00 前主动同步核损", done: stepNo >= 20, curr: stepNo >= 15 && stepNo < 20 },
     { no: 3, title: "免垫提车（T+1）", desc: "11:00 前播报施工，签授权 0 垫付提车", done: stepNo >= 25, curr: stepNo >= 21 && stepNo < 25 },
     { no: 4, title: "直赔结清（T+2）", desc: "1 个工作日内付款，见银行回执核销", done: stepNo >= 27, curr: stepNo >= 25 && stepNo < 27 },
@@ -410,7 +410,7 @@ function makeSlaPromiseCard(stepNo) {
   return h("div", { class: "sla-promise-card", dataset: { card: "sla-promise" } },
     h("div", { class: "sla-promise-head" },
       h("strong", {}, "本案服务时效承诺卡"),
-      h("span", { class: "direct-pay-badge" }, "0 免赔直赔"),
+      h("span", { class: "direct-pay-badge" }, "快赔时效保障"),
     ),
     h("div", { class: "sla-list" },
       ...rows.map((it) =>
@@ -446,7 +446,7 @@ function renderMsgRow({ side, role, who, text, time, tag = "", photo = "", billI
           ),
         ) : null,
         billInline ? h("div", { class: "inline-card" },
-          h("span", { class: "inline-card-sub" }, "0 免赔合作直赔（示例/合成）"),
+          h("span", { class: "inline-card-sub" }, "透明账单 · 可核验明细（示例/合成）"),
           h("span", { class: "inline-card-amt num" }, "保险直付 ¥3,000.00"),
           h("span", { class: "inline-card-ok" }, "林先生自付 ¥0.00 · 附可核验明细清单"),
           h("span", { class: "inline-card-btn" }, "查看透明账单并签授权"),
@@ -474,7 +474,7 @@ function makeMessages(r, cueRatio, viewRole = "customer") {
     });
     list.push({
       type: "sys",
-      text: "官微报案已受理（CLM-2026-SZ02）· 专属群 SZ-02 已创建，林先生、专属管家与安安同步进群。",
+      text: "官微报案已受理（CLM-2026-SZ02）· 专属群 SZ-02 已创建，林先生、专属理赔管家与安安同步进群。",
     });
   }
   if (r >= beatRank("sz_report_card") && r <= beatRank("sz_first_reply")) {
@@ -498,8 +498,8 @@ function makeMessages(r, cueRatio, viewRole = "customer") {
   }
   if (r >= beatRank("sz_first_reply")) {
     list.push({
-      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "09:40:43",
-      text: "林先生人没事就好！陈师傅已在途中；若挡住通道，挪车前先拍留证照就能安心靠边等。",
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属理赔管家）" : "专属理赔管家", time: "09:40:43",
+      text: "林先生人没事就好！小华已在途中；若挡住通道，挪车前先拍留证照就能安心靠边等。",
       tag: "首次有效响应 · 28.4 秒",
     });
   }
@@ -534,14 +534,14 @@ function makeMessages(r, cueRatio, viewRole = "customer") {
     });
     list.push({
       type: "msg", role: "ai", who: "安安（智能管家）", time: "09:41:46",
-      text: "这张非常清楚！可安心挪车到空位等陈师傅检查内侧隐损。",
+      text: "这张非常清楚！可安心挪车到空位等小华检查内侧隐损。",
       tag: "影像预检 · 540ms 过检",
     });
   }
   if (r >= beatRank("sz_arrived")) {
     list.push({
-      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "09:53:10",
-      text: "陈师傅已抵达云湾广场 B2 层，提示后杠内侧倒车雷达支架疑似受压变形，建议进厂拆检确认。",
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属理赔管家）" : "专属理赔管家", time: "09:53:10",
+      text: "小华已抵达云湾广场 B2 层，提示后杠内侧倒车雷达支架疑似受压变形，建议进厂拆检确认。",
       tag: "查勘到场 · 提示内侧隐损",
     });
   }
@@ -558,7 +558,7 @@ function makeMessages(r, cueRatio, viewRole = "customer") {
       text: "后杠都裂了为何是修复不是换新？大概赔多少钱？",
     });
     list.push({
-      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "15:21:02",
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属理赔管家）" : "专属理赔管家", time: "15:21:02",
       text: "已登记修换复核。核损正式通过前系统锁金额、不报预估数，定稿立刻同步您。",
       tag: "修换复核 · 核损前锁金额",
     });
@@ -566,21 +566,21 @@ function makeMessages(r, cueRatio, viewRole = "customer") {
   if (r >= beatRank("sz_approved")) {
     list.push({
       type: "sys",
-      text: "后台核损正式通过（定损锁解除）· 核定维修总损失 ¥3,000.00（商业车损险 0 免赔）。",
+      text: "后台核损正式通过（定损锁解除）· 核定维修总损失 ¥3,000.00（以核损结论为准）。",
     });
   }
   if (r >= beatRank("sz_t1_progress")) {
     list.push({ type: "day", text: DAY_MARKERS["T+1"] });
     list.push({
-      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "10:42:00",
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属理赔管家）" : "专属理赔管家", time: "10:42:00",
       text: "按约主动播报：尾灯备件已到店、雷达支架已复位，后杠正在无尘烤漆房作业；已回传完工凭证 REP-2026-02。",
       tag: "T+1 按约播报 · REP-2026-02",
     });
   }
   if (r >= beatRank("sz_bill_sheet")) {
     list.push({
-      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "16:30:10",
-      text: "合作网点按时完工，已发 0 免赔合作直赔透明账单，请核对明细：",
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属理赔管家）" : "专属理赔管家", time: "16:30:10",
+      text: "合作网点按时完工，已发透明账单与可核验明细，请核对明细：",
       billInline: true,
     });
   }
@@ -593,13 +593,13 @@ function makeMessages(r, cueRatio, viewRole = "customer") {
   if (r >= beatRank("sz_handover_mute")) {
     list.push({
       type: "msg", role: "ai", who: "安安（智能管家）", time: "16:35:06",
-      text: "喷漆质保细则与交车衔接交由专属管家确认更稳妥，我先安静静音不打扰沟通。",
+      text: "喷漆质保细则与交车衔接交由专属理赔管家确认更稳妥，我先安静静音不打扰沟通。",
       tag: "温和交棒 · 安安已静音",
     });
   }
   if (r >= beatRank("sz_pickup_auth")) {
     list.push({
-      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "16:35:45",
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属理赔管家）" : "专属理赔管家", time: "16:35:45",
       text: "质保写进交接单；线上签好《直赔转账授权书》，¥3,000 直付网点，您当场自付 ¥0 直接开走！",
       tag: "已签授权 · 0 垫付提车",
     });
@@ -607,7 +607,7 @@ function makeMessages(r, cueRatio, viewRole = "customer") {
   if (r >= beatRank("sz_t2_settle")) {
     list.push({ type: "day", text: DAY_MARKERS["T+2"] });
     list.push({
-      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属管家）" : "专属管家", time: "14:18:22",
+      type: "msg", role: "staff", who: viewRole === "staff" ? "我（专属理赔管家）" : "专属理赔管家", time: "14:18:22",
       text: "银行到账回执 RCP-2026-0092 已核验完成！¥3,000.00 已足额结清至合作网点（流水 PAY-2026-8841），三态核销圆满结案。",
       tag: "核赔·付款·到账三态核销",
     });
@@ -639,16 +639,16 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, cueRatio, prom
     }),
   );
 
-  // 客户端账单详情面板（T+1 0免赔直赔透明账单 + 可核验明细 / 结案四维评价）
+  // 客户端账单详情面板（T+1 透明账单 + 可核验明细 / 结案四维评价）
   let sheetNode = null;
   if (beat === "sz_bill_sheet") {
     const showJson = cueRatio > 0.52;
     sheetNode = h("div", { class: "sheet-layer" },
       h("div", { class: "sheet-backdrop" }),
-      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "0 免赔合作直赔透明账单" },
+      h("div", { class: "sheet-panel", role: "dialog", "aria-label": "合作直赔透明账单" },
         h("div", { class: "sheet-grabber" }),
         h("div", { class: "sheet-head" },
-          h("h4", {}, "0 免赔合作直赔透明账单"),
+          h("h4", {}, "合作直赔透明账单"),
           h("span", { class: "sheet-close" }, "✕"),
         ),
         h("div", { class: "sheet-body" },
@@ -664,7 +664,7 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, cueRatio, prom
                 ),
                 h("div", { class: "obs-divider" }),
                 h("div", { class: "obs-kv" }, h("span", {}, "保险直付维修厂"), h("strong", { class: "num bill-amt-green" }, "¥3,000.00")),
-                h("div", { class: "obs-kv" }, h("b", {}, "林先生当场自付"), h("strong", { class: "num is-cust-txt" }, "¥0.00（0 免赔）")),
+                h("div", { class: "obs-kv" }, h("b", {}, "林先生当场自付"), h("strong", { class: "num is-cust-txt" }, "¥0.00（当场自付 0 元）")),
                 h("div", { class: "obs-note" }, "签署《直赔转账授权书》即可 0 垫付开走；示例/合成数字。"),
               ),
           h("div", { class: "btn-primary" }, "核对无误并签《直赔转账授权书》"),
@@ -701,7 +701,7 @@ function buildCustomerColumn(beat, r, stageIdx, stepNo, focusCls, cueRatio, prom
     islandDot: "cust",
     headerAvatar: AVATARS.customer,
     headerTitle: "车险理赔专属群",
-    headerSub: "SZ-02 · 深圳南山 0 免赔直赔",
+    headerSub: "SZ-02 · 深圳南山合作直赔",
     headRightNode: h("span", { class: "head-chip cust" }, stepNo >= 28 ? "已结案" : STAGE_LABELS[stageIdx]),
     subbarNode: h("div", { class: "col-subbar" },
       h("span", {}, `阶段 ${stageIdx + 1}/7 · ${STAGE_LABELS[stageIdx]}`),
@@ -784,7 +784,7 @@ function buildStaffColumn(beat, r, stepNo, focusCls, elapsedRatio, cueRatio, pro
             h("span", { class: "msg-tag warn" }, "🔒 内部协同 · 客户不可见"),
             h("div", { class: "internal-lines" },
               h("div", {}, h("b", {}, "@关心 / @统筹："), "紧盯 60 秒首响与 T+0 18:00 前拆检同步。"),
-              h("div", {}, h("b", {}, "@查勘 / @维修："), "匹配 2 家南山直赔网点，锁定自主选店权。"),
+              h("div", {}, h("b", {}, "@查勘 / @维修："), "备好 2 家南山直赔网点，按客户需求自动分配防人工干预。"),
             ),
           ),
         ),
@@ -794,7 +794,7 @@ function buildStaffColumn(beat, r, stepNo, focusCls, elapsedRatio, cueRatio, pro
       rows.push(
         h("div", { class: "msg-row is-internal" },
           h("div", { class: "gate-alert-card" },
-            h("span", { class: "msg-tag danger" }, "⛔ R4 出站硬门禁 · 已拦截"),
+            h("span", { class: "msg-tag danger" }, "⛔ 规则拦截 · 核损前不提前报价"),
             h("div", { class: "internal-lines" }, "核损尚未正式通过，已阻断含预估赔付金额的草稿，待复核定稿后解锁。"),
           ),
         ),
@@ -809,7 +809,7 @@ function buildStaffColumn(beat, r, stepNo, focusCls, elapsedRatio, cueRatio, pro
         showPropPill ? h("div", { class: "proposal-pill" },
           h("span", { class: "proposal-pill-main" },
             h("span", { class: "proposal-dot" }),
-            h("span", { class: "proposal-pill-title" }, "L2 推修合作网点提案待批（2 家南山直赔网点）"),
+            h("span", { class: "proposal-pill-title" }, "推修建议待确认（2 家南山合作直赔网点）"),
           ),
           h("span", { class: "proposal-pill-cta" }, "润色 ›"),
         ) : null,
@@ -820,7 +820,7 @@ function buildStaffColumn(beat, r, stepNo, focusCls, elapsedRatio, cueRatio, pro
   const composerWrap = isInbox ? null : h("div", { class: "composer-wrap" },
     showAtPop ? h("div", { class: "mention-pop" },
       h("div", { class: "mention-head" }, "@ 四位后台协同助手（仅内部可见 · 客户不可见）"),
-      ...[["@关心助手", "情绪安抚与温度话术"], ["@统筹助手", "时效预警与排期督办"], ["@查勘助手", "反光补拍与雷达隐损"], ["@维修助手", "南山网点与自主选店"]].map(([k, v]) =>
+      ...[["@关心助手", "情绪安抚与温度话术"], ["@统筹助手", "时效预警与排期督办"], ["@查勘助手", "反光补拍与雷达隐损"], ["@维修助手", "需求自动分配 · 防人工干预"]].map(([k, v]) =>
         h("div", { class: "mention-item" }, h("b", {}, k), h("small", {}, v))
       ),
     ) : null,
@@ -853,7 +853,7 @@ function buildStaffColumn(beat, r, stepNo, focusCls, elapsedRatio, cueRatio, pro
           ),
           h("div", { class: "ev-summary" },
             h("span", { class: "ev-summary-arrow" }, "▶"),
-            h("span", {}, "已关联：陈师傅查勘记录 + 四项收单齐备回执"),
+            h("span", {}, "已关联：小华查勘记录 + 四项收单齐备回执"),
           ),
           h("div", { class: "sheet-btn-row" },
             h("span", { class: "btn-primary staff" }, "采纳并发送给林先生"),
@@ -906,17 +906,17 @@ function buildManagerColumn(beat, r, stepNo, focusCls) {
   const authDone = r >= beatRank("sz_pickup_auth");
   const stopwatch = beat === "sz_inbox" ? "01:14" : "00:28.4";
   const intercepts = r >= beatRank("sz_t2_settle")
-    ? ["无回执禁报到账：已拦截提前报喜", "R4 门禁拦截：核损前阻断预估价"]
+    ? ["无回执禁报到账：已拦截提前报喜", "核损前规则拦截：已阻断预估报价"]
     : r >= beatRank("sz_dispute_r4")
-      ? ["R4 门禁拦截：核损前已阻断预估价", "无回执禁报到账门禁已就绪"]
-      : ["R4 门禁已就绪（核损前锁金额）", "无回执禁报到账门禁已就绪"];
+      ? ["核损前规则拦截：已阻断预估报价", "无回执禁报到账门禁已就绪"]
+      : ["核损前规则拦截已就绪（金额以核损为准）", "无回执禁报到账门禁已就绪"];
 
   const mgrCards = [
     h("div", { class: "pill-grid-4" },
       h("div", { class: "status-cap ok" }, h("span", {}, "派工 / 首响"), h("b", {}, "1 分钟 / 28.4s")),
       h("div", { class: "status-cap ok" }, h("span", {}, "三级预警"), h("b", {}, "3h/18h/>24h")),
       h("div", { class: `status-cap ${aiMuted ? "warn" : "ok"}` }, h("span", {}, "安安状态"), h("b", {}, aiMuted ? "已静音交棒" : "协同活跃中")),
-      h("div", { class: "status-cap ok" }, h("span", {}, "自主选择权"), h("b", {}, "锁死禁删改")),
+      h("div", { class: "status-cap ok" }, h("span", {}, "维修分配"), h("b", {}, "自动分配 · 防干预")),
     ),
 
     h("div", { class: "obs-card" },
@@ -926,7 +926,7 @@ function buildManagerColumn(beat, r, stepNo, focusCls) {
       ),
       h("div", { class: "obs-kv" }, h("span", {}, "报案单号"), h("b", { class: "num" }, CASE_META.reportNo)),
       h("div", { class: "obs-kv" }, h("span", {}, "查勘员"), h("b", {}, `${CASE_META.surveyorName}（${CASE_META.surveyorCode}）`)),
-      h("div", { class: "obs-kv" }, h("span", {}, "核损与 R4 门禁"), h("b", { class: approved ? "is-cust-txt" : "is-warn-txt" }, approved ? "已通过 · ¥3,000 解锁" : "未核损 · 锁金额")),
+      h("div", { class: "obs-kv" }, h("span", {}, "核损与报价拦截"), h("b", { class: approved ? "is-cust-txt" : "is-warn-txt" }, approved ? "已通过 · ¥3,000 解锁" : "未核损 · 锁金额")),
     ),
 
     h("div", { class: "obs-card" },
@@ -979,7 +979,7 @@ function buildManagerColumn(beat, r, stepNo, focusCls) {
   });
 }
 
-// === 第 6 幕宽屏：理赔服务管理总控中心（1:1 对齐 23:06 原型 #view-manager） ===
+// === 第 6 幕宽屏：理赔管理看板（1:1 对齐 23:06 原型 #view-manager） ===
 function renderManagerHubStage({ cue, cueRatio }) {
   const isNeedsTab = cue.beat === "sz_mgr_hub_needs";
   const focusKpi = cue.id === "B033";
@@ -988,11 +988,11 @@ function renderManagerHubStage({ cue, cueRatio }) {
   const escStage = focusEsc ? (cueRatio < 0.34 ? 1 : cueRatio < 0.67 ? 2 : 3) : 0;
   const curCase = NBA_CASES[0]; // SZ-08 重点红灯示范
 
-  return h("section", { class: "wide-stage", "aria-label": "理赔服务管理总控中心" },
+  return h("section", { class: "wide-stage", "aria-label": "理赔管理看板" },
     h("div", { class: "wide-inner" },
       h("div", { class: "wide-hero" },
         h("div", {},
-          h("h1", {}, "理赔服务管理总控中心"),
+          h("h1", {}, "理赔管理看板"),
           h("p", {}, "整合实时服务巡检、九类客户诉求洞察与统计口径基准（示例/合成数据）"),
         ),
         h("div", { class: "seg-ctrl wide-subtabs" },
@@ -1039,9 +1039,9 @@ function renderManagerHubStage({ cue, cueRatio }) {
                 h("div", { class: "obs-kv" }, h("span", {}, "SZ-06 · 待改进"), h("b", {}, "“账单免赔条款希望再用大白话讲透”")),
               ),
               h("div", { class: "panel-box is-ext-focus" },
-                h("h3", {}, h("span", {}, "场景延展：反哺推修与返修"), h("span", { class: "head-chip staff" }, "平滑复用")),
-                h("div", { class: "obs-kv" }, h("span", {}, "推修（合作网点）"), h("b", { class: "is-cust-txt" }, "已在 SZ-02 实演（锁死自主选店）")),
-                h("div", { class: "obs-kv" }, h("span", {}, "返修等更多车险服务"), h("b", { class: "is-staff-txt" }, "复用规则引擎与知识库平滑延伸")),
+                h("h3", {}, h("span", {}, "诉求汇总：改进一线服务能力"), h("span", { class: "head-chip staff" }, "持续迭代")),
+                h("div", { class: "obs-kv" }, h("span", {}, "高频九类诉求沉淀"), h("b", { class: "is-cust-txt" }, "持续优化标准话术与响应流程")),
+                h("div", { class: "obs-kv" }, h("span", {}, "客户四维评分反馈"), h("b", { class: "is-staff-txt" }, "驱动一线理赔服务能力迭代")),
               ),
             ),
           )
@@ -1049,7 +1049,7 @@ function renderManagerHubStage({ cue, cueRatio }) {
             h("div", { class: "panel-box" },
               h("h3", {},
                 h("span", {}, "全批重点关注队列（按紧迫度排序）"),
-                h("span", { class: "panel-head-sub" }, "点击任意案件原地穿透取证"),
+                h("span", { class: "panel-head-sub" }, "点击任意案件调出过程留痕"),
               ),
               h("div", { class: "mgr-queue-list" },
                 ...NBA_CASES.map((c, idx) =>
@@ -1069,7 +1069,7 @@ function renderManagerHubStage({ cue, cueRatio }) {
                   h("span", {}, "提醒责任岗位并留痕"),
                 ),
                 h("div", { class: `esc-pill ${escStage >= 2 ? "is-l2" : ""}` },
-                  h("b", { class: "num" }, "L2 · 18 小时"),
+                  h("b", { class: "num" }, "二级 · 18 小时"),
                   h("span", {}, "红色预警至机构经理"),
                 ),
                 h("div", { class: `esc-pill ${escStage >= 3 ? "is-l3" : ""}` },
@@ -1081,7 +1081,7 @@ function renderManagerHubStage({ cue, cueRatio }) {
 
             h("div", { class: `panel-box ${focusDrawer ? "is-panel-focus" : ""}` },
               h("h3", {},
-                h("span", {}, `原地穿透取证与服务督办 · ${curCase.id}`),
+                h("span", {}, `过程留痕核查与当场整改 · ${curCase.id}`),
                 h("span", { class: "head-chip staff" }, "主管督办"),
               ),
               h("div", { class: "obs-kv" }, h("span", {}, "案件摘要"), h("b", {}, curCase.title)),
@@ -1094,7 +1094,7 @@ function renderManagerHubStage({ cue, cueRatio }) {
                 h("div", { class: "obs-card-head" }, "服务改进督办指派（关联本案证据）"),
                 h("div", { class: "rem-input-mock" }, "要求：升级案件须在 60 秒内给出温暖明确首次回应"),
                 h("div", { class: `rem-status-pill ${focusDrawer || focusEsc ? "is-sent" : ""}` },
-                  focusDrawer || focusEsc ? "✓ 已下发督办工单至专属管家端并留痕" : "下发督办工单至专属管家端",
+                  focusDrawer || focusEsc ? "✓ 已下发整改工单至专属理赔管家端并留痕" : "下发整改工单至专属理赔管家端",
                 ),
               ),
               h("div", { class: "obs-card" },
@@ -1133,7 +1133,7 @@ function renderTheater({ cue, elapsedRatio, cueRatio, stageLayout = "auto", prom
     ),
     isCredits ? h("div", { class: "t-credits-overlay" },
       h("div", { class: "t-credits-card" },
-        h("span", { class: "t-credits-pill" }, "深圳南山 SZ-02 · 三天全流程闭环收官"),
+        h("span", { class: "t-credits-pill" }, "深圳南山 SZ-02 · 全流程闭环收官"),
         h("div", { class: "t-credits-stars-row" },
           ...["关怀", "掌控感", "速度", "便捷"].map((lbl) =>
             h("span", { class: "t-star-chip" }, lbl, h("b", {}, "★★★★★"))
@@ -1143,8 +1143,8 @@ function renderTheater({ cue, elapsedRatio, cueRatio, stageLayout = "auto", prom
         h("p", { class: "t-credits-sub" }, "车险理赔管家，有速度、更有温度！"),
         h("div", { class: "t-credits-meta" },
           h("div", {}, h("strong", {}, "客户屏实演"), h("span", {}, "T+0 建群派工 · 620ms 检反光单张补拍")),
-          h("div", {}, h("strong", {}, "三端同屏协同"), h("span", {}, "推修润色锁底线 · R4 锁额与静音交棒")),
-          h("div", {}, h("strong", {}, "管理总控闭环"), h("span", {}, "见回执核销 · 分级督办与九类诉求延展")),
+          h("div", {}, h("strong", {}, "三端同屏协同"), h("span", {}, "自动分配防干预 · 核损锁额与静音交棒")),
+          h("div", {}, h("strong", {}, "理赔管理看板"), h("span", {}, "见回执核销 · 分级督办与一线服务改进")),
         ),
         h("p", { class: "t-credits-note" }, "全程深圳南山 SZ-02 示例/合成演练 · 头像由人工智能生成仅供演示"),
       ),

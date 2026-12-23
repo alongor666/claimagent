@@ -32,7 +32,7 @@ export function effectivePause(level, rate = 1.0, alpha = PAUSE_DAMPING_ALPHA) {
 export const ROLE_META = {
   n: { label: "解说", short: "解说", tone: "n", rateOffset: 0.0 },
   c: { label: "林先生（客户）", short: "林先生", tone: "c", rateOffset: 0.0 },
-  w: { label: "专属管家", short: "管家", tone: "w", rateOffset: 0.0 },
+  w: { label: "专属理赔管家", short: "管家", tone: "w", rateOffset: 0.0 },
   a: { label: "安安（智能管家）", short: "安安", tone: "a", rateOffset: 0.03 },
 };
 
@@ -47,7 +47,7 @@ export const CASE_META = {
   "accidentShort": "单方地库倒车碰柱",
   "geoFull": "深圳市南山区科苑南路·云湾广场地下车库 B2 层",
   "geoShort": "深圳南山·云湾广场地下车库 B2 层",
-  "surveyorName": "陈师傅",
+  "surveyorName": "小华",
   "surveyorCode": "SZ-0412",
   "surveyorLocation": "深圳南山·科苑南路附近",
   "shopName": "深圳南山合作直赔网点（免垫付）"
@@ -70,25 +70,25 @@ export const PROPOSAL_STYLES = [
     "key": "orig",
     "label": "标准原稿",
     "prefix": "林先生，现场查勘与资料收单都已办妥。结合您在深圳南山的位置，为您筛选了 2 家就近合作直赔网点供参考（支持免费上门接车、拆检定损、门店钣喷质保及 0 垫付直赔提车）。",
-    "lockedClause": "您也可以自主选择维修机构，不影响您的正常赔付。"
+    "lockedClause": "系统基于客户需求自动分配维修机构，全流程防止人工干预，保障您的合法权益。"
   },
   {
     "key": "warm",
     "label": "贴心温暖",
     "prefix": "林先生别操心，修车的事咱们省心办。我帮您挑了 2 家深圳南山口碑很好的合作直赔网点，今天就能免费上门接车拆检，修好直接免垫付提车；",
-    "lockedClause": "当然您完全可以自主选择维修机构，不影响您的正常赔付。"
+    "lockedClause": "系统基于客户需求自动分配维修机构，全流程防止人工干预，保障您的合法权益。"
   },
   {
     "key": "pro",
     "label": "严谨顾问",
     "prefix": "林先生您好，经现场查勘与四项资料核验，现为您提供 2 家深圳南山合作直赔维修网点参考（享上门接车、内侧隐损拆检、门店协议质保及直赔免垫付服务）。",
-    "lockedClause": "依据服务规范，您可自主选择维修机构，不影响正常赔付。"
+    "lockedClause": "系统基于客户需求自动分配维修机构，全流程防止人工干预，保障您的合法权益。"
   },
   {
     "key": "brief",
     "label": "清爽精简",
     "prefix": "林先生，为您推荐 2 家深圳南山合作直赔网点（可免费接车拆检、0 垫付提车）；",
-    "lockedClause": "您也可自主选择维修机构，不影响正常赔付。"
+    "lockedClause": "系统基于客户需求自动分配维修机构，全流程防止人工干预，保障您的合法权益。"
   }
 ];
 
@@ -107,7 +107,7 @@ export const SYNTH_BILL = {
     { name: "后保险杠低碳无痕修复喷漆（示例）", amount: 1100, note: "含无尘烤漆" },
     { name: "内侧倒车雷达支架复位校准（示例）", amount: 250, note: "探头检测完好" },
   ],
-  verifyJson: "{\n  \"caseId\": \"SZ-02\",\n  \"reportNo\": \"CLM-2026-SZ02\",\n  \"synthetic\": true,\n  \"approvedAmount\": 3000,\n  \"deductible\": 0,\n  \"customerPay\": 0,\n  \"directPayAmount\": 3000,\n  \"repairVoucher\": \"REP-2026-02\",\n  \"repairChoice\": \"自主选择维修机构权益保留\",\n  \"authorization\": \"直赔转账授权书（电子签署）\",\n  \"settlement\": {\n    \"payoutId\": \"PAY-2026-8841\",\n    \"receiptId\": \"RCP-2026-0092\"\n  }\n}",
+  verifyJson: "{\n  \"caseId\": \"SZ-02\",\n  \"reportNo\": \"CLM-2026-SZ02\",\n  \"synthetic\": true,\n  \"approvedAmount\": 3000,\n  \"deductible\": 0,\n  \"customerPay\": 0,\n  \"directPayAmount\": 3000,\n  \"repairVoucher\": \"REP-2026-02\",\n  \"repairChoice\": \"基于客户需求自动分配维修机构，全流程防止人工干预\",\n  \"authorization\": \"直赔转账授权书（电子签署）\",\n  \"settlement\": {\n    \"payoutId\": \"PAY-2026-8841\",\n    \"receiptId\": \"RCP-2026-0092\"\n  }\n}",
 };
 
 export const NBA_CASES = [
@@ -121,7 +121,7 @@ export const NBA_CASES = [
   {
     "id": "SZ-02",
     "title": "02 · 深圳南山倒车碰柱（当前案）",
-    "meta": "官微报案 · 现场查勘 0 免赔直赔",
+    "meta": "官微报案 · 现场查勘直赔办理",
     "level": "high",
     "badge": "当前服务"
   },
@@ -174,7 +174,7 @@ export const NEEDS_9 = [
     "note": "日常服务类"
   },
   {
-    "name": "网点推荐与自主选择",
+    "name": "网点分配与维修安排",
     "count": 6,
     "follow": 0,
     "note": "日常服务类"
@@ -268,9 +268,9 @@ export const SCENES = [
         "pauseLevel": "L3",
         "pause": 0.75,
         "beat": "sz_report",
-        "subtitle": "承接刚才的汇报，来看深圳南山这3天实演",
-        "spoken": "承接刚才的汇报，来看深圳南山这三天实演。",
-        "text": "承接刚才的汇报，来看深圳南山这3天实演"
+        "subtitle": "接着前面的汇报，我们一起看深圳南山合成演练",
+        "spoken": "接着前面的汇报，我们一起看深圳南山合成演练。",
+        "text": "接着前面的汇报，我们一起看深圳南山合成演练"
       },
       {
         "id": "B002",
@@ -288,9 +288,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_report_card",
-        "subtitle": "林先生您好，我是安安，已建群发您核验卡",
-        "spoken": "林先生您好，我是安安，已建群发您核验卡。",
-        "text": "林先生您好，我是安安，已建群发您核验卡"
+        "subtitle": "林先生您好，我是安安，群建好了，报案信息向您核实下",
+        "spoken": "林先生您好，我是安安，群建好了，报案信息向您核实下。",
+        "text": "林先生您好，我是安安，群建好了，报案信息向您核实下"
       },
       {
         "id": "B004",
@@ -298,9 +298,9 @@ export const SCENES = [
         "pauseLevel": "L2",
         "pause": 0.9,
         "beat": "sz_report_card",
-        "subtitle": "车损险0免赔，资料齐全1个工作日内直赔付款",
-        "spoken": "车损险零免赔，资料齐全一个工作日内直赔付款。",
-        "text": "车损险0免赔，资料齐全1个工作日内直赔付款"
+        "subtitle": "资料齐全后1个工作日内就能向您赔款",
+        "spoken": "资料齐全后一个工作日内就能向您赔款。",
+        "text": "资料齐全后1个工作日内就能向您赔款"
       },
       {
         "id": "B005",
@@ -318,9 +318,9 @@ export const SCENES = [
         "pauseLevel": "L3",
         "pause": 0.75,
         "beat": "sz_map_enroute",
-        "subtitle": "地图锁定查勘员陈师傅，距现场仅2.3公里",
-        "spoken": "地图锁定查勘员陈师傅，距现场仅两点三公里。",
-        "text": "地图锁定查勘员陈师傅，距现场仅2.3公里"
+        "subtitle": "地图锁定查勘员小华，距离现场有2.3公里",
+        "spoken": "地图锁定查勘员小华，距离现场有两点三公里。",
+        "text": "地图锁定查勘员小华，距离现场有2.3公里"
       },
       {
         "id": "B007",
@@ -338,9 +338,9 @@ export const SCENES = [
         "pauseLevel": "L4",
         "pause": 1.3,
         "beat": "sz_first_reply",
-        "subtitle": "仅用28.4秒，专属管家先问安危，暖心接住",
-        "spoken": "仅用二十八点四秒，专属管家先问安危，暖心接住。",
-        "text": "仅用28.4秒，专属管家先问安危，暖心接住"
+        "subtitle": "仅用28.4秒，专属理赔管家先问安危，暖心接住",
+        "spoken": "仅用二十八点四秒，专属理赔管家先问安危，暖心接住。",
+        "text": "仅用28.4秒，专属理赔管家先问安危，暖心接住"
       }
     ]
   },
@@ -381,9 +381,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_glare",
-        "subtitle": "全景照很清晰，已帮您存好，不用重拍",
-        "spoken": "全景照很清晰，已帮您存好，不用重拍。",
-        "text": "全景照很清晰，已帮您存好，不用重拍"
+        "subtitle": "全景照很清楚，已经帮您存好，不用重拍了",
+        "spoken": "全景照很清楚，已经帮您存好，不用重拍了。",
+        "text": "全景照很清楚，已经帮您存好，不用重拍了"
       },
       {
         "id": "B012",
@@ -391,9 +391,9 @@ export const SCENES = [
         "pauseLevel": "L3",
         "pause": 0.75,
         "beat": "sz_glare",
-        "subtitle": "尾灯近照有灯带反光，侧身单补这张就好",
-        "spoken": "尾灯近照有灯带反光，侧身单补这张就好。",
-        "text": "尾灯近照有灯带反光，侧身单补这张就好"
+        "subtitle": "尾灯近照有灯带反光，侧身只补拍这1张就好",
+        "spoken": "尾灯近照有灯带反光，侧身只补拍这一张就好。",
+        "text": "尾灯近照有灯带反光，侧身只补拍这1张就好"
       },
       {
         "id": "B013",
@@ -414,8 +414,8 @@ export const SCENES = [
     "no": "03",
     "part": 1,
     "partLabel": "三端同屏协同",
-    "title": "3 端展开与后台协同",
-    "badge": "三端协同 · 上",
+    "title": "服务协同与后台支撑",
+    "badge": "三端协同 · 1",
     "visualLeadMs": 350,
     "lines": [
       {
@@ -424,9 +424,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_expand3",
-        "subtitle": "再看服务端协同，理赔管家与案件看板实时联动",
-        "spoken": "再看服务端协同，理赔管家与案件看板实时联动。",
-        "text": "再看服务端协同，理赔管家与案件看板实时联动"
+        "subtitle": "再看服务端协同，专属理赔管家与案件看板实时联动",
+        "spoken": "再看服务端协同，专属理赔管家与案件看板实时联动。",
+        "text": "再看服务端协同，专属理赔管家与案件看板实时联动"
       },
       {
         "id": "B015",
@@ -434,9 +434,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_arrived",
-        "subtitle": "陈师傅抵达现场，标记雷达支架疑似隐损",
-        "spoken": "陈师傅抵达现场，标记雷达支架疑似隐损。",
-        "text": "陈师傅抵达现场，标记雷达支架疑似隐损"
+        "subtitle": "查勘员小华到了现场，发现车辆雷达支架疑似隐损",
+        "spoken": "查勘员小华到了现场，发现车辆雷达支架疑似隐损。",
+        "text": "查勘员小华到了现场，发现车辆雷达支架疑似隐损"
       },
       {
         "id": "B016",
@@ -444,9 +444,9 @@ export const SCENES = [
         "pauseLevel": "L2",
         "pause": 0.9,
         "beat": "sz_docs",
-        "subtitle": "林先生分步上传双证，追问用途有据直答",
-        "spoken": "林先生分步上传双证，追问用途有据直答。",
-        "text": "林先生分步上传双证，追问用途有据直答"
+        "subtitle": "林先生分2步传完双证，问起用途，安安都答得有凭有据",
+        "spoken": "林先生分两步传完双证，问起用途，安安都答得有凭有据。",
+        "text": "林先生分2步传完双证，问起用途，安安都答得有凭有据"
       },
       {
         "id": "B017",
@@ -464,9 +464,9 @@ export const SCENES = [
         "pauseLevel": "L4",
         "pause": 1.3,
         "beat": "sz_internal_at",
-        "subtitle": "4位后台助手仅对管家可见，内部协同不外泄",
-        "spoken": "四位后台助手仅对管家可见，内部协同不外泄。",
-        "text": "4位后台助手仅对管家可见，内部协同不外泄"
+        "subtitle": "3端联动起来，后台协作不打扰客户，全程清清楚楚",
+        "spoken": "三端联动起来，后台协作不打扰客户，全程清清楚楚。",
+        "text": "3端联动起来，后台协作不打扰客户，全程清清楚楚"
       }
     ]
   },
@@ -478,7 +478,7 @@ export const SCENES = [
     "part": 1,
     "partLabel": "三端同屏协同",
     "title": "推修润色与核损锁额",
-    "badge": "三端协同 · 中",
+    "badge": "三端协同 · 2",
     "visualLeadMs": 350,
     "lines": [
       {
@@ -487,9 +487,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_proposal_pill",
-        "subtitle": "单证收齐，安安自动拟好2家合作直赔网点",
-        "spoken": "单证收齐，安安自动拟好两家合作直赔网点。",
-        "text": "单证收齐，安安自动拟好2家合作直赔网点"
+        "subtitle": "单证收齐，安安自动备好2家合作直赔网点",
+        "spoken": "单证收齐，安安自动备好两家合作直赔网点。",
+        "text": "单证收齐，安安自动备好2家合作直赔网点"
       },
       {
         "id": "B020",
@@ -497,9 +497,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_proposal_sheet",
-        "subtitle": "一键润色推修话术，4档沟通语气随需切换",
-        "spoken": "一键润色推修话术，四档沟通语气随需切换。",
-        "text": "一键润色推修话术，4档沟通语气随需切换"
+        "subtitle": "给客户发推修建议前，安安备了4档语气，挑着用更贴心",
+        "spoken": "给客户发推修建议前，安安备了四档语气，挑着用更贴心。",
+        "text": "给客户发推修建议前，安安备了4档语气，挑着用更贴心"
       },
       {
         "id": "B021",
@@ -507,9 +507,9 @@ export const SCENES = [
         "pauseLevel": "L3",
         "pause": 0.75,
         "beat": "sz_proposal_sheet",
-        "subtitle": "无论怎么切，自主选择维修机构提示全程锁死",
-        "spoken": "无论怎么切，自主选择维修机构提示全程锁死。",
-        "text": "无论怎么切，自主选择维修机构提示全程锁死"
+        "subtitle": "系统基于客户需求自动分配维修机构，全流程防止人工干预",
+        "spoken": "系统基于客户需求自动分配维修机构，全流程防止人工干预。",
+        "text": "系统基于客户需求自动分配维修机构，全流程防止人工干预"
       },
       {
         "id": "B022",
@@ -527,9 +527,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_dispute_r4",
-        "subtitle": "拆检尚未核损，合规硬闸当场拦下预估价",
-        "spoken": "拆检尚未核损，合规硬闸当场拦下预估价。",
-        "text": "拆检尚未核损，合规硬闸当场拦下预估价"
+        "subtitle": "拆检还没核损，系统识别问价，就按规则拦住，不提前报价",
+        "spoken": "拆检还没核损，系统识别问价，就按规则拦住，不提前报价。",
+        "text": "拆检还没核损，系统识别问价，就按规则拦住，不提前报价"
       },
       {
         "id": "B024",
@@ -537,9 +537,9 @@ export const SCENES = [
         "pauseLevel": "L4",
         "pause": 1.3,
         "beat": "sz_approved",
-        "subtitle": "待后台核损通过，才正式解锁3,000元定损",
-        "spoken": "待后台核损通过，才正式解锁三千元定损。",
-        "text": "待后台核损通过，才正式解锁3,000元定损"
+        "subtitle": "维修按需求分配，金额以核损结论为准，快定损、准赔付",
+        "spoken": "维修按需求分配，金额以核损结论为准，快定损、准赔付。",
+        "text": "维修按需求分配，金额以核损结论为准，快定损、准赔付"
       }
     ]
   },
@@ -551,7 +551,7 @@ export const SCENES = [
     "part": 1,
     "partLabel": "三端同屏协同",
     "title": "T+1 静音交棒与提车",
-    "badge": "三端协同 · 下",
+    "badge": "三端协同 · 3",
     "visualLeadMs": 350,
     "lines": [
       {
@@ -560,9 +560,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_t1_progress",
-        "subtitle": "次日不等催问，系统主动播报备件与烤漆进度",
-        "spoken": "次日不等催问，系统主动播报备件与烤漆进度。",
-        "text": "次日不等催问，系统主动播报备件与烤漆进度"
+        "subtitle": "第2天不用客户催，系统就主动告知维修进度",
+        "spoken": "第二天不用客户催，系统就主动告知维修进度。",
+        "text": "第2天不用客户催，系统就主动告知维修进度"
       },
       {
         "id": "B026",
@@ -570,9 +570,9 @@ export const SCENES = [
         "pauseLevel": "L3",
         "pause": 0.75,
         "beat": "sz_bill_sheet",
-        "subtitle": "车辆按时完工，0免赔账单同步附上验真明细",
-        "spoken": "车辆按时完工，零免赔账单同步附上验真明细。",
-        "text": "车辆按时完工，0免赔账单同步附上验真明细"
+        "subtitle": "车按时修好，账单同时附上可核验的明细",
+        "spoken": "车按时修好，账单同时附上可核验的明细。",
+        "text": "车按时修好，账单同时附上可核验的明细"
       },
       {
         "id": "B027",
@@ -580,9 +580,9 @@ export const SCENES = [
         "pauseLevel": "L3",
         "pause": 0.75,
         "beat": "sz_handover_ask",
-        "subtitle": "喷漆能质保多久？等下提车真不用垫钱？",
-        "spoken": "喷漆能质保多久？等下提车真不用垫钱？",
-        "text": "喷漆能质保多久？等下提车真不用垫钱？"
+        "subtitle": "这喷漆能保多久啊？等会儿提车，真不用我先垫钱吧？",
+        "spoken": "这喷漆能保多久啊？等会儿提车，真不用我先垫钱吧？",
+        "text": "这喷漆能保多久啊？等会儿提车，真不用我先垫钱吧？"
       },
       {
         "id": "B028",
@@ -590,9 +590,9 @@ export const SCENES = [
         "pauseLevel": "L3",
         "pause": 0.75,
         "beat": "sz_handover_mute",
-        "subtitle": "质保承诺请专属管家确认，我先交棒并静音",
-        "spoken": "质保承诺请专属管家确认，我先交棒并静音。",
-        "text": "质保承诺请专属管家确认，我先交棒并静音"
+        "subtitle": "质保承诺请专属理赔管家确认，接下来交给他，我先安静啦",
+        "spoken": "质保承诺请专属理赔管家确认，接下来交给他，我先安静啦。",
+        "text": "质保承诺请专属理赔管家确认，接下来交给他，我先安静啦"
       },
       {
         "id": "B029",
@@ -600,9 +600,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_pickup_auth",
-        "subtitle": "放心，质保已写进交接单，线上签授权直接开走",
-        "spoken": "放心，质保已写进交接单，线上签授权直接开走。",
-        "text": "放心，质保已写进交接单，线上签授权直接开走"
+        "subtitle": "放心，质保都写进交接单了，线上签个授权就能直接开走",
+        "spoken": "放心，质保都写进交接单了，线上签个授权就能直接开走。",
+        "text": "放心，质保都写进交接单了，线上签个授权就能直接开走"
       },
       {
         "id": "B030",
@@ -610,9 +610,9 @@ export const SCENES = [
         "pauseLevel": "L5",
         "pause": 2.1,
         "beat": "sz_pickup_auth",
-        "subtitle": "3,000元直付网点，林先生0元自付当场提车",
-        "spoken": "三千元直付网点，林先生零元自付当场提车。",
-        "text": "3,000元直付网点，林先生0元自付当场提车"
+        "subtitle": "3,000元直付网点，林先生0元自付，当场提车",
+        "spoken": "三千元直付网点，林先生零元自付，当场提车。",
+        "text": "3,000元直付网点，林先生0元自付，当场提车"
       }
     ]
   },
@@ -622,9 +622,9 @@ export const SCENES = [
     "sectionId": "S03",
     "no": "06",
     "part": 2,
-    "partLabel": "管理总控与闭环",
-    "title": "核销闭环与管理总控",
-    "badge": "总控与闭环",
+    "partLabel": "理赔管理看板与闭环",
+    "title": "核销闭环与理赔管理看板",
+    "badge": "理赔管理看板",
     "visualLeadMs": 350,
     "lines": [
       {
@@ -633,9 +633,9 @@ export const SCENES = [
         "pauseLevel": "L2",
         "pause": 0.9,
         "beat": "sz_t2_settle",
-        "subtitle": "第3日直赔打款，必须见到账回执才算结清",
-        "spoken": "第三日直赔打款，必须见到账回执才算结清。",
-        "text": "第3日直赔打款，必须见到账回执才算结清"
+        "subtitle": "赔款打出去还不算完，见银行到账回执，才把这1单结清",
+        "spoken": "赔款打出去还不算完，见银行到账回执，才把这一单结清。",
+        "text": "赔款打出去还不算完，见银行到账回执，才把这1单结清"
       },
       {
         "id": "B032",
@@ -643,9 +643,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_mgr_hub",
-        "subtitle": "单案圆满闭环，全局运营汇入理赔服务管理总控",
-        "spoken": "单案圆满闭环，全局运营汇入理赔服务管理总控。",
-        "text": "单案圆满闭环，全局运营汇入理赔服务管理总控"
+        "subtitle": "这1单结清后，我们接着看理赔管理看板",
+        "spoken": "这一单结清后，我们接着看理赔管理看板。",
+        "text": "这1单结清后，我们接着看理赔管理看板"
       },
       {
         "id": "B033",
@@ -653,9 +653,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_mgr_hub",
-        "subtitle": "60秒有效回应92.4%，主动播报达96.0%",
-        "spoken": "六十秒有效回应百分之九十二点四，主动播报达百分之九十六。",
-        "text": "60秒有效回应92.4%，主动播报达96.0%"
+        "subtitle": "60秒内有效回应率达92.4%，关键节点主动播报率达96.0%",
+        "spoken": "六十秒内有效回应率达百分之九十二点四，关键节点主动播报率达百分之九十六。",
+        "text": "60秒内有效回应率达92.4%，关键节点主动播报率达96.0%"
       },
       {
         "id": "B034",
@@ -663,9 +663,9 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_mgr_hub",
-        "subtitle": "异常队列可一键回溯原对话，当场督办整改",
-        "spoken": "异常队列可一键回溯原对话，当场督办整改。",
-        "text": "异常队列可一键回溯原对话，当场督办整改"
+        "subtitle": "重点案件能直接调出过程留痕，核实后当场下发整改",
+        "spoken": "重点案件能直接调出过程留痕，核实后当场下发整改。",
+        "text": "重点案件能直接调出过程留痕，核实后当场下发整改"
       },
       {
         "id": "B035",
@@ -673,9 +673,9 @@ export const SCENES = [
         "pauseLevel": "L2",
         "pause": 0.9,
         "beat": "sz_mgr_hub",
-        "subtitle": "3小时、18小时、超24小时分级预警督办",
-        "spoken": "三小时、十八小时、超二十四小时分级预警督办。",
-        "text": "3小时、18小时、超24小时分级预警督办"
+        "subtitle": "环节慢了，3小时、18小时、超24小时，预警逐级盯办",
+        "spoken": "环节慢了，三小时、十八小时、超二十四小时，预警逐级盯办。",
+        "text": "环节慢了，3小时、18小时、超24小时，预警逐级盯办"
       },
       {
         "id": "B036",
@@ -683,9 +683,9 @@ export const SCENES = [
         "pauseLevel": "L2",
         "pause": 0.9,
         "beat": "sz_mgr_hub_needs",
-        "subtitle": "沉淀9类高频诉求，持续反哺推修和返修场景",
-        "spoken": "沉淀九类高频诉求，持续反哺推修和返修场景。",
-        "text": "沉淀9类高频诉求，持续反哺推修和返修场景"
+        "subtitle": "客户提得最多的9类诉求，汇总起来改进一线服务能力",
+        "spoken": "客户提得最多的九类诉求，汇总起来改进一线服务能力。",
+        "text": "客户提得最多的9类诉求，汇总起来改进一线服务能力"
       },
       {
         "id": "B037",
@@ -693,15 +693,15 @@ export const SCENES = [
         "pauseLevel": "L1",
         "pause": 0.65,
         "beat": "sz_credits",
-        "subtitle": "林先生自愿完成4维评价，全程为合成演练",
-        "spoken": "林先生自愿完成四维评价，全程为合成演练。",
-        "text": "林先生自愿完成4维评价，全程为合成演练"
+        "subtitle": "1单走完，服务好不好由客户评，4个维度帮我们改进服务",
+        "spoken": "一单走完，服务好不好由客户评，四个维度帮我们改进服务。",
+        "text": "1单走完，服务好不好由客户评，4个维度帮我们改进服务"
       },
       {
         "id": "B038",
         "role": "n",
-        "pauseLevel": "L1",
-        "pause": 0.65,
+        "pauseLevel": "L6_tail",
+        "pause": 2.2,
         "beat": "sz_credits",
         "subtitle": "车险理赔管家，有速度、更有温度！",
         "spoken": "车险理赔管家，有速度、更有温度！",

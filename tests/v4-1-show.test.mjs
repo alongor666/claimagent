@@ -30,7 +30,7 @@ function visualWidth(str) {
 const CN_NUM_WHITELIST = [
   "第一性原理", "第一时间", "千万不要", "千万别", "千方百计", "万无一失", "一目了然", "一针见血", "一步到位",
   "一清二楚", "一气呵成", "十字路口", "一方面", "另一方面", "一刀切", "唯一", "统一",
-  "一致", "一定", "一般", "一起", "一旦", "一贯", "一概", "一键", "万一", "两难", "两手", "三思", "一眼",
+  "一致", "一定", "一般", "一起", "一旦", "一贯", "一概", "一键", "一线", "万一", "两难", "两手", "三思", "一眼",
 ];
 const CN_NUM_RE = /[零〇一二两三四五六七八九十百千万亿壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬億圓]/;
 
@@ -107,7 +107,7 @@ describe("V4.1 三分钟纯实战剧场（深圳南山 SZ-02 29 步 · 渐进分
 
     const allSub = sceneLines.map((l) => l.subtitle).join("\n");
     expect(allSub).toContain("有速度、更有温度");
-    expect(allSub).toContain("推修和返修");
+    expect(allSub).toContain("改进一线服务能力");
   });
 
   it("L0–L6 开方阻尼停顿与 1.0× R1 舒展呼吸总时长精确对齐", () => {
@@ -121,9 +121,9 @@ describe("V4.1 三分钟纯实战剧场（深圳南山 SZ-02 29 步 · 渐进分
     expect(tl1.cues).toHaveLength(38);
     expect(tl1.headSec).toBe(0.6);
     expect(tl1.tailSec).toBe(2.2);
-    expect(tl1.totalDuration).toBeGreaterThanOrEqual(195);
-    expect(tl1.totalDuration).toBeLessThanOrEqual(220);
-    expect(Math.abs(tl1.totalDuration - 209.51)).toBeLessThanOrEqual(0.05);
+    expect(tl1.totalDuration).toBeGreaterThanOrEqual(220);
+    expect(tl1.totalDuration).toBeLessThanOrEqual(240);
+    expect(Math.abs(tl1.totalDuration - 230.423)).toBeLessThanOrEqual(0.05);
 
     const tl2 = buildDefaultTimeline(SCENES, BASE_CPS, 2.0);
     expect(tl2.totalDuration).toBeLessThan(tl1.totalDuration);
@@ -183,7 +183,7 @@ describe("V4.1 三分钟纯实战剧场（深圳南山 SZ-02 29 步 · 渐进分
     const FORBIDDEN_BRAND = "\u534e" + "\u5b89";
     expect(PROPOSAL_STYLES).toHaveLength(4);
     for (const st of PROPOSAL_STYLES) {
-      expect(st.lockedClause).toContain("自主选择维修机构");
+      expect(st.lockedClause).toContain("系统基于客户需求自动分配维修机构，全流程防止人工干预");
       expect(st.prefix).not.toContain(FORBIDDEN_BRAND);
     }
     expect(read("web/chat/v4.1-show-data.js")).not.toContain(FORBIDDEN_BRAND);

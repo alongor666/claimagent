@@ -31,7 +31,7 @@
     },
     "w": {
       "voice_id": "minimax-official-chinese-mandarin-gentleman-2180a4ead8",
-      "label": "专属管家",
+      "label": "专属理赔管家",
       "default_style": "稳重务实、有温度",
       "rate_offset": 0.0
     },
@@ -142,14 +142,24 @@
       "tts_text": "一到两",
       "pinyin": "yi1 dao4 liang3",
       "note": "范围符展开"
+    },
+    "调出": {
+      "tts_text": "调出",
+      "pinyin": "diao4 chu1",
+      "note": "调读 diao4"
+    },
+    "核实": {
+      "tts_text": "核实",
+      "pinyin": "he2 shi2",
+      "note": "核读 he2"
     }
   },
   "fact_spine": [
     {
       "id": "F01",
-      "claim": "深圳南山 SZ-02 合成演练跨越 3 天服务节奏（T+0/T+1/T+2）",
-      "value": 3,
-      "unit": "天",
+      "claim": "深圳南山 SZ-02 合成演练覆盖 1 单理赔全流程（跨 3 天服务节奏）",
+      "value": 1,
+      "unit": "单",
       "caliber": "SZ-02 29 步跨日演示剧本",
       "source": "claimagent-sz02-prototype-2306",
       "as_of": "2026-12-22",
@@ -157,7 +167,7 @@
     },
     {
       "id": "F02",
-      "claim": "单方万元以下快赔承诺：资料齐全后 1 个工作日内直赔付款",
+      "claim": "单方快赔承诺：资料齐全后 1 个工作日内向客户赔款",
       "value": 1,
       "unit": "工作日",
       "caliber": "SZ-02 报案核验卡快赔承诺",
@@ -177,7 +187,7 @@
     },
     {
       "id": "F04",
-      "claim": "查勘员陈师傅距云湾广场 B2 层 2.3 公里（预计 10–12 分钟到达）",
+      "claim": "查勘员小华距云湾广场 B2 层 2.3 公里（预计 10–12 分钟到达）",
       "value": 2.3,
       "unit": "",
       "caliber": "SZ-02 路线地图卡演示值",
@@ -187,7 +197,7 @@
     },
     {
       "id": "F05",
-      "claim": "专属管家 28.4 秒首次有效响应（目标 60 秒内）",
+      "claim": "专属理赔管家 28.4 秒首次有效响应（目标 60 秒内）",
       "value": 28.4,
       "unit": "秒",
       "caliber": "SZ-02 #06 演示值",
@@ -237,7 +247,7 @@
     },
     {
       "id": "F10",
-      "claim": "筛选 2 家深圳南山合作直赔网点，提供 4 档语气润色与 4 位内部协同助手",
+      "claim": "筛选 2 家深圳南山合作直赔网点，提供 4 档语气，系统基于客户需求自动分配维修机构",
       "value": 2,
       "unit": "家",
       "caliber": "SZ-02 推修提案示例",
@@ -257,40 +267,40 @@
     },
     {
       "id": "F12",
-      "claim": "商业车损险 0 免赔，客户当场垫付 0 元",
+      "claim": "本案客户当场自付 0 元，免垫付直接提车",
       "value": 0,
       "unit": "元",
-      "caliber": "SZ-02 合成免赔与自付金额",
+      "caliber": "SZ-02 合成自付金额",
       "source": "claimagent-sz02-prototype-2306",
       "as_of": "2026-12-22",
       "authenticity": "synthetic-live"
     },
     {
       "id": "F13",
-      "claim": "管理总控合成指标：60 秒有效回应率 92.4%",
+      "claim": "理赔管理看板合成指标：60 秒内有效回应率 92.4%",
       "value": 60,
       "unit": "秒",
-      "caliber": "管理总控中心演示 KPI",
+      "caliber": "理赔管理看板演示指标",
       "source": "claimagent-sz02-prototype-2306",
       "as_of": "2026-12-22",
       "authenticity": "synthetic-live"
     },
     {
       "id": "F14",
-      "claim": "管理总控合成指标：60 秒有效回应率 92.4%",
+      "claim": "理赔管理看板合成指标：60 秒内有效回应率 92.4%",
       "value": "92.4%",
       "unit": "%",
-      "caliber": "管理总控中心演示 KPI",
+      "caliber": "理赔管理看板演示指标",
       "source": "claimagent-sz02-prototype-2306",
       "as_of": "2026-12-22",
       "authenticity": "synthetic-live"
     },
     {
       "id": "F15",
-      "claim": "管理总控合成指标：按约主动播报达成率 96.0%",
+      "claim": "理赔管理看板合成指标：关键节点主动播报率 96.0%",
       "value": "96.0%",
       "unit": "%",
-      "caliber": "管理总控中心演示 KPI",
+      "caliber": "理赔管理看板演示指标",
       "source": "claimagent-sz02-prototype-2306",
       "as_of": "2026-12-22",
       "authenticity": "synthetic-live"
@@ -327,10 +337,10 @@
     },
     {
       "id": "F19",
-      "claim": "预计 10–12 分钟到达，客户自愿评价 4 项维度",
+      "claim": "客户完成 4 个维度评价，汇总 9 类高频诉求改进一线服务能力",
       "value": 4,
-      "unit": "项",
-      "caliber": "SZ-02 结案四维自愿评价",
+      "unit": "个",
+      "caliber": "SZ-02 结案评价与诉求汇总",
       "source": "claimagent-sz02-prototype-2306",
       "as_of": "2026-12-22",
       "authenticity": "synthetic-live"
@@ -349,8 +359,8 @@
     },
     {
       "id": "S03",
-      "title": "管理总控与闭环",
-      "goal": "完成直赔三态核销后切至理赔服务管理总控收官"
+      "title": "理赔管理看板与闭环",
+      "goal": "完成直赔三态核销后切至理赔管理看板收官"
     }
   ],
   "slides": [
@@ -365,27 +375,26 @@
         "F02",
         "F03",
         "F04",
-        "F05",
-        "F12"
+        "F05"
       ],
       "visual": {
         "layout": "dialogue-handover",
         "headline": "T+0 极速建群与派工",
         "bullets": [
           "客户视角：深圳南山 SZ-02",
-          "核验卡承诺 0 免赔快赔",
+          "资料齐全 1 工作日内赔款",
           "1 分钟派工 · 距 2.3 公里"
         ],
         "callout": "28.4 秒暖心首响先护安全",
-        "anchor": "客户单手机：报案核验卡 → 倒计时卡 → 陈师傅地图卡",
+        "anchor": "客户单手机：报案核验卡 → 倒计时卡 → 小华地图卡",
         "visual_lead_ms": 350
       },
       "beats": [
         {
           "id": "B001",
           "role": "n",
-          "spoken": "承接刚才的汇报，来看深圳南山这三天实演。",
-          "subtitle": "承接刚才的汇报，来看深圳南山这3天实演",
+          "spoken": "接着前面的汇报，我们一起看深圳南山合成演练。",
+          "subtitle": "接着前面的汇报，我们一起看深圳南山合成演练",
           "pause_after": "L3",
           "visual_cue": "sz_report"
         },
@@ -400,16 +409,16 @@
         {
           "id": "B003",
           "role": "a",
-          "spoken": "林先生您好，我是安安，已建群发您核验卡。",
-          "subtitle": "林先生您好，我是安安，已建群发您核验卡",
+          "spoken": "林先生您好，我是安安，群建好了，报案信息向您核实下。",
+          "subtitle": "林先生您好，我是安安，群建好了，报案信息向您核实下",
           "pause_after": "L1",
           "visual_cue": "sz_report_card"
         },
         {
           "id": "B004",
           "role": "a",
-          "spoken": "车损险零免赔，资料齐全一个工作日内直赔付款。",
-          "subtitle": "车损险0免赔，资料齐全1个工作日内直赔付款",
+          "spoken": "资料齐全后一个工作日内就能向您赔款。",
+          "subtitle": "资料齐全后1个工作日内就能向您赔款",
           "pause_after": "L2",
           "visual_cue": "sz_report_card"
         },
@@ -424,8 +433,8 @@
         {
           "id": "B006",
           "role": "n",
-          "spoken": "地图锁定查勘员陈师傅，距现场仅两点三公里。",
-          "subtitle": "地图锁定查勘员陈师傅，距现场仅2.3公里",
+          "spoken": "地图锁定查勘员小华，距离现场有两点三公里。",
+          "subtitle": "地图锁定查勘员小华，距离现场有2.3公里",
           "pause_after": "L3",
           "visual_cue": "sz_map_enroute"
         },
@@ -440,8 +449,8 @@
         {
           "id": "B008",
           "role": "n",
-          "spoken": "仅用二十八点四秒，专属管家先问安危，暖心接住。",
-          "subtitle": "仅用28.4秒，专属管家先问安危，暖心接住",
+          "spoken": "仅用二十八点四秒，专属理赔管家先问安危，暖心接住。",
+          "subtitle": "仅用28.4秒，专属理赔管家先问安危，暖心接住",
           "pause_after": "L4",
           "visual_cue": "sz_first_reply"
         }
@@ -491,16 +500,16 @@
         {
           "id": "B011",
           "role": "a",
-          "spoken": "全景照很清晰，已帮您存好，不用重拍。",
-          "subtitle": "全景照很清晰，已帮您存好，不用重拍",
+          "spoken": "全景照很清楚，已经帮您存好，不用重拍了。",
+          "subtitle": "全景照很清楚，已经帮您存好，不用重拍了",
           "pause_after": "L1",
           "visual_cue": "sz_glare"
         },
         {
           "id": "B012",
           "role": "a",
-          "spoken": "尾灯近照有灯带反光，侧身单补这张就好。",
-          "subtitle": "尾灯近照有灯带反光，侧身单补这张就好",
+          "spoken": "尾灯近照有灯带反光，侧身只补拍这一张就好。",
+          "subtitle": "尾灯近照有灯带反光，侧身只补拍这1张就好",
           "pause_after": "L3",
           "visual_cue": "sz_glare"
         },
@@ -540,24 +549,24 @@
         {
           "id": "B014",
           "role": "n",
-          "spoken": "再看服务端协同，理赔管家与案件看板实时联动。",
-          "subtitle": "再看服务端协同，理赔管家与案件看板实时联动",
+          "spoken": "再看服务端协同，专属理赔管家与案件看板实时联动。",
+          "subtitle": "再看服务端协同，专属理赔管家与案件看板实时联动",
           "pause_after": "L1",
           "visual_cue": "sz_expand3"
         },
         {
           "id": "B015",
           "role": "n",
-          "spoken": "陈师傅抵达现场，标记雷达支架疑似隐损。",
-          "subtitle": "陈师傅抵达现场，标记雷达支架疑似隐损",
+          "spoken": "查勘员小华到了现场，发现车辆雷达支架疑似隐损。",
+          "subtitle": "查勘员小华到了现场，发现车辆雷达支架疑似隐损",
           "pause_after": "L1",
           "visual_cue": "sz_arrived"
         },
         {
           "id": "B016",
           "role": "n",
-          "spoken": "林先生分步上传双证，追问用途有据直答。",
-          "subtitle": "林先生分步上传双证，追问用途有据直答",
+          "spoken": "林先生分两步传完双证，问起用途，安安都答得有凭有据。",
+          "subtitle": "林先生分2步传完双证，问起用途，安安都答得有凭有据",
           "pause_after": "L2",
           "visual_cue": "sz_docs"
         },
@@ -572,8 +581,8 @@
         {
           "id": "B018",
           "role": "n",
-          "spoken": "四位后台助手仅对管家可见，内部协同不外泄。",
-          "subtitle": "4位后台助手仅对管家可见，内部协同不外泄",
+          "spoken": "三端联动起来，后台协作不打扰客户，全程清清楚楚。",
+          "subtitle": "3端联动起来，后台协作不打扰客户，全程清清楚楚",
           "pause_after": "L4",
           "visual_cue": "sz_internal_at"
         }
@@ -583,7 +592,7 @@
       "id": "P04",
       "section_id": "S02",
       "question": "推修网点推荐和修换复核时，如何兼顾温度与合规硬闸？",
-      "takeaway": "4 档语气润色锁死自主择厂权，核损前禁报金额解锁后出 3,000 元",
+      "takeaway": "4 档语气备选沟通，系统按需求自动分配防干预，核损为准快定损准赔付",
       "authenticity": "synthetic-live",
       "fact_refs": [
         "F10",
@@ -593,36 +602,36 @@
         "layout": "dialogue-handover",
         "headline": "推修润色与核损锁额",
         "bullets": [
-          "南山直赔网点 2 家草案待批",
-          "4 档语气切换，锁死自主选店",
-          "修换追问触发核损前硬拦截"
+          "南山直赔网点 2 家备选推荐",
+          "需求驱动分配 · 杜绝人工干预",
+          "核损未定前禁报预估赔款"
         ],
-        "callout": "核损通过解锁 3,000 元定损",
-        "anchor": "管家端推修话术润色 + 拦截告警 → 核损解锁",
+        "callout": "核损为准 · 快定损准赔付",
+        "anchor": "管家端推修建议与拦截提示 → 核损结论",
         "visual_lead_ms": 350
       },
       "beats": [
         {
           "id": "B019",
           "role": "n",
-          "spoken": "单证收齐，安安自动拟好两家合作直赔网点。",
-          "subtitle": "单证收齐，安安自动拟好2家合作直赔网点",
+          "spoken": "单证收齐，安安自动备好两家合作直赔网点。",
+          "subtitle": "单证收齐，安安自动备好2家合作直赔网点",
           "pause_after": "L1",
           "visual_cue": "sz_proposal_pill"
         },
         {
           "id": "B020",
           "role": "n",
-          "spoken": "一键润色推修话术，四档沟通语气随需切换。",
-          "subtitle": "一键润色推修话术，4档沟通语气随需切换",
+          "spoken": "给客户发推修建议前，安安备了四档语气，挑着用更贴心。",
+          "subtitle": "给客户发推修建议前，安安备了4档语气，挑着用更贴心",
           "pause_after": "L1",
           "visual_cue": "sz_proposal_sheet"
         },
         {
           "id": "B021",
           "role": "n",
-          "spoken": "无论怎么切，自主选择维修机构提示全程锁死。",
-          "subtitle": "无论怎么切，自主选择维修机构提示全程锁死",
+          "spoken": "系统基于客户需求自动分配维修机构，全流程防止人工干预。",
+          "subtitle": "系统基于客户需求自动分配维修机构，全流程防止人工干预",
           "pause_after": "L3",
           "visual_cue": "sz_proposal_sheet"
         },
@@ -637,16 +646,16 @@
         {
           "id": "B023",
           "role": "n",
-          "spoken": "拆检尚未核损，合规硬闸当场拦下预估价。",
-          "subtitle": "拆检尚未核损，合规硬闸当场拦下预估价",
+          "spoken": "拆检还没核损，系统识别问价，就按规则拦住，不提前报价。",
+          "subtitle": "拆检还没核损，系统识别问价，就按规则拦住，不提前报价",
           "pause_after": "L1",
           "visual_cue": "sz_dispute_r4"
         },
         {
           "id": "B024",
           "role": "n",
-          "spoken": "待后台核损通过，才正式解锁三千元定损。",
-          "subtitle": "待后台核损通过，才正式解锁3,000元定损",
+          "spoken": "维修按需求分配，金额以核损结论为准，快定损、准赔付。",
+          "subtitle": "维修按需求分配，金额以核损结论为准，快定损、准赔付",
           "pause_after": "L4",
           "visual_cue": "sz_approved"
         }
@@ -666,9 +675,9 @@
         "layout": "dialogue-handover",
         "headline": "T+1 静音交棒与提车",
         "bullets": [
-          "上午 11:00 前主动同步喷漆节点",
-          "0 免赔账单：客户自付 0 元",
-          "咨询质保细节：安安温和交棒静音"
+          "次日主动告知维修进度",
+          "透明账单：附可核验明细",
+          "质保追问交棒专属理赔管家"
         ],
         "callout": "签授权书，当场 0 垫付开走",
         "anchor": "透明账单核验清单 → 交棒静音提示 → 授权提车",
@@ -678,48 +687,48 @@
         {
           "id": "B025",
           "role": "n",
-          "spoken": "次日不等催问，系统主动播报备件与烤漆进度。",
-          "subtitle": "次日不等催问，系统主动播报备件与烤漆进度",
+          "spoken": "第二天不用客户催，系统就主动告知维修进度。",
+          "subtitle": "第2天不用客户催，系统就主动告知维修进度",
           "pause_after": "L1",
           "visual_cue": "sz_t1_progress"
         },
         {
           "id": "B026",
           "role": "n",
-          "spoken": "车辆按时完工，零免赔账单同步附上验真明细。",
-          "subtitle": "车辆按时完工，0免赔账单同步附上验真明细",
+          "spoken": "车按时修好，账单同时附上可核验的明细。",
+          "subtitle": "车按时修好，账单同时附上可核验的明细",
           "pause_after": "L3",
           "visual_cue": "sz_bill_sheet"
         },
         {
           "id": "B027",
           "role": "c",
-          "spoken": "喷漆能质保多久？等下提车真不用垫钱？",
-          "subtitle": "喷漆能质保多久？等下提车真不用垫钱？",
+          "spoken": "这喷漆能保多久啊？等会儿提车，真不用我先垫钱吧？",
+          "subtitle": "这喷漆能保多久啊？等会儿提车，真不用我先垫钱吧？",
           "pause_after": "L3",
           "visual_cue": "sz_handover_ask"
         },
         {
           "id": "B028",
           "role": "a",
-          "spoken": "质保承诺请专属管家确认，我先交棒并静音。",
-          "subtitle": "质保承诺请专属管家确认，我先交棒并静音",
+          "spoken": "质保承诺请专属理赔管家确认，接下来交给他，我先安静啦。",
+          "subtitle": "质保承诺请专属理赔管家确认，接下来交给他，我先安静啦",
           "pause_after": "L3",
           "visual_cue": "sz_handover_mute"
         },
         {
           "id": "B029",
           "role": "w",
-          "spoken": "放心，质保已写进交接单，线上签授权直接开走。",
-          "subtitle": "放心，质保已写进交接单，线上签授权直接开走",
+          "spoken": "放心，质保都写进交接单了，线上签个授权就能直接开走。",
+          "subtitle": "放心，质保都写进交接单了，线上签个授权就能直接开走",
           "pause_after": "L1",
           "visual_cue": "sz_pickup_auth"
         },
         {
           "id": "B030",
           "role": "n",
-          "spoken": "三千元直付网点，林先生零元自付当场提车。",
-          "subtitle": "3,000元直付网点，林先生0元自付当场提车",
+          "spoken": "三千元直付网点，林先生零元自付，当场提车。",
+          "subtitle": "3,000元直付网点，林先生0元自付，当场提车",
           "pause_after": "L5",
           "visual_cue": "sz_pickup_auth"
         }
@@ -728,10 +737,11 @@
     {
       "id": "P06",
       "section_id": "S03",
-      "question": "第 3 日如何完成回执核销，并通过管理总控实现全程可追溯？",
-      "takeaway": "见银行回执结清直赔，管理总控统筹督办与 9 类诉求延展",
+      "question": "结清直赔后，如何通过理赔管理看板实现全程盯办与改进？",
+      "takeaway": "见银行回执结清本单，理赔管理看板统筹督办与 9 类诉求改进",
       "authenticity": "synthetic-live",
       "fact_refs": [
+        "F01",
         "F11",
         "F13",
         "F14",
@@ -743,70 +753,70 @@
       ],
       "visual": {
         "layout": "metric-card",
-        "headline": "核销闭环与管理总控",
+        "headline": "核销闭环与理赔管理看板",
         "bullets": [
-          "见回执核销，严禁提前宣称到账",
+          "见银行回执才真正结清",
           "60 秒回应 92.4% / 播报 96.0%",
-          "3、18、24 小时分级督办留痕"
+          "3、18、24 小时逐级预警盯办"
         ],
-        "callout": "示例合成演练 · 温暖收官",
-        "anchor": "T+2 回执核销 → 管理总控中心 → 致谢收官",
+        "callout": "客户评分驱动服务迭代",
+        "anchor": "回执核销 → 理赔管理看板 → 致谢收官",
         "visual_lead_ms": 350
       },
       "beats": [
         {
           "id": "B031",
           "role": "n",
-          "spoken": "第三日直赔打款，必须见到账回执才算结清。",
-          "subtitle": "第3日直赔打款，必须见到账回执才算结清",
+          "spoken": "赔款打出去还不算完，见银行到账回执，才把这一单结清。",
+          "subtitle": "赔款打出去还不算完，见银行到账回执，才把这1单结清",
           "pause_after": "L2",
           "visual_cue": "sz_t2_settle"
         },
         {
           "id": "B032",
           "role": "n",
-          "spoken": "单案圆满闭环，全局运营汇入理赔服务管理总控。",
-          "subtitle": "单案圆满闭环，全局运营汇入理赔服务管理总控",
+          "spoken": "这一单结清后，我们接着看理赔管理看板。",
+          "subtitle": "这1单结清后，我们接着看理赔管理看板",
           "pause_after": "L1",
           "visual_cue": "sz_mgr_hub"
         },
         {
           "id": "B033",
           "role": "n",
-          "spoken": "六十秒有效回应百分之九十二点四，主动播报达百分之九十六。",
-          "subtitle": "60秒有效回应92.4%，主动播报达96.0%",
+          "spoken": "六十秒内有效回应率达百分之九十二点四，关键节点主动播报率达百分之九十六。",
+          "subtitle": "60秒内有效回应率达92.4%，关键节点主动播报率达96.0%",
           "pause_after": "L1",
           "visual_cue": "sz_mgr_hub"
         },
         {
           "id": "B034",
           "role": "n",
-          "spoken": "异常队列可一键回溯原对话，当场督办整改。",
-          "subtitle": "异常队列可一键回溯原对话，当场督办整改",
+          "spoken": "重点案件能直接调出过程留痕，核实后当场下发整改。",
+          "subtitle": "重点案件能直接调出过程留痕，核实后当场下发整改",
           "pause_after": "L1",
           "visual_cue": "sz_mgr_hub"
         },
         {
           "id": "B035",
           "role": "n",
-          "spoken": "三小时、十八小时、超二十四小时分级预警督办。",
-          "subtitle": "3小时、18小时、超24小时分级预警督办",
+          "spoken": "环节慢了，三小时、十八小时、超二十四小时，预警逐级盯办。",
+          "subtitle": "环节慢了，3小时、18小时、超24小时，预警逐级盯办",
           "pause_after": "L2",
           "visual_cue": "sz_mgr_hub"
         },
         {
           "id": "B036",
           "role": "n",
-          "spoken": "沉淀九类高频诉求，持续反哺推修和返修场景。",
-          "subtitle": "沉淀9类高频诉求，持续反哺推修和返修场景",
+          "spoken": "客户提得最多的九类诉求，汇总起来改进一线服务能力。",
+          "subtitle": "客户提得最多的9类诉求，汇总起来改进一线服务能力",
           "pause_after": "L2",
           "visual_cue": "sz_mgr_hub_needs"
         },
         {
           "id": "B037",
           "role": "n",
-          "spoken": "林先生自愿完成四维评价，全程为合成演练。",
-          "subtitle": "林先生自愿完成4维评价，全程为合成演练",
+          "spoken": "一单走完，服务好不好由客户评，四个维度帮我们改进服务。",
+          "subtitle": "1单走完，服务好不好由客户评，4个维度帮我们改进服务",
           "pause_after": "L1",
           "visual_cue": "sz_credits"
         },
