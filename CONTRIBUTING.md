@@ -40,16 +40,22 @@
 
 ## 3. 开发环境
 
-前置：Node ≥ 22.5、Python ≥ 3.10。macOS/Linux 用 `python3`；Windows 用 `python`（`python3` 可能是 Microsoft Store 的空壳）。测试默认 Windows 用 `python`、其他平台用 `python3`，可用 `PYTHON` 指定解释器。
+前置：Node ≥ 22.5（提供内置 `node:sqlite`）、Bun（统一包管理器，见 [ADR 0026](docs/decisions/0026-bun-package-manager.md)）、Python ≥ 3.10。macOS/Linux 用 `python3`；Windows 用 `python`（`python3` 可能是 Microsoft Store 的空壳）。测试默认 Windows 用 `python`、其他平台用 `python3`，可用 `PYTHON` 指定解释器。
 
 ```bash
 git clone https://github.com/<your-org>/claimagent.git
 cd claimagent
 
-# 运行脱敏扫描
+# 安装依赖并运行类型检查与单元测试
+bun install --frozen-lockfile
+bun run check
+
+# 运行治理与脱敏门禁
 # macOS/Linux:
+python3 scripts/check-governance.py
 python3 scripts/check-sanitization.py
 # Windows:
+python scripts/check-governance.py
 python scripts/check-sanitization.py
 
 # 复制配置样例（按需修改）
@@ -85,7 +91,8 @@ chore: 更新扫描脚本依赖
 
 ## 5. 代码风格
 
-- Python：遵循 PEP 8，使用类型注解，函数保持短小。
+- TypeScript / JavaScript（ESM）：保持类型完整、纯逻辑与 I/O 分离，前端静态页面与后端路由保持契约一致。
+- Python（治理、脱敏与知识脚本）：遵循 PEP 8，使用类型注解，函数保持短小。
 - 配置：YAML，字段命名清晰，阈值必须带单位与注释。
 - 文档：Markdown，中文优先，关键术语保留英文原词。
 - 注释：解释「为什么」，不解释「是什么」。
@@ -107,14 +114,14 @@ chore: 更新扫描脚本依赖
 
 ## 7. PR 检查清单
 
-- [ ] 变更范围清晰，没有夹带无关修改。
-- [ ] 已运行脱敏扫描并通过。
+- [ ] 变更范围清晰，没有夹带无关修改，并用 `Closes #N` 关联本仓待关闭任务卡（由 `Check PR evidence` 自动核验）。
+- [ ] 已运行 `bun run check`、`check-governance.py` 与 `check-sanitization.py` 并全部通过。
 - [ ] 新增/修改的规则有对应测试。
-- [ ] 文档已同步更新。
+- [ ] 文档与受影响副本同步更新。
 - [ ] 没有提交敏感信息或二进制素材。
-- [ ] 提交信息符合规范。
+- [ ] 提交信息符合规范；涉及冻结条款或仓库指令入口时已遵循 [ADR 0029](docs/decisions/0029-owner-only-agent-policy.md) 与 [只读核验 PR](docs/pr-verification.md)。
 
-维护者会在合并前做一次人工脱敏复核。复核不通过时，会要求修改或直接关闭。
+CI 与 `Sanitization Gate` 会在合并前自动执行检查；存在未解决阻断项或脱敏复核不通过时不得合并。
 
 ---
 

@@ -29,7 +29,7 @@
 
 ### 2.1 任务卡（Task Card）
 
-派工的最小单位。没有任务卡不开工。
+派工与验收的最小单位。研发变更须关联本仓开放的 GitHub Issue（模板见 [.github/ISSUE_TEMPLATE/task-card.yml](../.github/ISSUE_TEMPLATE/task-card.yml)，静态参考见 [templates/task-card.md](../templates/task-card.md)），PR 正文以 `Closes #N` 关联并由 `scripts/verify-pr.mjs` 自动核验。
 
 ```yaml
 id: T-2026-001
@@ -51,7 +51,7 @@ evidence:
 
 ### 2.2 Agent 卡（Agent Card）
 
-Agent 的能力声明。没有卡不允许接入协作。
+常驻或业务编排 Agent 的按需能力与边界契约（模板见 [templates/agent-card.md](../templates/agent-card.md)）。接入新的常驻业务 Agent 或跨模块自动执行体时，用于声明能力、输入输出、读写权限与降级方式；临时研发协作会话无需重复填写卡片文件，直接按任务卡范围与仓库规约执行。
 
 ```yaml
 name: rules-agent
@@ -100,11 +100,11 @@ flowchart LR
 
 硬规则：
 
-1. **禁止直推 `main`**，所有改动走 PR。
-2. **CI 必须全绿**：类型检查、单元测试、构建、脱敏扫描。
-3. **按需独立评审**，严重问题解决后才能合并。
-4. **Agent 不自行发布**。职责范围内的 PR 按 [决策 0015](decisions/0015-agent-pr-merge.md) 经合并门禁后合入。
-5. **跨模块改动**必须由两个模块的负责人共同确认。
+1. **禁止直推 `main`**，所有改动走 PR 并保持工作树、分支与会话隔离（见 [决策 0034](decisions/0034-worktree-branch-session-isolation.md)）。
+2. **必需检查全绿**：`Typecheck, test and sanitize` 与 `Scan for sensitive content`（见 [只读核验 PR](pr-verification.md) 与 [决策 0031](decisions/0031-decouple-production-drift-from-pr-gate.md)）。
+3. **按需独立评审**（见 [决策 0004](decisions/0004-optional-pr-review.md)），未解决的严重问题阻塞合并。
+4. **Agent 不自行发布**。普通职责内 PR 可按 [决策 0015](decisions/0015-agent-pr-merge.md) 经门禁合入；仓库指令文件（`AGENTS.md` 等）按 [决策 0029](decisions/0029-owner-only-agent-policy.md) 由所有者本人审批并手动合并。
+5. **跨模块改动**须经受影响模块负责人确认；涉及不可逆或契约变更先走 [变更闸门](governance/change-gate.md)。
 
 ---
 
