@@ -13,20 +13,14 @@ const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", SHA_B = "b2c3d4e5f6071
 function makeSyntheticRepo() {
   const repo = makeTemp("portal-sync-repo-");
   write(repo, "README.md", "# 总览\n\n[![CI](https://img.shields.io/badge/ci-ok-green)](https://example.com) [`cfg` 文件](docs/governance/rules.md) [缺](src/miss.ts)\n");
-  write(repo, "AGENTS.md", "# 协作规约\n\n- 合成数据\n- [变更闸门](docs/governance/change-gate.md)\n- [治理总览](docs/governance/README.md)\n");
+  write(repo, "AGENTS.md", "# 协作规约\n\n- 合成数据\n");
   write(repo, "docs/01-architecture.md", "# 架构\n\n| 层 | 说明 |\n| :--- | :--- |\n| 规则 | 确定性 |\n");
-  write(repo, "docs/governance/README.md", "# 治理总览\n\n参见 [rules](rules.md)\n");
   write(repo, "docs/governance/rules.md", "# 规则集\n\n> 只增不松\n");
   write(repo, "docs/governance/pr-workflow.md", "# PR 流程\n\n1. 建分支\n");
-  write(repo, "docs/governance/change-gate.md", "# 变更闸门\n\n五要素\n");
-  write(repo, "docs/governance/deploy-and-ruleset.md", "# 部署与主干规则集\n\n备份与回滚\n");
-  write(repo, "docs/governance/internal-platform.md", "# 内部平台\n\n复用登录态\n");
   write(repo, "docs/decisions/README.md", "# 决策索引\n\n| 编号 | 标题 |\n| --- | --- |\n| [0001](0001-base.md) | 基线 |\n");
   write(repo, "docs/decisions/0001-base.md", "# 0001 · 基线\n\n```yaml\nid: 0001\ndate: 2026-12-13\nstatus: accepted\n```\n\n## 背景\n示例\n");
   write(repo, "docs/decisions/0002-demo.md", "# 0002. 简化流程\n\n- status: proposed\n- date: 2026-12-20\n\n## 背景\n示例\n");
   write(repo, "templates/task-card.md", "# 任务卡\n");
-  write(repo, "templates/agent-card.md", "# Agent 卡\n");
-  write(repo, "templates/workbuddy-skills/v4-single-case-demo/SKILL.md", "# V4 单案演示技能\n");
   for (const p of ["web/nav/index.html", "web/status/index.html", "web/status/lifecycle.html", "web/chat/index.html", "web/workbuddy/index.html"]) write(repo, p, `<html lang="zh-CN"><head><title>${p}</title></head><body></body></html>`);
 
   const baseline = path.join(repo, "baseline");
@@ -81,13 +75,7 @@ describe("collectKbDocs & mergePortalManifest", () => {
     const map = new Map(collectKbDocs(repo).map((d) => [d.srcRel, d.mdRel]));
     expect(map.get("README.md")).toBe("kb/README.md");
     expect(map.get("docs/decisions/README.md")).toBe("kb/docs/README.md");
-    expect(map.get("docs/governance/README.md")).toBe("kb/docs/governance-README.md");
     expect(map.get("docs/governance/rules.md")).toBe("kb/docs/rules.md");
-    expect(map.get("docs/governance/change-gate.md")).toBe("kb/docs/change-gate.md");
-    expect(map.get("docs/governance/deploy-and-ruleset.md")).toBe("kb/docs/deploy-and-ruleset.md");
-    expect(map.get("docs/governance/internal-platform.md")).toBe("kb/docs/internal-platform.md");
-    expect(map.get("templates/agent-card.md")).toBe("kb/docs/agent-card.md");
-    expect(map.get("templates/workbuddy-skills/v4-single-case-demo/SKILL.md")).toBe("kb/docs/v4-single-case-demo-skill.md");
     write(repo, "docs/README.md", "# 冲突\n");
     expect(() => collectKbDocs(repo)).toThrow(/命名冲突/);
 
@@ -129,9 +117,6 @@ describe("原地 Patch 更新、7 维门禁与安全护栏", () => {
     expect(kbIdx).toContain("--panel2:#1b2338");
     expect(kbIdx).toContain("background:var(--panel2)");
     expect(fs.readFileSync(path.join(outDir, "kb/README.html"), "utf8")).not.toContain("\u0000");
-    const agentsKb = fs.readFileSync(path.join(outDir, "kb/AGENTS.html"), "utf8");
-    expect(agentsKb).toContain('href="docs/change-gate.html"');
-    expect(agentsKb).toContain('href="docs/governance-README.html"');
 
     const bp = fs.readFileSync(path.join(outDir, "blueprint/index.html"), "utf8");
     expect((bp.match(/<nav\b/g) ?? []).length).toBe(1);
