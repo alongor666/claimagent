@@ -146,9 +146,16 @@ export function collectKbDocs(repoRoot = REPO_ROOT) {
   };
   add("README.md", "README.md", "core"); add("AGENTS.md", "AGENTS.md", "core"); add("docs/decisions/README.md", "docs/README.md", "core");
   for (const f of listMd("docs/decisions", (n) => /^0.*\.md$/.test(n))) add(`docs/decisions/${f}`, `docs/${f}`, "adr");
-  add("docs/governance/rules.md", "docs/rules.md", "governance"); add("docs/governance/pr-workflow.md", "docs/pr-workflow.md", "governance");
+  add("docs/governance/README.md", "docs/governance-README.md", "governance");
+  add("docs/governance/rules.md", "docs/rules.md", "governance");
+  add("docs/governance/pr-workflow.md", "docs/pr-workflow.md", "governance");
+  add("docs/governance/change-gate.md", "docs/change-gate.md", "governance");
+  add("docs/governance/deploy-and-ruleset.md", "docs/deploy-and-ruleset.md", "governance");
+  add("docs/governance/internal-platform.md", "docs/internal-platform.md", "governance");
   for (const f of listMd("docs", (n) => n.endsWith(".md"))) add(`docs/${f}`, `docs/${f}`, "doc");
   add("templates/task-card.md", "docs/task-card.md", "template");
+  add("templates/agent-card.md", "docs/agent-card.md", "template");
+  add("templates/workbuddy-skills/v4-single-case-demo/SKILL.md", "docs/v4-single-case-demo-skill.md", "template");
   return docs;
 }
 
