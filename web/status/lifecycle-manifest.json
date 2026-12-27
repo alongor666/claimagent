@@ -735,6 +735,6 @@
     { "label": "仅预演快照（不写文件）", "cmd": "node scripts/update-lifecycle.mjs --dry-run" },
     { "label": "打包离线单文件 HTML", "cmd": "bun run lifecycle:bundle" },
     { "label": "运行核心门禁检查", "cmd": "bun run check && python3 scripts/check-governance.py && python3 scripts/check-sanitization.py" },
-    { "label": "预演生产静态资源同步", "cmd": "rsync -aniv --exclude='/portal/' \"web/\" <host>:/opt/claimagent/web/" }
+    { "label": "预演生产静态资源同步", "cmd": "rsync -aniv --exclude-from=deploy/web-rsync.exclude \"web/\" <host>:/opt/claimagent/web/" }
   ]
 }

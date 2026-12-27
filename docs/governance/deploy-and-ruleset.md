@@ -21,9 +21,9 @@ bunx esbuild src/server.ts --bundle \
 ```bash
 # 1) 上传产物与静态资源
 rsync -az dist/server.cjs <host>:/opt/claimagent/
-# 仅同步受管资源。先预演，确认无独立目录或删除项后再执行。
-rsync -aniv --exclude='/portal/' "web/" <host>:/opt/claimagent/web/
-rsync -az --exclude='/portal/' "web/" <host>:/opt/claimagent/web/
+# 从仓库根目录运行。预演与执行使用同一排除清单。
+rsync -aniv --exclude-from=deploy/web-rsync.exclude "web/" <host>:/opt/claimagent/web/
+rsync -az --exclude-from=deploy/web-rsync.exclude "web/" <host>:/opt/claimagent/web/
 rsync -az data/seed.json <host>:/opt/claimagent/data/
 
 # 2) 首次安装 systemd 服务（后续只需 restart）
@@ -34,7 +34,9 @@ systemctl restart claimagent
 curl -s http://127.0.0.1:8790/<base>/api/health
 ```
 
-同步前备份受管静态文件并记录现有门户的可用性。独立门户不随公开仓发布，禁止清空目标目录或镜像删除。同步后分别复核双屏、项目动态和已启用的门户。旧版静态文件如需清理，单独列出清单取得确认。
+同步前备份受管静态文件并记录现有门户的可用性。禁止清空目标目录或镜像删除。预演清单不得包含独立门户、状态快照或删除项。同步后分别复核双屏、项目动态和已启用的门户，并确认两份状态快照的线上摘要与同步前一致。旧版静态文件如需清理，单独列出清单取得确认。
+
+普通静态发布排除 `status/status.json` 和 `status/lifecycle-data.json`。更新这两份数据须单列发布范围，使用 `Main status snapshot` 的成功工件，核对 `status.json` 的 `metrics.lastCiSha`、`lifecycle-data.json` 的 `main.sha` 和两项必需检查均对应同一个已批准主干提交。更新前备份当前快照与批准基线。更新后核对两个线上响应的 SHA-256，并重跑生产漂移巡检。演练功能发布沿用现有场次批准记录。
 
 systemd 关键项：
 
