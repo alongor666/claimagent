@@ -175,7 +175,7 @@ const selfServiceEligible =
 
 发布批次按[理赔流程签收按批次选用](#理赔流程签收按批次选用)登记适用范围。涉及发消息、补拍、转人工、反馈承诺或其同案展示时，须按[发消息规范与发布签收](#发消息规范与发布签收)和[补拍、转人工与反馈承诺发布签收](#补拍转人工与反馈承诺发布签收)登记适用证据。
 
-发布清单含合并提交、`server.cjs`、受管网页、合成知识包与种子数据 SHA-256，核对种子数据未变。线上记录 `CLAIM_ENV`、活动批次、观察授权及收单截止启用态、实际知识源和版本、批准主题与引用可解析性、`proactiveWorkerEnabled` 和 `proposalEngineEnabled`；敏感配置仅留版本和校验结论。受控发布前备份服务、网页、合成知识包和 `CLAIM_V3_CONFIG`、`CLAIM_V3_MANAGER_CONFIG` 版本。若旧版无合成包，登记回滚时移除新增包。执行 `rsync -aniv --exclude='/portal/'` 预演，保护独立入口和线上 `data/knowledge.local.json`。新样本用新合成批次启用。
+发布清单含合并提交、`server.cjs`、受管网页、合成知识包与种子数据 SHA-256，核对种子数据未变。线上记录 `CLAIM_ENV`、活动批次、观察授权及收单截止启用态、实际知识源和版本、批准主题与引用可解析性、`proactiveWorkerEnabled` 和 `proposalEngineEnabled`；敏感配置仅留版本和校验结论。受控发布前备份服务、网页、合成知识包和 `CLAIM_V3_CONFIG`、`CLAIM_V3_MANAGER_CONFIG` 版本。若旧版无合成包，登记回滚时移除新增包。静态资源按[部署手册](governance/deploy-and-ruleset.md#2-部署)预演和同步，保护独立门户及状态快照，另保留线上 `data/knowledge.local.json`。新样本用新合成批次启用。
 
 | 步骤 | 授权运行时停用及核验 |
 | :--- | :--- |
